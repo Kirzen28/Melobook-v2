@@ -8,6 +8,7 @@ import {
   PlanningTeamMember,
   UserProfile
 } from '../types';
+import { includesAllTokensIgnoreAccents } from './songSearchUtils';
 
 export const PLANNING_POLE_ORDER: PlanningPole[] = ['musique', 'chant', 'regie'];
 
@@ -124,10 +125,10 @@ export const AVAILABILITY_STATUS_META: Record<PlanningAvailabilityStatus, Availa
   },
   unavailable: {
     key: 'unavailable',
-    label: 'Indisponible',
-    shortLabel: 'Indispo',
-    textClass: 'text-rose-700 dark:text-rose-400',
-    activeButtonClass: 'bg-rose-600 text-white border-rose-500 shadow-xs'
+    label: 'Absent',
+    shortLabel: 'Absent',
+    textClass: 'text-slate-600 dark:text-zinc-400',
+    activeButtonClass: 'bg-slate-600 dark:bg-zinc-600 text-white border-slate-500 dark:border-zinc-500 shadow-xs'
   }
 };
 
@@ -318,4 +319,344 @@ export function groupRehearsalsByDate<T extends { assignment?: PlanningAssignmen
   }
   return byDate;
 }
+
+export function filterPlanningMembersByQuery(
+  members: Array<{ user: UserProfile; availability?: PlanningAvailability }>,
+  query: string
+): Array<{ user: UserProfile; availability?: PlanningAvailability }> {
+  const trimmed = query.trim();
+  if (!trimmed) return members;
+
+  return members.filter(({ user, availability }) => {
+    const availMeta = availability ? AVAILABILITY_STATUS_META[availability.status] : null;
+    const searchable = [
+      user.displayName || '',
+      user.email || '',
+      ...(user.instruments || []),
+      ...(user.vocalRoles || []),
+      availMeta ? `${availMeta.label} ${availMeta.shortLabel}` : ''
+    ].join(' ');
+    return includesAllTokensIgnoreAccents(searchable, trimmed);
+  });
+}
+
+export interface PoleRoleChoice {
+  label: string;
+  isMemberSkill: boolean;
+}
+
+export function buildPoleRoleSuggestions(params: {
+  pole: PlanningPole;
+  selectedMember?: UserProfile | null;
+  suggestedRoles: string[];
+  query: string;
+}): PoleRoleChoice[] {
+  const { pole, selectedMember, suggestedRoles, query } = params;
+  const seen = new Set<string>();
+  const ordered: PoleRoleChoice[] = [];
+
+  const pushUnique = (raw: string, isMemberSkill: boolean) => {
+    const label = raw.trim();
+    if (!label) return;
+    const key = label.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    ordered.push({ label, isMemberSkill });
+  };
+
+  if (selectedMember) {
+    const memberSkills =
+      pole === 'musique'
+        ? selectedMember.instruments || []
+        : pole === 'chant'
+          ? selectedMember.vocalRoles || []
+          : [];
+    for (const skill of memberSkills) {
+      pushUnique(skill, true);
+    }
+  }
+
+  for (const role of suggestedRoles) {
+    pushUnique(role, false);
+  }
+
+  const trimmed = query.trim();
+  if (!trimmed) return ordered;
+  return ordered.filter(item => includesAllTokensIgnoreAccents(item.label, trimmed));
+}
+
+export type SlotAvailabilityFilter = 'all' | 'available' | 'maybe';
+
+export function memberMatchesPole(
+  user: UserProfile,
+  pole: PlanningPole,
+  availability?: PlanningAvailability
+): boolean {
+  if (availability?.preferredPoles?.includes(pole)) return true;
+  if (pole === 'musique') {
+    return (user.instruments || []).some(s => s.trim().length > 0);
+  }
+  if (pole === 'chant') {
+    return (user.vocalRoles || []).some(s => s.trim().length > 0);
+  }
+  const accesses = user.accesses || [];
+  return accesses.includes('regie') && !accesses.includes('admin');
+}
+
+export function sortMembersForPoleSelection(
+  members: Array<{ user: UserProfile; availability?: PlanningAvailability }>,
+  pole: PlanningPole
+): Array<{ user: UserProfile; availability?: PlanningAvailability; matchesPole: boolean }> {
+  const availWeight = (status?: PlanningAvailabilityStatus): number => {
+    if (status === 'available') return 0;
+    if (status === 'maybe') return 1;
+    if (!status) return 2;
+    return 3;
+  };
+
+  return members
+    .map(item => ({
+      ...item,
+      matchesPole: memberMatchesPole(item.user, pole, item.availability)
+    }))
+    .sort((a, b) => {
+      const aDiff = availWeight(a.availability?.status) - availWeight(b.availability?.status);
+      if (aDiff !== 0) return aDiff;
+      if (a.matchesPole !== b.matchesPole) return a.matchesPole ? -1 : 1;
+      return (a.user.displayName || a.user.email || '').localeCompare(
+        b.user.displayName || b.user.email || '',
+        'fr'
+      );
+    });
+}
+
+export function extractPoleSkillOptions(
+  members: Array<{ user: UserProfile; availability?: PlanningAvailability }>,
+  pole: PlanningPole
+): string[] {
+  if (pole === 'regie') {
+    const hasRegieMatch = members.some(m => memberMatchesPole(m.user, 'regie', m.availability));
+    return hasRegieMatch ? ['Régie / Technique'] : [];
+  }
+
+  const seen = new Map<string, string>();
+  for (const { user } of members) {
+    const list = pole === 'musique' ? user.instruments || [] : user.vocalRoles || [];
+    for (const raw of list) {
+      const clean = raw.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) seen.set(key, clean);
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'fr'));
+}
+
+export function filterPlanningMembersAdvanced(params: {
+  members: Array<{ user: UserProfile; availability?: PlanningAvailability }>;
+  pole: PlanningPole;
+  availabilityFilter: SlotAvailabilityFilter;
+  skillFilter: string;
+  query: string;
+}): Array<{ user: UserProfile; availability?: PlanningAvailability; matchesPole: boolean }> {
+  const { members, pole, availabilityFilter, skillFilter, query } = params;
+  const sorted = sortMembersForPoleSelection(members, pole);
+
+  const byAvail =
+    availabilityFilter === 'all'
+      ? sorted
+      : sorted.filter(item => item.availability?.status === availabilityFilter);
+
+  const bySkill =
+    !skillFilter || skillFilter === 'all'
+      ? byAvail
+      : byAvail.filter(({ user, availability }) => {
+          if (pole === 'regie') {
+            return memberMatchesPole(user, 'regie', availability);
+          }
+          const target = skillFilter.trim().toLowerCase();
+          const list = pole === 'musique' ? user.instruments || [] : user.vocalRoles || [];
+          return list.some(s => s.trim().toLowerCase() === target);
+        });
+
+  const trimmed = query.trim();
+  if (!trimmed) return bySkill;
+
+  const allowedUids = new Set(filterPlanningMembersByQuery(bySkill, trimmed).map(m => m.user.uid));
+  return bySkill.filter(m => allowedUids.has(m.user.uid));
+}
+
+export function buildAssignedRolesByUid(slots: PlanningSlot[]): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const slot of slots) {
+    if (!slot.uid) continue;
+    const role = (slot.roleLabel || '').trim();
+    const list = map.get(slot.uid) || [];
+    if (role && !list.some(r => r.toLowerCase() === role.toLowerCase())) {
+      list.push(role);
+    }
+    map.set(slot.uid, list);
+  }
+  return map;
+}
+
+export const DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS: string[] = [
+  'Batterie',
+  'Guitare électrique',
+  'Guitare acoustique',
+  'Basse',
+  'Piano'
+];
+
+function extractNormalizedWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/œ/g, 'oe')
+    .replace(/æ/g, 'ae')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+export function isSkillLabelMatch(memberSkill: string, targetSkill: string): boolean {
+  const targetWords = extractNormalizedWords(targetSkill);
+  const memberWords = extractNormalizedWords(memberSkill);
+  if (targetWords.length === 0 || memberWords.length === 0) return false;
+
+  const memberWordSet = new Set(memberWords);
+  if (targetWords.every(w => memberWordSet.has(w))) return true;
+
+  // Handle slash-separated alternatives like target="Piano / Clavier" matching member="Piano"
+  const targetParts = targetSkill
+    .split('/')
+    .map(part => extractNormalizedWords(part))
+    .filter(words => words.length > 0);
+  if (targetParts.length > 1) {
+    return targetParts.some(partWords => partWords.every(w => memberWordSet.has(w)));
+  }
+
+  return false;
+}
+
+export function isAvailableOrMaybe(availability?: PlanningAvailability): boolean {
+  return availability?.status === 'available' || availability?.status === 'maybe';
+}
+
+export function memberHasSkillMatch(
+  user: UserProfile,
+  pole: PlanningPole,
+  skillLabel: string,
+  availability?: PlanningAvailability
+): boolean {
+  const cleanTarget = skillLabel.trim();
+  if (!cleanTarget) return true;
+
+  if (pole === 'regie') {
+    return memberMatchesPole(user, 'regie', availability);
+  }
+
+  const profileSkills =
+    pole === 'musique'
+      ? user.instruments || []
+      : pole === 'chant'
+        ? user.vocalRoles || []
+        : [];
+
+  return profileSkills.some(skill => isSkillLabelMatch(skill, cleanTarget));
+}
+
+export function countAvailableMembers(
+  members: Array<{ user: UserProfile; availability?: PlanningAvailability }>
+): number {
+  let count = 0;
+  for (const { availability } of members) {
+    if (availability?.status !== 'unavailable' && isAvailableOrMaybe(availability)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+export function countAvailableMembersForSkill(params: {
+  members: Array<{ user: UserProfile; availability?: PlanningAvailability }>;
+  pole: PlanningPole;
+  skillLabel: string;
+}): number {
+  const { members, pole, skillLabel } = params;
+  let count = 0;
+  for (const { user, availability } of members) {
+    if (
+      availability?.status !== 'unavailable' &&
+      isAvailableOrMaybe(availability) &&
+      memberHasSkillMatch(user, pole, skillLabel, availability)
+    ) {
+      count++;
+    }
+  }
+  return count;
+}
+
+export function filterMembersForChosenSkill(params: {
+  members: Array<{ user: UserProfile; availability?: PlanningAvailability }>;
+  pole: PlanningPole;
+  skillLabel: string;
+  showAllMembers: boolean;
+  availabilityFilter: SlotAvailabilityFilter;
+  query: string;
+}): Array<{ user: UserProfile; availability?: PlanningAvailability; matchesPole: boolean; matchesSkill: boolean }> {
+  const { members, pole, skillLabel, showAllMembers, availabilityFilter, query } = params;
+  const sorted = sortMembersForPoleSelection(members, pole);
+
+  const enriched = sorted.map(item => ({
+    ...item,
+    matchesSkill: skillLabel.trim()
+      ? memberHasSkillMatch(item.user, pole, skillLabel, item.availability)
+      : item.matchesPole
+  }));
+
+  const scoped = showAllMembers
+    ? [...enriched].sort((a, b) => {
+        // Keep availability order first, then prioritize members matching the chosen instrument
+        if (a.matchesSkill !== b.matchesSkill) {
+          const availOrder = (s?: PlanningAvailabilityStatus) =>
+            s === 'available' ? 0 : s === 'maybe' ? 1 : !s ? 2 : 3;
+          const aAv = availOrder(a.availability?.status);
+          const bAv = availOrder(b.availability?.status);
+          if (aAv !== bAv) return aAv - bAv;
+          return a.matchesSkill ? -1 : 1;
+        }
+        return 0;
+      })
+    : enriched.filter(item => isAvailableOrMaybe(item.availability) && item.matchesSkill);
+
+  const byAvail =
+    availabilityFilter === 'all'
+      ? scoped
+      : scoped.filter(item => item.availability?.status === availabilityFilter);
+
+  const trimmed = query.trim();
+  if (!trimmed) return byAvail;
+
+  const allowedUids = new Set(filterPlanningMembersByQuery(byAvail, trimmed).map(m => m.user.uid));
+  return byAvail.filter(m => allowedUids.has(m.user.uid));
+}
+
+export function suggestRoleLabelForMemberInPole(
+  user: UserProfile,
+  pole: PlanningPole,
+  suggestedRoles: string[]
+): string {
+  if (pole === 'musique') {
+    const firstInst = (user.instruments || []).find(s => s.trim().length > 0);
+    if (firstInst) return firstInst.trim().slice(0, 80);
+  } else if (pole === 'chant') {
+    const firstVocal = (user.vocalRoles || []).find(s => s.trim().length > 0);
+    if (firstVocal) return firstVocal.trim().slice(0, 80);
+  }
+  return suggestedRoles[0] || (pole === 'regie' ? 'Sonorisation (Façade)' : 'Autre');
+}
+
 

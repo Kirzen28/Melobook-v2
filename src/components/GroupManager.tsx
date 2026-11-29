@@ -51,6 +51,7 @@ import { GuestQrCodeModal } from './GuestQrCodeModal';
 import { GuestQrScannerModal } from './GuestQrScannerModal';
 import { UserAvatar } from '../utils/avatarPresets';
 import { DuplicateCleanerSection } from './DuplicateCleanerSection';
+import { GroupAnalyticsDashboard } from './GroupAnalyticsDashboard';
 
 const ACCESS_ICONS: Record<AccessPermission, React.FC<{ className?: string }>> = {
   admin: Shield,
@@ -1133,6 +1134,8 @@ export const GroupManager: React.FC = () => {
           </>
           </div>
         </div>
+
+      <GroupAnalyticsDashboard />
 
       {/* Section : Rejoindre ou Créer une Bibliothèque (Deux colonnes sur laptop, deux lignes sur smartphone et tablette) */}
       <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-4 sm:p-5 mb-8 shadow-sm">

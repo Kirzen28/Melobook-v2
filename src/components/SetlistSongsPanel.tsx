@@ -34,11 +34,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
     updateSetlist,
     canManageSetlists,
     canAccessStage,
-    stageSettings,
-    setSelectedSetlist,
-    setSelectedSong,
-    setActiveSetlistIndex,
-    setActiveTab
+    stageSettings
   } = useApp();
 
   const songsById = useMemo(() => new Map(songs.map(s => [s.id, s])), [songs]);
@@ -64,13 +60,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   const handleRemoveSong = async (songId: string) => {
     const nextIds = resolvedSongs.filter(s => s.id !== songId).map(s => s.id);
     await updateSetlist(setlist.id, { songIds: nextIds });
-  };
-
-  const handleOpenSongInStage = (song: Song, idx: number) => {
-    setSelectedSetlist(setlist);
-    setActiveSetlistIndex(idx);
-    setSelectedSong(song);
-    setActiveTab('stage');
   };
 
   return (
@@ -147,25 +136,21 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                 key={`${song.id}-${idx}`}
                 className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50 dark:hover:bg-[#19191E] transition-colors"
               >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => onLaunchLive(setlist, idx)}
+                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+                  title="Ouvrir ce chant dans la setlist"
+                >
                   <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-gray-500 w-5 text-right shrink-0">
                     {idx + 1}.
                   </span>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      canAccessStage
-                        ? onLaunchLive(setlist, idx)
-                        : handleOpenSongInStage(song, idx)
-                    }
-                    className="min-w-0 flex-1 text-left cursor-pointer group"
-                    title="Ouvrir ce chant"
-                  >
-                    <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
+                  <span className="min-w-0 flex-1 block">
+                    <span className="block text-xs font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
                       {cleanTitle}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap tabular-nums">
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap tabular-nums">
                       {song.artist && <span className="truncate">{song.artist}</span>}
                       {song.artist && (effectiveKey || effectiveTempo || effectiveDuration) && (
                         <span aria-hidden="true">·</span>
@@ -181,9 +166,9 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                       {effectiveTempo ? <span>{effectiveTempo} BPM</span> : null}
                       {effectiveTempo && effectiveDuration && <span aria-hidden="true">·</span>}
                       {effectiveDuration && <span>{effectiveDuration}</span>}
-                    </div>
-                  </button>
-                </div>
+                    </span>
+                  </span>
+                </button>
 
                 {canManageSetlists && (
                   <div className="flex items-center gap-0.5 shrink-0">

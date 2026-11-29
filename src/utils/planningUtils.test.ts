@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict';
 import {
+  AVAILABILITY_STATUS_META,
+  DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS,
+  buildAssignedRolesByUid,
+  buildPoleRoleSuggestions,
+  countAvailableMembers,
+  countAvailableMembersForSkill,
   countSlotsByPole,
+  extractPoleSkillOptions,
+  filterMembersForChosenSkill,
+  filterPlanningMembersAdvanced,
+  filterPlanningMembersByQuery,
   groupRehearsalsByDate,
   isValidIsoDate,
   makeAvailabilityDocId,
+  memberHasSkillMatch,
   mergeTeamMembersIntoSlots,
   sanitizePlanningSlots,
   sanitizePlanningTeamMembers,
-  sortMembersByAvailability
+  sortMembersByAvailability,
+  sortMembersForPoleSelection
 } from './planningUtils';
 import { PlanningAssignment, PlanningAvailability, PlanningTeamMember, UserProfile } from '../types';
 
@@ -46,16 +58,113 @@ assert.equal(cleanSlots.length, 1);
 assert.equal(cleanSlots[0].memberName, 'Guest Tech');
 
 const users: UserProfile[] = [
-  { uid: 'u3', email: '', displayName: 'Claire', currentGroupId: 'g1', role: 'member' },
-  { uid: 'u1', email: '', displayName: 'Alice', currentGroupId: 'g1', role: 'member' },
-  { uid: 'u2', email: '', displayName: 'Bob', currentGroupId: 'g1', role: 'viewer' }
+  { uid: 'u3', email: '', displayName: 'Claire', currentGroupId: 'g1', role: 'member', instruments: ['Violoncelle', 'Contrebasse'] },
+  { uid: 'u1', email: '', displayName: 'Alice', currentGroupId: 'g1', role: 'member', instruments: ['Guitare électrique'], vocalRoles: ['Chœur'] },
+  { uid: 'u2', email: '', displayName: 'Bob', currentGroupId: 'g1', role: 'viewer', instruments: ['Piano / Clavier'] },
+  { uid: 'u4', email: '', displayName: 'Aaron', currentGroupId: 'g1', role: 'member', instruments: ['Batterie'], vocalRoles: ['Lead'] }
 ];
 const avails: PlanningAvailability[] = [
   { id: '2026-11-29_u3', groupId: 'g1', date: '2026-11-29', uid: 'u3', displayName: 'Claire', status: 'unavailable' },
-  { id: '2026-11-29_u2', groupId: 'g1', date: '2026-11-29', uid: 'u2', displayName: 'Bob', status: 'available' }
+  { id: '2026-11-29_u2', groupId: 'g1', date: '2026-11-29', uid: 'u2', displayName: 'Bob', status: 'available' },
+  { id: '2026-11-29_u4', groupId: 'g1', date: '2026-11-29', uid: 'u4', displayName: 'Aaron', status: 'maybe' }
 ];
 const sorted = sortMembersByAvailability(users, avails);
-assert.deepEqual(sorted.map(x => x.user.uid), ['u2', 'u1', 'u3']);
+assert.deepEqual(sorted.map(x => x.user.uid), ['u2', 'u4', 'u1', 'u3']);
+
+// Default 5 musique instruments check
+assert.deepEqual(DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS, [
+  'Batterie',
+  'Guitare électrique',
+  'Guitare acoustique',
+  'Basse',
+  'Piano'
+]);
+
+// Instrument matching: Piano matches "Piano / Clavier", Basse does NOT match "Contrebasse", Guitare électrique does NOT match "Guitare acoustique"
+assert.equal(memberHasSkillMatch(users[2], 'musique', 'Piano'), true);
+assert.equal(memberHasSkillMatch(users[0], 'musique', 'Basse'), false);
+assert.equal(memberHasSkillMatch(users[1], 'musique', 'Guitare acoustique'), false);
+assert.equal(memberHasSkillMatch(users[1], 'musique', 'Guitare électrique'), true);
+
+// Available/maybe count excludes absent and unset members
+assert.equal(countAvailableMembers(sorted), 2);
+assert.equal(countAvailableMembersForSkill({ members: sorted, pole: 'musique', skillLabel: 'Piano' }), 1);
+assert.equal(countAvailableMembersForSkill({ members: sorted, pole: 'musique', skillLabel: 'Batterie' }), 1);
+assert.equal(countAvailableMembersForSkill({ members: sorted, pole: 'musique', skillLabel: 'Guitare électrique' }), 0);
+
+const sortedAfterMarkingAbsent = sortMembersByAvailability(users, [
+  ...avails.filter(a => a.uid !== 'u2'),
+  { id: '2026-11-29_u2', groupId: 'g1', date: '2026-11-29', uid: 'u2', displayName: 'Bob', status: 'unavailable' }
+]);
+assert.equal(countAvailableMembers(sortedAfterMarkingAbsent), 1);
+assert.equal(countAvailableMembersForSkill({ members: sortedAfterMarkingAbsent, pole: 'musique', skillLabel: 'Piano' }), 0);
+
+// Instrument-first filtering: default shows only Dispo/Incertain with instrument; showAll reveals everyone
+const pianoMatches = filterMembersForChosenSkill({
+  members: sorted,
+  pole: 'musique',
+  skillLabel: 'Piano',
+  showAllMembers: false,
+  availabilityFilter: 'all',
+  query: ''
+});
+assert.deepEqual(pianoMatches.map(x => x.user.uid), ['u2']);
+
+const allWithPianoPriority = filterMembersForChosenSkill({
+  members: sorted,
+  pole: 'musique',
+  skillLabel: 'Guitare électrique',
+  showAllMembers: true,
+  availabilityFilter: 'all',
+  query: ''
+});
+assert.equal(allWithPianoPriority.length, 4);
+
+// Priority sorting: available first, then matching pole skills before non-matching members
+const poleSortedMusique = sortMembersForPoleSelection(sorted, 'musique');
+assert.deepEqual(poleSortedMusique.map(x => x.user.uid), ['u2', 'u4', 'u1', 'u3']);
+
+const poleSortedChant = sortMembersForPoleSelection(sorted, 'chant');
+assert.deepEqual(poleSortedChant.map(x => x.user.uid), ['u2', 'u4', 'u1', 'u3']);
+
+// Skill options extraction scoped to pole
+assert.deepEqual(extractPoleSkillOptions(sorted, 'musique'), ['Batterie', 'Contrebasse', 'Guitare électrique', 'Piano / Clavier', 'Violoncelle']);
+assert.deepEqual(extractPoleSkillOptions(sorted, 'chant'), ['Chœur', 'Lead']);
+
+// Combined availability + instrument filter
+const filteredCombo = filterPlanningMembersAdvanced({
+  members: sorted,
+  pole: 'musique',
+  availabilityFilter: 'available',
+  skillFilter: 'Piano / Clavier',
+  query: ''
+});
+assert.deepEqual(filteredCombo.map(x => x.user.uid), ['u2']);
+
+// Multi-word accent-insensitive search across name, instruments, and availability
+const filteredByInstrument = filterPlanningMembersByQuery(sorted, 'guitare electrique');
+assert.deepEqual(filteredByInstrument.map(x => x.user.uid), ['u1']);
+
+const filteredByAvailability = filterPlanningMembersByQuery(sorted, 'bob dispo');
+assert.deepEqual(filteredByAvailability.map(x => x.user.uid), ['u2']);
+
+assert.equal(AVAILABILITY_STATUS_META.unavailable.shortLabel, 'Absent');
+const filteredByAbsent = filterPlanningMembersByQuery(sorted, 'claire absent');
+assert.deepEqual(filteredByAbsent.map(x => x.user.uid), ['u3']);
+
+const roleSuggestions = buildPoleRoleSuggestions({
+  pole: 'musique',
+  selectedMember: users[1],
+  suggestedRoles: ['Piano', 'Guitare électrique', 'Basse'],
+  query: 'electrique'
+});
+assert.deepEqual(roleSuggestions, [{ label: 'Guitare électrique', isMemberSkill: true }]);
+
+const assignedMap = buildAssignedRolesByUid([
+  { id: 's1', uid: 'u2', memberName: 'Bob', pole: 'musique', roleLabel: 'Piano', status: 'assigned' },
+  { id: 's2', uid: 'u2', memberName: 'Bob', pole: 'chant', roleLabel: 'Chœur', status: 'assigned' }
+]);
+assert.deepEqual(assignedMap.get('u2'), ['Piano', 'Chœur']);
 
 const rehearsalMap = groupRehearsalsByDate([
   { id: 't1', assignment: { id: 't1', groupId: 'g1', date: '2026-12-06', title: 'Culte', slots: [], rehearsalDate: '2026-12-03', rehearsalTime: '19:30' } as PlanningAssignment },
@@ -66,4 +175,3 @@ assert.equal(rehearsalMap.get('2026-12-03')?.length, 1);
 assert.equal(rehearsalMap.size, 1);
 
 console.log('planningUtils self-check passed');
-

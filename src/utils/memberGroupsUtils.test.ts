@@ -1,13 +1,26 @@
 import assert from 'node:assert/strict';
 import {
-  buildBulkSlotsForMemberGroup,
-  buildMemberGroupsByUid,
-  computeMemberGroupMembershipUpdates,
-  countActiveMembersInGroup,
-  normalizeMemberGroupColor,
-  sanitizeMemberGroupMemberIds
+  buildPlanningTeamMembersFromUids,
+  buildPlanningTeamsByUid,
+  computeLegacyGroupToTeamMigrations,
+  computePlanningTeamMembershipUpdates,
+  countActiveMembersInTeam,
+  normalizeMemberGroupColor
 } from './memberGroupsUtils';
-import type { MemberGroup, PlanningSlot, UserProfile } from '../types';
+import type { Group, MemberGroup, PlanningTeam, UserProfile } from '../types';
+
+const group: Group = {
+  id: 'lib1',
+  name: 'Bibliothèque Test',
+  ownerId: 'u1',
+  members: ['u1', 'u2', 'u3'],
+  memberAccesses: {
+    u1: ['admin', 'setlists'],
+    u2: ['pupitre'],
+    u3: ['regie']
+  },
+  inviteCode: 'TEST01'
+};
 
 const users: UserProfile[] = [
   {
@@ -15,7 +28,7 @@ const users: UserProfile[] = [
     email: 'alice@example.com',
     displayName: 'Alice',
     currentGroupId: 'lib1',
-    role: 'member',
+    role: 'admin',
     instruments: ['Piano', 'Guitare'],
     vocalRoles: ['Lead']
   },
@@ -33,86 +46,98 @@ const users: UserProfile[] = [
     email: 'claire@example.com',
     displayName: 'Claire',
     currentGroupId: 'lib1',
-    role: 'member',
+    role: 'viewer',
     instruments: [],
-    vocalRoles: ['2e voix']
+    vocalRoles: []
   }
 ];
 
-const groups: MemberGroup[] = [
+const usersByUid = new Map(users.map(u => [u.uid, u]));
+
+const teams: PlanningTeam[] = [
   {
-    id: 'mg_b',
+    id: 'team_b',
     groupId: 'lib1',
     name: 'Jeunes',
     color: 'emerald',
-    memberIds: ['u1', 'u3']
+    members: [
+      { uid: 'u1', displayName: 'Alice', pole: 'chant', roleLabel: 'Lead' },
+      { uid: 'u3', displayName: 'Claire', pole: 'regie', roleLabel: 'Sonorisation (Façade)' }
+    ]
   },
   {
-    id: 'mg_a',
+    id: 'team_a',
     groupId: 'lib1',
     name: 'Équipe A',
     color: 'blue',
-    memberIds: ['u1', 'u2', 'unknown_uid']
+    members: [
+      { uid: 'u1', displayName: 'Alice', pole: 'musique', roleLabel: 'Piano' },
+      { uid: 'u1', displayName: 'Alice', pole: 'chant', roleLabel: 'Lead' },
+      { uid: 'u2', displayName: 'Bob', pole: 'musique', roleLabel: 'Batterie' },
+      { uid: 'unknown_uid', displayName: 'Externe', pole: 'musique', roleLabel: 'Basse' }
+    ]
   }
 ];
 
-// 1. Sanitization deduplicates and drops invalid entries
-assert.deepEqual(
-  sanitizeMemberGroupMemberIds([' u1 ', '', 'u1', 'u2']),
-  ['u1', 'u2']
-);
-
-// 2. Color normalization falls back safely
+// 1. Color normalization falls back safely
 assert.equal(normalizeMemberGroupColor('purple'), 'purple');
 assert.equal(normalizeMemberGroupColor('invalid-color'), 'blue');
 
-// 3. Cumulative multi-group index sorts alphabetically by group name
-const byUid = buildMemberGroupsByUid(groups);
+// 2. Cumulative multi-team index deduplicates per team and sorts alphabetically by team name
+const byUid = buildPlanningTeamsByUid(teams);
 assert.deepEqual(
-  (byUid.get('u1') || []).map(g => g.name),
+  (byUid.get('u1') || []).map(t => t.name),
   ['Équipe A', 'Jeunes']
 );
 assert.deepEqual(
-  (byUid.get('u2') || []).map(g => g.name),
+  (byUid.get('u2') || []).map(t => t.name),
   ['Équipe A']
 );
 assert.equal(byUid.get('missing'), undefined);
 
-// 4. Active member counting ignores removed/unknown UIDs
+// 3. Active member counting deduplicates multi-role members and ignores unknown UIDs
 const activeSet = new Set(users.map(u => u.uid));
-assert.equal(countActiveMembersInGroup(groups[1], activeSet), 2);
+assert.equal(countActiveMembersInTeam(teams[1], activeSet), 2);
 
-// 5. Bulk slot assignment into Planning is idempotent and picks member skill
-const existingSlots: PlanningSlot[] = [
-  {
-    id: 's_existing',
-    uid: 'u2',
-    memberName: 'Bob',
-    pole: 'musique',
-    roleLabel: 'Batterie',
-    status: 'confirmed'
-  }
-];
-
-const bulkResult = buildBulkSlotsForMemberGroup({
-  memberGroup: groups[1], // u1, u2, unknown_uid
-  existingSlots,
-  pole: 'musique',
-  orderedMembers: users,
-  suggestedRoles: ['Synthé', 'Basse']
+// 4. Preserves existing roles while inferring primary role for newly added members
+const rebuiltMembers = buildPlanningTeamMembersFromUids({
+  selectedUids: ['u1', 'u3'],
+  existingMembers: teams[1].members,
+  usersByUid,
+  currentGroup: group
 });
+assert.equal(rebuiltMembers.length, 3); // u1 has 2 preserved roles + u3 inferred regie
+assert.equal(rebuiltMembers.find(m => m.uid === 'u3')?.pole, 'regie');
 
-assert.equal(bulkResult.addedCount, 1);
-assert.equal(bulkResult.skippedExistingCount, 1);
-assert.equal(bulkResult.nextSlots.length, 2);
-assert.equal(bulkResult.nextSlots[1].uid, 'u1');
-assert.equal(bulkResult.nextSlots[1].roleLabel, 'Piano');
+// 5. Membership updates diff accurately for profile modal assignment
+const updates = computePlanningTeamMembershipUpdates({
+  planningTeams: teams,
+  member: users[1], // Bob
+  targetTeamIds: ['team_b'],
+  currentGroup: group
+});
+assert.equal(updates.length, 2);
+assert.equal(updates.find(u => u.teamId === 'team_b')?.members.some(m => m.uid === 'u2' && m.roleLabel === 'Batterie'), true);
+assert.equal(updates.find(u => u.teamId === 'team_a')?.members.some(m => m.uid === 'u2'), false);
 
-// 6. Membership updates diff accurately for cumulative editing
-const updates = computeMemberGroupMembershipUpdates(groups, 'u2', ['mg_b']);
-assert.deepEqual(updates, [
-  { groupId: 'mg_b', memberIds: ['u1', 'u3', 'u2'] },
-  { groupId: 'mg_a', memberIds: ['u1', 'unknown_uid'] }
-]);
+// 6. Legacy MemberGroup -> PlanningTeam migration creates missing teams & merges homonyms
+const legacyGroups: MemberGroup[] = [
+  { id: 'mg1', groupId: 'lib1', name: 'Équipe A', color: 'blue', memberIds: ['u1', 'u3'] },
+  { id: 'mg2', groupId: 'lib1', name: 'Soirée Louange', description: 'Mardi soir', color: 'purple', memberIds: ['u2', 'u3'] }
+];
+const migration = computeLegacyGroupToTeamMigrations({
+  memberGroups: legacyGroups,
+  planningTeams: teams,
+  allUsers: users,
+  currentGroup: group
+});
+assert.deepEqual(migration.migratedGroupIds, ['mg1', 'mg2']);
+assert.equal(migration.teamsToUpdate.length, 1);
+assert.equal(migration.teamsToUpdate[0].teamId, 'team_a');
+assert.equal(migration.teamsToUpdate[0].members.some(m => m.uid === 'u3'), true);
+assert.equal(migration.teamsToCreate.length, 1);
+assert.equal(migration.teamsToCreate[0].id, 'team_mg_mg2');
+assert.equal(migration.teamsToCreate[0].color, 'purple');
+assert.equal(migration.teamsToCreate[0].members.length, 2);
 
 console.log('memberGroupsUtils tests passed');

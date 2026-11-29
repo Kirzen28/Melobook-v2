@@ -1,10 +1,13 @@
 import {
+  Group,
   MemberGroup,
   MemberGroupColor,
   PlanningPole,
-  PlanningSlot,
+  PlanningTeam,
+  PlanningTeamMember,
   UserProfile
 } from '../types';
+import { resolveMemberAccesses } from './accessUtils';
 
 export interface MemberGroupColorMeta {
   id: MemberGroupColor;
@@ -75,146 +78,260 @@ export function normalizeMemberGroupColor(color?: string | null): MemberGroupCol
   return 'blue';
 }
 
-export function sanitizeMemberGroupMemberIds(
-  memberIds: unknown,
-  maxMembers: number = 200
-): string[] {
-  if (!Array.isArray(memberIds)) return [];
-  const seen = new Set<string>();
-  const clean: string[] = [];
-  for (const raw of memberIds) {
-    if (typeof raw !== 'string') continue;
-    const trimmed = raw.trim().slice(0, 128);
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    clean.push(trimmed);
-    if (clean.length >= maxMembers) break;
+export function inferPrimaryMemberRoleForTeam(
+  member: UserProfile,
+  currentGroup?: Group | null
+): { pole: PlanningPole; roleLabel: string } {
+  const firstInst = (member.instruments || []).find(s => s.trim().length > 0);
+  if (firstInst) {
+    return { pole: 'musique', roleLabel: firstInst.trim().slice(0, 80) };
   }
-  return clean;
+  const firstVocal = (member.vocalRoles || []).find(s => s.trim().length > 0);
+  if (firstVocal) {
+    return { pole: 'chant', roleLabel: firstVocal.trim().slice(0, 80) };
+  }
+  const accs = resolveMemberAccesses(currentGroup, member.uid, member.role, member.accesses);
+  if (accs.includes('regie') && !accs.includes('admin')) {
+    return { pole: 'regie', roleLabel: 'Sonorisation (Façade)' };
+  }
+  return { pole: 'musique', roleLabel: 'Autre' };
 }
 
-export function buildMemberGroupsByUid(
-  memberGroups: MemberGroup[]
-): Map<string, MemberGroup[]> {
-  const map = new Map<string, MemberGroup[]>();
-  const sortedGroups = [...memberGroups].sort((a, b) =>
+export function buildPlanningTeamsByUid(
+  planningTeams: PlanningTeam[]
+): Map<string, PlanningTeam[]> {
+  const map = new Map<string, PlanningTeam[]>();
+  const sortedTeams = [...planningTeams].sort((a, b) =>
     (a.name || '').localeCompare(b.name || '', 'fr')
   );
-  for (const group of sortedGroups) {
-    for (const uid of group.memberIds || []) {
-      const list = map.get(uid) || [];
-      list.push(group);
-      map.set(uid, list);
+  for (const team of sortedTeams) {
+    const seenUidsInTeam = new Set<string>();
+    for (const member of team.members || []) {
+      if (!member.uid || seenUidsInTeam.has(member.uid)) continue;
+      seenUidsInTeam.add(member.uid);
+      const list = map.get(member.uid) || [];
+      list.push(team);
+      map.set(member.uid, list);
     }
   }
   return map;
 }
 
-export function countActiveMembersInGroup(
-  group: MemberGroup,
+export function countActiveMembersInTeam(
+  team: PlanningTeam,
   activeUids: Set<string>
 ): number {
-  let count = 0;
-  for (const uid of group.memberIds || []) {
-    if (activeUids.has(uid)) count++;
-  }
-  return count;
-}
-
-export function suggestRoleLabelForMemberInPole(
-  member: UserProfile,
-  pole: PlanningPole,
-  suggestedRoles: string[]
-): string {
-  if (pole === 'musique') {
-    const firstInst = (member.instruments || []).find(s => s.trim().length > 0);
-    if (firstInst) return firstInst.trim().slice(0, 80);
-  }
-  if (pole === 'chant') {
-    const firstVocal = (member.vocalRoles || []).find(s => s.trim().length > 0);
-    if (firstVocal) return firstVocal.trim().slice(0, 80);
-  }
-  return (suggestedRoles[0] || 'Autre').slice(0, 80);
-}
-
-export function buildBulkSlotsForMemberGroup(params: {
-  memberGroup: MemberGroup;
-  existingSlots: PlanningSlot[];
-  pole: PlanningPole;
-  orderedMembers: UserProfile[];
-  suggestedRoles: string[];
-  maxSlots?: number;
-}): { nextSlots: PlanningSlot[]; addedCount: number; skippedExistingCount: number } {
-  const {
-    memberGroup,
-    existingSlots,
-    pole,
-    orderedMembers,
-    suggestedRoles,
-    maxSlots = 100
-  } = params;
-
-  const groupUidSet = new Set(memberGroup.memberIds || []);
-  const alreadyAssignedInPole = new Set(
-    existingSlots
-      .filter(s => s.pole === pole && Boolean(s.uid))
-      .map(s => s.uid as string)
-  );
-
-  const candidates = orderedMembers.filter(u => groupUidSet.has(u.uid));
-  const nextSlots = [...existingSlots];
-  let addedCount = 0;
-  let skippedExistingCount = 0;
-
-  for (let i = 0; i < candidates.length; i++) {
-    const user = candidates[i];
-    if (alreadyAssignedInPole.has(user.uid)) {
-      skippedExistingCount++;
-      continue;
+  const seen = new Set<string>();
+  for (const member of team.members || []) {
+    if (member.uid && activeUids.has(member.uid)) {
+      seen.add(member.uid);
     }
-    if (nextSlots.length >= maxSlots) break;
-
-    alreadyAssignedInPole.add(user.uid);
-    nextSlots.push({
-      id: `slot_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`,
-      uid: user.uid,
-      memberName: (user.displayName || user.email || 'Membre').trim().slice(0, 120),
-      pole,
-      roleLabel: suggestRoleLabelForMemberInPole(user, pole, suggestedRoles),
-      status: 'assigned'
-    });
-    addedCount++;
   }
-
-  return { nextSlots, addedCount, skippedExistingCount };
+  return seen.size;
 }
 
-export function computeMemberGroupMembershipUpdates(
-  memberGroups: MemberGroup[],
-  memberUid: string,
-  targetGroupIds: string[]
-): Array<{ groupId: string; memberIds: string[] }> {
-  const wanted = new Set(targetGroupIds);
-  const updates: Array<{ groupId: string; memberIds: string[] }> = [];
+export function buildPlanningTeamMembersFromUids(params: {
+  selectedUids: string[];
+  existingMembers?: PlanningTeamMember[];
+  usersByUid: Map<string, UserProfile>;
+  currentGroup?: Group | null;
+  maxMembers?: number;
+}): PlanningTeamMember[] {
+  const { selectedUids, existingMembers = [], usersByUid, currentGroup, maxMembers = 100 } = params;
+  const selectedSet = new Set(selectedUids);
+  const nextMembers: PlanningTeamMember[] = [];
+  const seenKeys = new Set<string>();
 
-  for (const group of memberGroups) {
-    const currentIds = sanitizeMemberGroupMemberIds(group.memberIds);
-    const hasMember = currentIds.includes(memberUid);
-    const shouldHaveMember = wanted.has(group.id);
+  // Preserve existing pole/role assignments for retained members
+  for (const existing of existingMembers) {
+    if (!existing.uid || !selectedSet.has(existing.uid)) continue;
+    const user = usersByUid.get(existing.uid);
+    const displayName = (user?.displayName || user?.email || existing.displayName || 'Membre')
+      .trim()
+      .slice(0, 120);
+    const key = `${existing.uid}:${existing.pole}:${existing.roleLabel.trim().toLowerCase()}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    nextMembers.push({
+      uid: existing.uid,
+      displayName,
+      pole: existing.pole,
+      roleLabel: existing.roleLabel.trim().slice(0, 80) || 'Autre'
+    });
+    if (nextMembers.length >= maxMembers) return nextMembers;
+  }
+
+  const alreadyIncludedUids = new Set(nextMembers.map(m => m.uid));
+  for (const uid of selectedUids) {
+    if (alreadyIncludedUids.has(uid)) continue;
+    const user = usersByUid.get(uid);
+    if (!user) continue;
+    const { pole, roleLabel } = inferPrimaryMemberRoleForTeam(user, currentGroup);
+    const displayName = (user.displayName || user.email || 'Membre').trim().slice(0, 120);
+    alreadyIncludedUids.add(uid);
+    nextMembers.push({ uid, displayName, pole, roleLabel });
+    if (nextMembers.length >= maxMembers) break;
+  }
+
+  return nextMembers;
+}
+
+export function computePlanningTeamMembershipUpdates(params: {
+  planningTeams: PlanningTeam[];
+  member: UserProfile;
+  targetTeamIds: string[];
+  currentGroup?: Group | null;
+}): Array<{ teamId: string; members: PlanningTeamMember[] }> {
+  const { planningTeams, member, targetTeamIds, currentGroup } = params;
+  const wanted = new Set(targetTeamIds);
+  const updates: Array<{ teamId: string; members: PlanningTeamMember[] }> = [];
+
+  for (const team of planningTeams) {
+    const currentMembers = team.members || [];
+    const hasMember = currentMembers.some(m => m.uid === member.uid);
+    const shouldHaveMember = wanted.has(team.id);
 
     if (hasMember && !shouldHaveMember) {
       updates.push({
-        groupId: group.id,
-        memberIds: currentIds.filter(id => id !== memberUid)
+        teamId: team.id,
+        members: currentMembers.filter(m => m.uid !== member.uid)
       });
     } else if (!hasMember && shouldHaveMember) {
-      const nextIds = sanitizeMemberGroupMemberIds([...currentIds, memberUid]);
+      if (currentMembers.length >= 100) continue;
+      const { pole, roleLabel } = inferPrimaryMemberRoleForTeam(member, currentGroup);
+      const displayName = (member.displayName || member.email || 'Membre').trim().slice(0, 120);
       updates.push({
-        groupId: group.id,
-        memberIds: nextIds
+        teamId: team.id,
+        members: [...currentMembers, { uid: member.uid, displayName, pole, roleLabel }]
       });
     }
   }
 
   return updates;
+}
+
+export function computeLegacyGroupToTeamMigrations(params: {
+  memberGroups: MemberGroup[];
+  planningTeams: PlanningTeam[];
+  allUsers: UserProfile[];
+  currentGroup?: Group | null;
+}): {
+  teamsToCreate: Array<{
+    id: string;
+    name: string;
+    description?: string;
+    color: MemberGroupColor;
+    members: PlanningTeamMember[];
+  }>;
+  teamsToUpdate: Array<{
+    teamId: string;
+    members: PlanningTeamMember[];
+  }>;
+  migratedGroupIds: string[];
+} {
+  const { memberGroups, planningTeams, allUsers, currentGroup } = params;
+  const usersByUid = new Map<string, UserProfile>();
+  for (const u of allUsers) {
+    usersByUid.set(u.uid, u);
+  }
+
+  const teamsByLowerName = new Map<string, PlanningTeam>();
+  const existingTeamIds = new Set<string>();
+  for (const team of planningTeams) {
+    existingTeamIds.add(team.id);
+    const key = (team.name || '').trim().toLowerCase();
+    if (key && !teamsByLowerName.has(key)) {
+      teamsByLowerName.set(key, team);
+    }
+  }
+
+  const teamsToCreate: Array<{
+    id: string;
+    name: string;
+    description?: string;
+    color: MemberGroupColor;
+    members: PlanningTeamMember[];
+  }> = [];
+  const pendingCreateByLowerName = new Map<string, (typeof teamsToCreate)[number]>();
+  const pendingUpdateMap = new Map<string, PlanningTeamMember[]>();
+  const migratedGroupIds: string[] = [];
+
+  for (const mg of memberGroups) {
+    migratedGroupIds.push(mg.id);
+    const cleanName = (mg.name || '').trim().slice(0, 120) || 'Équipe';
+    const nameKey = cleanName.toLowerCase();
+    const cleanDesc = mg.description?.trim() ? mg.description.trim().slice(0, 500) : undefined;
+    const cleanColor = normalizeMemberGroupColor(mg.color);
+    const candidateUids = Array.from(new Set((mg.memberIds || []).filter(Boolean)));
+
+    const existingTeam = teamsByLowerName.get(nameKey);
+    if (existingTeam) {
+      const baseMembers = pendingUpdateMap.get(existingTeam.id) || [...(existingTeam.members || [])];
+      const existingUids = new Set(baseMembers.map(m => m.uid));
+      let addedAny = false;
+      for (const uid of candidateUids) {
+        if (existingUids.has(uid) || baseMembers.length >= 100) continue;
+        const user = usersByUid.get(uid);
+        if (!user) continue;
+        const { pole, roleLabel } = inferPrimaryMemberRoleForTeam(user, currentGroup);
+        baseMembers.push({
+          uid,
+          displayName: (user.displayName || user.email || 'Membre').trim().slice(0, 120),
+          pole,
+          roleLabel
+        });
+        existingUids.add(uid);
+        addedAny = true;
+      }
+      if (addedAny) {
+        pendingUpdateMap.set(existingTeam.id, baseMembers);
+      }
+      continue;
+    }
+
+    const pendingNew = pendingCreateByLowerName.get(nameKey);
+    if (pendingNew) {
+      const existingUids = new Set(pendingNew.members.map(m => m.uid));
+      for (const uid of candidateUids) {
+        if (existingUids.has(uid) || pendingNew.members.length >= 100) continue;
+        const user = usersByUid.get(uid);
+        if (!user) continue;
+        const { pole, roleLabel } = inferPrimaryMemberRoleForTeam(user, currentGroup);
+        pendingNew.members.push({
+          uid,
+          displayName: (user.displayName || user.email || 'Membre').trim().slice(0, 120),
+          pole,
+          roleLabel
+        });
+        existingUids.add(uid);
+      }
+      continue;
+    }
+
+    const members = buildPlanningTeamMembersFromUids({
+      selectedUids: candidateUids,
+      usersByUid,
+      currentGroup
+    });
+    const deterministicId = `team_mg_${mg.id}`.slice(0, 128);
+    if (existingTeamIds.has(deterministicId)) {
+      continue;
+    }
+    const created = {
+      id: deterministicId,
+      name: cleanName,
+      ...(cleanDesc ? { description: cleanDesc } : {}),
+      color: cleanColor,
+      members
+    };
+    teamsToCreate.push(created);
+    pendingCreateByLowerName.set(nameKey, created);
+  }
+
+  const teamsToUpdate = Array.from(pendingUpdateMap.entries()).map(([teamId, members]) => ({
+    teamId,
+    members
+  }));
+
+  return { teamsToCreate, teamsToUpdate, migratedGroupIds };
 }

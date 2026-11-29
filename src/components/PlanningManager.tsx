@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
+  Ban,
   Calendar,
   CalendarCheck2,
   Check,
@@ -21,6 +22,7 @@ import {
   Music2,
   Pencil,
   Plus,
+  Search,
   Share2,
   Sparkles,
   Trash2,
@@ -38,7 +40,8 @@ import {
   PlanningTeam,
   PlanningTeamMember,
   Setlist,
-  Song
+  Song,
+  UserProfile
 } from '../types';
 import { formatSetlistDuration, parseDurationToSeconds } from '../utils/chordUtils';
 import { SetlistSongsPanel } from './SetlistSongsPanel';
@@ -47,17 +50,25 @@ import { SetlistPdfModal } from './SetlistPdfModal';
 import { LiveSetlistPlayer } from './LiveSetlistPlayer';
 import {
   AVAILABILITY_STATUS_META,
+  DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS,
   PLANNING_POLE_ORDER,
+  buildAssignedRolesByUid,
   buildPlanningPoleMetaMap,
+  countAvailableMembers,
+  countAvailableMembersForSkill,
   countSlotsByPole,
+  extractPoleSkillOptions,
+  filterMembersForChosenSkill,
   formatPlanningDateFr,
   formatPlanningDateLongFr,
   getAssignmentForSetlist,
   getTodayIsoDate,
   groupRehearsalsByDate,
+  isSkillLabelMatch,
   isValidIsoDate,
   mergeTeamMembersIntoSlots,
-  sortMembersByAvailability
+  sortMembersByAvailability,
+  suggestRoleLabelForMemberInPole
 } from '../utils/planningUtils';
 import {
   PlanningExportPeriodMode,
@@ -66,7 +77,6 @@ import {
   generatePlanningCsv,
   generatePlanningPdf
 } from '../utils/planningExport';
-import { buildBulkSlotsForMemberGroup, countActiveMembersInGroup } from '../utils/memberGroupsUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION, STAGE_EASE } from '../utils/motionPresets';
 import { UserAvatar } from '../utils/avatarPresets';
 import { DarkDateInput } from './SetlistDatePickerModal';
@@ -113,7 +123,6 @@ export const PlanningManager: React.FC = () => {
     planningTeams,
     planningAvailabilities,
     planningAssignments,
-    memberGroups,
     selectedPlanningTargetId,
     setSelectedPlanningTargetId,
     canManagePlanning,
@@ -187,11 +196,12 @@ export const PlanningManager: React.FC = () => {
 
   // Inline slot add per pôle
   const [addingPole, setAddingPole] = useState<PlanningPole | null>(null);
-  const [slotMemberUid, setSlotMemberUid] = useState<string>('');
-  const [slotGroupFilterId, setSlotGroupFilterId] = useState<string>('all');
   const [slotCustomName, setSlotCustomName] = useState<string>('');
   const [slotRoleLabel, setSlotRoleLabel] = useState<string>('');
   const [slotExternalMode, setSlotExternalMode] = useState<boolean>(false);
+  const [selectedSlotInstrument, setSelectedSlotInstrument] = useState<string>('');
+  const [showAllMembersForInstrument, setShowAllMembersForInstrument] = useState<boolean>(false);
+  const [showExtraInstrumentChoices, setShowExtraInstrumentChoices] = useState<boolean>(false);
 
   // Inline slot role edit
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
@@ -298,6 +308,11 @@ export const PlanningManager: React.FC = () => {
     isTeamModalOpen,
     teamApplyModalTeam,
     isMonthPickerOpen,
+    isAddSongModalOpen,
+    pdfModalSetlist,
+    isCreateSetlistOpen,
+    editingSetlist,
+    isLiveSetlistOpen,
     isExportModalOpen,
     editingSlotId,
     editingNoteDate
@@ -320,10 +335,13 @@ export const PlanningManager: React.FC = () => {
     const validSongs = liveSetlist.songIds
       .map(id => songsById.get(id))
       .filter((s): s is Song => Boolean(s));
+    const safeIndex = validSongs.length > 0
+      ? Math.max(0, Math.min(startIndex, validSongs.length - 1))
+      : 0;
     setSelectedSetlist(liveSetlist);
-    setActiveSetlistIndex(startIndex);
-    if (validSongs[startIndex]) {
-      setSelectedSong(validSongs[startIndex]);
+    setActiveSetlistIndex(safeIndex);
+    if (validSongs[safeIndex]) {
+      setSelectedSong(validSongs[safeIndex]);
     }
     setIsLiveSetlistOpen(true);
   };
@@ -802,30 +820,120 @@ export const PlanningManager: React.FC = () => {
     [allUsers, availabilitiesForDetailDate]
   );
 
-  const activeUserUids = useMemo(() => new Set(allUsers.map(u => u.uid)), [allUsers]);
+  const filteredMembersForSlotAdd = sortedMembersForDetailDate;
 
-  const selectedSlotMemberGroup = useMemo(
-    () => (slotGroupFilterId === 'all' ? null : memberGroups.find(mg => mg.id === slotGroupFilterId) || null),
-    [slotGroupFilterId, memberGroups]
+  const slotSkillChoiceGroups = useMemo(() => {
+    if (!addingPole) {
+      return { defaultChoices: [] as Array<{ label: string; availableCount: number }>, extraChoices: [] as Array<{ label: string; availableCount: number }> };
+    }
+
+    const toChoice = (label: string) => ({
+      label,
+      availableCount: countAvailableMembersForSkill({
+        members: filteredMembersForSlotAdd,
+        pole: addingPole,
+        skillLabel: label
+      })
+    });
+
+    if (addingPole === 'musique') {
+      const defaultChoices = DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS.map(toChoice);
+      const seenExtra = new Set<string>();
+      const extraLabels: string[] = [];
+      const candidatePool = [
+        ...poleMetaMap.musique.suggestedRoles,
+        ...extractPoleSkillOptions(filteredMembersForSlotAdd, 'musique')
+      ];
+      for (const raw of candidatePool) {
+        const clean = raw.trim();
+        if (!clean) continue;
+        const coveredByDefault = DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS.some(
+          def => isSkillLabelMatch(clean, def) || isSkillLabelMatch(def, clean)
+        );
+        if (coveredByDefault) continue;
+        const key = clean.toLowerCase();
+        if (seenExtra.has(key)) continue;
+        seenExtra.add(key);
+        extraLabels.push(clean);
+      }
+      return {
+        defaultChoices,
+        extraChoices: extraLabels.map(toChoice)
+      };
+    }
+
+    const seen = new Set<string>();
+    const labels: string[] = [];
+    for (const raw of [
+      ...poleMetaMap[addingPole].suggestedRoles,
+      ...extractPoleSkillOptions(filteredMembersForSlotAdd, addingPole)
+    ]) {
+      const clean = raw.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      labels.push(clean);
+    }
+    return {
+      defaultChoices: labels.map(toChoice),
+      extraChoices: [] as Array<{ label: string; availableCount: number }>
+    };
+  }, [addingPole, filteredMembersForSlotAdd, poleMetaMap]);
+
+  const visibleSkillChoices = useMemo(
+    () =>
+      showExtraInstrumentChoices
+        ? [...slotSkillChoiceGroups.defaultChoices, ...slotSkillChoiceGroups.extraChoices]
+        : slotSkillChoiceGroups.defaultChoices,
+    [slotSkillChoiceGroups, showExtraInstrumentChoices]
   );
 
-  const filteredMembersForSlotAdd = useMemo(() => {
-    if (!selectedSlotMemberGroup) return sortedMembersForDetailDate;
-    const uidSet = new Set(selectedSlotMemberGroup.memberIds || []);
-    return sortedMembersForDetailDate.filter(item => uidSet.has(item.user.uid));
-  }, [sortedMembersForDetailDate, selectedSlotMemberGroup]);
+  const assignedRolesByUidForActiveTarget = useMemo(
+    () => buildAssignedRolesByUid(activeTarget?.slots || []),
+    [activeTarget?.slots]
+  );
+
+  const visibleMembersForSlotAdd = useMemo(
+    () =>
+      filterMembersForChosenSkill({
+        members: filteredMembersForSlotAdd,
+        pole: addingPole || 'musique',
+        skillLabel: selectedSlotInstrument,
+        showAllMembers: showAllMembersForInstrument,
+        availabilityFilter: 'all',
+        query: ''
+      }),
+    [filteredMembersForSlotAdd, addingPole, selectedSlotInstrument, showAllMembersForInstrument]
+  );
+
+  const availableSlotMembersCount = useMemo(
+    () => countAvailableMembers(filteredMembersForSlotAdd),
+    [filteredMembersForSlotAdd]
+  );
+
+  const selectedSkillAvailableCount = useMemo(() => {
+    if (!addingPole) return availableSlotMembersCount;
+    return selectedSlotInstrument.trim()
+      ? countAvailableMembersForSkill({
+          members: filteredMembersForSlotAdd,
+          pole: addingPole,
+          skillLabel: selectedSlotInstrument
+        })
+      : availableSlotMembersCount;
+  }, [addingPole, selectedSlotInstrument, filteredMembersForSlotAdd, availableSlotMembersCount]);
 
   const availCountsForDetailDate = useMemo(() => {
     let available = 0;
     let maybe = 0;
     let unavailable = 0;
-    for (const av of availabilitiesForDetailDate) {
-      if (av.status === 'available') available++;
-      else if (av.status === 'maybe') maybe++;
-      else if (av.status === 'unavailable') unavailable++;
+    for (const { availability } of sortedMembersForDetailDate) {
+      if (availability?.status === 'available') available++;
+      else if (availability?.status === 'maybe') maybe++;
+      else if (availability?.status === 'unavailable') unavailable++;
     }
     return { available, maybe, unavailable };
-  }, [availabilitiesForDetailDate]);
+  }, [sortedMembersForDetailDate]);
 
   const myAvailByDate = useMemo(() => {
     const map = new Map<string, PlanningAvailability>();
@@ -905,78 +1013,72 @@ export const PlanningManager: React.FC = () => {
   const openInlineAddForPole = (pole: PlanningPole) => {
     setAddingPole(pole);
     setSlotExternalMode(false);
-    setSlotGroupFilterId('all');
     setSlotCustomName('');
-    setSlotRoleLabel(poleMetaMap[pole].suggestedRoles[0] || '');
-    const firstMember = sortedMembersForDetailDate[0]?.user;
-    setSlotMemberUid(firstMember?.uid || '');
+    setSelectedSlotInstrument('');
+    setSlotRoleLabel('');
+    setShowAllMembersForInstrument(false);
+    setShowExtraInstrumentChoices(false);
   };
 
-  const handleChangeSlotGroupFilter = (nextGroupId: string) => {
-    setSlotGroupFilterId(nextGroupId);
-    if (nextGroupId === 'all') {
-      if (!slotMemberUid && sortedMembersForDetailDate[0]?.user) {
-        setSlotMemberUid(sortedMembersForDetailDate[0].user.uid);
-      }
-      return;
-    }
-    const targetGroup = memberGroups.find(mg => mg.id === nextGroupId);
-    const uidSet = new Set(targetGroup?.memberIds || []);
-    const matching = sortedMembersForDetailDate.filter(m => uidSet.has(m.user.uid));
-    if (matching.length > 0 && !matching.some(m => m.user.uid === slotMemberUid)) {
-      setSlotMemberUid(matching[0].user.uid);
-    } else if (matching.length === 0) {
-      setSlotMemberUid('');
-    }
+  const handleSelectSlotInstrument = (label: string) => {
+    const clean = label.trim();
+    if (!clean) return;
+    setSelectedSlotInstrument(clean);
+    setSlotRoleLabel(clean);
+    setShowAllMembersForInstrument(false);
   };
 
-  const handleBulkAddMemberGroupToPole = async () => {
-    if (!activeTarget || !addingPole || !canManagePlanning || !selectedSlotMemberGroup) return;
-    const { nextSlots, addedCount } = buildBulkSlotsForMemberGroup({
-      memberGroup: selectedSlotMemberGroup,
-      existingSlots: activeTarget.slots,
+  const handleShowAllMembersWithoutSkill = () => {
+    setSelectedSlotInstrument('');
+    setShowAllMembersForInstrument(true);
+  };
+
+  const handleBackToInstrumentStep = () => {
+    setSelectedSlotInstrument('');
+    setShowAllMembersForInstrument(false);
+    setSlotRoleLabel('');
+  };
+
+  const handleQuickAssignSlotMember = async (user: UserProfile) => {
+    if (!activeTarget || !addingPole || !canManagePlanning) return;
+    const memberName = user.displayName || user.email || 'Membre';
+    const roleLabel =
+      selectedSlotInstrument.trim() ||
+      slotRoleLabel.trim() ||
+      suggestRoleLabelForMemberInPole(user, addingPole, poleMetaMap[addingPole].suggestedRoles) ||
+      poleMetaMap[addingPole].suggestedRoles[0] ||
+      'Autre';
+
+    const newSlot: PlanningSlot = {
+      id: `slot_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      uid: user.uid,
+      memberName,
       pole: addingPole,
-      orderedMembers: sortedMembersForDetailDate.map(m => m.user),
-      suggestedRoles: poleMetaMap[addingPole].suggestedRoles
-    });
+      roleLabel,
+      status: 'assigned'
+    };
 
-    if (addedCount === 0) {
-      showNotification(
-        `Tous les membres de « ${selectedSlotMemberGroup.name} » sont déjà affectés sur ce pôle.`,
-        'info'
-      );
-      return;
-    }
-
-    await persistSlotsForTarget(activeTarget, nextSlots);
+    await persistSlotsForTarget(activeTarget, [...activeTarget.slots, newSlot]);
     setAddingPole(null);
     setSlotCustomName('');
-    showNotification(
-      `${addedCount} membre${addedCount > 1 ? 's' : ''} de « ${selectedSlotMemberGroup.name} » ajouté${addedCount > 1 ? 's' : ''}.`,
-      'success'
-    );
+    showNotification(`${memberName} affecté (${roleLabel}).`, 'success');
   };
 
   const handleConfirmAddSlot = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeTarget || !addingPole || !canManagePlanning) return;
+    if (!activeTarget || !addingPole || !canManagePlanning || !slotExternalMode) return;
 
-    let uid: string | null = null;
-    let memberName = '';
-    if (slotExternalMode) {
-      memberName = slotCustomName.trim();
-      if (!memberName) return;
-    } else {
-      const found = allUsers.find(u => u.uid === slotMemberUid);
-      if (!found) return;
-      uid = found.uid;
-      memberName = found.displayName || found.email || 'Membre';
-    }
+    const memberName = slotCustomName.trim();
+    if (!memberName) return;
 
-    const roleLabel = slotRoleLabel.trim() || poleMetaMap[addingPole].suggestedRoles[0] || 'Autre';
+    const roleLabel =
+      slotRoleLabel.trim() ||
+      selectedSlotInstrument.trim() ||
+      poleMetaMap[addingPole].suggestedRoles[0] ||
+      'Autre';
     const newSlot: PlanningSlot = {
       id: `slot_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      uid,
+      uid: null,
       memberName,
       pole: addingPole,
       roleLabel,
@@ -1091,6 +1193,30 @@ export const PlanningManager: React.FC = () => {
       status: currentStatus,
       preferredPoles: nextPoles,
       note: existing?.note
+    });
+  };
+
+  const handleToggleMemberAvailabilityStatus = async (
+    user: UserProfile,
+    status: PlanningAvailabilityStatus,
+    existing?: PlanningAvailability
+  ) => {
+    if (!detailDate || !isValidIsoDate(detailDate)) return;
+    const canEditThisMember = canManagePlanning || Boolean(currentUser?.uid && user.uid === currentUser.uid);
+    if (!canEditThisMember) return;
+
+    if (existing?.status === status) {
+      await deletePlanningAvailability(existing.id);
+      return;
+    }
+
+    await setPlanningAvailability({
+      date: detailDate,
+      status,
+      preferredPoles: existing?.preferredPoles,
+      note: existing?.note,
+      targetUid: user.uid,
+      targetDisplayName: user.displayName || user.email
     });
   };
 
@@ -1348,7 +1474,7 @@ export const PlanningManager: React.FC = () => {
             <span>·</span>
             <span className="font-semibold text-amber-700 dark:text-amber-400">Incertain</span>
             <span>·</span>
-            <span className="font-semibold text-rose-700 dark:text-rose-400">Indispo</span>
+            <span className="font-semibold text-slate-600 dark:text-zinc-400">Absent</span>
           </div>
         )}
       </div>
@@ -1869,6 +1995,7 @@ export const PlanningManager: React.FC = () => {
       {/* ==================== OFF-CANVAS DAY DETAIL DRAWER ==================== */}
       <AnimatePresence>
         {isDayDrawerOpen &&
+          !isLiveSetlistOpen &&
           (subTab === 'planning' ||
             (subTab === 'availabilities' && (availViewMode === 'mine' || !canManagePlanning))) && (
           <motion.div
@@ -2413,7 +2540,7 @@ export const PlanningManager: React.FC = () => {
                                   {' · '}
                                   <strong className="text-amber-700 dark:text-amber-400">{availCountsForDetailDate.maybe}</strong> incertain
                                   {' · '}
-                                  <strong className="text-rose-700 dark:text-rose-400">{availCountsForDetailDate.unavailable}</strong> indispo
+                                  <strong className="text-slate-600 dark:text-zinc-400">{availCountsForDetailDate.unavailable}</strong> absent
                                 </span>
                                 <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showDateAvailPanel ? 'rotate-180' : ''}`} />
                               </button>
@@ -2454,6 +2581,9 @@ export const PlanningManager: React.FC = () => {
                                   <div className="pt-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                                     {sortedMembersForDetailDate.map(({ user, availability }) => {
                                       const statusMeta = availability ? AVAILABILITY_STATUS_META[availability.status] : null;
+                                      const canEditMemberAvail =
+                                        activeTarget.hasValidDate &&
+                                        (canManagePlanning || Boolean(currentUser?.uid && user.uid === currentUser.uid));
                                       return (
                                         <div
                                           key={user.uid}
@@ -2469,13 +2599,44 @@ export const PlanningManager: React.FC = () => {
                                               </div>
                                             )}
                                           </div>
-                                          <span
-                                            className={`text-[11px] font-semibold shrink-0 ${
-                                              statusMeta ? statusMeta.textClass : 'text-slate-400 dark:text-gray-500'
-                                            }`}
-                                          >
-                                            {statusMeta ? statusMeta.shortLabel : '—'}
-                                          </span>
+                                          {canEditMemberAvail ? (
+                                            <div className="inline-flex items-center gap-1 shrink-0">
+                                              {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
+                                                const meta = AVAILABILITY_STATUS_META[status];
+                                                const isActive = availability?.status === status;
+                                                return (
+                                                  <button
+                                                    key={status}
+                                                    type="button"
+                                                    onClick={() => void handleToggleMemberAvailabilityStatus(user, status, availability)}
+                                                    aria-pressed={isActive}
+                                                    title={isActive ? `Retirer le statut ${meta.shortLabel}` : `Marquer ${meta.shortLabel}`}
+                                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                                      isActive
+                                                        ? meta.activeButtonClass
+                                                        : 'bg-white dark:bg-[#18181D] border-slate-200 dark:border-[#2A2A30] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                                                    }`}
+                                                  >
+                                                    {status === 'unavailable' && <Ban className="w-2.5 h-2.5" />}
+                                                    <span>{meta.shortLabel}</span>
+                                                  </button>
+                                                );
+                                              })}
+                                            </div>
+                                          ) : availability?.status === 'unavailable' ? (
+                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-200 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-700 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 shrink-0">
+                                              <Ban className="w-2.5 h-2.5" />
+                                              <span>Absent</span>
+                                            </span>
+                                          ) : (
+                                            <span
+                                              className={`text-[11px] font-semibold shrink-0 ${
+                                                statusMeta ? statusMeta.textClass : 'text-slate-400 dark:text-gray-500'
+                                              }`}
+                                            >
+                                              {statusMeta ? statusMeta.shortLabel : '—'}
+                                            </span>
+                                          )}
                                         </div>
                                       );
                                     })}
@@ -2525,124 +2686,364 @@ export const PlanningManager: React.FC = () => {
                                   )}
                                 </div>
 
-                                {isAddingHere && canManagePlanning && (
-                                  <form
-                                    onSubmit={handleConfirmAddSlot}
-                                    className="p-2.5 rounded-lg bg-[#F4F6F9] dark:bg-[#111112] border border-slate-300 dark:border-[#2D2D35] space-y-2"
-                                  >
-                                    <div className="flex items-center justify-between gap-2">
-                                      <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300">
-                                        {slotExternalMode ? 'Invité externe' : 'Membre'}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => setSlotExternalMode(v => !v)}
-                                        className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                                      >
-                                        {slotExternalMode ? 'Membre' : 'Invité'}
-                                      </button>
-                                    </div>
+                                {isAddingHere && canManagePlanning && (() => {
+                                  const isMemberStepActive =
+                                    !slotExternalMode &&
+                                    (selectedSlotInstrument.trim().length > 0 || showAllMembersForInstrument);
 
-                                    {slotExternalMode ? (
-                                      <input
-                                        type="text"
-                                        value={slotCustomName}
-                                        onChange={(e) => setSlotCustomName(e.target.value)}
-                                        placeholder="Nom complet..."
-                                        maxLength={120}
-                                        required
-                                        className="w-full bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                                      />
-                                    ) : (
-                                      <div className="space-y-2">
-                                        {memberGroups.length > 0 && (
-                                          <div className="flex items-center gap-1.5">
-                                            <select
-                                              value={slotGroupFilterId}
-                                              onChange={(e) => handleChangeSlotGroupFilter(e.target.value)}
-                                              aria-label="Filtrer par groupe de membres"
-                                              className="flex-1 min-w-0 bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer"
+                                  return (
+                                    <form
+                                      onSubmit={handleConfirmAddSlot}
+                                      className="p-3 rounded-xl bg-[#F4F6F9] dark:bg-[#111112] border border-slate-200 dark:border-[#2A2A32] space-y-2.5"
+                                    >
+                                      {slotExternalMode ? (
+                                        <>
+                                          <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300">
+                                              Invité externe
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => setSlotExternalMode(false)}
+                                              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                                             >
-                                              <option value="all">Tous les groupes ({allUsers.length})</option>
-                                              {memberGroups.map(mg => {
-                                                const count = countActiveMembersInGroup(mg, activeUserUids);
-                                                return (
-                                                  <option key={mg.id} value={mg.id}>
-                                                    {mg.name} ({count})
-                                                  </option>
-                                                );
-                                              })}
-                                            </select>
-                                            {selectedSlotMemberGroup && (
+                                              Membre
+                                            </button>
+                                          </div>
+                                          <div className="space-y-2">
+                                            <input
+                                              type="text"
+                                              value={slotCustomName}
+                                              onChange={(e) => setSlotCustomName(e.target.value)}
+                                              placeholder="Nom complet..."
+                                              maxLength={120}
+                                              required
+                                              className="w-full bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                            />
+                                            <input
+                                              type="text"
+                                              value={slotRoleLabel}
+                                              onChange={(e) => setSlotRoleLabel(e.target.value)}
+                                              placeholder="Poste / Instrument"
+                                              maxLength={80}
+                                              className="w-full bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-blue-500"
+                                            />
+                                          </div>
+                                          <div className="flex items-center justify-end gap-2 pt-0.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => setAddingPole(null)}
+                                              className="px-2.5 py-1.5 rounded-md text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                            >
+                                              Annuler
+                                            </button>
+                                            <button
+                                              type="submit"
+                                              className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+                                            >
+                                              Valider
+                                            </button>
+                                          </div>
+                                        </>
+                                      ) : (
+                                        <div className="overflow-hidden">
+                                          <AnimatePresence mode="wait" initial={false}>
+                                            {!isMemberStepActive ? (
+                                              <motion.div
+                                                key="step-instruments"
+                                                initial={{ opacity: 0, x: -20 }}
+                                                animate={{ opacity: 1, x: 0 }}
+                                                exit={{ opacity: 0, x: -20 }}
+                                                transition={{ duration: 0.15, ease: STAGE_EASE }}
+                                                className="space-y-2.5"
+                                              >
+                                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                                            <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300">
+                                              {pole === 'musique'
+                                                ? 'Choisir un instrument'
+                                                : pole === 'chant'
+                                                  ? 'Choisir une voix'
+                                                  : 'Choisir un poste'}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => setSlotExternalMode(true)}
+                                              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                            >
+                                              Invité
+                                            </button>
+                                          </div>
+
+                                          <div className="space-y-2">
+                                            {/* Step 1: 2-Column Instrument / Poste Grid */}
+                                            <div className="space-y-2">
+                                              <div
+                                                role="listbox"
+                                                aria-label={`Choix ${shortHeading}`}
+                                                className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto pr-0.5"
+                                              >
+                                                {visibleSkillChoices.map((choice) => {
+                                                  const hasAvailable = choice.availableCount > 0;
+                                                  return (
+                                                    <button
+                                                      key={choice.label}
+                                                      type="button"
+                                                      role="option"
+                                                      aria-selected={false}
+                                                      onClick={() => handleSelectSlotInstrument(choice.label)}
+                                                      className="min-h-[52px] px-2.5 py-2 rounded-lg border text-left flex flex-col justify-between gap-1 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 bg-white dark:bg-[#18181E] border-slate-200 dark:border-[#26262F] hover:border-blue-400 dark:hover:border-blue-500/70 hover:bg-slate-50/70 dark:hover:bg-[#1D1D25]"
+                                                    >
+                                                      <span className="flex items-center justify-between gap-1.5 w-full min-w-0">
+                                                        <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                                          {choice.label}
+                                                        </span>
+                                                        <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-gray-600 shrink-0" />
+                                                      </span>
+                                                      <span className="flex items-baseline gap-1 tabular-nums">
+                                                        <span
+                                                          className={
+                                                            hasAvailable
+                                                              ? 'text-xs font-bold text-emerald-700 dark:text-emerald-400'
+                                                              : 'text-[11px] font-medium text-slate-400 dark:text-gray-500'
+                                                          }
+                                                        >
+                                                          {choice.availableCount}
+                                                        </span>
+                                                        <span
+                                                          className={
+                                                            hasAvailable
+                                                              ? 'text-[11px] font-medium text-emerald-700/90 dark:text-emerald-400/90'
+                                                              : 'text-[11px] text-slate-400 dark:text-gray-500'
+                                                          }
+                                                        >
+                                                          dispo
+                                                        </span>
+                                                      </span>
+                                                    </button>
+                                                  );
+                                                })}
+
+                                                {visibleSkillChoices.length === 0 && (
+                                                  <div className="col-span-2 px-3 py-4 text-center text-xs text-slate-500 dark:text-gray-400">
+                                                    Aucun instrument disponible.
+                                                  </div>
+                                                )}
+                                              </div>
+
+                                              <div className="pt-1.5 border-t border-slate-200/80 dark:border-[#23232B] flex items-center justify-between gap-2 flex-wrap">
+                                                {pole === 'musique' &&
+                                                  slotSkillChoiceGroups.extraChoices.length > 0 ? (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setShowExtraInstrumentChoices(v => !v)}
+                                                    className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                                  >
+                                                    {showExtraInstrumentChoices
+                                                      ? 'Masquer les autres instruments'
+                                                      : `Autres instruments (${slotSkillChoiceGroups.extraChoices.length})`}
+                                                  </button>
+                                                ) : (
+                                                  <span />
+                                                )}
+                                                <button
+                                                  type="button"
+                                                  onClick={handleShowAllMembersWithoutSkill}
+                                                  className="text-[11px] font-medium text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:underline cursor-pointer"
+                                                >
+                                                  Voir toute l’équipe ({filteredMembersForSlotAdd.length})
+                                                </button>
+                                              </div>
+                                            </div>
+                                          </div>
+
+                                          <div className="flex items-center justify-end pt-0.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => setAddingPole(null)}
+                                              className="px-2.5 py-1 rounded-md text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                            >
+                                              Annuler
+                                            </button>
+                                          </div>
+                                              </motion.div>
+                                            ) : (
+                                              <motion.div
+                                                key="step-members"
+                                                initial={{ opacity: 0, x: 20 }}
+                                                animate={{ opacity: 1, x: 0 }}
+                                                exit={{ opacity: 0, x: 20 }}
+                                                transition={{ duration: 0.15, ease: STAGE_EASE }}
+                                                className="space-y-2.5"
+                                              >
+                                            {/* Step 2 Header: Back Button + Instrument Title + Voir tous */}
+                                            <div className="flex items-center justify-between gap-2">
+                                              <div className="flex items-center gap-1.5 min-w-0">
+                                                <button
+                                                  type="button"
+                                                  onClick={handleBackToInstrumentStep}
+                                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] hover:bg-slate-50 dark:hover:bg-[#22222A] text-[11px] font-semibold text-slate-700 dark:text-gray-200 shrink-0 cursor-pointer"
+                                                >
+                                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                                  <span>Retour</span>
+                                                </button>
+                                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                                  {selectedSlotInstrument || 'Toute l’équipe'}
+                                                </span>
+                                                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                                                  · {selectedSkillAvailableCount} dispo
+                                                </span>
+                                              </div>
                                               <button
                                                 type="button"
-                                                onClick={handleBulkAddMemberGroupToPole}
-                                                disabled={filteredMembersForSlotAdd.length === 0}
-                                                className="px-2.5 py-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#25252D] border border-slate-300 dark:border-[#333] text-[11px] font-semibold text-blue-600 dark:text-blue-400 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-                                                title="Ajouter tous les membres de ce groupe non encore affectés sur ce pôle"
+                                                onClick={() => setShowAllMembersForInstrument(v => !v)}
+                                                className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                                  showAllMembersForInstrument
+                                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
+                                                    : 'bg-white dark:bg-[#18181D] text-blue-600 dark:text-blue-400 border-slate-300 dark:border-[#333] hover:bg-slate-50 dark:hover:bg-[#22222A]'
+                                                }`}
                                               >
-                                                + Tout le groupe
+                                                {showAllMembersForInstrument
+                                                  ? 'Dispo + profil'
+                                                  : `Voir tous (${filteredMembersForSlotAdd.length})`}
                                               </button>
+                                            </div>
+
+                                            {/* Streamlined 1-Click Member List */}
+                                            <div
+                                              role="listbox"
+                                              aria-label="Choix des membres"
+                                              className="rounded-lg border border-slate-200 dark:border-[#26262E] bg-white dark:bg-[#151519] overflow-hidden"
+                                            >
+                                              {visibleMembersForSlotAdd.length === 0 ? (
+                                                <div className="px-3 py-5 text-center space-y-2.5">
+                                                  <p className="text-xs text-slate-500 dark:text-gray-400">
+                                                    {filteredMembersForSlotAdd.length === 0
+                                                      ? 'Aucun membre dans ce groupe.'
+                                                      : selectedSlotInstrument
+                                                        ? `Aucun membre disponible pour « ${selectedSlotInstrument} ».`
+                                                        : 'Aucun membre disponible.'}
+                                                  </p>
+                                                  {!showAllMembersForInstrument && filteredMembersForSlotAdd.length > 0 && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setShowAllMembersForInstrument(true)}
+                                                      className="px-3 py-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C24] border border-slate-300 dark:border-[#333] text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-200 dark:hover:bg-[#25252F] cursor-pointer"
+                                                    >
+                                                      Voir tous les membres ({filteredMembersForSlotAdd.length})
+                                                    </button>
+                                                  )}
+                                                </div>
+                                              ) : (
+                                                <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-[#202028]">
+                                                  {visibleMembersForSlotAdd.map(({ user, availability }) => {
+                                                    const availMeta = availability
+                                                      ? AVAILABILITY_STATUS_META[availability.status]
+                                                      : null;
+                                                    const isAbsent = availability?.status === 'unavailable';
+                                                    const canMarkAbsent =
+                                                      activeTarget.hasValidDate &&
+                                                      (canManagePlanning || Boolean(currentUser?.uid && user.uid === currentUser.uid));
+                                                    const assignedRoles = assignedRolesByUidForActiveTarget.get(user.uid) || [];
+                                                    const isAlreadyAssigned = assignedRoles.length > 0;
+
+                                                    return (
+                                                      <div
+                                                        key={user.uid}
+                                                        role="option"
+                                                        aria-selected={false}
+                                                        className={`flex items-center gap-1.5 ${
+                                                          isAbsent ? 'bg-slate-100/75 dark:bg-zinc-900/60' : ''
+                                                        }`}
+                                                      >
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => void handleQuickAssignSlotMember(user)}
+                                                          className="flex-1 min-w-0 px-2.5 py-2.5 flex items-center gap-2.5 text-left hover:bg-blue-50/70 dark:hover:bg-blue-950/25 transition-colors duration-150 cursor-pointer group focus-visible:outline-none focus-visible:bg-blue-50/80 dark:focus-visible:bg-blue-950/35"
+                                                        >
+                                                          <UserAvatar
+                                                            displayName={user.displayName || user.email}
+                                                            sizeClass="w-7 h-7 text-[10px]"
+                                                            iconClass="w-3.5 h-3.5"
+                                                          />
+                                                          <span className="min-w-0 flex-1 flex items-center gap-1.5">
+                                                            <span
+                                                              className={`text-xs font-semibold truncate ${
+                                                                isAbsent
+                                                                  ? 'text-slate-500 dark:text-zinc-400'
+                                                                  : 'text-slate-900 dark:text-white'
+                                                              }`}
+                                                            >
+                                                              {user.displayName || user.email}
+                                                            </span>
+                                                            {isAlreadyAssigned && (
+                                                              <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 shrink-0 truncate max-w-[110px]">
+                                                                · Déjà assigné
+                                                              </span>
+                                                            )}
+                                                          </span>
+                                                          <span className="shrink-0 flex items-center gap-1.5">
+                                                            {isAbsent ? (
+                                                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-200 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-700 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums">
+                                                                <Ban className="w-2.5 h-2.5" />
+                                                                <span>Absent</span>
+                                                              </span>
+                                                            ) : (
+                                                              <span
+                                                                className={`text-[11px] font-semibold tabular-nums ${
+                                                                  availMeta
+                                                                    ? availMeta.textClass
+                                                                    : 'text-slate-400 dark:text-gray-500'
+                                                                }`}
+                                                              >
+                                                                {availMeta ? availMeta.shortLabel : '—'}
+                                                              </span>
+                                                            )}
+                                                            <Plus className="w-3.5 h-3.5 text-slate-300 dark:text-gray-600 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
+                                                          </span>
+                                                        </button>
+
+                                                        {canMarkAbsent && (
+                                                          <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                              void handleToggleMemberAvailabilityStatus(user, 'unavailable', availability)
+                                                            }
+                                                            aria-pressed={isAbsent}
+                                                            title={isAbsent ? 'Retirer le statut Absent' : 'Marquer comme absent'}
+                                                            className={`mr-2.5 px-2 py-1 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer ${
+                                                              isAbsent
+                                                                ? 'bg-slate-600 dark:bg-zinc-600 text-white border-slate-500 dark:border-zinc-500 shadow-xs hover:bg-slate-500'
+                                                                : 'bg-white dark:bg-[#1B1B22] border-slate-200 dark:border-[#2E2E38] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-zinc-500 hover:bg-slate-100 dark:hover:bg-zinc-800'
+                                                            }`}
+                                                          >
+                                                            <Ban className="w-3 h-3" />
+                                                            <span>Absent</span>
+                                                          </button>
+                                                        )}
+                                                      </div>
+                                                    );
+                                                  })}
+                                                </div>
+                                              )}
+                                            </div>
+
+                                            <div className="flex items-center justify-end">
+                                              <button
+                                                type="button"
+                                                onClick={() => setAddingPole(null)}
+                                                className="px-2.5 py-1 rounded-md text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                              >
+                                                Annuler
+                                              </button>
+                                            </div>
+                                              </motion.div>
                                             )}
-                                          </div>
-                                        )}
-
-                                        <select
-                                          value={slotMemberUid}
-                                          onChange={(e) => setSlotMemberUid(e.target.value)}
-                                          className="w-full bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
-                                        >
-                                          {filteredMembersForSlotAdd.length === 0 ? (
-                                            <option value="">Aucun membre dans ce groupe</option>
-                                          ) : (
-                                            filteredMembersForSlotAdd.map(({ user, availability }) => {
-                                              const statusLabel = availability
-                                                ? AVAILABILITY_STATUS_META[availability.status].shortLabel
-                                                : '—';
-                                              return (
-                                                <option key={user.uid} value={user.uid}>
-                                                  {user.displayName || user.email} ({statusLabel})
-                                                </option>
-                                              );
-                                            })
-                                          )}
-                                        </select>
-                                      </div>
-                                    )}
-
-                                    <input
-                                      type="text"
-                                      list={`roles-${pole}`}
-                                      value={slotRoleLabel}
-                                      onChange={(e) => setSlotRoleLabel(e.target.value)}
-                                      placeholder="Poste / Instrument"
-                                      maxLength={80}
-                                      className="w-full bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                                    />
-                                    <datalist id={`roles-${pole}`}>
-                                      {meta.suggestedRoles.map(r => (
-                                        <option key={r} value={r} />
-                                      ))}
-                                    </datalist>
-
-                                    <div className="flex items-center justify-end gap-2 pt-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => setAddingPole(null)}
-                                        className="px-2 py-1 rounded text-xs text-slate-600 dark:text-gray-400 cursor-pointer"
-                                      >
-                                        Annuler
-                                      </button>
-                                      <button
-                                        type="submit"
-                                        disabled={!slotExternalMode && !slotMemberUid}
-                                        className="px-2.5 py-1 rounded text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 cursor-pointer"
-                                      >
-                                        Valider
-                                      </button>
-                                    </div>
-                                  </form>
-                                )}
+                                          </AnimatePresence>
+                                        </div>
+                                      )}
+                                    </form>
+                                  );
+                                })()}
 
                                 {poleSlots.length === 0 ? (
                                   <div className="text-xs text-slate-500 dark:text-gray-400 py-1">
@@ -2713,7 +3114,7 @@ export const PlanningManager: React.FC = () => {
                                                       <span>·</span>
                                                       <span className="inline-flex items-center gap-0.5 text-rose-700 dark:text-rose-400 font-semibold">
                                                         <AlertTriangle className="w-3 h-3" />
-                                                        Indispo
+                                                        Absent
                                                       </span>
                                                     </>
                                                   )}

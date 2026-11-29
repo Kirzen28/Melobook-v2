@@ -16,7 +16,7 @@ import {
   Users,
   X
 } from 'lucide-react';
-import { AccessPermission, MemberGroup, MemberGroupColor, UserProfile } from '../types';
+import { AccessPermission, MemberGroupColor, PlanningTeam, UserProfile } from '../types';
 import { useApp } from '../context/AppContext';
 import {
   ACCESS_DEFINITIONS,
@@ -36,8 +36,9 @@ import { includesAllTokensIgnoreAccents } from '../utils/songSearchUtils';
 import {
   MEMBER_GROUP_COLORS,
   MEMBER_GROUP_COLOR_ORDER,
-  buildMemberGroupsByUid,
-  countActiveMembersInGroup,
+  buildPlanningTeamMembersFromUids,
+  buildPlanningTeamsByUid,
+  countActiveMembersInTeam,
   normalizeMemberGroupColor
 } from '../utils/memberGroupsUtils';
 
@@ -48,15 +49,15 @@ export const MembersDirectory: React.FC = () => {
     allUsers,
     memberSkillsConfig,
     planningAssignments,
-    memberGroups,
+    planningTeams,
     canManagePlanning,
     canManageGroups,
     updateMemberDirectoryInfo,
     updateUserAccesses,
-    createMemberGroup,
-    updateMemberGroup,
-    deleteMemberGroup,
-    setMemberGroupAssignmentsForMember,
+    createPlanningTeam,
+    updatePlanningTeam,
+    deletePlanningTeam,
+    setPlanningTeamAssignmentsForMember,
     setActiveTab,
     setSelectedPlanningTargetId
   } = useApp();
@@ -67,32 +68,32 @@ export const MembersDirectory: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [accessFilter, setAccessFilter] = useState<'all' | AccessPermission>('all');
   const [skillFilter, setSkillFilter] = useState<string>('all');
-  const [groupFilter, setGroupFilter] = useState<string>('all');
+  const [teamFilter, setTeamFilter] = useState<string>('all');
 
   // Detail & Edit modal state
   const [inspectingMember, setInspectingMember] = useState<UserProfile | null>(null);
   const [editingMember, setEditingMember] = useState<UserProfile | null>(null);
   const [draftInstruments, setDraftInstruments] = useState<string[]>([]);
   const [draftVocalRoles, setDraftVocalRoles] = useState<string[]>([]);
-  const [draftGroupIds, setDraftGroupIds] = useState<string[]>([]);
+  const [draftTeamIds, setDraftTeamIds] = useState<string[]>([]);
   const [customInstrumentInput, setCustomInstrumentInput] = useState('');
   const [customVocalInput, setCustomVocalInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  // Member Groups manager modal state
-  const [isGroupsModalOpen, setIsGroupsModalOpen] = useState(false);
-  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
-  const [groupDraftName, setGroupDraftName] = useState('');
-  const [groupDraftDesc, setGroupDraftDesc] = useState('');
-  const [groupDraftColor, setGroupDraftColor] = useState<MemberGroupColor>('blue');
-  const [groupDraftMemberIds, setGroupDraftMemberIds] = useState<string[]>([]);
-  const [groupMemberSearch, setGroupMemberSearch] = useState('');
-  const [isSavingGroup, setIsSavingGroup] = useState(false);
-  const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(null);
+  // Unified Teams quick-manager modal state
+  const [isTeamsModalOpen, setIsTeamsModalOpen] = useState(false);
+  const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
+  const [teamDraftName, setTeamDraftName] = useState('');
+  const [teamDraftDesc, setTeamDraftDesc] = useState('');
+  const [teamDraftColor, setTeamDraftColor] = useState<MemberGroupColor>('blue');
+  const [teamDraftMemberIds, setTeamDraftMemberIds] = useState<string[]>([]);
+  const [teamMemberSearch, setTeamMemberSearch] = useState('');
+  const [isSavingTeam, setIsSavingTeam] = useState(false);
+  const [confirmDeleteTeamId, setConfirmDeleteTeamId] = useState<string | null>(null);
 
   const todayIso = getTodayIsoDate();
 
-  const canManageMemberGroups = canManagePlanning || canManageGroups;
+  const canManageTeams = canManagePlanning;
 
   const canEditMember = (member: UserProfile) =>
     Boolean(
@@ -100,8 +101,9 @@ export const MembersDirectory: React.FC = () => {
         (member.uid === currentUser.uid || canManagePlanning || canManageGroups)
     );
 
+  const usersByUid = useMemo(() => new Map(allUsers.map(u => [u.uid, u])), [allUsers]);
   const activeUserUids = useMemo(() => new Set(allUsers.map(u => u.uid)), [allUsers]);
-  const memberGroupsByUid = useMemo(() => buildMemberGroupsByUid(memberGroups), [memberGroups]);
+  const planningTeamsByUid = useMemo(() => buildPlanningTeamsByUid(planningTeams), [planningTeams]);
 
   // Build dynamic list of all instruments + vocal roles present across members
   const { availableInstruments, availableVocals } = useMemo(() => {
@@ -178,8 +180,8 @@ export const MembersDirectory: React.FC = () => {
             return false;
           }
         }
-        const uGroups = memberGroupsByUid.get(u.uid) || [];
-        if (groupFilter !== 'all' && !uGroups.some(mg => mg.id === groupFilter)) {
+        const uTeams = planningTeamsByUid.get(u.uid) || [];
+        if (teamFilter !== 'all' && !uTeams.some(t => t.id === teamFilter)) {
           return false;
         }
         if (q) {
@@ -188,7 +190,7 @@ export const MembersDirectory: React.FC = () => {
             u.email,
             ...(u.instruments || []),
             ...(u.vocalRoles || []),
-            ...uGroups.map(mg => mg.name),
+            ...uTeams.map(t => t.name),
             formatAccessSummary(accs)
           ].join(' ');
           if (!includesAllTokensIgnoreAccents(haystack, q)) {
@@ -205,17 +207,17 @@ export const MembersDirectory: React.FC = () => {
           'fr'
         );
       });
-  }, [allUsers, currentGroup, accessFilter, skillFilter, groupFilter, searchQuery, memberGroupsByUid, currentUser?.uid]);
+  }, [allUsers, currentGroup, accessFilter, skillFilter, teamFilter, searchQuery, planningTeamsByUid, currentUser?.uid]);
 
   const hasActiveFilter = Boolean(
-    accessFilter !== 'all' || skillFilter !== 'all' || groupFilter !== 'all' || searchQuery.trim()
+    accessFilter !== 'all' || skillFilter !== 'all' || teamFilter !== 'all' || searchQuery.trim()
   );
 
   useEffect(() => {
-    if (groupFilter !== 'all' && !memberGroups.some(mg => mg.id === groupFilter)) {
-      setGroupFilter('all');
+    if (teamFilter !== 'all' && !planningTeams.some(t => t.id === teamFilter)) {
+      setTeamFilter('all');
     }
-  }, [groupFilter, memberGroups]);
+  }, [teamFilter, planningTeams]);
 
   // Keep inspectingMember synced with updated allUsers
   useEffect(() => {
@@ -226,111 +228,122 @@ export const MembersDirectory: React.FC = () => {
 
   // Escape key closes topmost modal
   useEffect(() => {
-    if (!editingMember && !inspectingMember && !isGroupsModalOpen) return;
+    if (!editingMember && !inspectingMember && !isTeamsModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (isGroupsModalOpen) setIsGroupsModalOpen(false);
+      if (isTeamsModalOpen) setIsTeamsModalOpen(false);
       else if (editingMember) setEditingMember(null);
       else if (inspectingMember) setInspectingMember(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editingMember, inspectingMember, isGroupsModalOpen]);
+  }, [editingMember, inspectingMember, isTeamsModalOpen]);
 
   const openEditModal = (member: UserProfile) => {
     setEditingMember(member);
     setDraftInstruments(member.instruments || []);
     setDraftVocalRoles(member.vocalRoles || []);
-    setDraftGroupIds((memberGroupsByUid.get(member.uid) || []).map(mg => mg.id));
+    setDraftTeamIds((planningTeamsByUid.get(member.uid) || []).map(t => t.id));
     setCustomInstrumentInput('');
     setCustomVocalInput('');
   };
 
-  const resetGroupEditorToNew = () => {
-    setEditingGroupId(null);
-    setGroupDraftName('');
-    setGroupDraftDesc('');
-    setGroupDraftColor('blue');
-    setGroupDraftMemberIds([]);
-    setGroupMemberSearch('');
-    setConfirmDeleteGroupId(null);
+  const resetTeamEditorToNew = () => {
+    setEditingTeamId(null);
+    setTeamDraftName('');
+    setTeamDraftDesc('');
+    setTeamDraftColor('blue');
+    setTeamDraftMemberIds([]);
+    setTeamMemberSearch('');
+    setConfirmDeleteTeamId(null);
   };
 
-  const loadGroupIntoEditor = (group: MemberGroup) => {
-    setEditingGroupId(group.id);
-    setGroupDraftName(group.name || '');
-    setGroupDraftDesc(group.description || '');
-    setGroupDraftColor(normalizeMemberGroupColor(group.color));
-    setGroupDraftMemberIds((group.memberIds || []).filter(uid => activeUserUids.has(uid)));
-    setGroupMemberSearch('');
-    setConfirmDeleteGroupId(null);
+  const loadTeamIntoEditor = (team: PlanningTeam) => {
+    setEditingTeamId(team.id);
+    setTeamDraftName(team.name || '');
+    setTeamDraftDesc(team.description || '');
+    setTeamDraftColor(normalizeMemberGroupColor(team.color));
+    const uniqueUids = Array.from(
+      new Set((team.members || []).map(m => m.uid).filter(uid => activeUserUids.has(uid)))
+    );
+    setTeamDraftMemberIds(uniqueUids);
+    setTeamMemberSearch('');
+    setConfirmDeleteTeamId(null);
   };
 
-  const openGroupsModal = () => {
-    if (memberGroups.length > 0) {
-      loadGroupIntoEditor(memberGroups[0]);
+  const openTeamsModal = () => {
+    if (planningTeams.length > 0) {
+      loadTeamIntoEditor(planningTeams[0]);
     } else {
-      resetGroupEditorToNew();
+      resetTeamEditorToNew();
     }
-    setIsGroupsModalOpen(true);
+    setIsTeamsModalOpen(true);
   };
 
-  const toggleMemberInGroupDraft = (uid: string) => {
-    setGroupDraftMemberIds(prev =>
+  const toggleMemberInTeamDraft = (uid: string) => {
+    setTeamDraftMemberIds(prev =>
       prev.includes(uid) ? prev.filter(id => id !== uid) : [...prev, uid]
     );
   };
 
-  const handleSaveGroup = async (e: React.FormEvent) => {
+  const handleSaveTeam = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageMemberGroups || isSavingGroup) return;
-    const cleanName = groupDraftName.trim();
+    if (!canManageTeams || isSavingTeam) return;
+    const cleanName = teamDraftName.trim();
     if (!cleanName) return;
 
-    setIsSavingGroup(true);
+    setIsSavingTeam(true);
     try {
-      if (editingGroupId) {
-        await updateMemberGroup(editingGroupId, {
+      const existingTeam = editingTeamId ? planningTeams.find(t => t.id === editingTeamId) : undefined;
+      const nextMembers = buildPlanningTeamMembersFromUids({
+        selectedUids: teamDraftMemberIds,
+        existingMembers: existingTeam?.members,
+        usersByUid,
+        currentGroup
+      });
+
+      if (editingTeamId) {
+        await updatePlanningTeam(editingTeamId, {
           name: cleanName,
-          description: groupDraftDesc,
-          color: groupDraftColor,
-          memberIds: groupDraftMemberIds
+          description: teamDraftDesc,
+          color: teamDraftColor,
+          members: nextMembers
         });
       } else {
-        const createdId = await createMemberGroup({
+        const createdId = await createPlanningTeam({
           name: cleanName,
-          description: groupDraftDesc,
-          color: groupDraftColor,
-          memberIds: groupDraftMemberIds
+          description: teamDraftDesc,
+          color: teamDraftColor,
+          members: nextMembers
         });
         if (createdId) {
-          setEditingGroupId(createdId);
+          setEditingTeamId(createdId);
         }
       }
-      setConfirmDeleteGroupId(null);
+      setConfirmDeleteTeamId(null);
     } finally {
-      setIsSavingGroup(false);
+      setIsSavingTeam(false);
     }
   };
 
-  const handleDeleteGroup = async (id: string) => {
-    if (!canManageMemberGroups) return;
-    if (confirmDeleteGroupId !== id) {
-      setConfirmDeleteGroupId(id);
+  const handleDeleteTeam = async (id: string) => {
+    if (!canManageTeams) return;
+    if (confirmDeleteTeamId !== id) {
+      setConfirmDeleteTeamId(id);
       return;
     }
-    await deleteMemberGroup(id);
-    setConfirmDeleteGroupId(null);
-    const remaining = memberGroups.filter(mg => mg.id !== id);
+    await deletePlanningTeam(id);
+    setConfirmDeleteTeamId(null);
+    const remaining = planningTeams.filter(t => t.id !== id);
     if (remaining.length > 0) {
-      loadGroupIntoEditor(remaining[0]);
+      loadTeamIntoEditor(remaining[0]);
     } else {
-      resetGroupEditorToNew();
+      resetTeamEditorToNew();
     }
   };
 
   const filteredModalMembers = useMemo(() => {
-    const q = groupMemberSearch.trim();
+    const q = teamMemberSearch.trim();
     const sorted = [...allUsers].sort((a, b) =>
       (a.displayName || a.email || '').localeCompare(b.displayName || b.email || '', 'fr')
     );
@@ -344,7 +357,7 @@ export const MembersDirectory: React.FC = () => {
       ].join(' ');
       return includesAllTokensIgnoreAccents(haystack, q);
     });
-  }, [allUsers, groupMemberSearch]);
+  }, [allUsers, teamMemberSearch]);
 
   const toggleItem = (list: string[], value: string): string[] => {
     const exists = list.some(item => item.toLowerCase() === value.toLowerCase());
@@ -379,8 +392,8 @@ export const MembersDirectory: React.FC = () => {
         instruments: draftInstruments,
         vocalRoles: draftVocalRoles
       });
-      if (canManageMemberGroups && memberGroups.length > 0) {
-        await setMemberGroupAssignmentsForMember(editingMember.uid, draftGroupIds);
+      if (canManageTeams && planningTeams.length > 0) {
+        await setPlanningTeamAssignmentsForMember(editingMember.uid, draftTeamIds);
       }
       setEditingMember(null);
     } finally {
@@ -419,17 +432,17 @@ export const MembersDirectory: React.FC = () => {
             </button>
           )}
 
-          {canManageMemberGroups && (
+          {canManageTeams && (
             <button
               type="button"
-              onClick={openGroupsModal}
+              onClick={openTeamsModal}
               className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C22] border border-slate-200 dark:border-[#222224] text-xs font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Layers className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Groupes</span>
-              {memberGroups.length > 0 && (
+              <span>Équipes</span>
+              {planningTeams.length > 0 && (
                 <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                  {memberGroups.length}
+                  {planningTeams.length}
                 </span>
               )}
             </button>
@@ -508,19 +521,19 @@ export const MembersDirectory: React.FC = () => {
             )}
           </select>
 
-          {memberGroups.length > 0 && (
+          {planningTeams.length > 0 && (
             <select
-              value={groupFilter}
-              onChange={(e) => setGroupFilter(e.target.value)}
-              aria-label="Filtrer par groupe de membres"
+              value={teamFilter}
+              onChange={(e) => setTeamFilter(e.target.value)}
+              aria-label="Filtrer par équipe"
               className="bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg px-3 py-2 text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer md:w-56"
             >
-              <option value="all">Tous les groupes</option>
-              {memberGroups.map(mg => {
-                const count = countActiveMembersInGroup(mg, activeUserUids);
+              <option value="all">Toutes les équipes</option>
+              {planningTeams.map(team => {
+                const count = countActiveMembersInTeam(team, activeUserUids);
                 return (
-                  <option key={mg.id} value={mg.id}>
-                    {mg.name} ({count})
+                  <option key={team.id} value={team.id}>
+                    {team.name} ({count})
                   </option>
                 );
               })}
@@ -577,7 +590,7 @@ export const MembersDirectory: React.FC = () => {
                 onClick={() => {
                   setAccessFilter('all');
                   setSkillFilter('all');
-                  setGroupFilter('all');
+                  setTeamFilter('all');
                   setSearchQuery('');
                 }}
                 className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap"
@@ -605,7 +618,7 @@ export const MembersDirectory: React.FC = () => {
               onClick={() => {
                 setAccessFilter('all');
                 setSkillFilter('all');
-                setGroupFilter('all');
+                setTeamFilter('all');
                 setSearchQuery('');
               }}
               className="mt-1 px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 cursor-pointer"
@@ -627,7 +640,7 @@ export const MembersDirectory: React.FC = () => {
             const isSelf = currentUser?.uid === member.uid;
             const instruments = member.instruments || [];
             const vocalRoles = member.vocalRoles || [];
-            const memberGroupsList = memberGroupsByUid.get(member.uid) || [];
+            const memberTeamsList = planningTeamsByUid.get(member.uid) || [];
             const upcoming = upcomingServicesByUid.get(member.uid) || [];
             const editable = canEditMember(member);
 
@@ -704,11 +717,11 @@ export const MembersDirectory: React.FC = () => {
                       </div>
                     )}
 
-                    {memberGroupsList.length > 0 && (
+                    {memberTeamsList.length > 0 && (
                       <div className="flex items-start gap-2">
                         <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                         <div className="min-w-0 text-slate-600 dark:text-gray-400 font-medium">
-                          {memberGroupsList.map(mg => mg.name).join(' · ')}
+                          {memberTeamsList.map(t => t.name).join(' · ')}
                         </div>
                       </div>
                     )}
@@ -842,23 +855,23 @@ export const MembersDirectory: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Member Groups */}
+                {/* Member Teams */}
                 <div className="space-y-1">
                   <div className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                     <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>Groupes</span>
+                    <span>Équipes</span>
                   </div>
                   <div className="text-slate-700 dark:text-gray-300">
                     {(() => {
-                      const assignedGroups = memberGroupsByUid.get(inspectingMember.uid) || [];
-                      if (assignedGroups.length === 0) {
+                      const assignedTeams = planningTeamsByUid.get(inspectingMember.uid) || [];
+                      if (assignedTeams.length === 0) {
                         return (
                           <span className="text-slate-400 dark:text-gray-500">
-                            Aucun groupe attribué
+                            Aucune équipe attribuée
                           </span>
                         );
                       }
-                      return assignedGroups.map(mg => mg.name).join(' · ');
+                      return assignedTeams.map(t => t.name).join(' · ');
                     })()}
                   </div>
                 </div>
@@ -1107,31 +1120,31 @@ export const MembersDirectory: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Cumulative Member Groups Assignment (Managers & Admins) */}
-                {canManageMemberGroups && memberGroups.length > 0 && (
+                {/* Cumulative Teams Assignment (Managers & Admins) */}
+                {canManageTeams && planningTeams.length > 0 && (
                   <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-[#222224]">
                     <div className="flex items-center justify-between gap-2">
                       <label className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                         <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>Groupes (cumulables)</span>
+                        <span>Équipes (cumulables)</span>
                       </label>
                       <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                        {draftGroupIds.length} sélectionné{draftGroupIds.length > 1 ? 's' : ''}
+                        {draftTeamIds.length} sélectionnée{draftTeamIds.length > 1 ? 's' : ''}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {memberGroups.map(mg => {
-                        const active = draftGroupIds.includes(mg.id);
-                        const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(mg.color)];
+                      {planningTeams.map(team => {
+                        const active = draftTeamIds.includes(team.id);
+                        const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)];
                         return (
                           <button
-                            key={mg.id}
+                            key={team.id}
                             type="button"
                             onClick={() =>
-                              setDraftGroupIds(prev =>
-                                prev.includes(mg.id)
-                                  ? prev.filter(id => id !== mg.id)
-                                  : [...prev, mg.id]
+                              setDraftTeamIds(prev =>
+                                prev.includes(team.id)
+                                  ? prev.filter(id => id !== team.id)
+                                  : [...prev, team.id]
                               )
                             }
                             className={`px-2.5 py-1 rounded-md border font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
@@ -1141,7 +1154,7 @@ export const MembersDirectory: React.FC = () => {
                             }`}
                           >
                             {active && <Check className="w-3 h-3 shrink-0" />}
-                            <span>{mg.name}</span>
+                            <span>{team.name}</span>
                           </button>
                         );
                       })}
@@ -1172,13 +1185,13 @@ export const MembersDirectory: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {/* ==================== MODAL: MEMBER GROUPS MANAGER ==================== */}
+      {/* ==================== MODAL: UNIFIED TEAMS MANAGER ==================== */}
       <AnimatePresence>
-        {isGroupsModalOpen && canManageMemberGroups && (
+        {isTeamsModalOpen && canManageTeams && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setIsGroupsModalOpen(false)}
+            onClick={() => setIsTeamsModalOpen(false)}
           >
             <motion.div
               {...MODAL_PANEL_MOTION}
@@ -1189,15 +1202,15 @@ export const MembersDirectory: React.FC = () => {
                 <div className="min-w-0">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                    <span>Groupes de membres</span>
+                    <span>Équipes types</span>
                   </h2>
                   <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
-                    Un membre peut appartenir à plusieurs groupes simultanément.
+                    Un membre peut appartenir à plusieurs équipes simultanément et être réutilisé dans le Planning.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsGroupsModalOpen(false)}
+                  onClick={() => setIsTeamsModalOpen(false)}
                   className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                   aria-label="Fermer"
                 >
@@ -1206,36 +1219,36 @@ export const MembersDirectory: React.FC = () => {
               </div>
 
               <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-[#222224]">
-                {/* Left Sidebar: Existing Member Groups */}
+                {/* Left Sidebar: Existing Teams */}
                 <div className="md:col-span-5 p-4 space-y-2.5 bg-[#F8FAFC] dark:bg-[#0D0D0F]">
                   <button
                     type="button"
-                    onClick={resetGroupEditorToNew}
+                    onClick={resetTeamEditorToNew}
                     className={`w-full px-3 py-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                      editingGroupId === null
+                      editingTeamId === null
                         ? 'bg-blue-600 text-white border-blue-500'
                         : 'bg-white dark:bg-[#16161A] border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-blue-500/50'
                     }`}
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Nouveau groupe</span>
+                    <span>Nouvelle équipe</span>
                   </button>
 
-                  {memberGroups.length === 0 ? (
+                  {planningTeams.length === 0 ? (
                     <div className="py-8 px-3 text-center text-xs text-slate-500 dark:text-gray-400">
-                      Aucun groupe créé pour cette bibliothèque.
+                      Aucune équipe créée pour cette bibliothèque.
                     </div>
                   ) : (
                     <div className="space-y-1">
-                      {memberGroups.map(mg => {
-                        const active = editingGroupId === mg.id;
-                        const count = countActiveMembersInGroup(mg, activeUserUids);
-                        const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(mg.color)];
+                      {planningTeams.map(team => {
+                        const active = editingTeamId === team.id;
+                        const count = countActiveMembersInTeam(team, activeUserUids);
+                        const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)];
                         return (
                           <button
-                            key={mg.id}
+                            key={team.id}
                             type="button"
-                            onClick={() => loadGroupIntoEditor(mg)}
+                            onClick={() => loadTeamIntoEditor(team)}
                             className={`w-full px-3 py-2 rounded-lg border text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                               active
                                 ? 'bg-white dark:bg-[#18181D] border-blue-500 text-slate-900 dark:text-white font-semibold'
@@ -1244,7 +1257,7 @@ export const MembersDirectory: React.FC = () => {
                           >
                             <span className="min-w-0 truncate flex items-center gap-2">
                               <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotClass}`} />
-                              <span className="truncate">{mg.name}</span>
+                              <span className="truncate">{team.name}</span>
                             </span>
                             <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
                               {count}
@@ -1256,17 +1269,17 @@ export const MembersDirectory: React.FC = () => {
                   )}
                 </div>
 
-                {/* Right Form: Create / Edit Member Group */}
-                <form onSubmit={handleSaveGroup} className="md:col-span-7 p-4 space-y-3.5 text-xs flex flex-col">
+                {/* Right Form: Create / Edit Team */}
+                <form onSubmit={handleSaveTeam} className="md:col-span-7 p-4 space-y-3.5 text-xs flex flex-col">
                   <div className="space-y-1">
                     <label className="font-semibold text-slate-700 dark:text-gray-300 block">
-                      Nom du groupe
+                      Nom de l&apos;équipe
                     </label>
                     <input
                       type="text"
-                      value={groupDraftName}
-                      onChange={(e) => setGroupDraftName(e.target.value)}
-                      placeholder="Ex: Équipe A, Jeunes, Chorale..."
+                      value={teamDraftName}
+                      onChange={(e) => setTeamDraftName(e.target.value)}
+                      placeholder="Ex: Équipe A, Jeunes, Dimanche Matin..."
                       maxLength={120}
                       required
                       className="w-full bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
@@ -1281,12 +1294,12 @@ export const MembersDirectory: React.FC = () => {
                       <div className="flex items-center gap-1.5 flex-wrap pt-1">
                         {MEMBER_GROUP_COLOR_ORDER.map(colorKey => {
                           const meta = MEMBER_GROUP_COLORS[colorKey];
-                          const selected = groupDraftColor === colorKey;
+                          const selected = teamDraftColor === colorKey;
                           return (
                             <button
                               key={colorKey}
                               type="button"
-                              onClick={() => setGroupDraftColor(colorKey)}
+                              onClick={() => setTeamDraftColor(colorKey)}
                               title={meta.label}
                               aria-label={meta.label}
                               className={`w-6 h-6 rounded-md flex items-center justify-center border cursor-pointer transition-transform ${
@@ -1308,10 +1321,10 @@ export const MembersDirectory: React.FC = () => {
                       </label>
                       <input
                         type="text"
-                        value={groupDraftDesc}
-                        onChange={(e) => setGroupDraftDesc(e.target.value)}
+                        value={teamDraftDesc}
+                        onChange={(e) => setTeamDraftDesc(e.target.value)}
                         placeholder="Note courte..."
-                        maxLength={300}
+                        maxLength={500}
                         className="w-full bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                       />
                     </div>
@@ -1321,22 +1334,22 @@ export const MembersDirectory: React.FC = () => {
                   <div className="space-y-2 flex-1 flex flex-col min-h-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-slate-700 dark:text-gray-300">
-                        Membres du groupe
+                        Membres de l&apos;équipe
                       </span>
                       <div className="flex items-center gap-2 text-[11px]">
                         <span className="font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                          {groupDraftMemberIds.length} / {allUsers.length}
+                          {teamDraftMemberIds.length} / {allUsers.length}
                         </span>
                         <button
                           type="button"
-                          onClick={() => setGroupDraftMemberIds(allUsers.map(u => u.uid))}
+                          onClick={() => setTeamDraftMemberIds(allUsers.map(u => u.uid))}
                           className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                         >
                           Tout cocher
                         </button>
                         <button
                           type="button"
-                          onClick={() => setGroupDraftMemberIds([])}
+                          onClick={() => setTeamDraftMemberIds([])}
                           className="text-slate-500 dark:text-gray-400 hover:underline cursor-pointer"
                         >
                           Vider
@@ -1348,8 +1361,8 @@ export const MembersDirectory: React.FC = () => {
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="text"
-                        value={groupMemberSearch}
-                        onChange={(e) => setGroupMemberSearch(e.target.value)}
+                        value={teamMemberSearch}
+                        onChange={(e) => setTeamMemberSearch(e.target.value)}
                         placeholder="Filtrer les membres..."
                         className="w-full bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                       />
@@ -1362,7 +1375,7 @@ export const MembersDirectory: React.FC = () => {
                         </div>
                       ) : (
                         filteredModalMembers.map(user => {
-                          const checked = groupDraftMemberIds.includes(user.uid);
+                          const checked = teamDraftMemberIds.includes(user.uid);
                           const skillsPreview = [
                             ...(user.instruments || []),
                             ...(user.vocalRoles || [])
@@ -1376,7 +1389,7 @@ export const MembersDirectory: React.FC = () => {
                                 <input
                                   type="checkbox"
                                   checked={checked}
-                                  onChange={() => toggleMemberInGroupDraft(user.uid)}
+                                  onChange={() => toggleMemberInTeamDraft(user.uid)}
                                   className="rounded border-slate-300 dark:border-[#333] text-blue-600 focus:ring-blue-500 cursor-pointer"
                                 />
                                 <div className="min-w-0">
@@ -1400,19 +1413,19 @@ export const MembersDirectory: React.FC = () => {
                   {/* Modal Form Actions */}
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-[#222224]">
                     <div>
-                      {editingGroupId && (
+                      {editingTeamId && (
                         <button
                           type="button"
-                          onClick={() => handleDeleteGroup(editingGroupId)}
+                          onClick={() => handleDeleteTeam(editingTeamId)}
                           className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                            confirmDeleteGroupId === editingGroupId
+                            confirmDeleteTeamId === editingTeamId
                               ? 'bg-rose-600 text-white border-rose-500'
                               : 'bg-white dark:bg-[#1C1C1E] border-slate-200 dark:border-[#2A2A32] text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
                           }`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>
-                            {confirmDeleteGroupId === editingGroupId
+                            {confirmDeleteTeamId === editingTeamId
                               ? 'Confirmer la suppression'
                               : 'Supprimer'}
                           </span>
@@ -1422,16 +1435,16 @@ export const MembersDirectory: React.FC = () => {
 
                     <button
                       type="submit"
-                      disabled={isSavingGroup || !groupDraftName.trim()}
+                      disabled={isSavingTeam || !teamDraftName.trim()}
                       className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>
-                        {isSavingGroup
+                        {isSavingTeam
                           ? 'Enregistrement...'
-                          : editingGroupId
+                          : editingTeamId
                             ? 'Enregistrer'
-                            : 'Créer le groupe'}
+                            : 'Créer l’équipe'}
                       </span>
                     </button>
                   </div>

@@ -21,6 +21,7 @@ import {
   AppNotification,
   CustomPad,
   PlanningTeam,
+  PlanningTeamMember,
   PlanningAvailability,
   PlanningAssignment,
   PlanningAvailabilityStatus,
@@ -28,8 +29,7 @@ import {
   AppBrandingConfig,
   MemberSkillsConfig,
   MemberSkillsMutation,
-  MemberGroup,
-  MemberGroupColor
+  MemberGroup
 } from '../types';
 import { isMainAppAdmin } from '../utils/roadmapUtils';
 import {
@@ -53,9 +53,9 @@ import {
   sanitizePlanningTeamMembers
 } from '../utils/planningUtils';
 import {
-  computeMemberGroupMembershipUpdates,
-  normalizeMemberGroupColor,
-  sanitizeMemberGroupMemberIds
+  computeLegacyGroupToTeamMigrations,
+  computePlanningTeamMembershipUpdates,
+  normalizeMemberGroupColor
 } from '../utils/memberGroupsUtils';
 import {
   ALL_ACCESSES,
@@ -359,24 +359,6 @@ interface AppContextType {
     data: { instruments: string[]; vocalRoles: string[] }
   ) => Promise<void>;
 
-  // Organizational member groups (cumulative membership per member)
-  memberGroups: MemberGroup[];
-  createMemberGroup: (data: {
-    name: string;
-    description?: string;
-    color?: MemberGroupColor;
-    memberIds: string[];
-  }) => Promise<string>;
-  updateMemberGroup: (
-    id: string,
-    data: Partial<Pick<MemberGroup, 'name' | 'description' | 'color' | 'memberIds'>>
-  ) => Promise<void>;
-  deleteMemberGroup: (id: string) => Promise<void>;
-  setMemberGroupAssignmentsForMember: (
-    memberUid: string,
-    selectedGroupIds: string[]
-  ) => Promise<void>;
-
   // Custom Pads management
   customPads: CustomPad[];
   createCustomPad: (padData: Omit<CustomPad, 'id' | 'groupId' | 'createdAt'>) => Promise<string>;
@@ -387,7 +369,7 @@ interface AppContextType {
   personalCapos: Record<string, number>;
   setPersonalCapo: (capoKey: string, fret: number) => Promise<void>;
 
-  // Gestion de planning
+  // Gestion de planning & Équipes unifiées
   planningTeams: PlanningTeam[];
   planningAvailabilities: PlanningAvailability[];
   planningAssignments: PlanningAssignment[];
@@ -397,6 +379,7 @@ interface AppContextType {
   createPlanningTeam: (data: Omit<PlanningTeam, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
   updatePlanningTeam: (id: string, data: Partial<Pick<PlanningTeam, 'name' | 'description' | 'color' | 'members'>>) => Promise<void>;
   deletePlanningTeam: (id: string) => Promise<void>;
+  setPlanningTeamAssignmentsForMember: (memberUid: string, selectedTeamIds: string[]) => Promise<void>;
   setPlanningAvailability: (data: {
     date: string;
     status: PlanningAvailabilityStatus;
@@ -675,7 +658,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [planningTeams, setPlanningTeams] = useState<PlanningTeam[]>([]);
   const [planningAvailabilities, setPlanningAvailabilities] = useState<PlanningAvailability[]>([]);
   const [planningAssignments, setPlanningAssignments] = useState<PlanningAssignment[]>([]);
+  // Legacy member_groups kept strictly internal for automatic migration -> planning_teams
   const [memberGroups, setMemberGroups] = useState<MemberGroup[]>([]);
+  const [planningTeamsSyncedGroupId, setPlanningTeamsSyncedGroupId] = useState<string | null>(null);
+  const [memberGroupsSyncedGroupId, setMemberGroupsSyncedGroupId] = useState<string | null>(null);
   const [selectedPlanningTargetId, setSelectedPlanningTargetId] = useState<string | null>(null);
 
   const songsRef = useRef<Song[]>(songs);
@@ -684,6 +670,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const songsServerReadyGroupRef = useRef<string | null>(null);
   const setlistsServerReadyGroupRef = useRef<string | null>(null);
   const cleanedOrphansGroupRef = useRef<string | null>(null);
+  const migratingMemberGroupsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     songsRef.current = songs;
@@ -1321,10 +1308,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.setItem(`songbook_cached_planning_teams_${currentGroup.id}`, JSON.stringify(planningTeams));
         localStorage.setItem(`songbook_cached_planning_avail_${currentGroup.id}`, JSON.stringify(planningAvailabilities));
         localStorage.setItem(`songbook_cached_planning_assign_${currentGroup.id}`, JSON.stringify(planningAssignments));
-        localStorage.setItem(`songbook_cached_member_groups_${currentGroup.id}`, JSON.stringify(memberGroups));
       } catch {}
     }
-  }, [planningTeams, planningAvailabilities, planningAssignments, memberGroups, currentGroup?.id, isGuest]);
+  }, [planningTeams, planningAvailabilities, planningAssignments, currentGroup?.id, isGuest]);
 
   useEffect(() => {
     if (currentUser && !isGuest) {
@@ -2048,10 +2034,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPlanningAvailabilities([]);
       setPlanningAssignments([]);
       setMemberGroups([]);
+      setPlanningTeamsSyncedGroupId(null);
+      setMemberGroupsSyncedGroupId(null);
       setSelectedSong(null);
       setSelectedSetlist(null);
       return;
     }
+
+    setPlanningTeamsSyncedGroupId(null);
+    setMemberGroupsSyncedGroupId(null);
+    setMemberGroups([]);
 
     if (!isGuest) {
       // Hydratation immédiate depuis le cache local isolé de CETTE bibliothèque avant réponse Firestore
@@ -2073,7 +2065,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const cachedPlanningTeams = loadLibraryLocalCache<PlanningTeam>(`songbook_cached_planning_teams_${targetGroupId}`);
       const cachedPlanningAvail = loadLibraryLocalCache<PlanningAvailability>(`songbook_cached_planning_avail_${targetGroupId}`);
       const cachedPlanningAssign = loadLibraryLocalCache<PlanningAssignment>(`songbook_cached_planning_assign_${targetGroupId}`);
-      const cachedMemberGroups = loadLibraryLocalCache<MemberGroup>(`songbook_cached_member_groups_${targetGroupId}`);
 
       setSongs(cachedSongs);
       setSetlists(cachedSetlists);
@@ -2082,7 +2073,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPlanningTeams(cachedPlanningTeams);
       setPlanningAvailabilities(cachedPlanningAvail);
       setPlanningAssignments(cachedPlanningAssign);
-      setMemberGroups(cachedMemberGroups);
       setSelectedSong(cachedSongs[0] || null);
       setSelectedSetlist(null);
     }
@@ -2275,6 +2265,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           list.push({ id: d.id, ...d.data(), groupId: targetGroupId } as PlanningTeam);
         });
         setPlanningTeams(list.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr')));
+        if (!snapshot.metadata.fromCache) {
+          setPlanningTeamsSyncedGroupId(targetGroupId);
+        }
       }, (error) => {
         if (error?.code !== 'unavailable') {
           console.warn('Firestore planning teams snapshot notice:', error.message);
@@ -2311,6 +2304,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           list.push({ id: d.id, ...d.data(), groupId: targetGroupId } as MemberGroup);
         });
         setMemberGroups(list.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr')));
+        if (!snapshot.metadata.fromCache) {
+          setMemberGroupsSyncedGroupId(targetGroupId);
+        }
       }, (error) => {
         if (error?.code !== 'unavailable') {
           console.warn('Firestore member groups snapshot notice:', error.message);
@@ -2321,6 +2317,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPlanningAvailabilities([]);
       setPlanningAssignments([]);
       setMemberGroups([]);
+      setPlanningTeamsSyncedGroupId(null);
+      setMemberGroupsSyncedGroupId(null);
     }
 
     return () => {
@@ -3213,7 +3211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newId = 'team_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
     const cleanName = (data.name || '').trim().slice(0, 120) || 'Équipe';
     const cleanDesc = data.description ? data.description.trim().slice(0, 500) : undefined;
-    const cleanColor = data.color ? data.color.trim().slice(0, 32) : 'blue';
+    const cleanColor = normalizeMemberGroupColor(data.color);
     const cleanMembers = sanitizePlanningTeamMembers(data.members || []);
 
     const newTeam: PlanningTeam = stripUndefined({
@@ -3229,7 +3227,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     setPlanningTeams(prev => [...prev, newTeam].sort((a, b) => a.name.localeCompare(b.name, 'fr')));
-    showNotification('Groupe enregistré');
+    showNotification('Équipe enregistrée');
 
     try {
       await setDoc(doc(db, 'groups', groupId, 'planning_teams', newId), stripUndefined({
@@ -3258,7 +3256,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const patch: Partial<PlanningTeam> = stripUndefined({
       name: data.name !== undefined ? (data.name.trim().slice(0, 120) || 'Équipe') : undefined,
       description: data.description !== undefined ? data.description.trim().slice(0, 500) : undefined,
-      color: data.color !== undefined ? data.color.trim().slice(0, 32) : undefined,
+      color: data.color !== undefined ? normalizeMemberGroupColor(data.color) : undefined,
       members: data.members !== undefined ? sanitizePlanningTeamMembers(data.members) : undefined,
       updatedAt: new Date().toISOString()
     });
@@ -3266,7 +3264,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPlanningTeams(prev =>
       prev.map(t => (t.id === id ? { ...t, ...patch } : t)).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
     );
-    showNotification('Groupe mis à jour');
+    showNotification('Équipe mise à jour');
 
     try {
       await updateDoc(doc(db, 'groups', groupId, 'planning_teams', id), stripUndefined({
@@ -3285,7 +3283,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (blockIfGuest()) return;
     const groupId = planningTeams.find(t => t.id === id)?.groupId || currentGroup?.id;
     setPlanningTeams(prev => prev.filter(t => t.id !== id));
-    showNotification({ title: 'Groupe supprimé', type: 'info' });
+    showNotification({ title: 'Équipe supprimée', type: 'info' });
     if (!groupId) return;
 
     try {
@@ -4180,22 +4178,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (currentGroup?.id === groupId && removable.length > 0) {
         const removableSet = new Set(removable);
-        const affectedGroups = memberGroups.filter(mg =>
+        const affectedTeams = planningTeams.filter(team =>
+          (team.members || []).some(m => removableSet.has(m.uid))
+        );
+        for (const team of affectedTeams) {
+          const nextMembers = sanitizePlanningTeamMembers(
+            (team.members || []).filter(m => !removableSet.has(m.uid))
+          );
+          await updateDoc(doc(db, 'groups', groupId, 'planning_teams', team.id), {
+            members: nextMembers,
+            updatedAt: serverTimestamp()
+          }).catch(() => {});
+        }
+        if (affectedTeams.length > 0) {
+          setPlanningTeams(prev => prev.map(team =>
+            (team.members || []).some(m => removableSet.has(m.uid))
+              ? { ...team, members: sanitizePlanningTeamMembers((team.members || []).filter(m => !removableSet.has(m.uid))) }
+              : team
+          ));
+        }
+        const affectedLegacyGroups = memberGroups.filter(mg =>
           (mg.memberIds || []).some(id => removableSet.has(id))
         );
-        for (const mg of affectedGroups) {
-          const nextIds = sanitizeMemberGroupMemberIds(
-            (mg.memberIds || []).filter(id => !removableSet.has(id))
-          );
+        for (const mg of affectedLegacyGroups) {
+          const nextIds = Array.from(new Set((mg.memberIds || []).filter(id => !removableSet.has(id))));
           await updateDoc(doc(db, 'groups', groupId, 'member_groups', mg.id), {
             memberIds: nextIds,
             updatedAt: serverTimestamp()
           }).catch(() => {});
         }
-        if (affectedGroups.length > 0) {
+        if (affectedLegacyGroups.length > 0) {
           setMemberGroups(prev => prev.map(mg =>
             (mg.memberIds || []).some(id => removableSet.has(id))
-              ? { ...mg, memberIds: sanitizeMemberGroupMemberIds((mg.memberIds || []).filter(id => !removableSet.has(id))) }
+              ? { ...mg, memberIds: Array.from(new Set((mg.memberIds || []).filter(id => !removableSet.has(id)))) }
               : mg
           ));
         }
@@ -4210,7 +4225,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     showNotification('Membres retirés de la bibliothèque', 'info');
     return true;
-  }, [allGroups, isLibraryAdminForGroup, currentGroup?.id, memberGroups, showNotification]);
+  }, [allGroups, isLibraryAdminForGroup, currentGroup?.id, planningTeams, memberGroups, showNotification]);
 
   const bulkDeleteUserAccounts = useCallback(async (userIds: string[]): Promise<boolean> => {
     if (blockIfGuest()) return false;
@@ -4316,167 +4331,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
   }, [blockIfGuest, currentGroup, currentUser, isSuperAdmin, allUsers, showNotification]);
-
-  const canManageCurrentMemberGroups = useCallback((): boolean => {
-    if (!currentGroup || !currentUser) return false;
-    if (isSuperAdmin || currentGroup.ownerId === currentUser.uid) return true;
-    const accesses = resolveMemberAccesses(currentGroup, currentUser.uid, currentUser.role, currentUser.accesses);
-    return accesses.includes('admin') || accesses.includes('setlists');
-  }, [currentGroup, currentUser, isSuperAdmin]);
-
-  const createMemberGroup = useCallback(async (data: {
-    name: string;
-    description?: string;
-    color?: MemberGroupColor;
-    memberIds: string[];
-  }): Promise<string> => {
-    if (blockIfGuest() || !currentGroup?.id || !currentUser?.uid) return '';
-    if (!canManageCurrentMemberGroups()) {
-      showNotification('Permission refusée pour gérer les groupes de membres.', 'error');
-      return '';
-    }
-
-    const groupId = currentGroup.id;
-    const newId = `mg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    const cleanName = data.name.trim().slice(0, 120) || 'Groupe';
-    const cleanDesc = data.description?.trim() ? data.description.trim().slice(0, 300) : undefined;
-    const cleanColor = normalizeMemberGroupColor(data.color);
-    const cleanMemberIds = sanitizeMemberGroupMemberIds(data.memberIds);
-
-    const newGroup: MemberGroup = stripUndefined({
-      id: newId,
-      groupId,
-      name: cleanName,
-      description: cleanDesc,
-      color: cleanColor,
-      memberIds: cleanMemberIds,
-      createdBy: currentUser.uid,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    });
-
-    setMemberGroups(prev => [...prev, newGroup].sort((a, b) => a.name.localeCompare(b.name, 'fr')));
-    showNotification('Groupe de membres créé.', 'success');
-
-    try {
-      await setDoc(doc(db, 'groups', groupId, 'member_groups', newId), stripUndefined({
-        id: newId,
-        groupId,
-        name: cleanName,
-        description: cleanDesc,
-        color: cleanColor,
-        memberIds: cleanMemberIds,
-        createdBy: currentUser.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      }));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.CREATE, `groups/${groupId}/member_groups/${newId}`);
-      }
-      console.warn('Create member group note:', e);
-    }
-
-    return newId;
-  }, [blockIfGuest, currentGroup?.id, currentUser?.uid, canManageCurrentMemberGroups, showNotification]);
-
-  const updateMemberGroup = useCallback(async (
-    id: string,
-    data: Partial<Pick<MemberGroup, 'name' | 'description' | 'color' | 'memberIds'>>
-  ): Promise<void> => {
-    if (blockIfGuest() || !currentGroup?.id) return;
-    if (!canManageCurrentMemberGroups()) {
-      showNotification('Permission refusée pour modifier ce groupe.', 'error');
-      return;
-    }
-
-    const existing = memberGroups.find(mg => mg.id === id);
-    const groupId = existing?.groupId || currentGroup.id;
-
-    const patch: Partial<MemberGroup> = stripUndefined({
-      name: data.name !== undefined ? (data.name.trim().slice(0, 120) || 'Groupe') : undefined,
-      description: data.description !== undefined ? (data.description.trim() ? data.description.trim().slice(0, 300) : null) : undefined,
-      color: data.color !== undefined ? normalizeMemberGroupColor(data.color) : undefined,
-      memberIds: data.memberIds !== undefined ? sanitizeMemberGroupMemberIds(data.memberIds) : undefined,
-      updatedAt: new Date().toISOString()
-    });
-
-    setMemberGroups(prev =>
-      prev
-        .map(mg => (mg.id === id ? { ...mg, ...patch, description: patch.description === null ? undefined : (patch.description ?? mg.description) } : mg))
-        .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
-    );
-    showNotification('Groupe de membres mis à jour.', 'success');
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId, 'member_groups', id), stripUndefined({
-        name: patch.name,
-        description: data.description !== undefined ? (data.description.trim() ? data.description.trim().slice(0, 300) : null) : undefined,
-        color: patch.color,
-        memberIds: patch.memberIds,
-        updatedAt: serverTimestamp()
-      }));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/member_groups/${id}`);
-      }
-      console.warn('Update member group note:', e);
-    }
-  }, [blockIfGuest, currentGroup?.id, canManageCurrentMemberGroups, memberGroups, showNotification]);
-
-  const deleteMemberGroup = useCallback(async (id: string): Promise<void> => {
-    if (blockIfGuest() || !currentGroup?.id) return;
-    if (!canManageCurrentMemberGroups()) {
-      showNotification('Permission refusée pour supprimer ce groupe.', 'error');
-      return;
-    }
-
-    const groupId = memberGroups.find(mg => mg.id === id)?.groupId || currentGroup.id;
-    setMemberGroups(prev => prev.filter(mg => mg.id !== id));
-    showNotification({ title: 'Groupe supprimé', type: 'info' });
-
-    try {
-      await deleteDoc(doc(db, 'groups', groupId, 'member_groups', id));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/member_groups/${id}`);
-      }
-      console.warn('Delete member group note:', e);
-    }
-  }, [blockIfGuest, currentGroup?.id, canManageCurrentMemberGroups, memberGroups, showNotification]);
-
-  const setMemberGroupAssignmentsForMember = useCallback(async (
-    memberUid: string,
-    selectedGroupIds: string[]
-  ): Promise<void> => {
-    if (blockIfGuest() || !currentGroup?.id) return;
-    if (!canManageCurrentMemberGroups()) return;
-
-    const updates = computeMemberGroupMembershipUpdates(memberGroups, memberUid, selectedGroupIds);
-    if (updates.length === 0) return;
-
-    const groupId = currentGroup.id;
-    const updateMap = new Map(updates.map(u => [u.groupId, u.memberIds]));
-    setMemberGroups(prev =>
-      prev.map(mg => (updateMap.has(mg.id) ? { ...mg, memberIds: updateMap.get(mg.id)! } : mg))
-    );
-
-    try {
-      await Promise.all(
-        updates.map(u =>
-          updateDoc(doc(db, 'groups', groupId, 'member_groups', u.groupId), {
-            memberIds: u.memberIds,
-            updatedAt: serverTimestamp()
-          })
-        )
-      );
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/member_groups`);
-      }
-      console.warn('Sync member group memberships note:', e);
-    }
-  }, [blockIfGuest, currentGroup?.id, canManageCurrentMemberGroups, memberGroups]);
 
   const handleSignOut = useCallback(async () => {
     try {
@@ -4709,6 +4563,160 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     canAccessProjection
   ]);
 
+  const setPlanningTeamAssignmentsForMember = useCallback(async (
+    memberUid: string,
+    selectedTeamIds: string[]
+  ): Promise<void> => {
+    if (blockIfGuest() || !currentGroup?.id || !canManageSetlists) return;
+    const member = allUsers.find(u => u.uid === memberUid);
+    if (!member) return;
+
+    const updates = computePlanningTeamMembershipUpdates({
+      planningTeams,
+      member,
+      targetTeamIds: selectedTeamIds,
+      currentGroup
+    });
+    if (updates.length === 0) return;
+
+    const groupId = currentGroup.id;
+    const updateMap = new Map(updates.map(u => [u.teamId, sanitizePlanningTeamMembers(u.members)]));
+    setPlanningTeams(prev =>
+      prev.map(t => (updateMap.has(t.id) ? { ...t, members: updateMap.get(t.id)! } : t))
+    );
+
+    try {
+      await Promise.all(
+        updates.map(u =>
+          updateDoc(doc(db, 'groups', groupId, 'planning_teams', u.teamId), {
+            members: updateMap.get(u.teamId)!,
+            updatedAt: serverTimestamp()
+          })
+        )
+      );
+    } catch (e: any) {
+      if (e?.code === 'permission-denied') {
+        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_teams`);
+      }
+      console.warn('Sync planning team memberships note:', e);
+    }
+  }, [blockIfGuest, currentGroup, canManageSetlists, allUsers, planningTeams]);
+
+  // Automatic one-time migration of legacy member_groups into unified planning_teams
+  useEffect(() => {
+    if (
+      isGuest ||
+      !currentGroup?.id ||
+      !currentUser?.uid ||
+      !canManageSetlists ||
+      planningTeamsSyncedGroupId !== currentGroup.id ||
+      memberGroupsSyncedGroupId !== currentGroup.id ||
+      memberGroups.length === 0 ||
+      allUsers.length === 0
+    ) {
+      return;
+    }
+
+    const groupId = currentGroup.id;
+    const pendingLegacyGroups = memberGroups.filter(
+      mg => !migratingMemberGroupsRef.current.has(`${groupId}:${mg.id}`)
+    );
+    if (pendingLegacyGroups.length === 0) return;
+
+    for (const mg of pendingLegacyGroups) {
+      migratingMemberGroupsRef.current.add(`${groupId}:${mg.id}`);
+    }
+
+    const { teamsToCreate, teamsToUpdate, migratedGroupIds } = computeLegacyGroupToTeamMigrations({
+      memberGroups: pendingLegacyGroups,
+      planningTeams,
+      allUsers,
+      currentGroup
+    });
+
+    const runMigration = async () => {
+      try {
+        const createdTeams: PlanningTeam[] = [];
+        for (const t of teamsToCreate) {
+          const cleanMembers = sanitizePlanningTeamMembers(t.members);
+          const teamDoc: PlanningTeam = stripUndefined({
+            id: t.id,
+            groupId,
+            name: t.name,
+            description: t.description,
+            color: t.color,
+            members: cleanMembers,
+            createdBy: currentUser.uid,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          });
+          await setDoc(doc(db, 'groups', groupId, 'planning_teams', t.id), stripUndefined({
+            ...teamDoc,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          }));
+          createdTeams.push(teamDoc);
+        }
+
+        const updatedMembersById = new Map<string, PlanningTeamMember[]>();
+        for (const u of teamsToUpdate) {
+          const cleanMembers = sanitizePlanningTeamMembers(u.members);
+          await updateDoc(doc(db, 'groups', groupId, 'planning_teams', u.teamId), {
+            members: cleanMembers,
+            updatedAt: serverTimestamp()
+          });
+          updatedMembersById.set(u.teamId, cleanMembers);
+        }
+
+        for (const mgId of migratedGroupIds) {
+          await deleteDoc(doc(db, 'groups', groupId, 'member_groups', mgId)).catch(() => {});
+        }
+
+        if (createdTeams.length > 0 || updatedMembersById.size > 0) {
+          setPlanningTeams(prev => {
+            const existingIds = new Set(prev.map(t => t.id));
+            const merged = prev.map(t =>
+              updatedMembersById.has(t.id) ? { ...t, members: updatedMembersById.get(t.id)! } : t
+            );
+            for (const ct of createdTeams) {
+              if (!existingIds.has(ct.id)) merged.push(ct);
+            }
+            return merged.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
+          });
+        }
+
+        const migratedSet = new Set(migratedGroupIds);
+        setMemberGroups(prev => prev.filter(mg => !migratedSet.has(mg.id)));
+
+        if (createdTeams.length > 0 || updatedMembersById.size > 0) {
+          showNotification('Groupes convertis en équipes types.', 'info');
+        }
+      } catch (e: any) {
+        for (const mg of pendingLegacyGroups) {
+          migratingMemberGroupsRef.current.delete(`${groupId}:${mg.id}`);
+        }
+        if (e?.code === 'permission-denied') {
+          handleFirestoreError(e, OperationType.WRITE, `groups/${groupId}/planning_teams`);
+        } else {
+          console.warn('Legacy member_groups migration note:', e);
+        }
+      }
+    };
+
+    void runMigration();
+  }, [
+    isGuest,
+    currentGroup,
+    currentUser?.uid,
+    canManageSetlists,
+    planningTeamsSyncedGroupId,
+    memberGroupsSyncedGroupId,
+    memberGroups,
+    planningTeams,
+    allUsers,
+    showNotification
+  ]);
+
   return (
     <AppContext.Provider value={{
       currentUser: effectiveUser,
@@ -4850,11 +4858,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLibraryMembers: setGroupMembers,
       handleSignOut,
       updateMemberDirectoryInfo,
-      memberGroups,
-      createMemberGroup,
-      updateMemberGroup,
-      deleteMemberGroup,
-      setMemberGroupAssignmentsForMember,
       customPads,
       createCustomPad,
       deleteCustomPad,
@@ -4870,6 +4873,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createPlanningTeam,
       updatePlanningTeam,
       deletePlanningTeam,
+      setPlanningTeamAssignmentsForMember,
       setPlanningAvailability,
       deletePlanningAvailability,
       savePlanningAssignment,

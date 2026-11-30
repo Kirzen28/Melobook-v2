@@ -22,6 +22,7 @@ import {
   CustomPad,
   PlanningTeam,
   PlanningTeamMember,
+  PlanningLocation,
   PlanningAvailability,
   PlanningAssignment,
   PlanningAvailabilityStatus,
@@ -46,9 +47,12 @@ import {
   writeCachedMemberSkillsConfig
 } from '../utils/memberSkillsUtils';
 import {
+  buildLinkedRehearsalSyncPatch,
+  findLinkedRehearsalAssignments,
   getTodayIsoDate,
   isValidIsoDate,
   makeAvailabilityDocId,
+  normalizePlanningEventType,
   sanitizePlanningSlots,
   sanitizePlanningTeamMembers
 } from '../utils/planningUtils';
@@ -57,6 +61,11 @@ import {
   computePlanningTeamMembershipUpdates,
   normalizeMemberGroupColor
 } from '../utils/memberGroupsUtils';
+import {
+  formatFirstLastDisplayName,
+  formatMemberDisplayName,
+  splitMemberNameParts
+} from '../utils/memberNameUtils';
 import {
   ALL_ACCESSES,
   accessesToLegacyRole,
@@ -94,7 +103,7 @@ import {
   OperationType,
   handleFirestoreError
 } from '../firebase';
-import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
+import { onAuthStateChanged, updateProfile, User as FirebaseUser } from 'firebase/auth';
 import { getSongDuration, calculateSongAutoDuration, fetchYouTubeDuration, getYouTubeVideoId } from '../utils/chordUtils';
 import { detectSongLanguage } from '../utils/languageUtils';
 import { 
@@ -191,8 +200,15 @@ interface AppContextType {
   needsLibraryOnboarding: boolean;
   setNeedsLibraryOnboarding: (needs: boolean) => void;
   setSignupInProgress: (inProgress: boolean) => void;
-  completeSignupCreateLibrary: (libraryName: string, libraryDescription?: string, displayNameOverride?: string) => Promise<Group>;
-  completeSignupJoinLibrary: (libraryIdentifier: string, displayNameOverride?: string) => Promise<Group>;
+  completeSignupCreateLibrary: (
+    libraryName: string,
+    libraryDescription?: string,
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
+  ) => Promise<Group>;
+  completeSignupJoinLibrary: (
+    libraryIdentifier: string,
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
+  ) => Promise<Group>;
   groups: Group[];
   currentGroup: Group | null;
   // Aliases Bibliothèque
@@ -356,7 +372,7 @@ interface AppContextType {
 
   updateMemberDirectoryInfo: (
     memberUid: string,
-    data: { instruments: string[]; vocalRoles: string[] }
+    data: { instruments: string[]; vocalRoles: string[]; firstName?: string; lastName?: string }
   ) => Promise<void>;
 
   // Custom Pads management
@@ -371,14 +387,21 @@ interface AppContextType {
 
   // Gestion de planning & Équipes unifiées
   planningTeams: PlanningTeam[];
+  planningLocations: PlanningLocation[];
   planningAvailabilities: PlanningAvailability[];
   planningAssignments: PlanningAssignment[];
   selectedPlanningTargetId: string | null;
   setSelectedPlanningTargetId: (id: string | null) => void;
   openPlanningForSetlist: (setlistId: string) => void;
   createPlanningTeam: (data: Omit<PlanningTeam, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  updatePlanningTeam: (id: string, data: Partial<Pick<PlanningTeam, 'name' | 'description' | 'color' | 'members'>>) => Promise<void>;
+  updatePlanningTeam: (
+    id: string,
+    data: Partial<Pick<PlanningTeam, 'name' | 'description' | 'color' | 'defaultLocation' | 'defaultLocationAddress' | 'members'>>
+  ) => Promise<void>;
   deletePlanningTeam: (id: string) => Promise<void>;
+  createPlanningLocation: (data: Omit<PlanningLocation, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  updatePlanningLocation: (id: string, data: Partial<Pick<PlanningLocation, 'name' | 'address' | 'notes'>>) => Promise<void>;
+  deletePlanningLocation: (id: string) => Promise<void>;
   setPlanningTeamAssignmentsForMember: (memberUid: string, selectedTeamIds: string[]) => Promise<void>;
   setPlanningAvailability: (data: {
     date: string;
@@ -389,7 +412,10 @@ interface AppContextType {
     targetDisplayName?: string;
   }) => Promise<void>;
   deletePlanningAvailability: (id: string) => Promise<void>;
-  savePlanningAssignment: (data: Omit<PlanningAssignment, 'groupId' | 'createdAt' | 'updatedAt'> & { id?: string }) => Promise<string>;
+  savePlanningAssignment: (
+    data: Omit<PlanningAssignment, 'groupId' | 'createdAt' | 'updatedAt'> & { id?: string },
+    options?: { silent?: boolean }
+  ) => Promise<string>;
   deletePlanningAssignment: (id: string) => Promise<void>;
 }
 
@@ -656,6 +682,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [setlistHistory, setSetlistHistory] = useState<SetlistHistoryRecord[]>([]);
   const [customPads, setCustomPads] = useState<CustomPad[]>([]);
   const [planningTeams, setPlanningTeams] = useState<PlanningTeam[]>([]);
+  const [planningLocations, setPlanningLocations] = useState<PlanningLocation[]>([]);
   const [planningAvailabilities, setPlanningAvailabilities] = useState<PlanningAvailability[]>([]);
   const [planningAssignments, setPlanningAssignments] = useState<PlanningAssignment[]>([]);
   // Legacy member_groups kept strictly internal for automatic migration -> planning_teams
@@ -1306,11 +1333,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (currentGroup?.id && !isGuest) {
       try {
         localStorage.setItem(`songbook_cached_planning_teams_${currentGroup.id}`, JSON.stringify(planningTeams));
+        localStorage.setItem(`songbook_cached_planning_locations_${currentGroup.id}`, JSON.stringify(planningLocations));
         localStorage.setItem(`songbook_cached_planning_avail_${currentGroup.id}`, JSON.stringify(planningAvailabilities));
         localStorage.setItem(`songbook_cached_planning_assign_${currentGroup.id}`, JSON.stringify(planningAssignments));
       } catch {}
     }
-  }, [planningTeams, planningAvailabilities, planningAssignments, currentGroup?.id, isGuest]);
+  }, [planningTeams, planningLocations, planningAvailabilities, planningAssignments, currentGroup?.id, isGuest]);
 
   useEffect(() => {
     if (currentUser && !isGuest) {
@@ -1321,7 +1349,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser, isGuest]);
 
   // Ref vers completeSignupCreateLibrary pour utilisation sûre dans onAuthStateChanged
-  const completeSignupCreateLibraryRef = useRef<((libraryName: string, libraryDescription?: string, displayNameOverride?: string) => Promise<Group>) | null>(null);
+  const completeSignupCreateLibraryRef = useRef<((
+    libraryName: string,
+    libraryDescription?: string,
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
+  ) => Promise<Group>) | null>(null);
 
   // Auth Listener & Initial Library Discovery
   useEffect(() => {
@@ -1381,10 +1413,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               data.accesses as AccessPermission[] | undefined
             );
             const roleInGroup: UserRole = accessesToLegacyRole(accessesInGroup);
+            const rawFirst = typeof data.firstName === 'string' ? data.firstName.trim().slice(0, 80) : undefined;
+            const rawLast = typeof data.lastName === 'string' ? data.lastName.trim().slice(0, 80) : undefined;
+            const resolvedDisplayName = formatMemberDisplayName({
+              firstName: rawFirst,
+              lastName: rawLast,
+              displayName: data.displayName || user.displayName,
+              email: data.email || user.email
+            }, 'Musicien');
             const mergedUser: UserProfile = stripUndefined({
               uid: user.uid,
               email: data.email || user.email || '',
-              displayName: data.displayName || user.displayName || user.email?.split('@')[0] || 'Musicien',
+              displayName: resolvedDisplayName,
+              firstName: rawFirst || undefined,
+              lastName: rawLast || undefined,
               currentGroupId: preferredGroup.id,
               role: roleInGroup,
               accesses: accessesInGroup,
@@ -1485,7 +1527,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const completeSignupCreateLibrary = useCallback(async (
     libraryName: string,
     libraryDescription = '',
-    displayNameOverride?: string
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
   ): Promise<Group> => {
     const user = auth.currentUser;
     if (!user) {
@@ -1499,7 +1541,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const uid = user.uid;
     const cleanEmail = (user.email || '').toLowerCase().trim();
-    const finalDisplayName = (displayNameOverride || user.displayName || cleanEmail.split('@')[0] || 'Musicien').trim();
+    const overrideObj = typeof displayNameOverride === 'object' && displayNameOverride !== null
+      ? displayNameOverride
+      : { displayName: typeof displayNameOverride === 'string' ? displayNameOverride : undefined };
+    const cleanFirst = overrideObj.firstName?.trim().slice(0, 80) || undefined;
+    const cleanLast = overrideObj.lastName?.trim().slice(0, 80) || undefined;
+    const fallbackParts = (!cleanFirst && !cleanLast && overrideObj.displayName)
+      ? splitMemberNameParts(overrideObj.displayName)
+      : null;
+    const finalDisplayName = formatMemberDisplayName({
+      firstName: cleanFirst,
+      lastName: cleanLast,
+      displayName: overrideObj.displayName || user.displayName || cleanEmail.split('@')[0],
+      email: cleanEmail
+    }, 'Musicien');
+    const storedFirst = cleanFirst || (fallbackParts?.firstName && fallbackParts?.lastName ? fallbackParts.firstName : undefined);
+    const storedLast = cleanLast || (fallbackParts?.firstName && fallbackParts?.lastName ? fallbackParts.lastName : undefined);
     const newId = 'lib_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
     const inviteCode = generateInviteCode();
 
@@ -1518,6 +1575,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       uid,
       email: cleanEmail,
       displayName: finalDisplayName,
+      firstName: storedFirst,
+      lastName: storedLast,
       currentGroupId: newId,
       role: 'admin',
       accesses: [...ALL_ACCESSES]
@@ -1526,6 +1585,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const memberEntry = stripUndefined({
       uid,
       displayName: finalDisplayName,
+      firstName: storedFirst,
+      lastName: storedLast,
       role: 'admin' as UserRole,
       accesses: [...ALL_ACCESSES]
     });
@@ -1592,7 +1653,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Compléter l'inscription en rejoignant une bibliothèque existante via son identifiant
   const completeSignupJoinLibrary = useCallback(async (
     libraryIdentifier: string,
-    displayNameOverride?: string
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
   ): Promise<Group> => {
     const user = auth.currentUser;
     if (!user) {
@@ -1643,7 +1704,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const uid = user.uid;
     const cleanEmail = (user.email || '').toLowerCase().trim();
-    const finalDisplayName = (displayNameOverride || user.displayName || cleanEmail.split('@')[0] || 'Musicien').trim();
+    const overrideObj = typeof displayNameOverride === 'object' && displayNameOverride !== null
+      ? displayNameOverride
+      : { displayName: typeof displayNameOverride === 'string' ? displayNameOverride : undefined };
+    const cleanFirst = overrideObj.firstName?.trim().slice(0, 80) || undefined;
+    const cleanLast = overrideObj.lastName?.trim().slice(0, 80) || undefined;
+    const fallbackParts = (!cleanFirst && !cleanLast && overrideObj.displayName)
+      ? splitMemberNameParts(overrideObj.displayName)
+      : null;
+    const finalDisplayName = formatMemberDisplayName({
+      firstName: cleanFirst,
+      lastName: cleanLast,
+      displayName: overrideObj.displayName || user.displayName || cleanEmail.split('@')[0],
+      email: cleanEmail
+    }, 'Musicien');
+    const storedFirst = cleanFirst || (fallbackParts?.firstName && fallbackParts?.lastName ? fallbackParts.firstName : undefined);
+    const storedLast = cleanLast || (fallbackParts?.firstName && fallbackParts?.lastName ? fallbackParts.lastName : undefined);
     const accessesInLibrary = resolveMemberAccesses(matchedGroup, uid, 'member', ['pupitre']);
     const roleInLibrary: UserRole = accessesToLegacyRole(accessesInLibrary);
 
@@ -1661,6 +1737,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const memberEntry = stripUndefined({
         uid,
         displayName: finalDisplayName,
+        firstName: storedFirst,
+        lastName: storedLast,
         role: roleInLibrary,
         accesses: accessesInLibrary
       });
@@ -1673,6 +1751,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         uid,
         email: cleanEmail,
         displayName: finalDisplayName,
+        firstName: storedFirst,
+        lastName: storedLast,
         currentGroupId: matchedGroup.id,
         role: roleInLibrary,
         accesses: accessesInLibrary
@@ -1881,6 +1961,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const resolvedAccesses = resolveMemberAccesses(group, docItem.uid, docItem.role, docItem.accesses);
       byUid.set(docItem.uid, {
         ...docItem,
+        displayName: formatMemberDisplayName(docItem, 'Musicien'),
         accesses: resolvedAccesses,
         role: accessesToLegacyRole(resolvedAccesses)
       });
@@ -1905,11 +1986,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const roleInGroup: UserRole = accessesToLegacyRole(accessesInGroup);
 
       if (uid === user.uid) {
-        const displayName = (user.displayName || user.email?.split('@')[0] || 'Musicien').trim().slice(0, 120) || 'Musicien';
+        const displayName = formatMemberDisplayName(user, 'Musicien');
         byUid.set(uid, {
           uid,
           email: user.email || '',
           displayName,
+          firstName: user.firstName,
+          lastName: user.lastName,
           currentGroupId: targetGroupId,
           role: roleInGroup,
           accesses: accessesInGroup
@@ -1921,6 +2004,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setDoc(doc(db, 'groups', targetGroupId, 'members', uid), stripUndefined({
             uid,
             displayName,
+            firstName: user.firstName,
+            lastName: user.lastName,
             role: roleInGroup,
             accesses: accessesInGroup,
             joinedAt: serverTimestamp()
@@ -1928,11 +2013,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } else {
         const cachedProfile = resolvedUserProfilesRef.current[uid];
-        const fallbackName = (cachedProfile?.displayName || `Membre (${uid.slice(0, 6)})`).trim().slice(0, 120);
+        const fallbackName = cachedProfile?.displayName
+          ? formatMemberDisplayName(cachedProfile, `Membre (${uid.slice(0, 6)})`)
+          : `Membre (${uid.slice(0, 6)})`;
         byUid.set(uid, {
           uid,
           email: cachedProfile?.email || '',
           displayName: fallbackName,
+          firstName: cachedProfile?.firstName,
+          lastName: cachedProfile?.lastName,
           currentGroupId: targetGroupId,
           role: roleInGroup,
           accesses: accessesInGroup
@@ -1944,14 +2033,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           getDoc(doc(db, 'users', uid)).then((userSnap) => {
             if (!userSnap.exists()) return;
             const uData = userSnap.data() as Partial<UserProfile>;
-            const resolvedName = (uData.displayName || uData.email?.split('@')[0] || `Membre (${uid.slice(0, 6)})`).trim().slice(0, 120);
+            const rawFirst = typeof uData.firstName === 'string' ? uData.firstName.trim().slice(0, 80) : undefined;
+            const rawLast = typeof uData.lastName === 'string' ? uData.lastName.trim().slice(0, 80) : undefined;
+            const resolvedName = formatMemberDisplayName({
+              firstName: rawFirst,
+              lastName: rawLast,
+              displayName: uData.displayName || uData.email?.split('@')[0],
+              email: uData.email
+            }, `Membre (${uid.slice(0, 6)})`);
             resolvedUserProfilesRef.current[uid] = {
               displayName: resolvedName,
+              firstName: rawFirst,
+              lastName: rawLast,
               email: uData.email || ''
             };
             setAllUsers(prev => prev.map(item => item.uid === uid ? {
               ...item,
               displayName: resolvedName,
+              firstName: rawFirst || item.firstName,
+              lastName: rawLast || item.lastName,
               email: uData.email || item.email
             } : item));
 
@@ -1960,6 +2060,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setDoc(doc(db, 'groups', targetGroupId, 'members', uid), stripUndefined({
                 uid,
                 displayName: resolvedName,
+                firstName: rawFirst,
+                lastName: rawLast,
                 role: roleInGroup,
                 accesses: accessesInGroup,
                 joinedAt: serverTimestamp()
@@ -1989,10 +2091,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const data = d.data() as Partial<UserProfile>;
         const uid = data.uid || d.id;
         const cached = resolvedUserProfilesRef.current[uid];
+        const rawFirst = typeof data.firstName === 'string' ? data.firstName.trim().slice(0, 80) : cached?.firstName;
+        const rawLast = typeof data.lastName === 'string' ? data.lastName.trim().slice(0, 80) : cached?.lastName;
+        const email = data.email || cached?.email || (uid === currentUser.uid ? currentUser.email : '');
         mList.push({
           uid,
-          email: data.email || cached?.email || (uid === currentUser.uid ? currentUser.email : ''),
-          displayName: data.displayName || cached?.displayName || 'Musicien',
+          email,
+          firstName: rawFirst || undefined,
+          lastName: rawLast || undefined,
+          displayName: formatMemberDisplayName({
+            firstName: rawFirst,
+            lastName: rawLast,
+            displayName: data.displayName || cached?.displayName,
+            email
+          }, 'Musicien'),
           currentGroupId: targetGroupId,
           role: (data.role as UserRole) || 'member',
           accesses: Array.isArray(data.accesses) ? normalizeAccessList(data.accesses) : undefined,
@@ -2031,6 +2143,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSetlistHistory([]);
       setCustomPads([]);
       setPlanningTeams([]);
+      setPlanningLocations([]);
       setPlanningAvailabilities([]);
       setPlanningAssignments([]);
       setMemberGroups([]);
@@ -2063,6 +2176,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const cachedHistory = loadLibraryLocalCache<SetlistHistoryRecord>(`songbook_cached_setlist_history_${targetGroupId}`);
       const cachedPads = loadLibraryLocalCache<CustomPad>(`songbook_cached_custom_pads_${targetGroupId}`);
       const cachedPlanningTeams = loadLibraryLocalCache<PlanningTeam>(`songbook_cached_planning_teams_${targetGroupId}`);
+      const cachedPlanningLocations = loadLibraryLocalCache<PlanningLocation>(`songbook_cached_planning_locations_${targetGroupId}`);
       const cachedPlanningAvail = loadLibraryLocalCache<PlanningAvailability>(`songbook_cached_planning_avail_${targetGroupId}`);
       const cachedPlanningAssign = loadLibraryLocalCache<PlanningAssignment>(`songbook_cached_planning_assign_${targetGroupId}`);
 
@@ -2071,6 +2185,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSetlistHistory(cachedHistory);
       setCustomPads(cachedPads);
       setPlanningTeams(cachedPlanningTeams);
+      setPlanningLocations(cachedPlanningLocations);
       setPlanningAvailabilities(cachedPlanningAvail);
       setPlanningAssignments(cachedPlanningAssign);
       setSelectedSong(cachedSongs[0] || null);
@@ -2254,6 +2369,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 5. Sync Planning & Member Groups collections (members only)
     let unsubPlanningTeams: (() => void) | null = null;
+    let unsubPlanningLocations: (() => void) | null = null;
     let unsubPlanningAvail: (() => void) | null = null;
     let unsubPlanningAssign: (() => void) | null = null;
     let unsubMemberGroups: (() => void) | null = null;
@@ -2271,6 +2387,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }, (error) => {
         if (error?.code !== 'unavailable') {
           console.warn('Firestore planning teams snapshot notice:', error.message);
+        }
+      });
+
+      unsubPlanningLocations = onSnapshot(collection(db, 'groups', targetGroupId, 'planning_locations'), (snapshot) => {
+        const list: PlanningLocation[] = [];
+        snapshot.forEach((d) => {
+          list.push({ id: d.id, ...d.data(), groupId: targetGroupId } as PlanningLocation);
+        });
+        setPlanningLocations(list.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr')));
+      }, (error) => {
+        if (error?.code !== 'unavailable') {
+          console.warn('Firestore planning locations snapshot notice:', error.message);
         }
       });
 
@@ -2314,6 +2442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     } else {
       setPlanningTeams([]);
+      setPlanningLocations([]);
       setPlanningAvailabilities([]);
       setPlanningAssignments([]);
       setMemberGroups([]);
@@ -2327,6 +2456,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (unsubHistory) unsubHistory();
       unsubPads();
       if (unsubPlanningTeams) unsubPlanningTeams();
+      if (unsubPlanningLocations) unsubPlanningLocations();
       if (unsubPlanningAvail) unsubPlanningAvail();
       if (unsubPlanningAssign) unsubPlanningAssign();
       if (unsubMemberGroups) unsubMemberGroups();
@@ -3022,13 +3152,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateSetlist = useCallback(async (id: string, setlistData: Partial<Setlist>) => {
     if (blockIfGuest()) return;
-    const groupId = setlistsRef.current.find(st => st.id === id)?.groupId || setlists.find(st => st.id === id)?.groupId || currentGroup?.id;
+    const prevSetlist = setlistsRef.current.find(st => st.id === id) || setlists.find(st => st.id === id);
+    const groupId = prevSetlist?.groupId || currentGroup?.id;
     if (!groupId) return;
 
     const nextSetlists = setlistsRef.current.map(st => st.id === id ? { ...st, ...setlistData } : st);
     setlistsRef.current = nextSetlists;
     setSetlists(prev => prev.map(st => st.id === id ? { ...st, ...setlistData } : st));
     setSelectedSetlist(prev => prev?.id === id ? { ...prev, ...setlistData } : prev);
+
+    // Sync setlist rename / date changes to linked Louange & Répétition planning assignments
+    const renamedTitle = typeof setlistData.name === 'string' ? setlistData.name.trim().slice(0, 200) : undefined;
+    const linkedLouangeIds = renamedTitle
+      ? planningAssignments
+          .filter(a => normalizePlanningEventType(a.eventType) !== 'repetition' && (a.setlistId === id || a.id === id))
+          .map(a => a.id)
+      : [];
+    const childRehearsals = renamedTitle
+      ? findLinkedRehearsalAssignments(planningAssignments, [id, ...linkedLouangeIds])
+      : [];
+
+    if (renamedTitle && (linkedLouangeIds.length > 0 || childRehearsals.length > 0)) {
+      const louangeIdSet = new Set(linkedLouangeIds);
+      const childIdSet = new Set(childRehearsals.map(c => c.id));
+      const updatedBy = currentUser?.uid || null;
+      const updatedByName = currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null;
+
+      setPlanningAssignments(prev =>
+        prev.map(a => {
+          if (louangeIdSet.has(a.id)) {
+            const shouldRenameTitle = !prevSetlist?.name || a.title === prevSetlist.name;
+            return {
+              ...a,
+              setlistName: renamedTitle,
+              ...(shouldRenameTitle ? { title: renamedTitle } : {})
+            };
+          }
+          if (childIdSet.has(a.id)) {
+            const parent = prev.find(p => p.id === a.parentAssignmentId || (louangeIdSet.has(p.id) && p.setlistId === id));
+            const nextParentTitle = parent
+              ? (!prevSetlist?.name || parent.title === prevSetlist.name ? renamedTitle : parent.title)
+              : renamedTitle;
+            const patch = buildLinkedRehearsalSyncPatch({
+              title: nextParentTitle,
+              setlistId: id,
+              setlistName: renamedTitle,
+              slots: parent?.slots || a.slots
+            });
+            return { ...a, ...patch };
+          }
+          return a;
+        })
+      );
+
+      for (const a of planningAssignments) {
+        if (louangeIdSet.has(a.id)) {
+          const shouldRenameTitle = !prevSetlist?.name || a.title === prevSetlist.name;
+          updateDoc(doc(db, 'groups', groupId, 'planning_assignments', a.id), {
+            setlistName: renamedTitle,
+            ...(shouldRenameTitle ? { title: renamedTitle } : {}),
+            updatedBy,
+            updatedByName,
+            updatedAt: serverTimestamp()
+          }).catch(() => {});
+        } else if (childIdSet.has(a.id)) {
+          const parent = planningAssignments.find(p => p.id === a.parentAssignmentId || (louangeIdSet.has(p.id) && p.setlistId === id));
+          const nextParentTitle = parent
+            ? (!prevSetlist?.name || parent.title === prevSetlist.name ? renamedTitle : parent.title)
+            : renamedTitle;
+          const patch = buildLinkedRehearsalSyncPatch({
+            title: nextParentTitle,
+            setlistId: id,
+            setlistName: renamedTitle,
+            slots: parent?.slots || a.slots
+          });
+          updateDoc(doc(db, 'groups', groupId, 'planning_assignments', a.id), {
+            ...patch,
+            updatedBy,
+            updatedByName,
+            updatedAt: serverTimestamp()
+          }).catch(() => {});
+        }
+      }
+    }
 
     showNotification('Enregistré');
 
@@ -3038,7 +3244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       console.warn('Updated setlist locally:', e);
     }
-  }, [setlists, currentGroup?.id, showNotification]);
+  }, [setlists, currentGroup?.id, planningAssignments, currentUser?.uid, currentUser?.displayName, showNotification]);
 
   const deleteSetlist = useCallback(async (id: string) => {
     if (blockIfGuest()) return;
@@ -3056,6 +3262,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSelectedSetlist(null);
     }
 
+    const referencingAssignments = planningAssignments.filter(a => a.setlistId === id);
+    if (referencingAssignments.length > 0) {
+      setPlanningAssignments(prev =>
+        prev.map(a => (a.setlistId === id ? { ...a, setlistId: null, setlistName: null } : a))
+      );
+      if (groupId) {
+        const updatedBy = currentUser?.uid || null;
+        const updatedByName = currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null;
+        for (const a of referencingAssignments) {
+          updateDoc(doc(db, 'groups', groupId, 'planning_assignments', a.id), {
+            setlistId: null,
+            setlistName: null,
+            updatedBy,
+            updatedByName,
+            updatedAt: serverTimestamp()
+          }).catch(() => {});
+        }
+      }
+    }
+
     showNotification({ title: 'Supprimé', type: 'info' });
 
     deleteSetlistFromIndexedDB(id).catch(e => console.warn('Suppression setlist IndexedDB note:', e));
@@ -3067,7 +3293,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('Deleted setlist locally:', e);
       }
     }
-  }, [setlists, currentGroup?.id, selectedSetlist?.id, showNotification]);
+  }, [setlists, currentGroup?.id, selectedSetlist?.id, planningAssignments, currentUser?.uid, currentUser?.displayName, showNotification]);
 
   const updateSetlistSongOverride = useCallback(async (setlistId: string, songId: string, override: Partial<SetlistSongOverride>) => {
     if (blockIfGuest()) return;
@@ -3212,6 +3438,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cleanName = (data.name || '').trim().slice(0, 120) || 'Équipe';
     const cleanDesc = data.description ? data.description.trim().slice(0, 500) : undefined;
     const cleanColor = normalizeMemberGroupColor(data.color);
+    const cleanDefaultLocation = data.defaultLocation ? data.defaultLocation.trim().slice(0, 200) : null;
+    const cleanDefaultLocationAddress =
+      cleanDefaultLocation && data.defaultLocationAddress
+        ? data.defaultLocationAddress.trim().slice(0, 300)
+        : null;
     const cleanMembers = sanitizePlanningTeamMembers(data.members || []);
 
     const newTeam: PlanningTeam = stripUndefined({
@@ -3220,6 +3451,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       name: cleanName,
       description: cleanDesc,
       color: cleanColor,
+      defaultLocation: cleanDefaultLocation,
+      defaultLocationAddress: cleanDefaultLocationAddress,
       members: cleanMembers,
       createdBy: currentUser?.uid,
       createdAt: new Date().toISOString(),
@@ -3247,16 +3480,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updatePlanningTeam = useCallback(async (
     id: string,
-    data: Partial<Pick<PlanningTeam, 'name' | 'description' | 'color' | 'members'>>
+    data: Partial<Pick<PlanningTeam, 'name' | 'description' | 'color' | 'defaultLocation' | 'defaultLocationAddress' | 'members'>>
   ): Promise<void> => {
     if (blockIfGuest()) return;
     const groupId = planningTeams.find(t => t.id === id)?.groupId || currentGroup?.id;
     if (!groupId) return;
 
+    const nextDefaultLocation =
+      data.defaultLocation !== undefined
+        ? (data.defaultLocation ? data.defaultLocation.trim().slice(0, 200) : null)
+        : undefined;
+    const nextDefaultLocationAddress =
+      data.defaultLocation !== undefined && !nextDefaultLocation
+        ? null
+        : data.defaultLocationAddress !== undefined
+          ? (data.defaultLocationAddress ? data.defaultLocationAddress.trim().slice(0, 300) : null)
+          : undefined;
+
     const patch: Partial<PlanningTeam> = stripUndefined({
       name: data.name !== undefined ? (data.name.trim().slice(0, 120) || 'Équipe') : undefined,
       description: data.description !== undefined ? data.description.trim().slice(0, 500) : undefined,
       color: data.color !== undefined ? normalizeMemberGroupColor(data.color) : undefined,
+      defaultLocation: nextDefaultLocation,
+      defaultLocationAddress: nextDefaultLocationAddress,
       members: data.members !== undefined ? sanitizePlanningTeamMembers(data.members) : undefined,
       updatedAt: new Date().toISOString()
     });
@@ -3296,6 +3542,110 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [blockIfGuest, planningTeams, currentGroup?.id, showNotification]);
 
+  const createPlanningLocation = useCallback(async (
+    data: Omit<PlanningLocation, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>
+  ): Promise<string> => {
+    if (blockIfGuest()) return '';
+    const groupId = currentGroup?.id;
+    if (!groupId) return '';
+
+    const cleanName = (data.name || '').trim().slice(0, 120);
+    if (!cleanName) return '';
+    const cleanAddress = data.address !== undefined && data.address.trim() ? data.address.trim().slice(0, 300) : undefined;
+    const cleanNotes = data.notes !== undefined && data.notes.trim() ? data.notes.trim().slice(0, 300) : undefined;
+    const newId = 'loc_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
+
+    const newLoc: PlanningLocation = stripUndefined({
+      id: newId,
+      groupId,
+      name: cleanName,
+      address: cleanAddress,
+      notes: cleanNotes,
+      createdBy: currentUser?.uid,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+
+    setPlanningLocations(prev => [...prev, newLoc].sort((a, b) => a.name.localeCompare(b.name, 'fr')));
+    showNotification('Lieu enregistré');
+
+    try {
+      await setDoc(doc(db, 'groups', groupId, 'planning_locations', newId), stripUndefined({
+        ...newLoc,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      }));
+    } catch (e: any) {
+      if (e?.code === 'permission-denied') {
+        handleFirestoreError(e, OperationType.CREATE, `groups/${groupId}/planning_locations/${newId}`);
+      }
+      console.warn('Saved planning location locally:', e);
+    }
+
+    return newId;
+  }, [blockIfGuest, currentGroup?.id, currentUser?.uid, showNotification]);
+
+  const updatePlanningLocation = useCallback(async (
+    id: string,
+    data: Partial<Pick<PlanningLocation, 'name' | 'address' | 'notes'>>
+  ): Promise<void> => {
+    if (blockIfGuest()) return;
+    const groupId = planningLocations.find(l => l.id === id)?.groupId || currentGroup?.id;
+    if (!groupId) return;
+
+    const patch: Partial<PlanningLocation> = stripUndefined({
+      name: data.name !== undefined ? (data.name.trim().slice(0, 120) || 'Lieu') : undefined,
+      address: data.address !== undefined ? (data.address.trim().slice(0, 300) || undefined) : undefined,
+      notes: data.notes !== undefined ? (data.notes.trim().slice(0, 300) || undefined) : undefined,
+      updatedAt: new Date().toISOString()
+    });
+
+    setPlanningLocations(prev =>
+      prev.map(l => {
+        if (l.id !== id) return l;
+        return {
+          ...l,
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(data.address !== undefined ? { address: data.address.trim().slice(0, 300) || undefined } : {}),
+          ...(data.notes !== undefined ? { notes: data.notes.trim().slice(0, 300) || undefined } : {}),
+          updatedAt: patch.updatedAt
+        };
+      }).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+    );
+    showNotification('Lieu mis à jour');
+
+    try {
+      await updateDoc(doc(db, 'groups', groupId, 'planning_locations', id), {
+        ...(patch.name !== undefined ? { name: patch.name } : {}),
+        ...(data.address !== undefined ? { address: data.address.trim().slice(0, 300) || null } : {}),
+        ...(data.notes !== undefined ? { notes: data.notes.trim().slice(0, 300) || null } : {}),
+        updatedAt: serverTimestamp()
+      });
+    } catch (e: any) {
+      if (e?.code === 'permission-denied') {
+        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_locations/${id}`);
+      }
+      console.warn('Updated planning location locally:', e);
+    }
+  }, [blockIfGuest, planningLocations, currentGroup?.id, showNotification]);
+
+  const deletePlanningLocation = useCallback(async (id: string): Promise<void> => {
+    if (blockIfGuest()) return;
+    const groupId = planningLocations.find(l => l.id === id)?.groupId || currentGroup?.id;
+    setPlanningLocations(prev => prev.filter(l => l.id !== id));
+    showNotification({ title: 'Lieu supprimé', type: 'info' });
+    if (!groupId) return;
+
+    try {
+      await deleteDoc(doc(db, 'groups', groupId, 'planning_locations', id));
+    } catch (e: any) {
+      if (e?.code === 'permission-denied') {
+        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_locations/${id}`);
+      }
+      console.warn('Deleted planning location locally:', e);
+    }
+  }, [blockIfGuest, planningLocations, currentGroup?.id, showNotification]);
+
   const setPlanningAvailability = useCallback(async (data: {
     date: string;
     status: PlanningAvailabilityStatus;
@@ -3311,11 +3661,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const cleanDate = data.date.trim().slice(0, 10);
     const docId = makeAvailabilityDocId(cleanDate, uid);
-    const displayName = (
-      data.targetDisplayName ||
-      (uid === currentUser?.uid ? currentUser.displayName : allUsers.find(u => u.uid === uid)?.displayName) ||
+    const targetUser = uid === currentUser?.uid ? currentUser : allUsers.find(u => u.uid === uid);
+    const displayName = formatMemberDisplayName(
+      data.targetDisplayName
+        ? data.targetDisplayName
+        : (targetUser || 'Musicien'),
       'Musicien'
-    ).trim().slice(0, 120);
+    );
     const cleanPoles = Array.isArray(data.preferredPoles)
       ? Array.from(new Set(data.preferredPoles.filter((p): p is PlanningPole => p === 'musique' || p === 'chant' || p === 'regie'))).slice(0, 5)
       : undefined;
@@ -3392,23 +3744,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [blockIfGuest, planningAvailabilities, currentGroup?.id, showNotification]);
 
   const savePlanningAssignment = useCallback(async (
-    data: Omit<PlanningAssignment, 'groupId' | 'createdAt' | 'updatedAt'> & { id?: string }
+    data: Omit<PlanningAssignment, 'groupId' | 'createdAt' | 'updatedAt'> & { id?: string },
+    options?: { silent?: boolean }
   ): Promise<string> => {
     if (blockIfGuest()) return '';
     const groupId = currentGroup?.id;
     if (!groupId) return '';
 
     const resolvedId = (data.id && data.id.trim())
-      || (data.setlistId && data.setlistId.trim())
+      || (data.eventType !== 'repetition' && data.setlistId && data.setlistId.trim())
       || ('plan_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6));
     const safeDate = isValidIsoDate(data.date) ? data.date.trim().slice(0, 10) : getTodayIsoDate();
     const safeTitle = (data.title || data.setlistName || 'Événement').trim().slice(0, 200) || 'Événement';
     const cleanSlots = sanitizePlanningSlots(data.slots || []);
 
     const existing = planningAssignments.find(a => a.id === resolvedId);
+    const resolvedEventType = normalizePlanningEventType(data.eventType ?? existing?.eventType);
+    const rawParentId = data.parentAssignmentId !== undefined
+      ? data.parentAssignmentId
+      : existing?.parentAssignmentId;
+    const resolvedParentId =
+      resolvedEventType === 'repetition' &&
+      typeof rawParentId === 'string' &&
+      rawParentId.trim() &&
+      rawParentId.trim() !== resolvedId
+        ? rawParentId.trim().slice(0, 128)
+        : null;
+
     const payload: PlanningAssignment = stripUndefined({
       id: resolvedId,
       groupId,
+      eventType: resolvedEventType,
+      parentAssignmentId: resolvedParentId,
       setlistId: data.setlistId ?? null,
       setlistName: data.setlistName ? data.setlistName.trim().slice(0, 200) : null,
       date: safeDate,
@@ -3416,6 +3783,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       callTime: data.callTime !== undefined ? (data.callTime ? data.callTime.trim().slice(0, 20) : null) : (existing?.callTime ?? null),
       serviceTime: data.serviceTime !== undefined ? (data.serviceTime ? data.serviceTime.trim().slice(0, 20) : null) : (existing?.serviceTime ?? null),
       location: data.location !== undefined ? (data.location ? data.location.trim().slice(0, 200) : null) : (existing?.location ?? null),
+      locationAddress: data.locationAddress !== undefined ? (data.locationAddress ? data.locationAddress.trim().slice(0, 300) : null) : (existing?.locationAddress ?? null),
       rehearsalDate: data.rehearsalDate !== undefined ? (data.rehearsalDate && isValidIsoDate(data.rehearsalDate) ? data.rehearsalDate.trim().slice(0, 10) : null) : (existing?.rehearsalDate && isValidIsoDate(existing.rehearsalDate) ? existing.rehearsalDate : null),
       rehearsalTime: data.rehearsalTime !== undefined ? (data.rehearsalTime ? data.rehearsalTime.trim().slice(0, 20) : null) : (existing?.rehearsalTime ?? null),
       rehearsalLocation: data.rehearsalLocation !== undefined ? (data.rehearsalLocation ? data.rehearsalLocation.trim().slice(0, 200) : null) : (existing?.rehearsalLocation ?? null),
@@ -3429,10 +3797,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: new Date().toISOString()
     }) as PlanningAssignment;
 
-    setPlanningAssignments(prev =>
-      [...prev.filter(a => a.id !== resolvedId), payload].sort((a, b) => a.date.localeCompare(b.date))
-    );
-    showNotification('Planning enregistré');
+    const linkedChildren =
+      resolvedEventType === 'louange'
+        ? findLinkedRehearsalAssignments(planningAssignments, [resolvedId, payload.setlistId])
+        : [];
+    const childSyncPatch =
+      linkedChildren.length > 0 ? buildLinkedRehearsalSyncPatch(payload) : null;
+    const linkedChildIds = new Set(linkedChildren.map(c => c.id));
+
+    setPlanningAssignments(prev => {
+      const updated = [
+        ...prev.filter(a => a.id !== resolvedId).map(a =>
+          childSyncPatch && linkedChildIds.has(a.id)
+            ? {
+                ...a,
+                ...childSyncPatch,
+                updatedBy: payload.updatedBy,
+                updatedByName: payload.updatedByName,
+                updatedAt: payload.updatedAt
+              }
+            : a
+        ),
+        payload
+      ];
+      return updated.sort((a, b) => a.date.localeCompare(b.date));
+    });
+
+    if (!options?.silent) {
+      showNotification('Planning enregistré');
+    }
 
     const docRef = doc(db, 'groups', groupId, 'planning_assignments', resolvedId);
     try {
@@ -3469,23 +3862,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    if (childSyncPatch && linkedChildren.length > 0) {
+      for (const child of linkedChildren) {
+        const childRef = doc(db, 'groups', groupId, 'planning_assignments', child.id);
+        updateDoc(childRef, {
+          ...childSyncPatch,
+          updatedBy: payload.updatedBy,
+          updatedByName: payload.updatedByName,
+          updatedAt: serverTimestamp()
+        }).catch((err: any) => {
+          if (err?.code === 'permission-denied') {
+            handleFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_assignments/${child.id}`);
+          } else {
+            console.warn('Synced linked rehearsal locally:', err);
+          }
+        });
+      }
+    }
+
     return resolvedId;
   }, [blockIfGuest, currentGroup?.id, currentUser?.uid, currentUser?.displayName, planningAssignments, showNotification]);
 
   const deletePlanningAssignment = useCallback(async (id: string): Promise<void> => {
     if (blockIfGuest()) return;
-    const groupId = planningAssignments.find(a => a.id === id)?.groupId || currentGroup?.id;
-    setPlanningAssignments(prev => prev.filter(a => a.id !== id));
+    const targetDoc = planningAssignments.find(a => a.id === id);
+    const groupId = targetDoc?.groupId || currentGroup?.id;
+    const linkedChildren =
+      normalizePlanningEventType(targetDoc?.eventType) !== 'repetition'
+        ? findLinkedRehearsalAssignments(planningAssignments, [id, targetDoc?.setlistId])
+        : [];
+    const idsToDelete = new Set([id, ...linkedChildren.map(c => c.id)]);
+
+    setPlanningAssignments(prev => prev.filter(a => !idsToDelete.has(a.id)));
     showNotification({ title: 'Planning supprimé', type: 'info' });
     if (!groupId) return;
 
-    try {
-      await deleteDoc(doc(db, 'groups', groupId, 'planning_assignments', id));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_assignments/${id}`);
+    for (const delId of idsToDelete) {
+      try {
+        await deleteDoc(doc(db, 'groups', groupId, 'planning_assignments', delId));
+      } catch (e: any) {
+        if (e?.code === 'permission-denied') {
+          handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_assignments/${delId}`);
+        }
+        console.warn('Deleted planning assignment locally:', e);
       }
-      console.warn('Deleted planning assignment locally:', e);
     }
   }, [blockIfGuest, planningAssignments, currentGroup?.id, showNotification]);
 
@@ -3641,7 +4061,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       if (shouldDeleteData) {
-        const subcols = ['songs', 'setlists', 'setlist_history', 'custom_pads', 'planning_teams', 'planning_availabilities', 'planning_assignments', 'member_groups', 'members'];
+        const subcols = ['songs', 'setlists', 'setlist_history', 'custom_pads', 'planning_teams', 'planning_locations', 'planning_availabilities', 'planning_assignments', 'member_groups', 'members'];
         for (const sub of subcols) {
           try {
             const subSnap = await getDocs(collection(db, 'groups', groupId, sub));
@@ -3875,7 +4295,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         await setDoc(doc(db, 'groups', matchedGroup.id, 'members', uid), stripUndefined({
           uid,
-          displayName: currentUser.displayName || authUser.displayName || 'Musicien',
+          displayName: formatMemberDisplayName(currentUser, authUser.displayName || 'Musicien'),
+          firstName: currentUser.firstName,
+          lastName: currentUser.lastName,
           role: roleInLib,
           accesses: accessesInLib,
           joinedAt: serverTimestamp()
@@ -3992,10 +4414,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       snap.forEach(d => {
         const data = d.data() as Partial<UserProfile>;
         const uid = data.uid || d.id;
+        const rawFirst = typeof data.firstName === 'string' ? data.firstName.trim().slice(0, 80) : undefined;
+        const rawLast = typeof data.lastName === 'string' ? data.lastName.trim().slice(0, 80) : undefined;
         docs.push({
           uid,
           email: data.email || '',
-          displayName: data.displayName || 'Musicien',
+          firstName: rawFirst,
+          lastName: rawLast,
+          displayName: formatMemberDisplayName({
+            firstName: rawFirst,
+            lastName: rawLast,
+            displayName: data.displayName,
+            email: data.email
+          }, 'Musicien'),
           currentGroupId: groupId,
           role: (data.role as UserRole) || 'member',
           accesses: Array.isArray(data.accesses) ? normalizeAccessList(data.accesses) : undefined
@@ -4010,10 +4441,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const uSnap = await getDoc(doc(db, 'users', member.uid));
             if (uSnap.exists()) {
               const uData = uSnap.data() as Partial<UserProfile>;
+              const rawFirst = typeof uData.firstName === 'string' ? uData.firstName.trim().slice(0, 80) : member.firstName;
+              const rawLast = typeof uData.lastName === 'string' ? uData.lastName.trim().slice(0, 80) : member.lastName;
               return {
                 ...member,
                 email: uData.email || member.email,
-                displayName: uData.displayName || uData.email?.split('@')[0] || member.displayName
+                firstName: rawFirst,
+                lastName: rawLast,
+                displayName: formatMemberDisplayName({
+                  firstName: rawFirst,
+                  lastName: rawLast,
+                  displayName: uData.displayName || uData.email?.split('@')[0] || member.displayName,
+                  email: uData.email || member.email
+                }, member.displayName)
               };
             }
           } catch {}
@@ -4271,21 +4711,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateMemberDirectoryInfo = useCallback(async (
     memberUid: string,
-    data: { instruments: string[]; vocalRoles: string[] }
+    data: { instruments: string[]; vocalRoles: string[]; firstName?: string; lastName?: string }
   ): Promise<void> => {
     if (blockIfGuest() || !currentGroup?.id || !currentUser?.uid) return;
     const isSelf = memberUid === currentUser.uid;
     const curAccesses = resolveMemberAccesses(currentGroup, currentUser.uid, currentUser.role, currentUser.accesses);
-    const isRespOrAdmin =
+    const isLibraryAdmin =
       isSuperAdmin ||
       currentGroup.ownerId === currentUser.uid ||
-      curAccesses.includes('admin') ||
-      curAccesses.includes('setlists');
+      curAccesses.includes('admin');
+    const isRespOrAdmin = isLibraryAdmin || curAccesses.includes('setlists');
 
     if (!isSelf && !isRespOrAdmin) {
       showNotification('Permission refusée pour modifier cette fiche.', 'error');
       return;
     }
+
+    const wantsIdentityUpdate = data.firstName !== undefined || data.lastName !== undefined;
+    if (wantsIdentityUpdate && !isSelf && !isLibraryAdmin) {
+      showNotification("Seuls le membre et les administrateurs peuvent modifier le prénom ou le nom.", 'error');
+      return;
+    }
+
+    const cleanFirst = wantsIdentityUpdate ? (data.firstName || '').trim().slice(0, 80) : undefined;
+    const cleanLast = wantsIdentityUpdate ? (data.lastName || '').trim().slice(0, 80) : undefined;
+    if (wantsIdentityUpdate && !cleanFirst && !cleanLast) {
+      showNotification('Veuillez saisir au moins un prénom ou un nom.', 'error');
+      return;
+    }
+
+    const nextDisplayName = wantsIdentityUpdate
+      ? formatFirstLastDisplayName(cleanFirst, cleanLast)
+      : undefined;
 
     const cleanInstruments = Array.from(new Set(data.instruments.map(s => s.trim().slice(0, 80)).filter(Boolean))).slice(0, 20);
     const cleanVocalRoles = Array.from(new Set(data.vocalRoles.map(s => s.trim().slice(0, 80)).filter(Boolean))).slice(0, 10);
@@ -4297,31 +4754,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await updateDoc(memberRef, {
           instruments: cleanInstruments,
           vocalRoles: cleanVocalRoles,
+          ...(wantsIdentityUpdate && nextDisplayName
+            ? {
+                displayName: nextDisplayName,
+                firstName: cleanFirst || null,
+                lastName: cleanLast || null
+              }
+            : {}),
           photoURL: deleteField(),
           bio: deleteField(),
           updatedAt: serverTimestamp()
         });
       } else {
         const target = allUsers.find(u => u.uid === memberUid);
-        const displayName = (target?.displayName || 'Membre').trim().slice(0, 120) || 'Membre';
-        const isCurAdmin = isSuperAdmin || currentGroup.ownerId === currentUser.uid || curAccesses.includes('admin');
+        const displayName = (wantsIdentityUpdate && nextDisplayName)
+          ? nextDisplayName
+          : formatMemberDisplayName(target, 'Membre');
         const accesses = resolveMemberAccesses(currentGroup, memberUid, target?.role, target?.accesses);
         await setDoc(memberRef, stripUndefined({
           uid: memberUid,
           displayName,
-          role: isCurAdmin ? accessesToLegacyRole(accesses) : 'member',
-          accesses: isCurAdmin ? accesses : undefined,
+          firstName: wantsIdentityUpdate ? (cleanFirst || undefined) : target?.firstName,
+          lastName: wantsIdentityUpdate ? (cleanLast || undefined) : target?.lastName,
+          role: isLibraryAdmin ? accessesToLegacyRole(accesses) : 'member',
+          accesses: isLibraryAdmin ? accesses : undefined,
           instruments: cleanInstruments,
           vocalRoles: cleanVocalRoles,
           joinedAt: serverTimestamp(),
           updatedAt: serverTimestamp()
         }), { merge: true });
       }
-      setAllUsers(prev => prev.map(u => u.uid === memberUid ? {
-        ...u,
-        instruments: cleanInstruments,
-        vocalRoles: cleanVocalRoles
-      } : u));
+
+      if (wantsIdentityUpdate && nextDisplayName) {
+        if (isSelf || isSuperAdmin) {
+          updateDoc(doc(db, 'users', memberUid), {
+            displayName: nextDisplayName,
+            firstName: cleanFirst || null,
+            lastName: cleanLast || null,
+            updatedAt: serverTimestamp()
+          }).catch(() => {});
+        }
+        if (isSelf && auth.currentUser) {
+          updateProfile(auth.currentUser, { displayName: nextDisplayName }).catch(() => {});
+          setCurrentUser(prev =>
+            prev && prev.uid === memberUid
+              ? {
+                  ...prev,
+                  displayName: nextDisplayName,
+                  firstName: cleanFirst || undefined,
+                  lastName: cleanLast || undefined
+                }
+              : prev
+          );
+        }
+      }
+
+      setAllUsers(prev =>
+        prev.map(u =>
+          u.uid === memberUid
+            ? {
+                ...u,
+                instruments: cleanInstruments,
+                vocalRoles: cleanVocalRoles,
+                ...(wantsIdentityUpdate && nextDisplayName
+                  ? {
+                      displayName: nextDisplayName,
+                      firstName: cleanFirst || undefined,
+                      lastName: cleanLast || undefined
+                    }
+                  : {})
+              }
+            : u
+        )
+      );
       showNotification('Fiche membre enregistrée.', 'success');
     } catch (e: any) {
       if (e?.code === 'permission-denied') {
@@ -4865,6 +5370,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       personalCapos,
       setPersonalCapo,
       planningTeams,
+      planningLocations,
       planningAvailabilities,
       planningAssignments,
       selectedPlanningTargetId,
@@ -4873,6 +5379,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createPlanningTeam,
       updatePlanningTeam,
       deletePlanningTeam,
+      createPlanningLocation,
+      updatePlanningLocation,
+      deletePlanningLocation,
       setPlanningTeamAssignmentsForMember,
       setPlanningAvailability,
       deletePlanningAvailability,

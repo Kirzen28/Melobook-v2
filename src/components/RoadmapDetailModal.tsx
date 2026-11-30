@@ -32,6 +32,7 @@ import {
 } from '../services/roadmapService';
 import { useApp } from '../context/AppContext';
 import { UserAvatar } from '../utils/avatarPresets';
+import { formatMemberDisplayName } from '../utils/memberNameUtils';
 
 interface RoadmapDetailModalProps {
   item: RoadmapItem | null;
@@ -175,7 +176,7 @@ export const RoadmapDetailModal: React.FC<RoadmapDetailModalProps> = ({
     try {
       await addRoadmapComment(item, clean, {
         uid,
-        displayName: currentUser?.displayName || firebaseUser?.displayName || 'Musicien'
+        displayName: formatMemberDisplayName(currentUser || firebaseUser, 'Musicien')
       });
       setCommentText('');
     } catch {
@@ -293,13 +294,13 @@ export const RoadmapDetailModal: React.FC<RoadmapDetailModalProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <UserAvatar
-                displayName={item.authorName}
+                displayName={formatMemberDisplayName(item.authorName, 'Utilisateur')}
                 sizeClass="w-8 h-8 text-xs"
                 iconClass="w-4 h-4"
                 fallbackClassName="bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-slate-900 dark:text-white"
               />
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{item.authorName}</p>
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{formatMemberDisplayName(item.authorName, 'Utilisateur')}</p>
                 <p className="text-[11px] text-gray-500">Auteur</p>
               </div>
             </div>
@@ -415,7 +416,7 @@ export const RoadmapDetailModal: React.FC<RoadmapDetailModalProps> = ({
                       className="flex items-start gap-2.5 pb-3 border-b border-slate-200 dark:border-[#1E1E22] last:border-b-0 last:pb-0"
                     >
                       <UserAvatar
-                        displayName={cmt.authorName}
+                        displayName={formatMemberDisplayName(cmt.authorName, 'Utilisateur')}
                         sizeClass="w-7 h-7 text-[11px]"
                         iconClass="w-3.5 h-3.5"
                         fallbackClassName="bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-slate-900 dark:text-white"
@@ -424,7 +425,7 @@ export const RoadmapDetailModal: React.FC<RoadmapDetailModalProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-xs min-w-0">
                             <span className="font-semibold text-slate-900 dark:text-white truncate">
-                              {cmt.authorName}
+                              {formatMemberDisplayName(cmt.authorName, 'Utilisateur')}
                             </span>
                             <span aria-hidden="true" className="text-slate-500 dark:text-gray-600">
                               ·

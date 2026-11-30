@@ -17,6 +17,7 @@ import {
 } from '../firebase';
 import { RoadmapCategory, RoadmapComment, RoadmapItem, RoadmapStatus } from '../types';
 import { sanitizeRoadmapComment, sanitizeRoadmapInput } from '../utils/roadmapUtils';
+import { formatMemberDisplayName } from '../utils/memberNameUtils';
 
 const generateRoadmapId = (prefix: string): string =>
   `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -43,7 +44,7 @@ export const subscribeRoadmapItems = (
               : 'idea_bug',
           images: Array.isArray(data.images) ? data.images : [],
           authorId: String(data.authorId || ''),
-          authorName: String(data.authorName || 'Utilisateur'),
+          authorName: formatMemberDisplayName(String(data.authorName || ''), 'Utilisateur'),
           likesCount: typeof data.likesCount === 'number' ? data.likesCount : 0,
           commentsCount: typeof data.commentsCount === 'number' ? data.commentsCount : 0,
           lastCommentId: data.lastCommentId || null,
@@ -108,7 +109,7 @@ export const subscribeRoadmapComments = (
           itemId: String(data.itemId || itemId),
           text: String(data.text || ''),
           authorId: String(data.authorId || ''),
-          authorName: String(data.authorName || 'Utilisateur'),
+          authorName: formatMemberDisplayName(String(data.authorName || ''), 'Utilisateur'),
           createdAt: data.createdAt
         };
       });
@@ -143,7 +144,7 @@ export const createRoadmapItem = async (params: {
       status: 'idea_bug',
       images: clean.images,
       authorId: params.author.uid,
-      authorName: (params.author.displayName || 'Utilisateur').trim().slice(0, 120),
+      authorName: formatMemberDisplayName(params.author.displayName, 'Utilisateur'),
       likesCount: 0,
       commentsCount: 0,
       createdAt: serverTimestamp(),
@@ -253,7 +254,7 @@ export const addRoadmapComment = async (
       itemId: item.id,
       text: cleanText,
       authorId: author.uid,
-      authorName: (author.displayName || 'Utilisateur').trim().slice(0, 120),
+      authorName: formatMemberDisplayName(author.displayName, 'Utilisateur'),
       createdAt: serverTimestamp()
     });
 

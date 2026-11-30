@@ -21,6 +21,7 @@ import { useApp } from '../context/AppContext';
 import { Group, UserProfile } from '../types';
 import { UserAvatar } from '../utils/avatarPresets';
 import { resolveMemberAccesses, formatAccessSummary } from '../utils/accessUtils';
+import { compareMembersByFirstName, formatMemberDisplayName } from '../utils/memberNameUtils';
 
 interface AssignMembersModalProps {
   isOpen: boolean;
@@ -87,17 +88,28 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
   // Filtered users list
   const filteredUsers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return allUsers.filter(u => {
-      const name = (u.displayName || '').toLowerCase();
-      const email = (u.email || '').toLowerCase();
-      const matchesSearch = !query || name.includes(query) || email.includes(query);
-      if (!matchesSearch) return false;
+    return allUsers
+      .filter(u => {
+        const formattedName = formatMemberDisplayName(u, '').toLowerCase();
+        const name = (u.displayName || '').toLowerCase();
+        const first = (u.firstName || '').toLowerCase();
+        const last = (u.lastName || '').toLowerCase();
+        const email = (u.email || '').toLowerCase();
+        const matchesSearch =
+          !query ||
+          formattedName.includes(query) ||
+          name.includes(query) ||
+          first.includes(query) ||
+          last.includes(query) ||
+          email.includes(query);
+        if (!matchesSearch) return false;
 
-      const isAssigned = assignedUidsSet.has(u.uid);
-      if (filterMode === 'assigned') return isAssigned;
-      if (filterMode === 'unassigned') return !isAssigned;
-      return true;
-    });
+        const isAssigned = assignedUidsSet.has(u.uid);
+        if (filterMode === 'assigned') return isAssigned;
+        if (filterMode === 'unassigned') return !isAssigned;
+        return true;
+      })
+      .sort(compareMembersByFirstName);
   }, [allUsers, searchQuery, filterMode, assignedUidsSet]);
 
   // Quick stats
@@ -175,7 +187,7 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
     if (found) {
       setSelectedUids(prev => new Set(prev).add(found.uid));
       setManualEmail('');
-      showNotification(`${found.displayName || clean} coché pour cette bibliothèque`);
+      showNotification(`${formatMemberDisplayName(found, clean)} coché pour cette bibliothèque`);
     } else {
       showNotification(`Aucun compte trouvé avec l'adresse ${clean}`, 'warning');
     }
@@ -377,7 +389,7 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
                     </div>
 
                     <UserAvatar
-                      displayName={u.displayName}
+                      displayName={formatMemberDisplayName(u, 'Utilisateur')}
                       sizeClass="w-8 h-8 text-xs"
                       iconClass="w-4 h-4"
                       fallbackClassName={
@@ -391,7 +403,7 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
 
                     <div className="min-w-0">
                       <div className="font-bold text-xs text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-                        <span>{u.displayName || 'Utilisateur'}</span>
+                        <span>{formatMemberDisplayName(u, 'Utilisateur')}</span>
                         {isCurrentUser && (
                           <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-600/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 font-medium">
                             Vous

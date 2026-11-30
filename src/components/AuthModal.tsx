@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION, NAV_SPRING } from '../utils/motionPresets';
+import { formatFirstLastDisplayName, formatMemberDisplayName } from '../utils/memberNameUtils';
 import { useApp } from '../context/AppContext';
 import {
   auth,
@@ -40,7 +41,8 @@ export const AuthModal: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [displayName, setDisplayName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [libraryChoice, setLibraryChoice] = useState<'create' | 'join'>('create');
   const [libraryName, setLibraryName] = useState('');
   const [libraryIdentifier, setLibraryIdentifier] = useState('');
@@ -62,8 +64,8 @@ export const AuthModal: React.FC = () => {
     }
 
     if (mode === 'signup') {
-      if (!displayName.trim()) {
-        setErrorMsg('Veuillez saisir votre nom complet.');
+      if (!firstName.trim() || !lastName.trim()) {
+        setErrorMsg('Veuillez saisir votre prénom et votre nom de famille.');
         return;
       }
       if (libraryChoice === 'create' && !libraryName.trim()) {
@@ -83,15 +85,25 @@ export const AuthModal: React.FC = () => {
         await signInWithEmailAndPassword(auth, cleanEmail, password);
         setIsAuthModalOpen(false);
       } else if (mode === 'signup') {
-        const finalName = displayName.trim();
+        const cleanFirst = firstName.trim().slice(0, 80);
+        const cleanLast = lastName.trim().slice(0, 80);
+        const finalName = formatFirstLastDisplayName(cleanFirst, cleanLast) || cleanEmail.split('@')[0];
         setSignupInProgress(true);
         try {
           const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
           await updateProfile(userCredential.user, { displayName: finalName });
           if (libraryChoice === 'create') {
-            await completeSignupCreateLibrary(libraryName.trim(), '', finalName);
+            await completeSignupCreateLibrary(libraryName.trim(), '', {
+              displayName: finalName,
+              firstName: cleanFirst,
+              lastName: cleanLast
+            });
           } else {
-            await completeSignupJoinLibrary(libraryIdentifier.trim(), finalName);
+            await completeSignupJoinLibrary(libraryIdentifier.trim(), {
+              displayName: finalName,
+              firstName: cleanFirst,
+              lastName: cleanLast
+            });
           }
           setIsAuthModalOpen(false);
         } catch (signupErr) {
@@ -217,20 +229,42 @@ export const AuthModal: React.FC = () => {
 
         <form onSubmit={handleSubmit} className="space-y-3">
           {mode === 'signup' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                Nom complet / Prénom
-              </label>
-              <div className="relative">
-                <UserIcon className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="ex: David - Pianiste"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-9 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                  required
-                />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
+                  Prénom
+                </label>
+                <div className="relative">
+                  <UserIcon className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    autoComplete="given-name"
+                    placeholder="ex: David"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    maxLength={80}
+                    className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-9 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                    required
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
+                  Nom de famille
+                </label>
+                <div className="relative">
+                  <UserIcon className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    autoComplete="family-name"
+                    placeholder="ex: Dupont"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    maxLength={80}
+                    className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-9 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                    required
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -372,7 +406,7 @@ export const AuthModal: React.FC = () => {
               className="w-full py-1.5 px-3 rounded-md bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Se déconnecter ({currentUser.email || currentUser.displayName})</span>
+              <span>Se déconnecter ({currentUser.email || formatMemberDisplayName(currentUser)})</span>
             </button>
           </div>
         )}

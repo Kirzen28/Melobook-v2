@@ -28,8 +28,10 @@ import {
 import {
   formatPlanningDateFr,
   getTodayIsoDate,
-  isValidIsoDate
+  isValidIsoDate,
+  resolvePlanningLocationAddress
 } from '../utils/planningUtils';
+import { PlanningLocationSelector } from './PlanningLogisticsControls';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { UserAvatar } from '../utils/avatarPresets';
 import { includesAllTokensIgnoreAccents } from '../utils/songSearchUtils';
@@ -41,6 +43,11 @@ import {
   countActiveMembersInTeam,
   normalizeMemberGroupColor
 } from '../utils/memberGroupsUtils';
+import {
+  compareMembersByFirstName,
+  formatMemberDisplayName,
+  splitMemberNameParts
+} from '../utils/memberNameUtils';
 
 export const MembersDirectory: React.FC = () => {
   const {
@@ -50,6 +57,7 @@ export const MembersDirectory: React.FC = () => {
     memberSkillsConfig,
     planningAssignments,
     planningTeams,
+    planningLocations,
     canManagePlanning,
     canManageGroups,
     updateMemberDirectoryInfo,
@@ -73,11 +81,14 @@ export const MembersDirectory: React.FC = () => {
   // Detail & Edit modal state
   const [inspectingMember, setInspectingMember] = useState<UserProfile | null>(null);
   const [editingMember, setEditingMember] = useState<UserProfile | null>(null);
+  const [draftFirstName, setDraftFirstName] = useState('');
+  const [draftLastName, setDraftLastName] = useState('');
   const [draftInstruments, setDraftInstruments] = useState<string[]>([]);
   const [draftVocalRoles, setDraftVocalRoles] = useState<string[]>([]);
   const [draftTeamIds, setDraftTeamIds] = useState<string[]>([]);
   const [customInstrumentInput, setCustomInstrumentInput] = useState('');
   const [customVocalInput, setCustomVocalInput] = useState('');
+  const [identityError, setIdentityError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // Unified Teams quick-manager modal state
@@ -86,6 +97,8 @@ export const MembersDirectory: React.FC = () => {
   const [teamDraftName, setTeamDraftName] = useState('');
   const [teamDraftDesc, setTeamDraftDesc] = useState('');
   const [teamDraftColor, setTeamDraftColor] = useState<MemberGroupColor>('blue');
+  const [teamDraftDefaultLocation, setTeamDraftDefaultLocation] = useState('');
+  const [teamDraftDefaultLocationAddress, setTeamDraftDefaultLocationAddress] = useState('');
   const [teamDraftMemberIds, setTeamDraftMemberIds] = useState<string[]>([]);
   const [teamMemberSearch, setTeamMemberSearch] = useState('');
   const [isSavingTeam, setIsSavingTeam] = useState(false);
@@ -100,6 +113,12 @@ export const MembersDirectory: React.FC = () => {
       currentUser &&
         (member.uid === currentUser.uid || canManagePlanning || canManageGroups)
     );
+
+  const canEditEditingMemberIdentity = Boolean(
+    editingMember &&
+      currentUser &&
+      (editingMember.uid === currentUser.uid || canManageGroups)
+  );
 
   const usersByUid = useMemo(() => new Map(allUsers.map(u => [u.uid, u])), [allUsers]);
   const activeUserUids = useMemo(() => new Set(allUsers.map(u => u.uid)), [allUsers]);
@@ -185,7 +204,11 @@ export const MembersDirectory: React.FC = () => {
           return false;
         }
         if (q) {
+          const formattedName = formatMemberDisplayName(u, '');
           const haystack = [
+            formattedName,
+            u.firstName,
+            u.lastName,
             u.displayName,
             u.email,
             ...(u.instruments || []),
@@ -202,10 +225,7 @@ export const MembersDirectory: React.FC = () => {
       .sort((a, b) => {
         if (a.uid === currentUser?.uid) return -1;
         if (b.uid === currentUser?.uid) return 1;
-        return (a.displayName || a.email || '').localeCompare(
-          b.displayName || b.email || '',
-          'fr'
-        );
+        return compareMembersByFirstName(a, b);
       });
   }, [allUsers, currentGroup, accessFilter, skillFilter, teamFilter, searchQuery, planningTeamsByUid, currentUser?.uid]);
 
@@ -240,7 +260,11 @@ export const MembersDirectory: React.FC = () => {
   }, [editingMember, inspectingMember, isTeamsModalOpen]);
 
   const openEditModal = (member: UserProfile) => {
+    const parts = splitMemberNameParts(member);
     setEditingMember(member);
+    setDraftFirstName(parts.firstName);
+    setDraftLastName(parts.lastName);
+    setIdentityError(null);
     setDraftInstruments(member.instruments || []);
     setDraftVocalRoles(member.vocalRoles || []);
     setDraftTeamIds((planningTeamsByUid.get(member.uid) || []).map(t => t.id));
@@ -253,6 +277,8 @@ export const MembersDirectory: React.FC = () => {
     setTeamDraftName('');
     setTeamDraftDesc('');
     setTeamDraftColor('blue');
+    setTeamDraftDefaultLocation('');
+    setTeamDraftDefaultLocationAddress('');
     setTeamDraftMemberIds([]);
     setTeamMemberSearch('');
     setConfirmDeleteTeamId(null);
@@ -263,6 +289,12 @@ export const MembersDirectory: React.FC = () => {
     setTeamDraftName(team.name || '');
     setTeamDraftDesc(team.description || '');
     setTeamDraftColor(normalizeMemberGroupColor(team.color));
+    setTeamDraftDefaultLocation(team.defaultLocation || '');
+    setTeamDraftDefaultLocationAddress(
+      team.defaultLocationAddress ||
+        resolvePlanningLocationAddress(team.defaultLocation, null, planningLocations) ||
+        ''
+    );
     const uniqueUids = Array.from(
       new Set((team.members || []).map(m => m.uid).filter(uid => activeUserUids.has(uid)))
     );
@@ -307,6 +339,8 @@ export const MembersDirectory: React.FC = () => {
           name: cleanName,
           description: teamDraftDesc,
           color: teamDraftColor,
+          defaultLocation: teamDraftDefaultLocation.trim() || null,
+          defaultLocationAddress: teamDraftDefaultLocationAddress.trim() || null,
           members: nextMembers
         });
       } else {
@@ -314,6 +348,8 @@ export const MembersDirectory: React.FC = () => {
           name: cleanName,
           description: teamDraftDesc,
           color: teamDraftColor,
+          defaultLocation: teamDraftDefaultLocation.trim() || null,
+          defaultLocationAddress: teamDraftDefaultLocationAddress.trim() || null,
           members: nextMembers
         });
         if (createdId) {
@@ -344,12 +380,13 @@ export const MembersDirectory: React.FC = () => {
 
   const filteredModalMembers = useMemo(() => {
     const q = teamMemberSearch.trim();
-    const sorted = [...allUsers].sort((a, b) =>
-      (a.displayName || a.email || '').localeCompare(b.displayName || b.email || '', 'fr')
-    );
+    const sorted = [...allUsers].sort(compareMembersByFirstName);
     if (!q) return sorted;
     return sorted.filter(u => {
       const haystack = [
+        formatMemberDisplayName(u, ''),
+        u.firstName,
+        u.lastName,
         u.displayName,
         u.email,
         ...(u.instruments || []),
@@ -386,11 +423,22 @@ export const MembersDirectory: React.FC = () => {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingMember || isSaving) return;
+    if (canEditEditingMemberIdentity && !draftFirstName.trim() && !draftLastName.trim()) {
+      setIdentityError('Veuillez saisir au moins un prénom ou un nom.');
+      return;
+    }
+    setIdentityError(null);
     setIsSaving(true);
     try {
       await updateMemberDirectoryInfo(editingMember.uid, {
         instruments: draftInstruments,
-        vocalRoles: draftVocalRoles
+        vocalRoles: draftVocalRoles,
+        ...(canEditEditingMemberIdentity
+          ? {
+              firstName: draftFirstName.trim(),
+              lastName: draftLastName.trim()
+            }
+          : {})
       });
       if (canManageTeams && planningTeams.length > 0) {
         await setPlanningTeamAssignmentsForMember(editingMember.uid, draftTeamIds);
@@ -655,14 +703,14 @@ export const MembersDirectory: React.FC = () => {
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-center gap-3 min-w-0">
                       <UserAvatar
-                        displayName={member.displayName}
+                        displayName={formatMemberDisplayName(member, 'Membre')}
                         sizeClass="w-12 h-12 text-base"
                         iconClass="w-5 h-5"
                         fallbackClassName="bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-200 border border-slate-300 dark:border-[#32323A]"
                       />
                       <div className="min-w-0">
                         <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                          {member.displayName || 'Membre'}
+                          {formatMemberDisplayName(member, 'Membre')}
                           {isSelf && (
                             <span className="ml-1.5 text-xs font-medium text-blue-600 dark:text-blue-400">
                               (Moi)
@@ -686,7 +734,7 @@ export const MembersDirectory: React.FC = () => {
                         }}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer shrink-0"
                         title="Modifier la fiche"
-                        aria-label={`Modifier la fiche de ${member.displayName}`}
+                        aria-label={`Modifier la fiche de ${formatMemberDisplayName(member, 'Membre')}`}
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
@@ -762,14 +810,14 @@ export const MembersDirectory: React.FC = () => {
               <div className="p-5 border-b border-slate-200 dark:border-[#222224] flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <UserAvatar
-                    displayName={inspectingMember.displayName}
+                    displayName={formatMemberDisplayName(inspectingMember, 'Membre')}
                     sizeClass="w-16 h-16 text-xl"
                     iconClass="w-6 h-6"
                     fallbackClassName="bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-200 border border-slate-300 dark:border-[#32323A]"
                   />
                   <div className="min-w-0 space-y-0.5">
                     <h2 className="text-base font-bold text-slate-900 dark:text-white truncate">
-                      {inspectingMember.displayName || 'Membre'}
+                      {formatMemberDisplayName(inspectingMember, 'Membre')}
                       {currentUser?.uid === inspectingMember.uid && (
                         <span className="ml-1.5 text-xs font-medium text-blue-600 dark:text-blue-400">
                           (Moi)
@@ -990,7 +1038,7 @@ export const MembersDirectory: React.FC = () => {
             >
               <div className="p-4 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  Fiche de {editingMember.displayName || 'Membre'}
+                  Fiche de {formatMemberDisplayName(editingMember, 'Membre')}
                 </h3>
                 <button
                   type="button"
@@ -1002,6 +1050,58 @@ export const MembersDirectory: React.FC = () => {
               </div>
 
               <form onSubmit={handleSaveProfile} className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+                {canEditEditingMemberIdentity && (
+                  <div className="space-y-2 pb-3 border-b border-slate-200 dark:border-[#222224]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="member-edit-firstname"
+                          className="block font-semibold text-slate-700 dark:text-gray-300"
+                        >
+                          Prénom
+                        </label>
+                        <input
+                          id="member-edit-firstname"
+                          type="text"
+                          value={draftFirstName}
+                          onChange={(e) => {
+                            setDraftFirstName(e.target.value);
+                            if (identityError) setIdentityError(null);
+                          }}
+                          placeholder="Prénom"
+                          maxLength={80}
+                          className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="member-edit-lastname"
+                          className="block font-semibold text-slate-700 dark:text-gray-300"
+                        >
+                          Nom de famille
+                        </label>
+                        <input
+                          id="member-edit-lastname"
+                          type="text"
+                          value={draftLastName}
+                          onChange={(e) => {
+                            setDraftLastName(e.target.value);
+                            if (identityError) setIdentityError(null);
+                          }}
+                          placeholder="NOM"
+                          maxLength={80}
+                          className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white uppercase focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
+                    {identityError && (
+                      <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                        {identityError}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Instruments multi-selection */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -1330,6 +1430,21 @@ export const MembersDirectory: React.FC = () => {
                     </div>
                   </div>
 
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 dark:text-gray-300 block">
+                      Lieu par défaut (optionnel)
+                    </label>
+                    <PlanningLocationSelector
+                      locationName={teamDraftDefaultLocation}
+                      locationAddress={teamDraftDefaultLocationAddress}
+                      locations={planningLocations}
+                      onChange={(next) => {
+                        setTeamDraftDefaultLocation(next.name);
+                        setTeamDraftDefaultLocationAddress(next.address);
+                      }}
+                    />
+                  </div>
+
                   {/* Member Multi-Select Checklist */}
                   <div className="space-y-2 flex-1 flex flex-col min-h-0">
                     <div className="flex items-center justify-between gap-2">
@@ -1394,7 +1509,7 @@ export const MembersDirectory: React.FC = () => {
                                 />
                                 <div className="min-w-0">
                                   <div className="font-medium text-slate-900 dark:text-white truncate">
-                                    {user.displayName || user.email}
+                                    {formatMemberDisplayName(user, user.email || 'Membre')}
                                   </div>
                                   {skillsPreview && (
                                     <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">

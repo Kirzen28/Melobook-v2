@@ -8,6 +8,8 @@
         "uid": { "type": "string", "maxLength": 128 },
         "email": { "type": "string", "maxLength": 256 },
         "displayName": { "type": "string", "maxLength": 120 },
+        "firstName": { "type": "string", "maxLength": 80 },
+        "lastName": { "type": "string", "maxLength": 80 },
         "currentGroupId": { "type": "string", "maxLength": 128 },
         "role": { "type": "string", "enum": ["admin", "leader", "member", "editor", "viewer"] },
         "accesses": { "type": "array" },
@@ -56,6 +58,8 @@
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
         "displayName": { "type": "string", "maxLength": 120 },
+        "firstName": { "type": "string", "maxLength": 80 },
+        "lastName": { "type": "string", "maxLength": 80 },
         "role": { "type": "string", "enum": ["admin", "leader", "member", "editor", "viewer"] },
         "accesses": { "type": "array" },
         "instruments": { "type": "array" },
@@ -225,6 +229,8 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "description": { "type": "string", "maxLength": 500 },
         "color": { "type": "string", "maxLength": 32 },
+        "defaultLocation": { "type": "string", "maxLength": 200 },
+        "defaultLocationAddress": { "type": "string", "maxLength": 300 },
         "members": { "type": "array" },
         "createdBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -273,6 +279,8 @@
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "groupId": { "type": "string", "maxLength": 128 },
+        "eventType": { "type": "string", "enum": ["louange", "repetition"] },
+        "parentAssignmentId": { "type": "string", "maxLength": 128 },
         "setlistId": { "type": "string", "maxLength": 128 },
         "setlistName": { "type": "string", "maxLength": 200 },
         "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
@@ -280,6 +288,7 @@
         "callTime": { "type": "string", "maxLength": 20 },
         "serviceTime": { "type": "string", "maxLength": 20 },
         "location": { "type": "string", "maxLength": 200 },
+        "locationAddress": { "type": "string", "maxLength": 300 },
         "rehearsalDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
         "rehearsalTime": { "type": "string", "maxLength": 20 },
         "rehearsalLocation": { "type": "string", "maxLength": 200 },
@@ -293,6 +302,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "groupId", "date", "title", "slots"]
+    },
+    "PlanningLocation": {
+      "title": "PlanningLocation",
+      "description": "Default venue/location with optional address for Google Maps directions, scoped to a library",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "groupId", "name"]
     },
     "AppBrandingConfig": {
       "title": "AppBrandingConfig",
@@ -404,6 +429,10 @@
     "/groups/{groupId}/planning_assignments/{assignmentId}": {
       "schema": "PlanningAssignment",
       "description": "Setlist and date planning rosters isolated per library"
+    },
+    "/groups/{groupId}/planning_locations/{locationId}": {
+      "schema": "PlanningLocation",
+      "description": "Reusable default venues and addresses isolated per library"
     },
     "/groups/{groupId}/member_groups/{memberGroupId}": {
       "schema": "MemberGroup",

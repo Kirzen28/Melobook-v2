@@ -3,12 +3,16 @@ import {
   PlanningAssignment,
   PlanningAvailability,
   PlanningAvailabilityStatus,
+  PlanningEventType,
+  PlanningLocation,
   PlanningPole,
   PlanningSlot,
+  PlanningTeam,
   PlanningTeamMember,
   UserProfile
 } from '../types';
 import { includesAllTokensIgnoreAccents } from './songSearchUtils';
+import { compareMembersByFirstName, formatMemberDisplayName } from './memberNameUtils';
 
 export const PLANNING_POLE_ORDER: PlanningPole[] = ['musique', 'chant', 'regie'];
 
@@ -254,7 +258,7 @@ export function mergeTeamMembersIntoSlots(
     next.push({
       id: `slot_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`,
       uid: tm.uid,
-      memberName: tm.displayName,
+      memberName: formatMemberDisplayName(tm.displayName, 'Membre'),
       pole: tm.pole,
       roleLabel: tm.roleLabel,
       status: 'assigned'
@@ -285,7 +289,7 @@ export function sortMembersByAvailability(
     .sort((a, b) => {
       const diff = weight(a.availability?.status) - weight(b.availability?.status);
       if (diff !== 0) return diff;
-      return (a.user.displayName || '').localeCompare(b.user.displayName || '', 'fr');
+      return compareMembersByFirstName(a.user, b.user);
     });
 }
 
@@ -299,20 +303,100 @@ export function countSlotsByPole(slots: PlanningSlot[]): Record<PlanningPole, nu
   return counts;
 }
 
+export function normalizePlanningEventType(eventType: unknown): PlanningEventType {
+  return eventType === 'repetition' ? 'repetition' : 'louange';
+}
+
+export function formatLinkedRehearsalTitle(parentTitle: string): string {
+  const clean = (parentTitle || '').trim() || 'Louange';
+  if (/^r[ée]p[ée]tition\b/i.test(clean)) {
+    return clean.slice(0, 200);
+  }
+  return `Répétition · ${clean}`.slice(0, 200);
+}
+
+export function cloneSlotsForSyncedRehearsal(slots: PlanningSlot[]): PlanningSlot[] {
+  return sanitizePlanningSlots(slots).map((slot, idx) => ({
+    ...slot,
+    id: slot.id || `sync_slot_${idx}`
+  }));
+}
+
+export function buildLinkedRehearsalSyncPatch(
+  parent: Pick<PlanningAssignment, 'title' | 'setlistId' | 'setlistName' | 'slots'> &
+    Partial<Pick<PlanningAssignment, 'teamPresetId' | 'teamPresetName'>>
+): Pick<
+  PlanningAssignment,
+  'title' | 'setlistId' | 'setlistName' | 'teamPresetId' | 'teamPresetName' | 'slots'
+> {
+  return {
+    title: formatLinkedRehearsalTitle(parent.title),
+    setlistId: parent.setlistId ?? null,
+    setlistName: parent.setlistName ?? null,
+    teamPresetId: parent.teamPresetId ?? null,
+    teamPresetName: parent.teamPresetName ?? null,
+    slots: cloneSlotsForSyncedRehearsal(parent.slots || [])
+  };
+}
+
+export function findLinkedRehearsalAssignments(
+  assignments: PlanningAssignment[],
+  parentIds: Array<string | null | undefined>
+): PlanningAssignment[] {
+  const idSet = new Set(
+    parentIds.map(id => (typeof id === 'string' ? id.trim() : '')).filter(Boolean)
+  );
+  if (idSet.size === 0) return [];
+  return assignments.filter(
+    a =>
+      normalizePlanningEventType(a.eventType) === 'repetition' &&
+      Boolean(a.parentAssignmentId && idSet.has(a.parentAssignmentId))
+  );
+}
+
+export function findLegacyRehearsalsToMigrate(assignments: PlanningAssignment[]): PlanningAssignment[] {
+  return assignments.filter(parent => {
+    if (normalizePlanningEventType(parent.eventType) === 'repetition') return false;
+    if (!isValidIsoDate(parent.rehearsalDate)) return false;
+    const existingChildren = findLinkedRehearsalAssignments(assignments, [parent.id, parent.setlistId]);
+    return !existingChildren.some(child => child.date === parent.rehearsalDate);
+  });
+}
+
 export function getAssignmentForSetlist(
   assignments: PlanningAssignment[],
   setlistId: string
 ): PlanningAssignment | undefined {
-  return assignments.find(a => a.setlistId === setlistId || a.id === setlistId);
+  return assignments.find(
+    a =>
+      normalizePlanningEventType(a.eventType) !== 'repetition' &&
+      (a.setlistId === setlistId || a.id === setlistId)
+  );
 }
 
-export function groupRehearsalsByDate<T extends { assignment?: PlanningAssignment }>(
-  targets: T[]
-): Map<string, T[]> {
+export function groupRehearsalsByDate<
+  T extends { id?: string; eventType?: PlanningEventType; parentAssignmentId?: string | null; assignment?: PlanningAssignment }
+>(targets: T[]): Map<string, T[]> {
+  const linkedRehearsalKeys = new Set<string>();
+  for (const t of targets) {
+    const type = normalizePlanningEventType(t.eventType ?? t.assignment?.eventType);
+    const parentId = t.parentAssignmentId ?? t.assignment?.parentAssignmentId;
+    const dateStr = t.assignment?.date;
+    if (type === 'repetition' && parentId && isValidIsoDate(dateStr)) {
+      linkedRehearsalKeys.add(`${parentId}:${dateStr}`);
+    }
+  }
+
   const byDate = new Map<string, T[]>();
   for (const t of targets) {
+    const type = normalizePlanningEventType(t.eventType ?? t.assignment?.eventType);
+    if (type === 'repetition') continue;
     const rDate = t.assignment?.rehearsalDate;
     if (!isValidIsoDate(rDate)) continue;
+    const parentIds = [t.id, t.assignment?.id, t.assignment?.setlistId].filter(
+      (v): v is string => Boolean(v)
+    );
+    if (parentIds.some(pid => linkedRehearsalKeys.has(`${pid}:${rDate}`))) continue;
     const arr = byDate.get(rDate) || [];
     arr.push(t);
     byDate.set(rDate, arr);
@@ -659,4 +743,84 @@ export function suggestRoleLabelForMemberInPole(
   return suggestedRoles[0] || (pole === 'regie' ? 'Sonorisation (Façade)' : 'Autre');
 }
 
+export const PLANNING_HALF_HOUR_SLOTS: string[] = Array.from({ length: 48 }, (_, idx) => {
+  const hour = String(Math.floor(idx / 2)).padStart(2, '0');
+  const min = idx % 2 === 0 ? '00' : '30';
+  return `${hour}:${min}`;
+});
 
+export function buildTimeSelectOptions(currentValue?: string | null): string[] {
+  const clean = typeof currentValue === 'string' ? currentValue.trim() : '';
+  if (!clean || PLANNING_HALF_HOUR_SLOTS.includes(clean)) {
+    return PLANNING_HALF_HOUR_SLOTS;
+  }
+  if (/^\d{2}:\d{2}$/.test(clean)) {
+    return [...PLANNING_HALF_HOUR_SLOTS, clean].sort((a, b) => a.localeCompare(b));
+  }
+  return [clean, ...PLANNING_HALF_HOUR_SLOTS];
+}
+
+export function buildGoogleMapsDirectionsUrl(destination?: string | null): string | null {
+  const clean = typeof destination === 'string' ? destination.trim() : '';
+  if (!clean) return null;
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(clean)}`;
+}
+
+export function resolvePlanningLocationAddress(
+  locationName?: string | null,
+  explicitAddress?: string | null,
+  libraryLocations: PlanningLocation[] = []
+): string | null {
+  const cleanExplicit = typeof explicitAddress === 'string' ? explicitAddress.trim() : '';
+  if (cleanExplicit) return cleanExplicit;
+  const cleanName = typeof locationName === 'string' ? locationName.trim().toLowerCase() : '';
+  if (!cleanName) return null;
+  const match = libraryLocations.find(loc => (loc.name || '').trim().toLowerCase() === cleanName);
+  const matchAddress = typeof match?.address === 'string' ? match.address.trim() : '';
+  return matchAddress || null;
+}
+
+export function resolveMembersForTeamScope<T extends { user: UserProfile }>(
+  members: T[],
+  assignedTeam: PlanningTeam | null | undefined,
+  showAllTeams: boolean
+): T[] {
+  if (!assignedTeam || showAllTeams) return members;
+  const teamUids = new Set(
+    (assignedTeam.members || [])
+      .map(m => (typeof m.uid === 'string' ? m.uid.trim() : ''))
+      .filter(Boolean)
+  );
+  return members.filter(item => teamUids.has(item.user.uid));
+}
+
+export function resolveTeamDefaultLocationPatch(
+  currentLocation: string | null | undefined,
+  currentLocationAddress: string | null | undefined,
+  team: PlanningTeam | null | undefined,
+  libraryLocations: PlanningLocation[] = []
+): { location: string; locationAddress: string; applied: boolean } {
+  const existingLoc = typeof currentLocation === 'string' ? currentLocation.trim() : '';
+  const existingAddr = typeof currentLocationAddress === 'string' ? currentLocationAddress.trim() : '';
+  if (existingLoc) {
+    return {
+      location: existingLoc,
+      locationAddress:
+        existingAddr || resolvePlanningLocationAddress(existingLoc, null, libraryLocations) || '',
+      applied: false
+    };
+  }
+
+  const teamLoc = typeof team?.defaultLocation === 'string' ? team.defaultLocation.trim() : '';
+  if (!teamLoc) {
+    return { location: '', locationAddress: existingAddr, applied: false };
+  }
+
+  const resolvedAddr =
+    resolvePlanningLocationAddress(teamLoc, team?.defaultLocationAddress, libraryLocations) || '';
+  return {
+    location: teamLoc,
+    locationAddress: resolvedAddr,
+    applied: true
+  };
+}

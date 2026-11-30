@@ -51,6 +51,7 @@ import {
   MAX_DEFAULT_INSTRUMENTS,
   MAX_DEFAULT_VOCAL_ROLES
 } from '../utils/memberSkillsUtils';
+import { compareMembersByFirstName, formatMemberDisplayName } from '../utils/memberNameUtils';
 
 type SuperAdminSubTab = 'libraries' | 'branding' | 'skills';
 
@@ -247,13 +248,18 @@ export const SuperAdminView: React.FC = () => {
 
   const filteredInspectMembers = useMemo(() => {
     const term = memberSearch.trim().toLowerCase();
-    if (!term) return inspectMembers;
-    return inspectMembers.filter(
-      m =>
-        (m.displayName || '').toLowerCase().includes(term) ||
-        (m.email || '').toLowerCase().includes(term) ||
-        m.uid.toLowerCase().includes(term)
-    );
+    const list = term
+      ? inspectMembers.filter(
+          m =>
+            formatMemberDisplayName(m, '').toLowerCase().includes(term) ||
+            (m.firstName || '').toLowerCase().includes(term) ||
+            (m.lastName || '').toLowerCase().includes(term) ||
+            (m.displayName || '').toLowerCase().includes(term) ||
+            (m.email || '').toLowerCase().includes(term) ||
+            m.uid.toLowerCase().includes(term)
+        )
+      : inspectMembers;
+    return [...list].sort(compareMembersByFirstName);
   }, [inspectMembers, memberSearch]);
 
   if (!isSuperAdmin) {
@@ -1707,7 +1713,7 @@ export const SuperAdminView: React.FC = () => {
                     <div key={member.uid} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <UserAvatar
-                          displayName={member.displayName}
+                          displayName={formatMemberDisplayName(member, 'Membre')}
                           sizeClass="w-8 h-8 text-xs"
                           iconClass="w-4 h-4"
                           fallbackClassName="bg-slate-100 dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2C2C34] text-slate-800 dark:text-white"
@@ -1715,7 +1721,7 @@ export const SuperAdminView: React.FC = () => {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                              {member.displayName}
+                              {formatMemberDisplayName(member, 'Membre')}
                             </span>
                             {isOwner && (
                               <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">

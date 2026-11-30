@@ -1,0 +1,532 @@
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Check, Edit3, MapPin, Navigation, Plus, Trash2, X } from 'lucide-react';
+import { PlanningLocation } from '../types';
+import {
+  buildGoogleMapsDirectionsUrl,
+  buildTimeSelectOptions,
+  resolvePlanningLocationAddress
+} from '../utils/planningUtils';
+import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
+
+interface PlanningTimeSelectProps {
+  value: string;
+  onChange: (value: string) => void;
+  ariaLabel?: string;
+  emptyLabel?: string;
+  className?: string;
+}
+
+export const PlanningTimeSelect: React.FC<PlanningTimeSelectProps> = ({
+  value,
+  onChange,
+  ariaLabel,
+  emptyLabel = '—',
+  className = ''
+}) => {
+  const options = buildTimeSelectOptions(value);
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label={ariaLabel}
+      className={
+        className ||
+        'w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer'
+      }
+    >
+      <option value="">{emptyLabel}</option>
+      {options.map(slot => (
+        <option key={slot} value={slot}>
+          {slot}
+        </option>
+      ))}
+    </select>
+  );
+};
+
+interface PlanningDirectionsLinkProps {
+  destination?: string | null;
+  label?: string;
+  compact?: boolean;
+  className?: string;
+}
+
+export const PlanningDirectionsLink: React.FC<PlanningDirectionsLinkProps> = ({
+  destination,
+  label = 'Itinéraire',
+  compact = false,
+  className = ''
+}) => {
+  const url = buildGoogleMapsDirectionsUrl(destination);
+  if (!url) return null;
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`Ouvrir l'itinéraire Google Maps vers : ${destination}`}
+      className={`inline-flex items-center gap-1 rounded-md border border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 font-semibold transition-colors whitespace-nowrap shrink-0 ${
+        compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-[11px]'
+      } ${className}`}
+    >
+      <Navigation className={compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} />
+      <span>{label}</span>
+    </a>
+  );
+};
+
+const CUSTOM_LOCATION_SENTINEL = '__custom__';
+
+interface PlanningLocationSelectorProps {
+  locationName: string;
+  locationAddress: string;
+  locations: PlanningLocation[];
+  onChange: (next: { name: string; address: string }) => void;
+  canManageLocations?: boolean;
+  onOpenManageLocations?: () => void;
+  selectClassName?: string;
+  inputClassName?: string;
+  compact?: boolean;
+}
+
+export const PlanningLocationSelector: React.FC<PlanningLocationSelectorProps> = ({
+  locationName,
+  locationAddress,
+  locations,
+  onChange,
+  canManageLocations = false,
+  onOpenManageLocations,
+  selectClassName,
+  inputClassName,
+  compact = false
+}) => {
+  const matchedLocation = locations.find(
+    loc => loc.name.trim().toLowerCase() === locationName.trim().toLowerCase()
+  );
+  const hasUnknownValue = Boolean(locationName.trim() && !matchedLocation);
+  const [customActive, setCustomActive] = useState<boolean>(hasUnknownValue);
+
+  useEffect(() => {
+    if (matchedLocation) {
+      setCustomActive(false);
+    } else if (locationName.trim()) {
+      setCustomActive(true);
+    }
+  }, [matchedLocation?.id, locationName]);
+
+  const selectValue = matchedLocation
+    ? matchedLocation.id
+    : customActive
+      ? CUSTOM_LOCATION_SENTINEL
+      : '';
+
+  const resolvedAddress = resolvePlanningLocationAddress(locationName, locationAddress, locations);
+
+  const baseSelectCls =
+    selectClassName ||
+    'w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer';
+  const baseInputCls =
+    inputClassName ||
+    'w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500';
+
+  const handleSelectChange = (val: string) => {
+    if (!val) {
+      setCustomActive(false);
+      onChange({ name: '', address: '' });
+      return;
+    }
+    if (val === CUSTOM_LOCATION_SENTINEL) {
+      setCustomActive(true);
+      onChange({ name: hasUnknownValue ? locationName : '', address: hasUnknownValue ? locationAddress : '' });
+      return;
+    }
+    const found = locations.find(l => l.id === val);
+    if (found) {
+      setCustomActive(false);
+      onChange({ name: found.name, address: found.address || '' });
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-1.5">
+        <select
+          value={selectValue}
+          onChange={(e) => handleSelectChange(e.target.value)}
+          className={`${baseSelectCls} min-w-0 flex-1`}
+        >
+          <option value="">— Choisir un lieu —</option>
+          {locations.map(loc => (
+            <option key={loc.id} value={loc.id}>
+              {loc.name}
+            </option>
+          ))}
+          <option value={CUSTOM_LOCATION_SENTINEL}>Autre lieu ponctuel…</option>
+        </select>
+
+        {resolvedAddress && <PlanningDirectionsLink destination={resolvedAddress} compact={compact} />}
+      </div>
+
+      {customActive && (
+        <div className="grid grid-cols-1 gap-1.5">
+          <input
+            type="text"
+            value={locationName}
+            onChange={(e) => onChange({ name: e.target.value, address: locationAddress })}
+            placeholder="Nom du lieu ponctuel"
+            maxLength={200}
+            className={baseInputCls}
+          />
+          <input
+            type="text"
+            value={locationAddress}
+            onChange={(e) => onChange({ name: locationName, address: e.target.value })}
+            placeholder="Adresse complète pour Google Maps (optionnel)"
+            maxLength={300}
+            className={baseInputCls}
+          />
+        </div>
+      )}
+
+      {!customActive && matchedLocation?.address && (
+        <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
+          {matchedLocation.address}
+        </div>
+      )}
+
+      {canManageLocations && onOpenManageLocations && (
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={onOpenManageLocations}
+            className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+          >
+            {locations.length === 0 ? '+ Ajouter un lieu par défaut' : 'Gérer les lieux'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface PlanningLocationsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  locations: PlanningLocation[];
+  canManageLocations: boolean;
+  onCreateLocation: (data: { name: string; address?: string; notes?: string }) => Promise<string>;
+  onUpdateLocation: (id: string, data: { name?: string; address?: string; notes?: string }) => Promise<void>;
+  onDeleteLocation: (id: string) => Promise<void>;
+}
+
+export const PlanningLocationsModal: React.FC<PlanningLocationsModalProps> = ({
+  isOpen,
+  onClose,
+  locations,
+  canManageLocations,
+  onCreateLocation,
+  onUpdateLocation,
+  onDeleteLocation
+}) => {
+  const [newName, setNewName] = useState('');
+  const [newAddress, setNewAddress] = useState('');
+  const [newNotes, setNewNotes] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setEditingId(null);
+      setConfirmDeleteId(null);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageLocations || !newName.trim() || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await onCreateLocation({
+        name: newName.trim(),
+        address: newAddress.trim() || undefined,
+        notes: newNotes.trim() || undefined
+      });
+      setNewName('');
+      setNewAddress('');
+      setNewNotes('');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent, id: string) => {
+    e.preventDefault();
+    if (!canManageLocations || !editName.trim()) return;
+    await onUpdateLocation(id, {
+      name: editName.trim(),
+      address: editAddress.trim(),
+      notes: editNotes.trim()
+    });
+    setEditingId(null);
+  };
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          {...MODAL_BACKDROP_MOTION}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={onClose}
+        >
+          <motion.div
+            {...MODAL_PANEL_MOTION}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
+          >
+            <div className="p-4 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>Bibliothèque des lieux ({locations.length})</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
+                  Lieux par défaut et adresses pour l&apos;itinéraire Google Maps · Géré par les Admins et Responsables planning
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fermer"
+                className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {canManageLocations && (
+                <form
+                  onSubmit={handleCreate}
+                  className="bg-[#F8FAFC] dark:bg-[#16161A] border border-slate-200 dark:border-[#242429] rounded-xl p-3.5 space-y-2.5"
+                >
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Ajouter un lieu par défaut
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                        Nom du lieu *
+                      </label>
+                      <input
+                        type="text"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        placeholder="ex: Grande salle, Salle annexe..."
+                        maxLength={120}
+                        required
+                        className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                        Adresse (Google Maps)
+                      </label>
+                      <input
+                        type="text"
+                        value={newAddress}
+                        onChange={(e) => setNewAddress(e.target.value)}
+                        placeholder="ex: 12 rue de la Paix, 75002 Paris"
+                        maxLength={300}
+                        className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <input
+                      type="text"
+                      value={newNotes}
+                      onChange={(e) => setNewNotes(e.target.value)}
+                      placeholder="Indication d'accès (optionnel, ex: code portail, parking)"
+                      maxLength={300}
+                      className="flex-1 bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newName.trim() || isSubmitting}
+                      className="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Ajouter</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {locations.length === 0 ? (
+                <div className="border border-dashed border-slate-200 dark:border-[#242429] rounded-xl p-6 text-center space-y-1">
+                  <div className="text-xs font-semibold text-slate-700 dark:text-gray-200">
+                    Aucun lieu enregistré
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-gray-400">
+                    Ajoutez vos salles et adresses habituelles pour les sélectionner rapidement dans le Planning et activer l&apos;itinéraire Google Maps.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-200 dark:divide-[#222226] border border-slate-200 dark:border-[#242429] rounded-xl overflow-hidden bg-white dark:bg-[#141417]">
+                  {locations.map(loc => {
+                    const isEditing = editingId === loc.id;
+                    if (isEditing && canManageLocations) {
+                      return (
+                        <form
+                          key={loc.id}
+                          onSubmit={(e) => handleSaveEdit(e, loc.id)}
+                          className="p-3 space-y-2 bg-[#F8FAFC] dark:bg-[#18181D]"
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              placeholder="Nom du lieu *"
+                              maxLength={120}
+                              required
+                              className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                            />
+                            <input
+                              type="text"
+                              value={editAddress}
+                              onChange={(e) => setEditAddress(e.target.value)}
+                              placeholder="Adresse complète (Google Maps)"
+                              maxLength={300}
+                              className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={editNotes}
+                            onChange={(e) => setEditNotes(e.target.value)}
+                            placeholder="Note d'accès (optionnel)"
+                            maxLength={300}
+                            className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              className="px-2.5 py-1 rounded text-xs text-slate-600 dark:text-gray-400 cursor-pointer"
+                            >
+                              Annuler
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={!editName.trim()}
+                              className="px-3 py-1 rounded text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 cursor-pointer"
+                            >
+                              Enregistrer
+                            </button>
+                          </div>
+                        </form>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={loc.id}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {loc.name}
+                          </div>
+                          {loc.address ? (
+                            <div className="text-[11px] text-slate-600 dark:text-gray-300 truncate">
+                              {loc.address}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-slate-400 dark:text-gray-500">
+                              Aucune adresse renseignée
+                            </div>
+                          )}
+                          {loc.notes && (
+                            <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
+                              {loc.notes}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {loc.address && <PlanningDirectionsLink destination={loc.address} />}
+                          {canManageLocations && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingId(loc.id);
+                                  setEditName(loc.name);
+                                  setEditAddress(loc.address || '');
+                                  setEditNotes(loc.notes || '');
+                                  setConfirmDeleteId(null);
+                                }}
+                                title="Modifier ce lieu"
+                                className="p-1.5 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F26] cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (confirmDeleteId === loc.id) {
+                                    void onDeleteLocation(loc.id);
+                                    setConfirmDeleteId(null);
+                                  } else {
+                                    setConfirmDeleteId(loc.id);
+                                  }
+                                }}
+                                title={
+                                  confirmDeleteId === loc.id
+                                    ? 'Confirmer la suppression'
+                                    : 'Supprimer ce lieu'
+                                }
+                                className={`p-1.5 rounded-md cursor-pointer transition-colors ${
+                                  confirmDeleteId === loc.id
+                                    ? 'bg-rose-600 text-white'
+                                    : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-[#1F1F26]'
+                                }`}
+                              >
+                                {confirmDeleteId === loc.id ? (
+                                  <Check className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};

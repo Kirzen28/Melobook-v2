@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { MelobookLogo } from './MelobookLogo';
+import { formatFirstLastDisplayName, formatMemberDisplayName } from '../utils/memberNameUtils';
 import {
   auth,
   signInWithEmailAndPassword,
@@ -202,16 +203,26 @@ export const LoginPage: React.FC = () => {
 
     try {
       if (tab === 'signup') {
-        const finalName = `${lastName.trim()} ${firstName.trim()}`.trim() || cleanEmail.split('@')[0];
+        const cleanFirst = firstName.trim().slice(0, 80);
+        const cleanLast = lastName.trim().slice(0, 80);
+        const finalName = formatFirstLastDisplayName(cleanFirst, cleanLast) || cleanEmail.split('@')[0];
         setSignupInProgress(true);
         try {
           const userCred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
           await updateProfile(userCred.user, { displayName: finalName });
 
           if (libraryChoice === 'create') {
-            await completeSignupCreateLibrary(libraryName.trim(), libraryDescription.trim(), finalName);
+            await completeSignupCreateLibrary(libraryName.trim(), libraryDescription.trim(), {
+              displayName: finalName,
+              firstName: cleanFirst,
+              lastName: cleanLast
+            });
           } else {
-            await completeSignupJoinLibrary(libraryIdentifier.trim(), finalName);
+            await completeSignupJoinLibrary(libraryIdentifier.trim(), {
+              displayName: finalName,
+              firstName: cleanFirst,
+              lastName: cleanLast
+            });
           }
         } catch (signupErr) {
           if (auth.currentUser) {
@@ -483,7 +494,7 @@ export const LoginPage: React.FC = () => {
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-[#1E1E22]">
                 <div className="min-w-0">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                    Bienvenue, {firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Musicien'}
+                    Bienvenue, {formatMemberDisplayName(firebaseUser.displayName || firebaseUser.email?.split('@')[0], 'Musicien')}
                   </h2>
                   <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate">
                     {firebaseUser.email}
@@ -692,24 +703,6 @@ export const LoginPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
-                        NOM
-                      </label>
-                      <div className="relative">
-                        <UserIcon className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          autoComplete="family-name"
-                          placeholder="Dupont"
-                          value={lastName}
-                          onChange={(e) => setLastName(e.target.value)}
-                          className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
                         Prénom
                       </label>
                       <div className="relative">
@@ -720,6 +713,26 @@ export const LoginPage: React.FC = () => {
                           placeholder="Alex"
                           value={firstName}
                           onChange={(e) => setFirstName(e.target.value)}
+                          maxLength={80}
+                          className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                        Nom de famille
+                      </label>
+                      <div className="relative">
+                        <UserIcon className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          autoComplete="family-name"
+                          placeholder="Dupont"
+                          value={lastName}
+                          onChange={(e) => setLastName(e.target.value)}
+                          maxLength={80}
                           className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
                           required
                         />

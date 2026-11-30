@@ -9,6 +9,7 @@ import {
 } from '../utils/roadmapUtils';
 import { createRoadmapItem, updateRoadmapItemContent } from '../services/roadmapService';
 import { useApp } from '../context/AppContext';
+import { formatMemberDisplayName } from '../utils/memberNameUtils';
 
 interface RoadmapFormModalProps {
   isOpen: boolean;
@@ -128,7 +129,7 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
           images,
           author: {
             uid,
-            displayName: currentUser?.displayName || firebaseUser?.displayName || 'Musicien'
+            displayName: formatMemberDisplayName(currentUser || firebaseUser, 'Musicien')
           }
         });
         showNotification('Publication ajoutée à la Roadmap', 'success');

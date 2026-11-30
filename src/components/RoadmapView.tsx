@@ -33,6 +33,7 @@ import {
 } from '../services/roadmapService';
 import { useApp } from '../context/AppContext';
 import { sendEmailVerification } from '../firebase';
+import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { RoadmapFormModal } from './RoadmapFormModal';
 import { RoadmapDetailModal } from './RoadmapDetailModal';
 
@@ -101,7 +102,7 @@ export const RoadmapView: React.FC = () => {
       return (
         item.title.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
-        item.authorName.toLowerCase().includes(q)
+        formatMemberDisplayName(item.authorName, 'Utilisateur').toLowerCase().includes(q)
       );
     });
 
@@ -205,7 +206,7 @@ export const RoadmapView: React.FC = () => {
               </span>
             )}
             <span aria-hidden="true">·</span>
-            <span className="truncate">{item.authorName}</span>
+            <span className="truncate">{formatMemberDisplayName(item.authorName, 'Utilisateur')}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-[11px] text-gray-500 shrink-0">
               {formatRoadmapDate(item.createdAt)}

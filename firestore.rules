@@ -152,10 +152,12 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'currentGroupId', 'role'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.email is string && data.email.size() <= 256
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('firstName' in data) || data.firstName == null || (data.firstName is string && data.firstName.size() <= 80))
+        && (!('lastName' in data) || data.lastName == null || (data.lastName is string && data.lastName.size() <= 80))
         && (data.currentGroupId == null || (data.currentGroupId is string && data.currentGroupId.size() <= 128))
         && data.role in ['admin', 'leader', 'member', 'editor', 'viewer']
         && (!('accesses' in data) || isValidAccessList(data.accesses))
@@ -190,11 +192,13 @@ service cloud.firestore {
     function isValidLibraryMember(data) {
       return data.keys().hasAll(['uid', 'displayName', 'role'])
         && data.keys().hasOnly([
-          'uid', 'displayName', 'role', 'accesses',
+          'uid', 'displayName', 'firstName', 'lastName', 'role', 'accesses',
           'instruments', 'vocalRoles', 'joinedAt', 'updatedAt'
         ])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('firstName' in data) || data.firstName == null || (data.firstName is string && data.firstName.size() <= 80))
+        && (!('lastName' in data) || data.lastName == null || (data.lastName is string && data.lastName.size() <= 80))
         && data.role in ['admin', 'leader', 'member', 'editor', 'viewer']
         && (!('accesses' in data) || isValidAccessList(data.accesses))
         && (!('instruments' in data) || (
@@ -288,7 +292,8 @@ service cloud.firestore {
     function isValidPlanningTeam(data, groupId) {
       return data.keys().hasAll(['id', 'groupId', 'name', 'members'])
         && data.keys().hasOnly([
-          'id', 'groupId', 'name', 'description', 'color', 'members',
+          'id', 'groupId', 'name', 'description', 'color',
+          'defaultLocation', 'defaultLocationAddress', 'members',
           'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -296,8 +301,23 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 500))
         && (!('color' in data) || data.color == null || (data.color is string && data.color.size() <= 32))
+        && (!('defaultLocation' in data) || data.defaultLocation == null || (data.defaultLocation is string && data.defaultLocation.size() <= 200))
+        && (!('defaultLocationAddress' in data) || data.defaultLocationAddress == null || (data.defaultLocationAddress is string && data.defaultLocationAddress.size() <= 300))
         && data.members is list && data.members.size() <= 100
         && (data.members.size() == 0 || data.members[0] is map)
+        && (!('createdBy' in data) || data.createdBy == null || (data.createdBy is string && data.createdBy.size() <= 128));
+    }
+
+    function isValidPlanningLocation(data, groupId) {
+      return data.keys().hasAll(['id', 'groupId', 'name'])
+        && data.keys().hasOnly([
+          'id', 'groupId', 'name', 'address', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.groupId == groupId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('address' in data) || data.address == null || (data.address is string && data.address.size() <= 300))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300))
         && (!('createdBy' in data) || data.createdBy == null || (data.createdBy is string && data.createdBy.size() <= 128));
     }
 
@@ -340,14 +360,17 @@ service cloud.firestore {
     function isValidPlanningAssignment(data, groupId) {
       return data.keys().hasAll(['id', 'groupId', 'date', 'title', 'slots'])
         && data.keys().hasOnly([
-          'id', 'groupId', 'setlistId', 'setlistName', 'date', 'title',
-          'callTime', 'serviceTime', 'location',
+          'id', 'groupId', 'eventType', 'parentAssignmentId',
+          'setlistId', 'setlistName', 'date', 'title',
+          'callTime', 'serviceTime', 'location', 'locationAddress',
           'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
           'teamPresetId', 'teamPresetName',
           'slots', 'notes', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.groupId == groupId
+        && (!('eventType' in data) || data.eventType == null || data.eventType in ['louange', 'repetition'])
+        && (!('parentAssignmentId' in data) || data.parentAssignmentId == null || (data.parentAssignmentId is string && data.parentAssignmentId.size() <= 128 && data.parentAssignmentId != data.id))
         && (!('setlistId' in data) || data.setlistId == null || (data.setlistId is string && data.setlistId.size() <= 128))
         && (!('setlistName' in data) || data.setlistName == null || (data.setlistName is string && data.setlistName.size() <= 200))
         && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
@@ -355,6 +378,7 @@ service cloud.firestore {
         && (!('callTime' in data) || data.callTime == null || (data.callTime is string && data.callTime.size() <= 20))
         && (!('serviceTime' in data) || data.serviceTime == null || (data.serviceTime is string && data.serviceTime.size() <= 20))
         && (!('location' in data) || data.location == null || (data.location is string && data.location.size() <= 200))
+        && (!('locationAddress' in data) || data.locationAddress == null || (data.locationAddress is string && data.locationAddress.size() <= 300))
         && (!('rehearsalDate' in data) || data.rehearsalDate == null || (data.rehearsalDate is string && data.rehearsalDate.size() == 10 && data.rehearsalDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
         && (!('rehearsalTime' in data) || data.rehearsalTime == null || (data.rehearsalTime is string && data.rehearsalTime.size() <= 20))
         && (!('rehearsalLocation' in data) || data.rehearsalLocation == null || (data.rehearsalLocation is string && data.rehearsalLocation.size() <= 200))
@@ -634,7 +658,7 @@ service cloud.firestore {
           && incoming().id == existing().id
           && incoming().groupId == existing().groupId
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'description', 'color', 'members', 'updatedAt'
+            'name', 'description', 'color', 'defaultLocation', 'defaultLocationAddress', 'members', 'updatedAt'
           ]);
         allow delete: if canEditLibrarySetlists(groupId) && isValidId(teamId);
       }
@@ -677,12 +701,32 @@ service cloud.firestore {
           && incoming().id == existing().id
           && incoming().groupId == existing().groupId
           && incoming().diff(existing()).affectedKeys().hasOnly([
+            'eventType', 'parentAssignmentId',
             'setlistId', 'setlistName', 'date', 'title', 'callTime', 'serviceTime',
-            'location', 'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
+            'location', 'locationAddress', 'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
             'teamPresetId', 'teamPresetName', 'slots', 'notes',
             'updatedBy', 'updatedByName', 'updatedAt'
           ]);
         allow delete: if canEditLibrarySetlists(groupId) && isValidId(assignmentId);
+      }
+
+      // Per-library default venues / locations with addresses (managed by Responsables / Admins)
+      match /planning_locations/{locationId} {
+        allow get: if isValidId(locationId) && isLibraryMember(groupId);
+        allow list: if isLibraryMember(groupId);
+        allow create: if canEditLibrarySetlists(groupId)
+          && isValidId(locationId)
+          && isValidPlanningLocation(incoming(), groupId)
+          && incoming().id == locationId;
+        allow update: if canEditLibrarySetlists(groupId)
+          && isValidId(locationId)
+          && isValidPlanningLocation(incoming(), groupId)
+          && incoming().id == existing().id
+          && incoming().groupId == existing().groupId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'address', 'notes', 'updatedAt'
+          ]);
+        allow delete: if canEditLibrarySetlists(groupId) && isValidId(locationId);
       }
 
       // Per-library organizational member groups (managed by Responsables / Admins)

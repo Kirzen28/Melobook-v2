@@ -12,6 +12,8 @@ export interface UserProfile {
   uid: string;
   email: string;
   displayName: string;
+  firstName?: string;
+  lastName?: string;
   currentGroupId: string | null;
   role: UserRole;
   accesses?: AccessPermission[];
@@ -287,6 +289,8 @@ export interface PlanningTeam {
   name: string;
   description?: string;
   color?: string;
+  defaultLocation?: string | null;
+  defaultLocationAddress?: string | null;
   members: PlanningTeamMember[];
   createdBy?: string;
   createdAt?: any;
@@ -329,9 +333,24 @@ export interface PlanningSlot {
   note?: string;
 }
 
+export type PlanningEventType = 'louange' | 'repetition';
+
+export interface PlanningLocation {
+  id: string;
+  groupId: string;
+  name: string;
+  address?: string;
+  notes?: string;
+  createdBy?: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
 export interface PlanningAssignment {
   id: string;
   groupId: string;
+  eventType?: PlanningEventType;
+  parentAssignmentId?: string | null;
   setlistId?: string | null;
   setlistName?: string | null;
   date: string; // YYYY-MM-DD
@@ -339,6 +358,7 @@ export interface PlanningAssignment {
   callTime?: string;
   serviceTime?: string;
   location?: string;
+  locationAddress?: string | null;
   rehearsalDate?: string;
   rehearsalTime?: string;
   rehearsalLocation?: string;

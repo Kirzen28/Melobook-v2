@@ -89,10 +89,52 @@ const songsById = new Map<string, Song>([
   ['song1', { id: 'song1', groupId: 'g1', title: 'Grâce Infinie', artist: 'Auteur', key: 'G', tempo: 72, contentChordPro: '' } as Song]
 ]);
 const { csvContent, fileName } = generatePlanningCsv(novItems, songsById, 'Équipe Louange', '2026-11');
-assert.ok(csvContent.startsWith('\uFEFFDate service;'));
+assert.ok(csvContent.startsWith('\uFEFFDate service;Événement;Type;'));
+assert.ok(csvContent.includes('Culte Dimanche 1;Louange;'));
 assert.ok(csvContent.includes('2026-11-29;19:30;Salle annexe'));
 assert.ok(csvContent.includes('Alice (Piano);Bob (Lead)'));
 assert.ok(csvContent.includes('1. Grâce Infinie (G)'));
 assert.equal(fileName, 'planning-equipe-louange-2026-11.csv');
+
+const repExportItem: PlanningExportItem = {
+  id: 'rep1',
+  title: 'Répétition · Culte Dimanche 1',
+  date: '2026-12-03',
+  hasValidDate: true,
+  eventType: 'repetition',
+  parentAssignmentId: 'p1',
+  parentTitle: 'Culte Dimanche 1',
+  setlist: items[0].setlist,
+  assignment: {
+    id: 'rep1',
+    groupId: 'g1',
+    date: '2026-12-03',
+    title: 'Répétition · Culte Dimanche 1',
+    eventType: 'repetition',
+    parentAssignmentId: 'p1',
+    serviceTime: '20:00',
+    location: 'Salle B',
+    slots: []
+  },
+  slots: items[0].slots
+};
+const { csvContent: repCsv } = generatePlanningCsv([repExportItem], songsById, 'Équipe Louange', '2026-12');
+assert.ok(repCsv.includes('2026-12-03;Répétition · Culte Dimanche 1;Répétition;;;;2026-12-03;20:00;Salle B;'));
+assert.ok(repCsv.includes('1. Grâce Infinie (G)'));
+
+const usersByUid = new Map([
+  ['u1', { uid: 'u1', email: 'a@test.com', currentGroupId: 'g1', role: 'member' as const, firstName: 'Claire', lastName: 'Martin', displayName: 'Martin Claire' }],
+  ['u2', { uid: 'u2', email: 'b@test.com', currentGroupId: 'g1', role: 'member' as const, displayName: 'Dupont Jean' }]
+]);
+const resolvedItem: PlanningExportItem = {
+  ...repExportItem,
+  slots: [
+    { id: 's1', uid: 'u1', memberName: 'Martin Claire', pole: 'musique', roleLabel: 'Piano', status: 'assigned' },
+    { id: 's2', uid: 'u2', memberName: 'Dupont Jean', pole: 'chant', roleLabel: 'Lead', status: 'assigned' },
+    { id: 's3', uid: null, memberName: 'Pianiste invité', pole: 'musique', roleLabel: 'Clavier 2', status: 'assigned' }
+  ]
+};
+const { csvContent: resolvedCsv } = generatePlanningCsv([resolvedItem], songsById, 'Équipe Louange', '2026-12', usersByUid);
+assert.ok(resolvedCsv.includes('Claire MARTIN (Piano), Pianiste invité (Clavier 2);Jean DUPONT (Lead)'));
 
 console.log('planningExport self-check passed');

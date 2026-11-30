@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import {
   AVAILABILITY_STATUS_META,
   DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS,
+  PLANNING_HALF_HOUR_SLOTS,
   buildAssignedRolesByUid,
+  buildGoogleMapsDirectionsUrl,
+  buildLinkedRehearsalSyncPatch,
   buildPoleRoleSuggestions,
+  buildTimeSelectOptions,
   countAvailableMembers,
   countAvailableMembersForSkill,
   countSlotsByPole,
@@ -11,17 +15,32 @@ import {
   filterMembersForChosenSkill,
   filterPlanningMembersAdvanced,
   filterPlanningMembersByQuery,
+  findLegacyRehearsalsToMigrate,
+  findLinkedRehearsalAssignments,
+  formatLinkedRehearsalTitle,
+  getAssignmentForSetlist,
   groupRehearsalsByDate,
   isValidIsoDate,
   makeAvailabilityDocId,
   memberHasSkillMatch,
   mergeTeamMembersIntoSlots,
+  normalizePlanningEventType,
+  resolveMembersForTeamScope,
+  resolvePlanningLocationAddress,
+  resolveTeamDefaultLocationPatch,
   sanitizePlanningSlots,
   sanitizePlanningTeamMembers,
   sortMembersByAvailability,
   sortMembersForPoleSelection
 } from './planningUtils';
-import { PlanningAssignment, PlanningAvailability, PlanningTeamMember, UserProfile } from '../types';
+import {
+  PlanningAssignment,
+  PlanningAvailability,
+  PlanningLocation,
+  PlanningTeam,
+  PlanningTeamMember,
+  UserProfile
+} from '../types';
 
 assert.equal(isValidIsoDate('2026-11-29'), true);
 assert.equal(isValidIsoDate('2026-11-29T10:00'), false);
@@ -173,5 +192,188 @@ const rehearsalMap = groupRehearsalsByDate([
 ]);
 assert.equal(rehearsalMap.get('2026-12-03')?.length, 1);
 assert.equal(rehearsalMap.size, 1);
+
+// Event types (Louange / Répétition) & sync helpers
+assert.equal(normalizePlanningEventType(undefined), 'louange');
+assert.equal(normalizePlanningEventType('louange'), 'louange');
+assert.equal(normalizePlanningEventType('repetition'), 'repetition');
+assert.equal(formatLinkedRehearsalTitle('Culte Dimanche'), 'Répétition · Culte Dimanche');
+assert.equal(formatLinkedRehearsalTitle('Répétition Spéciale'), 'Répétition Spéciale');
+
+const parentSlots = [
+  { id: 's1', uid: 'u1', memberName: 'Alice', pole: 'musique' as const, roleLabel: 'Piano', status: 'assigned' as const },
+  { id: 's2', uid: 'u2', memberName: 'Bob', pole: 'regie' as const, roleLabel: 'Son', status: 'confirmed' as const }
+];
+const syncPatch = buildLinkedRehearsalSyncPatch({
+  title: 'Culte Matin',
+  setlistId: 'set1',
+  setlistName: 'Culte Matin',
+  teamPresetId: 'team_a',
+  teamPresetName: 'Équipe A',
+  slots: parentSlots
+});
+assert.equal(syncPatch.title, 'Répétition · Culte Matin');
+assert.equal(syncPatch.setlistId, 'set1');
+assert.equal(syncPatch.teamPresetId, 'team_a');
+assert.equal(syncPatch.teamPresetName, 'Équipe A');
+assert.equal(syncPatch.slots.length, 2);
+assert.notEqual(syncPatch.slots, parentSlots);
+
+const parentLouange: PlanningAssignment = {
+  id: 'set1',
+  groupId: 'g1',
+  date: '2026-12-06',
+  title: 'Culte Matin',
+  eventType: 'louange',
+  setlistId: 'set1',
+  setlistName: 'Culte Matin',
+  rehearsalDate: '2026-12-03',
+  slots: parentSlots
+};
+const linkedRep1: PlanningAssignment = {
+  id: 'rep1',
+  groupId: 'g1',
+  date: '2026-12-03',
+  title: 'Répétition · Culte Matin',
+  eventType: 'repetition',
+  parentAssignmentId: 'set1',
+  setlistId: 'set1',
+  setlistName: 'Culte Matin',
+  slots: parentSlots
+};
+const legacyParentPending: PlanningAssignment = {
+  id: 'lou2',
+  groupId: 'g1',
+  date: '2026-12-13',
+  title: 'Veillée',
+  eventType: 'louange',
+  rehearsalDate: '2026-12-10',
+  slots: []
+};
+
+assert.deepEqual(
+  findLinkedRehearsalAssignments([parentLouange, linkedRep1, legacyParentPending], ['set1']).map(a => a.id),
+  ['rep1']
+);
+assert.deepEqual(
+  findLegacyRehearsalsToMigrate([parentLouange, linkedRep1, legacyParentPending]).map(a => a.id),
+  ['lou2']
+);
+assert.equal(getAssignmentForSetlist([linkedRep1, parentLouange], 'set1')?.id, 'set1');
+
+const dedupedRehearsalMap = groupRehearsalsByDate([
+  { id: 'set1', eventType: 'louange', assignment: parentLouange },
+  { id: 'rep1', eventType: 'repetition', parentAssignmentId: 'set1', assignment: linkedRep1 }
+]);
+assert.equal(dedupedRehearsalMap.size, 0);
+
+// 30-min time selector slots & legacy preservation
+assert.equal(PLANNING_HALF_HOUR_SLOTS.length, 48);
+assert.equal(PLANNING_HALF_HOUR_SLOTS[0], '00:00');
+assert.equal(PLANNING_HALF_HOUR_SLOTS[17], '08:30');
+assert.equal(PLANNING_HALF_HOUR_SLOTS[47], '23:30');
+
+assert.equal(buildTimeSelectOptions('08:30').length, 48);
+assert.equal(buildTimeSelectOptions('').length, 48);
+const legacyTimeOptions = buildTimeSelectOptions('19:45');
+assert.equal(legacyTimeOptions.length, 49);
+const idx1930 = legacyTimeOptions.indexOf('19:30');
+assert.equal(legacyTimeOptions[idx1930 + 1], '19:45');
+assert.equal(legacyTimeOptions[idx1930 + 2], '20:00');
+
+// Google Maps directions URL builder
+assert.equal(buildGoogleMapsDirectionsUrl(''), null);
+assert.equal(buildGoogleMapsDirectionsUrl('   '), null);
+assert.equal(
+  buildGoogleMapsDirectionsUrl('12 Rue de la Paix, 75002 Paris'),
+  'https://www.google.com/maps/dir/?api=1&destination=12%20Rue%20de%20la%20Paix%2C%2075002%20Paris'
+);
+
+// Library location address resolution
+const sampleLibraryLocations: PlanningLocation[] = [
+  { id: 'loc1', groupId: 'g1', name: 'Grande Salle', address: '10 Avenue Jean Jaurès, Lyon' },
+  { id: 'loc2', groupId: 'g1', name: 'Salle Annexe' }
+];
+assert.equal(
+  resolvePlanningLocationAddress('Grande Salle', 'Adresse ponctuelle', sampleLibraryLocations),
+  'Adresse ponctuelle'
+);
+assert.equal(
+  resolvePlanningLocationAddress('grande salle', null, sampleLibraryLocations),
+  '10 Avenue Jean Jaurès, Lyon'
+);
+assert.equal(
+  resolvePlanningLocationAddress('Salle Annexe', null, sampleLibraryLocations),
+  null
+);
+assert.equal(
+  resolvePlanningLocationAddress('Inconnue', '', sampleLibraryLocations),
+  null
+);
+
+// Team-scoped member filtering + toggle to all teams
+const teamAlpha: PlanningTeam = {
+  id: 'team_a',
+  groupId: 'g1',
+  name: 'Équipe Alpha',
+  members: [
+    { uid: 'u2', displayName: 'Bob', pole: 'musique', roleLabel: 'Piano' },
+    { uid: 'u4', displayName: 'Aaron', pole: 'musique', roleLabel: 'Batterie' }
+  ]
+};
+const scopedOnlyTeam = resolveMembersForTeamScope(sorted, teamAlpha, false);
+assert.deepEqual(scopedOnlyTeam.map(x => x.user.uid), ['u2', 'u4']);
+assert.equal(countAvailableMembersForSkill({ members: scopedOnlyTeam, pole: 'musique', skillLabel: 'Piano' }), 1);
+assert.equal(countAvailableMembersForSkill({ members: scopedOnlyTeam, pole: 'musique', skillLabel: 'Guitare électrique' }), 0);
+
+const scopedAllTeams = resolveMembersForTeamScope(sorted, teamAlpha, true);
+assert.equal(scopedAllTeams.length, 4);
+
+const scopedNoAssignedTeam = resolveMembersForTeamScope(sorted, null, false);
+assert.equal(scopedNoAssignedTeam.length, 4);
+
+// Team default location resolution (only fills when empty, resolves address from library)
+const teamWithVenue: PlanningTeam = {
+  id: 'team_venue',
+  groupId: 'g1',
+  name: 'Équipe Matin',
+  defaultLocation: 'Grande Salle',
+  members: []
+};
+const teamWithCustomVenue: PlanningTeam = {
+  id: 'team_custom',
+  groupId: 'g1',
+  name: 'Équipe Soir',
+  defaultLocation: 'Salle Annexe',
+  defaultLocationAddress: '5 Rue Voltaire, Lyon',
+  members: []
+};
+const appliedEmpty = resolveTeamDefaultLocationPatch('', '', teamWithVenue, sampleLibraryLocations);
+assert.deepEqual(appliedEmpty, {
+  location: 'Grande Salle',
+  locationAddress: '10 Avenue Jean Jaurès, Lyon',
+  applied: true
+});
+
+const appliedCustom = resolveTeamDefaultLocationPatch(null, null, teamWithCustomVenue, sampleLibraryLocations);
+assert.deepEqual(appliedCustom, {
+  location: 'Salle Annexe',
+  locationAddress: '5 Rue Voltaire, Lyon',
+  applied: true
+});
+
+const preservedExisting = resolveTeamDefaultLocationPatch('Autre Lieu', '', teamWithVenue, sampleLibraryLocations);
+assert.deepEqual(preservedExisting, {
+  location: 'Autre Lieu',
+  locationAddress: '',
+  applied: false
+});
+
+const emptyTeam = resolveTeamDefaultLocationPatch('', '', teamAlpha, sampleLibraryLocations);
+assert.deepEqual(emptyTeam, {
+  location: '',
+  locationAddress: '',
+  applied: false
+});
 
 console.log('planningUtils self-check passed');

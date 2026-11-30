@@ -34,6 +34,7 @@ import { MetronomeIcon } from './MetronomeIcon';
 import { UserAvatar } from '../utils/avatarPresets';
 import { metronomeAudio } from '../utils/metronomeAudio';
 import { formatAccessSummary } from '../utils/accessUtils';
+import { formatMemberDisplayName } from '../utils/memberNameUtils';
 
 export const Navbar: React.FC = () => {
   const { 
@@ -446,7 +447,7 @@ export const Navbar: React.FC = () => {
                       {/* Avatar initiales avec pastille de synchronisation */}
                       <div className="relative w-7 h-7 rounded-full shrink-0 shadow-xs">
                         <UserAvatar
-                          displayName={currentUser?.displayName}
+                          displayName={currentUser ? formatMemberDisplayName(currentUser) : undefined}
                           sizeClass="w-7 h-7 text-xs"
                           iconClass="w-3.5 h-3.5"
                           fallbackClassName="bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-slate-900 dark:text-white"
@@ -462,7 +463,7 @@ export const Navbar: React.FC = () => {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1 min-w-0">
                           <p className="font-semibold text-slate-900 dark:text-white truncate text-xs leading-tight">
-                            {currentUser ? currentUser.displayName : isGuest ? 'Visiteur (Lecture seule)' : 'Non connecté'}
+                            {currentUser ? formatMemberDisplayName(currentUser) : isGuest ? 'Visiteur (Lecture seule)' : 'Non connecté'}
                           </p>
                         </div>
                         <p className="text-[10px] text-slate-600 dark:text-gray-400 truncate leading-tight">

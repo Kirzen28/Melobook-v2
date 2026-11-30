@@ -8,6 +8,7 @@ import {
   UserProfile
 } from '../types';
 import { resolveMemberAccesses } from './accessUtils';
+import { formatMemberDisplayName } from './memberNameUtils';
 
 export interface MemberGroupColorMeta {
   id: MemberGroupColor;
@@ -146,9 +147,9 @@ export function buildPlanningTeamMembersFromUids(params: {
   for (const existing of existingMembers) {
     if (!existing.uid || !selectedSet.has(existing.uid)) continue;
     const user = usersByUid.get(existing.uid);
-    const displayName = (user?.displayName || user?.email || existing.displayName || 'Membre')
-      .trim()
-      .slice(0, 120);
+    const displayName = user
+      ? formatMemberDisplayName(user, 'Membre')
+      : formatMemberDisplayName(existing.displayName, 'Membre');
     const key = `${existing.uid}:${existing.pole}:${existing.roleLabel.trim().toLowerCase()}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
@@ -167,7 +168,7 @@ export function buildPlanningTeamMembersFromUids(params: {
     const user = usersByUid.get(uid);
     if (!user) continue;
     const { pole, roleLabel } = inferPrimaryMemberRoleForTeam(user, currentGroup);
-    const displayName = (user.displayName || user.email || 'Membre').trim().slice(0, 120);
+    const displayName = formatMemberDisplayName(user, 'Membre');
     alreadyIncludedUids.add(uid);
     nextMembers.push({ uid, displayName, pole, roleLabel });
     if (nextMembers.length >= maxMembers) break;
@@ -199,7 +200,7 @@ export function computePlanningTeamMembershipUpdates(params: {
     } else if (!hasMember && shouldHaveMember) {
       if (currentMembers.length >= 100) continue;
       const { pole, roleLabel } = inferPrimaryMemberRoleForTeam(member, currentGroup);
-      const displayName = (member.displayName || member.email || 'Membre').trim().slice(0, 120);
+      const displayName = formatMemberDisplayName(member, 'Membre');
       updates.push({
         teamId: team.id,
         members: [...currentMembers, { uid: member.uid, displayName, pole, roleLabel }]
@@ -276,7 +277,7 @@ export function computeLegacyGroupToTeamMigrations(params: {
         const { pole, roleLabel } = inferPrimaryMemberRoleForTeam(user, currentGroup);
         baseMembers.push({
           uid,
-          displayName: (user.displayName || user.email || 'Membre').trim().slice(0, 120),
+          displayName: formatMemberDisplayName(user, 'Membre'),
           pole,
           roleLabel
         });
@@ -299,7 +300,7 @@ export function computeLegacyGroupToTeamMigrations(params: {
         const { pole, roleLabel } = inferPrimaryMemberRoleForTeam(user, currentGroup);
         pendingNew.members.push({
           uid,
-          displayName: (user.displayName || user.email || 'Membre').trim().slice(0, 120),
+          displayName: formatMemberDisplayName(user, 'Membre'),
           pole,
           roleLabel
         });

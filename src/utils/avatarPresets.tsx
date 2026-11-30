@@ -1,5 +1,6 @@
 import React from 'react';
 import { User as UserIcon } from 'lucide-react';
+import { formatMemberDisplayName } from './memberNameUtils';
 
 interface UserAvatarProps {
   displayName?: string | null;
@@ -14,8 +15,8 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   iconClass = 'w-4 h-4',
   fallbackClassName = 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333]'
 }) => {
-  const trimmed = (displayName || '').trim();
-  const initial = trimmed ? trimmed.charAt(0).toUpperCase() : '';
+  const formatted = displayName ? formatMemberDisplayName(displayName, '') : '';
+  const initial = formatted ? formatted.charAt(0).toUpperCase() : '';
 
   return (
     <div

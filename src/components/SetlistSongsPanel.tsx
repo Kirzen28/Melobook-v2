@@ -21,13 +21,15 @@ interface SetlistSongsPanelProps {
   onLaunchLive: (setlist: Setlist, startIndex?: number) => void;
   onOpenAddSongs?: (setlist: Setlist) => void;
   onEditNotes?: (setlist: Setlist) => void;
+  readOnly?: boolean;
 }
 
 export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   setlist,
   onLaunchLive,
   onOpenAddSongs,
-  onEditNotes
+  onEditNotes,
+  readOnly = false
 }) => {
   const {
     songs,
@@ -36,6 +38,8 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
     canAccessStage,
     stageSettings
   } = useApp();
+
+  const allowEdit = canManageSetlists && !readOnly;
 
   const songsById = useMemo(() => new Map(songs.map(s => [s.id, s])), [songs]);
 
@@ -170,7 +174,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                   </span>
                 </button>
 
-                {canManageSetlists && (
+                {allowEdit && (
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
                       type="button"

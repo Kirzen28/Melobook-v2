@@ -52,6 +52,7 @@ import { GuestQrScannerModal } from './GuestQrScannerModal';
 import { UserAvatar } from '../utils/avatarPresets';
 import { DuplicateCleanerSection } from './DuplicateCleanerSection';
 import { GroupAnalyticsDashboard } from './GroupAnalyticsDashboard';
+import { compareMembersByFirstName, formatMemberDisplayName } from '../utils/memberNameUtils';
 
 const ACCESS_ICONS: Record<AccessPermission, React.FC<{ className?: string }>> = {
   admin: Shield,
@@ -424,12 +425,14 @@ export const GroupManager: React.FC = () => {
   }, [allUsers, currentGroup?.id, currentGroup?.members, isMemberOfGroup]);
 
   const filteredUsers = useMemo(() => {
-    return allUsers.filter(u => {
-      if (!isMemberOfGroup(currentGroup?.id, currentGroup?.members, u.uid)) return false;
-      if (memberAccessFilter === 'all') return true;
-      const memberAccesses = resolveMemberAccesses(currentGroup, u.uid, u.role, u.accesses);
-      return memberAccesses.includes(memberAccessFilter);
-    });
+    return allUsers
+      .filter(u => {
+        if (!isMemberOfGroup(currentGroup?.id, currentGroup?.members, u.uid)) return false;
+        if (memberAccessFilter === 'all') return true;
+        const memberAccesses = resolveMemberAccesses(currentGroup, u.uid, u.role, u.accesses);
+        return memberAccesses.includes(memberAccessFilter);
+      })
+      .sort(compareMembersByFirstName);
   }, [allUsers, memberAccessFilter, currentGroup, isMemberOfGroup]);
 
   const isAllSelected = filteredUsers.length > 0 && filteredUsers.every(u => selectedUserUids.includes(u.uid));
@@ -1040,7 +1043,7 @@ export const GroupManager: React.FC = () => {
                           )}
 
                           <UserAvatar
-                            displayName={u.displayName}
+                            displayName={formatMemberDisplayName(u, 'Utilisateur')}
                             sizeClass="w-8 h-8 sm:w-7 sm:h-7 text-xs sm:text-[11px]"
                             iconClass="w-3.5 h-3.5"
                             fallbackClassName={
@@ -1057,7 +1060,7 @@ export const GroupManager: React.FC = () => {
                           />
                           <div className="min-w-0 flex-1">
                             <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 min-w-0">
-                              <span className="truncate">{u.displayName || 'Utilisateur'}</span>
+                              <span className="truncate">{formatMemberDisplayName(u, 'Utilisateur')}</span>
                               {isSelf && (
                                 <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-600/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 font-medium shrink-0">
                                   Vous

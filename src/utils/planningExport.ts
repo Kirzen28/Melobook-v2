@@ -1,19 +1,23 @@
 import { jsPDF } from 'jspdf';
 import {
   PlanningAssignment,
+  PlanningEventType,
   PlanningPole,
   PlanningSlot,
   Setlist,
-  Song
+  Song,
+  UserProfile
 } from '../types';
 import { getSongDuration } from './chordUtils';
+import { resolveMemberDisplayNameByUid } from './memberNameUtils';
 import {
   PLANNING_POLE_ORDER,
   PlanningPoleMeta,
   formatPlanningDateFr,
   formatPlanningDateLongFr,
   getTodayIsoDate,
-  isValidIsoDate
+  isValidIsoDate,
+  normalizePlanningEventType
 } from './planningUtils';
 
 export type PlanningExportPeriodMode = 'month' | 'upcoming' | 'range';
@@ -24,6 +28,9 @@ export interface PlanningExportItem {
   title: string;
   date: string;
   hasValidDate: boolean;
+  eventType?: PlanningEventType;
+  parentAssignmentId?: string | null;
+  parentTitle?: string | null;
   setlist?: Setlist;
   assignment?: PlanningAssignment;
   slots: PlanningSlot[];
@@ -117,10 +124,17 @@ export function filterPlanningTargetsForExport<T extends PlanningExportItem>(
     });
 }
 
-function formatPoleMembers(slots: PlanningSlot[], pole: PlanningPole): string {
+function formatPoleMembers(
+  slots: PlanningSlot[],
+  pole: PlanningPole,
+  usersByUid?: Map<string, UserProfile>
+): string {
   return slots
     .filter(s => s.pole === pole)
-    .map(s => (s.roleLabel ? `${s.memberName} (${s.roleLabel})` : s.memberName))
+    .map(s => {
+      const name = resolveMemberDisplayNameByUid(s.uid, usersByUid, s.memberName, s.memberName);
+      return s.roleLabel ? `${name} (${s.roleLabel})` : name;
+    })
     .join(', ');
 }
 
@@ -144,11 +158,13 @@ export function generatePlanningCsv(
   items: PlanningExportItem[],
   songsById: Map<string, Song>,
   groupName: string,
-  periodSlug: string
+  periodSlug: string,
+  usersByUid?: Map<string, UserProfile>
 ): { csvContent: string; fileName: string } {
   const headers = [
     'Date service',
     'Événement',
+    'Type',
     'Balance',
     'Service',
     'Lieu',
@@ -165,6 +181,8 @@ export function generatePlanningCsv(
 
   const rows = items.map(item => {
     const a = item.assignment;
+    const eventType = normalizePlanningEventType(item.eventType ?? a?.eventType);
+    const isRepetition = eventType === 'repetition';
     const orderedSongs = getOrderedSongs(item, songsById);
     const songLabels = orderedSongs
       .map((s, idx) => `${idx + 1}. ${s.title}${s.key ? ` (${s.key})` : ''}`)
@@ -173,15 +191,18 @@ export function generatePlanningCsv(
     return [
       item.hasValidDate ? item.date : '',
       item.title,
-      a?.callTime || '',
-      a?.serviceTime || '',
-      a?.location || '',
-      isValidIsoDate(a?.rehearsalDate) ? a!.rehearsalDate! : '',
-      a?.rehearsalTime || '',
-      a?.rehearsalLocation || '',
-      formatPoleMembers(item.slots, 'musique'),
-      formatPoleMembers(item.slots, 'chant'),
-      formatPoleMembers(item.slots, 'regie'),
+      isRepetition ? 'Répétition' : 'Louange',
+      isRepetition ? '' : (a?.callTime || ''),
+      isRepetition ? '' : (a?.serviceTime || ''),
+      isRepetition ? '' : (a?.location || ''),
+      isRepetition
+        ? (item.hasValidDate ? item.date : '')
+        : (isValidIsoDate(a?.rehearsalDate) ? a!.rehearsalDate! : ''),
+      isRepetition ? (a?.serviceTime || a?.rehearsalTime || '') : (a?.rehearsalTime || ''),
+      isRepetition ? (a?.location || a?.rehearsalLocation || '') : (a?.rehearsalLocation || ''),
+      formatPoleMembers(item.slots, 'musique', usersByUid),
+      formatPoleMembers(item.slots, 'chant', usersByUid),
+      formatPoleMembers(item.slots, 'regie', usersByUid),
       item.setlist?.name || '',
       songLabels,
       (a?.notes || '').replace(/\r?\n/g, ' ')
@@ -200,6 +221,7 @@ export interface GeneratePlanningPdfParams {
   groupName: string;
   periodLabel: string;
   periodSlug: string;
+  usersByUid?: Map<string, UserProfile>;
 }
 
 export function generatePlanningPdf({
@@ -208,7 +230,8 @@ export function generatePlanningPdf({
   poleMetaMap,
   groupName,
   periodLabel,
-  periodSlug
+  periodSlug,
+  usersByUid
 }: GeneratePlanningPdfParams): { doc: jsPDF; blob: Blob; fileName: string } {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = 210;
@@ -251,13 +274,30 @@ export function generatePlanningPdf({
   doc.setTextColor(...colors.text);
   doc.text(toPdfSafeText(`Feuille de route - ${groupName}`), marginX + 6, y + 9);
 
-  const rehearsalCount = items.filter(i => isValidIsoDate(i.assignment?.rehearsalDate)).length;
+  const linkedRehearsalsByParent = new Map<string, PlanningExportItem[]>();
+  for (const item of items) {
+    const type = normalizePlanningEventType(item.eventType ?? item.assignment?.eventType);
+    const pid = item.parentAssignmentId ?? item.assignment?.parentAssignmentId;
+    if (type === 'repetition' && pid) {
+      const list = linkedRehearsalsByParent.get(pid) || [];
+      list.push(item);
+      linkedRehearsalsByParent.set(pid, list);
+    }
+  }
+
+  const rehearsalCount = items.filter(i => {
+    const type = normalizePlanningEventType(i.eventType ?? i.assignment?.eventType);
+    return type === 'repetition' || isValidIsoDate(i.assignment?.rehearsalDate);
+  }).length;
+  const louangeCount = items.filter(
+    i => normalizePlanningEventType(i.eventType ?? i.assignment?.eventType) !== 'repetition'
+  ).length;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(...colors.muted);
   doc.text(
     toPdfSafeText(
-      `${periodLabel}  ·  ${items.length} événement${items.length > 1 ? 's' : ''}  ·  ${rehearsalCount} répétition${rehearsalCount > 1 ? 's' : ''}`
+      `${periodLabel}  ·  ${louangeCount} louange${louangeCount > 1 ? 's' : ''}  ·  ${rehearsalCount} répétition${rehearsalCount > 1 ? 's' : ''}`
     ),
     marginX + 6,
     y + 17.5
@@ -267,10 +307,18 @@ export function generatePlanningPdf({
 
   items.forEach((item) => {
     const a = item.assignment;
+    const itemType = normalizePlanningEventType(item.eventType ?? a?.eventType);
+    const isRepetition = itemType === 'repetition';
+    const childRehearsals = isRepetition
+      ? []
+      : [
+          ...(linkedRehearsalsByParent.get(item.id) || []),
+          ...(a?.id && a.id !== item.id ? linkedRehearsalsByParent.get(a.id) || [] : [])
+        ];
     const orderedSongs = getOrderedSongs(item, songsById);
     const poleLines = PLANNING_POLE_ORDER
       .map(pole => {
-        const members = formatPoleMembers(item.slots, pole);
+        const members = formatPoleMembers(item.slots, pole, usersByUid);
         return members ? `${poleMetaMap[pole].shortLabel} : ${members}` : null;
       })
       .filter((l): l is string => Boolean(l));
@@ -311,7 +359,7 @@ export function generatePlanningPdf({
     ensureSpace(Math.min(estimatedHeight, maxY - marginY));
 
     // Event Header Bar
-    doc.setFillColor(...colors.cardBg);
+    doc.setFillColor(...(isRepetition ? colors.amberBg : colors.cardBg));
     doc.setDrawColor(...colors.border);
     doc.setLineWidth(0.3);
     doc.roundedRect(marginX, y, contentWidth, 9, 1.5, 1.5, 'FD');
@@ -319,49 +367,81 @@ export function generatePlanningPdf({
     const dateLabel = item.hasValidDate ? formatPlanningDateLongFr(item.date) : 'Date à définir';
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
-    doc.setTextColor(...colors.text);
+    doc.setTextColor(...(isRepetition ? colors.amberText : colors.text));
     doc.text(toPdfSafeText(item.title), marginX + 3.5, y + 6);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
-    doc.setTextColor(...colors.primary);
+    doc.setTextColor(...(isRepetition ? colors.amberText : colors.primary));
     doc.text(toPdfSafeText(dateLabel), pageWidth - marginX - 3.5, y + 6, { align: 'right' });
 
     y += 12;
 
-    // Service Times Row
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(...colors.text);
-    doc.text('Service :', marginX + 3, y);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...colors.muted);
-    const serviceSummary = [
-      `Balance ${a?.callTime || '-'}`,
-      `Culte ${a?.serviceTime || '-'}`,
-      `Lieu ${a?.location || '-'}`
-    ].join('  ·  ');
-    doc.text(toPdfSafeText(serviceSummary), marginX + 22, y);
-    y += 4.8;
+    if (isRepetition) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...colors.amberText);
+      doc.text('Répétition :', marginX + 3, y);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...colors.text);
+      const repDetails = [
+        a?.serviceTime || a?.rehearsalTime ? `Horaire ${a.serviceTime || a.rehearsalTime}` : null,
+        a?.location || a?.rehearsalLocation || null,
+        item.parentTitle ? `Louange : ${item.parentTitle}` : null
+      ]
+        .filter(Boolean)
+        .join('  ·  ') || 'Horaire à confirmer';
+      doc.text(toPdfSafeText(repDetails), marginX + 24, y);
+      y += 5.2;
+    } else {
+      // Service Times Row
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...colors.text);
+      doc.text('Service :', marginX + 3, y);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...colors.muted);
+      const serviceSummary = [
+        `Balance ${a?.callTime || '-'}`,
+        `Culte ${a?.serviceTime || '-'}`,
+        `Lieu ${a?.location || '-'}`
+      ].join('  ·  ');
+      doc.text(toPdfSafeText(serviceSummary), marginX + 22, y);
+      y += 4.8;
 
-    // Rehearsal Row
-    const hasRehearsal = Boolean(a?.rehearsalDate || a?.rehearsalTime || a?.rehearsalLocation);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...colors.amberText);
-    doc.text('Répétition :', marginX + 3, y);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...colors.text);
-    const rehearsalSummary = hasRehearsal
-      ? [
-          isValidIsoDate(a?.rehearsalDate) ? formatPlanningDateFr(a!.rehearsalDate!) : 'Date non définie',
-          a?.rehearsalTime ? `à ${a.rehearsalTime}` : null,
-          a?.rehearsalLocation || null
-        ]
-          .filter(Boolean)
-          .join('  ·  ')
-      : 'Non planifiée';
-    doc.text(toPdfSafeText(rehearsalSummary), marginX + 22, y);
-    y += 5.2;
+      // Rehearsal Row(s)
+      const hasLegacyRehearsal = Boolean(a?.rehearsalDate || a?.rehearsalTime || a?.rehearsalLocation);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...colors.amberText);
+      doc.text('Répétition :', marginX + 3, y);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...colors.text);
+      const rehearsalSummary = childRehearsals.length > 0
+        ? childRehearsals
+            .map(ch =>
+              [
+                ch.hasValidDate ? formatPlanningDateFr(ch.date) : 'Date non définie',
+                ch.assignment?.serviceTime || ch.assignment?.rehearsalTime
+                  ? `à ${ch.assignment?.serviceTime || ch.assignment?.rehearsalTime}`
+                  : null,
+                ch.assignment?.location || ch.assignment?.rehearsalLocation || null
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            )
+            .join('  |  ')
+        : hasLegacyRehearsal
+          ? [
+              isValidIsoDate(a?.rehearsalDate) ? formatPlanningDateFr(a!.rehearsalDate!) : 'Date non définie',
+              a?.rehearsalTime ? `à ${a.rehearsalTime}` : null,
+              a?.rehearsalLocation || null
+            ]
+              .filter(Boolean)
+              .join('  ·  ')
+          : 'Non planifiée';
+      doc.text(toPdfSafeText(rehearsalSummary), marginX + 22, y);
+      y += 5.2;
+    }
 
     // Poles / Team
     if (wrappedPoleLines.length > 0) {

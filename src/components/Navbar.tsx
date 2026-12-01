@@ -27,7 +27,8 @@ import {
   Piano,
   Tv,
   Map as RoadmapIcon,
-  CalendarCheck2
+  CalendarCheck2,
+  Sparkles
 } from 'lucide-react';
 import { MelobookLogo } from './MelobookLogo';
 import { MetronomeIcon } from './MetronomeIcon';
@@ -67,7 +68,13 @@ export const Navbar: React.FC = () => {
     canAccessTools,
     canAccessGroupsView,
     canAccessSettings,
-    isSuperAdmin
+    isSuperAdmin,
+    isUpdateAvailable,
+    isApplyingUpdate,
+    isCheckingUpdate,
+    appBuildInfo,
+    checkForManualUpdate,
+    applyAppUpdate
   } = useApp();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -244,28 +251,6 @@ export const Navbar: React.FC = () => {
                   <span>Planning</span>
                 </button>
               )}
-
-              {canAccessMembers && (
-                <button
-                  type="button"
-                  onClick={() => handleNavClick('members')}
-                  className={`relative z-10 flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    activeTab === 'members'
-                      ? 'text-slate-900 dark:text-white'
-                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {activeTab === 'members' && (
-                    <motion.span
-                      layoutId="active-mobile-nav-indicator"
-                      className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-xs"
-                      transition={NAV_SPRING}
-                    />
-                  )}
-                  <Users className={`w-3 h-3 ${activeTab === 'members' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-gray-400'}`} />
-                  <span>Membres</span>
-                </button>
-              )}
             </div>
 
             {/* Version Tablette / Laptop / Desktop (>= md) */}
@@ -310,28 +295,6 @@ export const Navbar: React.FC = () => {
                   )}
                   <CalendarCheck2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                   <span>Planning</span>
-                </button>
-              )}
-
-              {canAccessMembers && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('members')}
-                  className={`relative z-10 flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    activeTab === 'members'
-                      ? 'text-slate-900 dark:text-white'
-                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {activeTab === 'members' && (
-                    <motion.span
-                      layoutId="active-nav-indicator"
-                      className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
-                      transition={NAV_SPRING}
-                    />
-                  )}
-                  <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                  <span>Membres</span>
                 </button>
               )}
 
@@ -386,6 +349,23 @@ export const Navbar: React.FC = () => {
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Installer</span>
+              </button>
+            )}
+
+            {/* Bouton de mise à jour rapide dans la barre du haut si une nouvelle version est prête */}
+            {isUpdateAvailable && (
+              <button
+                type="button"
+                onClick={() => applyAppUpdate()}
+                disabled={isApplyingUpdate}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-colors cursor-pointer disabled:opacity-75 whitespace-nowrap shrink-0"
+                title="Nouvelle version disponible — Cliquer pour actualiser"
+                aria-label="Mettre à jour l'application"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isApplyingUpdate ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">
+                  {isApplyingUpdate ? 'Mise à jour...' : 'Mettre à jour'}
+                </span>
               </button>
             )}
 
@@ -642,6 +622,26 @@ export const Navbar: React.FC = () => {
 
                   {/* Navigation sections */}
                   <div className="py-1">
+                    {canAccessMembers && (
+                      <button
+                        type="button"
+                        onClick={() => handleNavClick('members')}
+                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
+                          activeTab === 'members'
+                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
+                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                          <span>Membres</span>
+                        </div>
+                        {activeTab === 'members' && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                        )}
+                      </button>
+                    )}
+
                     {canAccessProjection && (
                       <button
                         onClick={() => handleNavClick('presentation')}
@@ -718,6 +718,31 @@ export const Navbar: React.FC = () => {
                       )}
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={() => handleNavClick('changelog')}
+                      className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
+                        activeTab === 'changelog'
+                          ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
+                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <span>Nouveautés &amp; Mises à jour</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isUpdateAvailable && (
+                          <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                            MàJ
+                          </span>
+                        )}
+                        {activeTab === 'changelog' && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                        )}
+                      </div>
+                    </button>
+
                     {canAccessSettings && (
                       <button
                         onClick={() => handleNavClick('settings')}
@@ -752,6 +777,52 @@ export const Navbar: React.FC = () => {
                       </button>
                     </div>
                   )}
+
+                  {/* Version & vérification manuelle de mise à jour */}
+                  <div className="px-3.5 py-2.5 bg-slate-50/70 dark:bg-[#141417]/70 space-y-2 rounded-b-xl">
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-slate-600 dark:text-gray-400">
+                      <span>Version</span>
+                      <span className="font-mono tabular-nums truncate" title={appBuildInfo.buildId}>
+                        {appBuildInfo.displayLabel}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isCheckingUpdate || isApplyingUpdate}
+                      onClick={async () => {
+                        if (isUpdateAvailable) {
+                          setIsMobileMenuOpen(false);
+                          await applyAppUpdate();
+                        } else {
+                          await checkForManualUpdate();
+                        }
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                        isUpdateAvailable
+                          ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm'
+                          : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333]'
+                      }`}
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          isCheckingUpdate || isApplyingUpdate
+                            ? 'animate-spin'
+                            : isUpdateAvailable
+                            ? 'text-white'
+                            : 'text-blue-600 dark:text-blue-400'
+                        }`}
+                      />
+                      <span>
+                        {isApplyingUpdate
+                          ? 'Mise à jour...'
+                          : isCheckingUpdate
+                          ? 'Vérification...'
+                          : isUpdateAvailable
+                          ? "Mettre à jour l'application"
+                          : 'Vérifier les mises à jour'}
+                      </span>
+                    </button>
+                  </div>
                   </motion.div>
                 )}
               </AnimatePresence>

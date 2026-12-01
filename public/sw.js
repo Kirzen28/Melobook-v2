@@ -1,5 +1,6 @@
-const CACHE_STATIC_NAME = 'melobook-static-v5';
-const CACHE_RUNTIME_NAME = 'melobook-runtime-v5';
+const APP_BUILD_ID = '__MELOBOOK_BUILD_ID__';
+const CACHE_STATIC_NAME = `melobook-static-${APP_BUILD_ID}`;
+const CACHE_RUNTIME_NAME = `melobook-runtime-${APP_BUILD_ID}`;
 const CACHE_DATA_NAME = 'melobook-data-v5';
 
 const STATIC_ASSETS = [
@@ -39,7 +40,7 @@ self.addEventListener('activate', (event) => {
     }).then(() => self.clients.claim()).then(() => {
       return self.clients.matchAll({ type: 'window' }).then((clients) => {
         for (const client of clients) {
-          client.postMessage({ type: 'SW_VERSION_UPDATED', version: CACHE_STATIC_NAME });
+          client.postMessage({ type: 'SW_VERSION_UPDATED', version: CACHE_STATIC_NAME, buildId: APP_BUILD_ID });
         }
       });
     })
@@ -262,7 +263,7 @@ self.addEventListener('fetch', (event) => {
   // 3. Navigation HTML de l'application (NetworkFirst avec fallback offline index.html)
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: 'no-store' })
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const copy = networkResponse.clone();
@@ -295,7 +296,7 @@ self.addEventListener('fetch', (event) => {
 
   if (isStaticAsset) {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: 'no-cache' })
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const clone = networkResponse.clone();

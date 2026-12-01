@@ -294,6 +294,9 @@
         "rehearsalLocation": { "type": "string", "maxLength": 200 },
         "teamPresetId": { "type": "string", "maxLength": 128 },
         "teamPresetName": { "type": "string", "maxLength": 120 },
+        "recurrenceId": { "type": "string", "maxLength": 128 },
+        "recurrenceFrequency": { "type": "string", "enum": ["weekly", "biweekly", "monthly"] },
+        "recurrenceUntil": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
         "slots": { "type": "array" },
         "notes": { "type": "string", "maxLength": 5000 },
         "updatedBy": { "type": "string", "maxLength": 128 },
@@ -305,7 +308,7 @@
     },
     "PlanningLocation": {
       "title": "PlanningLocation",
-      "description": "Default venue/location with optional address for Google Maps directions, scoped to a library",
+      "description": "Default venue/location with optional address for Google Maps directions and default schedules, scoped to a library",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
@@ -313,6 +316,11 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "address": { "type": "string", "maxLength": 300 },
         "notes": { "type": "string", "maxLength": 300 },
+        "defaultCallTime": { "type": "string", "maxLength": 20 },
+        "defaultServiceTime": { "type": "string", "maxLength": 20 },
+        "defaultRehearsalLocation": { "type": "string", "maxLength": 200 },
+        "defaultRehearsalLocationAddress": { "type": "string", "maxLength": 300 },
+        "defaultRehearsalTime": { "type": "string", "maxLength": 20 },
         "createdBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -377,6 +385,36 @@
         "instruments",
         "vocalRoles",
         "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "ChangelogEntry": {
+      "title": "ChangelogEntry",
+      "description": "Application release notes grouped by version and category, readable by all users and managed exclusively by the Supreme Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "releaseDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "features": { "type": "array" },
+        "improvements": { "type": "array" },
+        "fixes": { "type": "array" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "version",
+        "releaseDate",
+        "title",
+        "features",
+        "improvements",
+        "fixes",
+        "authorId",
+        "createdAt",
         "updatedAt"
       ]
     }
@@ -449,6 +487,10 @@
     "/roadmap_items/{itemId}/comments/{commentId}": {
       "schema": "RoadmapComment",
       "description": "Comments on a roadmap item"
+    },
+    "/changelog_entries/{entryId}": {
+      "schema": "ChangelogEntry",
+      "description": "Published application release notes and update history"
     }
   }
 }

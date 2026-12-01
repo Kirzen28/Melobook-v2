@@ -108,8 +108,13 @@ import { getSongDuration, calculateSongAutoDuration, fetchYouTubeDuration, getYo
 import { detectSongLanguage } from '../utils/languageUtils';
 import { 
   registerServiceWorker, 
-  checkForAppUpdate,
+  checkForAppUpdateDetailed,
   refreshAppCachePreservingOfflineData,
+  formatBuildInfo,
+  canAutoReloadForBuild,
+  markAutoReloadForBuild,
+  isDevEnvironmentHost,
+  AppBuildInfo,
   cacheSongInWorker, 
   cacheSetlistInWorker, 
   cacheAllDataInWorker,
@@ -216,8 +221,8 @@ interface AppContextType {
   currentLibrary: Group | null;
   songs: Song[];
   setlists: Setlist[];
-  activeTab: 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'superadmin';
-  setActiveTab: (tab: 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'superadmin') => void;
+  activeTab: 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin';
+  setActiveTab: (tab: 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => void;
   editorSubTab: 'data' | 'chords';
   setEditorSubTab: (tab: 'data' | 'chords') => void;
   selectedSong: Song | null;
@@ -261,6 +266,9 @@ interface AppContextType {
   isUpdateAvailable: boolean;
   isUpdateDismissed: boolean;
   isApplyingUpdate: boolean;
+  isCheckingUpdate: boolean;
+  appBuildInfo: AppBuildInfo;
+  checkForManualUpdate: () => Promise<void>;
   applyAppUpdate: () => Promise<void>;
   dismissUpdateBanner: () => void;
   
@@ -400,7 +408,22 @@ interface AppContextType {
   ) => Promise<void>;
   deletePlanningTeam: (id: string) => Promise<void>;
   createPlanningLocation: (data: Omit<PlanningLocation, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  updatePlanningLocation: (id: string, data: Partial<Pick<PlanningLocation, 'name' | 'address' | 'notes'>>) => Promise<void>;
+  updatePlanningLocation: (
+    id: string,
+    data: Partial<
+      Pick<
+        PlanningLocation,
+        | 'name'
+        | 'address'
+        | 'notes'
+        | 'defaultCallTime'
+        | 'defaultServiceTime'
+        | 'defaultRehearsalLocation'
+        | 'defaultRehearsalLocationAddress'
+        | 'defaultRehearsalTime'
+      >
+    >
+  ) => Promise<void>;
   deletePlanningLocation: (id: string) => Promise<void>;
   setPlanningTeamAssignmentsForMember: (memberUid: string, selectedTeamIds: string[]) => Promise<void>;
   setPlanningAvailability: (data: {
@@ -423,11 +446,11 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Navigation & Selection
-  const [activeTab, setActiveTabState] = useState<'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'superadmin'>(() => {
+  const [activeTab, setActiveTabState] = useState<'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin'>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('songbook_active_tab');
       if (saved === 'setlists') return 'planning';
-      if (saved && ['repertoire', 'planning', 'members', 'stage', 'groups', 'editor', 'settings', 'tuner', 'presentation', 'roadmap', 'superadmin'].includes(saved)) {
+      if (saved && ['repertoire', 'planning', 'members', 'stage', 'groups', 'editor', 'settings', 'tuner', 'presentation', 'roadmap', 'changelog', 'superadmin'].includes(saved)) {
         return saved as any;
       }
     }
@@ -462,13 +485,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     canAccessSettings: true
   });
 
-  const setActiveTab = useCallback((tab: 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'superadmin') => {
+  const setActiveTab = useCallback((tab: 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => {
     const p = permissionsRef.current;
     let resolvedTab = tab;
     if (tab === 'superadmin') {
       resolvedTab = p.isSuperAdmin ? 'superadmin' : (p.canAccessRepertoire ? 'repertoire' : 'presentation');
     } else if (tab === 'roadmap') {
       resolvedTab = 'roadmap';
+    } else if (tab === 'changelog') {
+      resolvedTab = 'changelog';
     } else if (isGuest) {
       if (tab === 'editor' || tab === 'groups' || tab === 'settings' || tab === 'members') {
         resolvedTab = 'repertoire';
@@ -504,10 +529,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [isGuest, activeTab]);
 
   const [editorSubTab, setEditorSubTab] = useState<'data' | 'chords'>('chords');
+  const appBuildInfo = useMemo(() => formatBuildInfo(), []);
   const [isUpdateAvailable, setIsUpdateAvailable] = useState(false);
   const [isUpdateDismissed, setIsUpdateDismissed] = useState(false);
   const [isApplyingUpdate, setIsApplyingUpdate] = useState(false);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const isApplyingUpdateRef = useRef(false);
   const applyAppUpdate = useCallback(async () => {
+    if (isApplyingUpdateRef.current) return;
+    isApplyingUpdateRef.current = true;
     setIsApplyingUpdate(true);
     await refreshAppCachePreservingOfflineData();
   }, []);
@@ -546,6 +576,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   })());
   const [activeSetlistIndex, setActiveSetlistIndex] = useState<number>(0);
   const [isLiveSetlistOpen, setIsLiveSetlistOpen] = useState<boolean>(false);
+  const isPresentationWindow =
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('mode=presentation') || window.location.hash === '#presentation');
+  const isProtectedLiveMode =
+    activeTab === 'stage' ||
+    activeTab === 'presentation' ||
+    isLiveSetlistOpen ||
+    isPresentationWindow;
+  const isProtectedLiveModeRef = useRef(isProtectedLiveMode);
+  isProtectedLiveModeRef.current = isProtectedLiveMode;
   const [editorReturnTarget, setEditorReturnTarget] = useState<'stage' | 'setlistLive' | 'repertoire' | null>(null);
 
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
@@ -980,6 +1020,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
   const [isInstallable, setIsInstallable] = useState(false);
 
+  const checkForManualUpdate = useCallback(async () => {
+    if (isCheckingUpdate || isApplyingUpdateRef.current) return;
+    if (!isOnline) {
+      showNotification({
+        title: 'Hors-ligne',
+        message: 'Connexion Internet requise pour vérifier les mises à jour.',
+        type: 'warning',
+        duration: 3000,
+      });
+      return;
+    }
+
+    setIsCheckingUpdate(true);
+    try {
+      const result = await checkForAppUpdateDetailed();
+      if (result.hasUpdate) {
+        setIsUpdateAvailable(true);
+        setIsUpdateDismissed(false);
+        if (isProtectedLiveModeRef.current) {
+          showNotification({
+            title: 'Nouvelle version disponible',
+            message: 'Cliquez sur Actualiser dans la bannière pour recharger après le mode scène.',
+            type: 'info',
+            duration: 4000,
+          });
+        } else {
+          showNotification({
+            title: 'Nouvelle version détectée',
+            message: 'Actualisation de l’application en cours...',
+            type: 'info',
+            duration: 2500,
+          });
+          const guardKey = result.remoteBuildId || 'manual-sw-update';
+          markAutoReloadForBuild(guardKey);
+          await applyAppUpdate();
+        }
+      } else {
+        showNotification({
+          title: 'Application à jour',
+          message: `Build actuel : ${appBuildInfo.displayLabel}`,
+          type: 'success',
+          duration: 3000,
+        });
+      }
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  }, [isCheckingUpdate, isOnline, showNotification, applyAppUpdate, appBuildInfo.displayLabel]);
+
   // Offline stats state (IndexedDB & Service Worker)
   const [offlineStats, setOfflineStats] = useState<{
     songCount: number;
@@ -1142,21 +1231,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
 
+    const handleDetectedUpdate = (targetKey: string) => {
+      setIsUpdateAvailable(true);
+      if (!isDevEnvironmentHost() && !isProtectedLiveModeRef.current && canAutoReloadForBuild(targetKey)) {
+        markAutoReloadForBuild(targetKey);
+        applyAppUpdate();
+      }
+    };
+
     // Register Service Worker pour acces complet hors-ligne avec détection de mise à jour
     const cleanupSw = registerServiceWorker(
       () => {
         refreshOfflineStats();
       },
       () => {
-        setIsUpdateAvailable(true);
         refreshOfflineStats();
+        handleDetectedUpdate('sw-waiting');
       }
     );
 
     const verifyBuildUpdate = () => {
-      checkForAppUpdate().then((hasUpdate) => {
-        if (hasUpdate) {
-          setIsUpdateAvailable(true);
+      checkForAppUpdateDetailed().then((res) => {
+        if (res.hasUpdate) {
+          handleDetectedUpdate(res.remoteBuildId || 'sw-waiting');
         }
       });
     };
@@ -1182,7 +1279,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', handleVisibilityCheck);
       window.clearInterval(updatePollId);
     };
-  }, [refreshOfflineStats]);
+  }, [refreshOfflineStats, applyAppUpdate]);
 
   // Mise en cache du chant consulte
   useEffect(() => {
@@ -3127,7 +3224,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showNotification('Aucune bibliothèque active sélectionnée', 'error');
       return '';
     }
-    const newId = 'setlist_' + Date.now();
+    const newId = 'setlist_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
     const newSetlist: Setlist = {
       ...setlistData,
       id: newId,
@@ -3553,6 +3650,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!cleanName) return '';
     const cleanAddress = data.address !== undefined && data.address.trim() ? data.address.trim().slice(0, 300) : undefined;
     const cleanNotes = data.notes !== undefined && data.notes.trim() ? data.notes.trim().slice(0, 300) : undefined;
+    const cleanCallTime = data.defaultCallTime !== undefined && data.defaultCallTime.trim() ? data.defaultCallTime.trim().slice(0, 20) : undefined;
+    const cleanServiceTime = data.defaultServiceTime !== undefined && data.defaultServiceTime.trim() ? data.defaultServiceTime.trim().slice(0, 20) : undefined;
+    const cleanRehLoc = data.defaultRehearsalLocation !== undefined && data.defaultRehearsalLocation.trim() ? data.defaultRehearsalLocation.trim().slice(0, 200) : undefined;
+    const cleanRehAddr = data.defaultRehearsalLocationAddress !== undefined && data.defaultRehearsalLocationAddress.trim() ? data.defaultRehearsalLocationAddress.trim().slice(0, 300) : undefined;
+    const cleanRehTime = data.defaultRehearsalTime !== undefined && data.defaultRehearsalTime.trim() ? data.defaultRehearsalTime.trim().slice(0, 20) : undefined;
     const newId = 'loc_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
 
     const newLoc: PlanningLocation = stripUndefined({
@@ -3561,6 +3663,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       name: cleanName,
       address: cleanAddress,
       notes: cleanNotes,
+      defaultCallTime: cleanCallTime,
+      defaultServiceTime: cleanServiceTime,
+      defaultRehearsalLocation: cleanRehLoc,
+      defaultRehearsalLocationAddress: cleanRehAddr,
+      defaultRehearsalTime: cleanRehTime,
       createdBy: currentUser?.uid,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -3587,16 +3694,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updatePlanningLocation = useCallback(async (
     id: string,
-    data: Partial<Pick<PlanningLocation, 'name' | 'address' | 'notes'>>
+    data: Partial<
+      Pick<
+        PlanningLocation,
+        | 'name'
+        | 'address'
+        | 'notes'
+        | 'defaultCallTime'
+        | 'defaultServiceTime'
+        | 'defaultRehearsalLocation'
+        | 'defaultRehearsalLocationAddress'
+        | 'defaultRehearsalTime'
+      >
+    >
   ): Promise<void> => {
     if (blockIfGuest()) return;
     const groupId = planningLocations.find(l => l.id === id)?.groupId || currentGroup?.id;
     if (!groupId) return;
 
+    const cleanTrim = (val: string | undefined, max: number) =>
+      val !== undefined ? val.trim().slice(0, max) || undefined : undefined;
+
     const patch: Partial<PlanningLocation> = stripUndefined({
       name: data.name !== undefined ? (data.name.trim().slice(0, 120) || 'Lieu') : undefined,
-      address: data.address !== undefined ? (data.address.trim().slice(0, 300) || undefined) : undefined,
-      notes: data.notes !== undefined ? (data.notes.trim().slice(0, 300) || undefined) : undefined,
+      address: cleanTrim(data.address, 300),
+      notes: cleanTrim(data.notes, 300),
+      defaultCallTime: cleanTrim(data.defaultCallTime, 20),
+      defaultServiceTime: cleanTrim(data.defaultServiceTime, 20),
+      defaultRehearsalLocation: cleanTrim(data.defaultRehearsalLocation, 200),
+      defaultRehearsalLocationAddress: cleanTrim(data.defaultRehearsalLocationAddress, 300),
+      defaultRehearsalTime: cleanTrim(data.defaultRehearsalTime, 20),
       updatedAt: new Date().toISOString()
     });
 
@@ -3606,8 +3733,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           ...l,
           ...(patch.name !== undefined ? { name: patch.name } : {}),
-          ...(data.address !== undefined ? { address: data.address.trim().slice(0, 300) || undefined } : {}),
-          ...(data.notes !== undefined ? { notes: data.notes.trim().slice(0, 300) || undefined } : {}),
+          ...(data.address !== undefined ? { address: cleanTrim(data.address, 300) } : {}),
+          ...(data.notes !== undefined ? { notes: cleanTrim(data.notes, 300) } : {}),
+          ...(data.defaultCallTime !== undefined ? { defaultCallTime: cleanTrim(data.defaultCallTime, 20) } : {}),
+          ...(data.defaultServiceTime !== undefined ? { defaultServiceTime: cleanTrim(data.defaultServiceTime, 20) } : {}),
+          ...(data.defaultRehearsalLocation !== undefined ? { defaultRehearsalLocation: cleanTrim(data.defaultRehearsalLocation, 200) } : {}),
+          ...(data.defaultRehearsalLocationAddress !== undefined ? { defaultRehearsalLocationAddress: cleanTrim(data.defaultRehearsalLocationAddress, 300) } : {}),
+          ...(data.defaultRehearsalTime !== undefined ? { defaultRehearsalTime: cleanTrim(data.defaultRehearsalTime, 20) } : {}),
           updatedAt: patch.updatedAt
         };
       }).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
@@ -3619,6 +3751,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...(patch.name !== undefined ? { name: patch.name } : {}),
         ...(data.address !== undefined ? { address: data.address.trim().slice(0, 300) || null } : {}),
         ...(data.notes !== undefined ? { notes: data.notes.trim().slice(0, 300) || null } : {}),
+        ...(data.defaultCallTime !== undefined ? { defaultCallTime: data.defaultCallTime.trim().slice(0, 20) || null } : {}),
+        ...(data.defaultServiceTime !== undefined ? { defaultServiceTime: data.defaultServiceTime.trim().slice(0, 20) || null } : {}),
+        ...(data.defaultRehearsalLocation !== undefined ? { defaultRehearsalLocation: data.defaultRehearsalLocation.trim().slice(0, 200) || null } : {}),
+        ...(data.defaultRehearsalLocationAddress !== undefined ? { defaultRehearsalLocationAddress: data.defaultRehearsalLocationAddress.trim().slice(0, 300) || null } : {}),
+        ...(data.defaultRehearsalTime !== undefined ? { defaultRehearsalTime: data.defaultRehearsalTime.trim().slice(0, 20) || null } : {}),
         updatedAt: serverTimestamp()
       });
     } catch (e: any) {
@@ -3789,6 +3926,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rehearsalLocation: data.rehearsalLocation !== undefined ? (data.rehearsalLocation ? data.rehearsalLocation.trim().slice(0, 200) : null) : (existing?.rehearsalLocation ?? null),
       teamPresetId: data.teamPresetId !== undefined ? data.teamPresetId : (existing?.teamPresetId ?? null),
       teamPresetName: data.teamPresetName !== undefined ? (data.teamPresetName ? data.teamPresetName.trim().slice(0, 120) : null) : (existing?.teamPresetName ?? null),
+      recurrenceId: data.recurrenceId !== undefined ? (data.recurrenceId ? data.recurrenceId.trim().slice(0, 128) : null) : (existing?.recurrenceId ?? null),
+      recurrenceFrequency: data.recurrenceFrequency !== undefined ? (data.recurrenceFrequency || null) : (existing?.recurrenceFrequency ?? null),
+      recurrenceUntil: data.recurrenceUntil !== undefined ? (data.recurrenceUntil && isValidIsoDate(data.recurrenceUntil) ? data.recurrenceUntil.trim().slice(0, 10) : null) : (existing?.recurrenceUntil && isValidIsoDate(existing.recurrenceUntil) ? existing.recurrenceUntil : null),
       slots: cleanSlots,
       notes: data.notes !== undefined ? (data.notes ? data.notes.trim().slice(0, 5000) : null) : (existing?.notes ?? null),
       updatedBy: currentUser?.uid || null,
@@ -5030,7 +5170,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
     if (isRegieOnly) {
-      if (activeTab !== 'presentation' && activeTab !== 'planning' && activeTab !== 'members' && activeTab !== 'roadmap') {
+      if (activeTab !== 'presentation' && activeTab !== 'planning' && activeTab !== 'members' && activeTab !== 'roadmap' && activeTab !== 'changelog') {
         setActiveTabState('presentation');
       }
       setIsPianoOpen(false);
@@ -5316,6 +5456,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isUpdateAvailable,
       isUpdateDismissed,
       isApplyingUpdate,
+      isCheckingUpdate,
+      appBuildInfo,
+      checkForManualUpdate,
       applyAppUpdate,
       dismissUpdateBanner,
       offlineStats,

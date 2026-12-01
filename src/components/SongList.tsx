@@ -74,7 +74,8 @@ import {
   Radio,
   ExternalLink,
   Minimize2,
-  Maximize2
+  Maximize2,
+  MoreVertical
 } from 'lucide-react';
 
 export const SongList: React.FC = () => {
@@ -168,6 +169,7 @@ export const SongList: React.FC = () => {
 
   // Quick category management bubble state (per song)
   const [openCategorySongId, setOpenCategorySongId] = useState<string | null>(null);
+  const [openMobileActionsSongId, setOpenMobileActionsSongId] = useState<string | null>(null);
   const [quickCatInput, setQuickCatInput] = useState('');
   const [quickCatSearch, setQuickCatSearch] = useState('');
   const [deletingCatName, setDeletingCatName] = useState<string | null>(null);
@@ -417,9 +419,13 @@ export const SongList: React.FC = () => {
       if (importDropdownRef.current && !importDropdownRef.current.contains(target)) {
         setIsImportDropdownOpen(false);
       }
+      if (!target.closest('[data-song-actions-menu]')) {
+        setOpenMobileActionsSongId(null);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setOpenMobileActionsSongId(null);
         if (openCategorySongId) {
           setOpenCategorySongId(null);
           setDeletingCatName(null);
@@ -1593,7 +1599,9 @@ export const SongList: React.FC = () => {
         onMouseUp={cancelLongPress}
         onMouseLeave={cancelLongPress}
         onClick={(e) => handleCardClick(song, e)}
-        className={`group relative border rounded-lg p-2.5 sm:p-3 transition-all duration-150 flex items-center gap-2.5 sm:gap-3 cursor-pointer shadow-xs hover:shadow-md hover:-translate-y-0.5 select-none w-full ${
+        className={`group relative border rounded-lg p-2.5 sm:p-3 transition-all duration-150 flex items-center gap-2.5 sm:gap-3 cursor-pointer shadow-xs hover:shadow-md select-none w-full ${
+          openMobileActionsSongId === song.id ? 'z-30' : 'hover:-translate-y-0.5'
+        } ${
           isSelected
             ? 'bg-blue-50 dark:bg-blue-950/30 border-blue-500 ring-2 ring-blue-500/40 shadow-blue-900/20'
             : 'bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#151518] border-slate-200 dark:border-[#222224] hover:border-blue-500/40'
@@ -1669,65 +1677,156 @@ export const SongList: React.FC = () => {
 
 
             {/* Buttons in the right corner */}
-            <div className="flex items-center gap-1 shrink-0">
-              {/* Bouton Lecteur YouTube / Spotify harmonisé */}
-              <button
-                type="button"
-                id={`btn-media-player-${song.id}`}
-                onClick={(e) => {
-                  if (isMultiSelectMode) return;
-                  e.stopPropagation();
-                  handleOpenQuickMediaPopup(song);
-                }}
-                className={`p-1 sm:p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] transition-colors flex items-center justify-center cursor-pointer group ${
-                  (song.youtubeUrl || song.spotifyUrl)
-                    ? 'hover:bg-blue-500/15 text-slate-700 dark:text-gray-300 hover:text-blue-800 dark:hover:text-blue-300 hover:border-blue-500/50'
-                    : 'hover:bg-slate-200 dark:hover:bg-[#28282C] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 hover:border-slate-400 dark:hover:border-gray-500'
-                }`}
-                title={
-                  song.youtubeUrl || song.spotifyUrl
-                    ? `Lecteurs (${[song.youtubeUrl && 'YouTube', song.spotifyUrl && 'Spotify'].filter(Boolean).join(', ')})`
-                    : "Écouter le chant (lecteurs YouTube / Spotify)"
-                }
-                aria-label="Lecteurs multimédias"
+            <div className="flex items-center shrink-0">
+              {/* Mobile (< md): bouton trois petits points */}
+              <div
+                className="relative md:hidden"
+                data-song-actions-menu
+                onTouchStart={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
               >
-                <Play className={`w-3.5 h-3.5 group-hover:scale-110 transition-transform ${
-                  (song.youtubeUrl || song.spotifyUrl)
-                    ? 'text-blue-600 dark:text-blue-400 fill-blue-400/20'
-                    : 'text-slate-600 dark:text-gray-400'
-                }`} />
-              </button>
-
-              {/* Share & PDF Export button */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  if (isMultiSelectMode) return;
-                  e.stopPropagation();
-                  setSongToExportPdf(song);
-                }}
-                className="p-1 sm:p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-blue-500/15 text-slate-700 dark:text-gray-300 hover:text-blue-800 dark:hover:text-blue-300 border border-slate-300 dark:border-[#333] hover:border-blue-500/50 transition-colors flex items-center justify-center cursor-pointer group"
-                title={isMultiSelectMode ? undefined : "Partager (QR code, lien ou PDF)"}
-                aria-label="Partager"
-              >
-                <Share2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform" />
-              </button>
-
-              {canManageSongs && (
                 <button
                   type="button"
                   onClick={(e) => {
                     if (isMultiSelectMode) return;
                     e.stopPropagation();
-                    handleEditSong(song);
+                    setOpenMobileActionsSongId(prev => prev === song.id ? null : song.id);
                   }}
-                  className="p-1 sm:p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-amber-500/15 text-slate-700 dark:text-gray-300 hover:text-amber-800 dark:hover:text-amber-300 border border-slate-300 dark:border-[#333] hover:border-amber-500/50 transition-colors flex items-center justify-center cursor-pointer group"
-                  title={isMultiSelectMode ? undefined : "Éditer le chant"}
-                  aria-label="Éditer le chant"
+                  className={`p-1.5 rounded border transition-colors flex items-center justify-center cursor-pointer ${
+                    openMobileActionsSongId === song.id
+                      ? 'bg-blue-600 text-white border-blue-500 shadow-xs'
+                      : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#28282C]'
+                  }`}
+                  title="Actions du chant"
+                  aria-label="Actions du chant"
+                  aria-expanded={openMobileActionsSongId === song.id}
+                  aria-haspopup="menu"
                 >
-                  <FileEdit className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 group-hover:scale-110 transition-transform" />
+                  <MoreVertical className="w-4 h-4" />
                 </button>
-              )}
+
+                <AnimatePresence>
+                  {openMobileActionsSongId === song.id && (
+                    <motion.div
+                      {...POPOVER_MOTION}
+                      role="menu"
+                      className="absolute right-0 top-full mt-1.5 w-48 bg-white dark:bg-[#141416] border border-slate-300 dark:border-[#2E2E36] rounded-lg shadow-2xl py-1 z-40 text-xs origin-top-right"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMobileActionsSongId(null);
+                          handleOpenQuickMediaPopup(song);
+                        }}
+                        className="w-full text-left px-3 py-2 flex items-center gap-2.5 text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1F1F24] transition-colors cursor-pointer"
+                      >
+                        <Play className={`w-3.5 h-3.5 shrink-0 ${
+                          (song.youtubeUrl || song.spotifyUrl)
+                            ? 'text-blue-600 dark:text-blue-400 fill-blue-400/20'
+                            : 'text-slate-600 dark:text-gray-400'
+                        }`} />
+                        <span className="truncate">
+                          {song.youtubeUrl || song.spotifyUrl ? 'Écouter (YouTube / Spotify)' : 'Écouter le chant'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMobileActionsSongId(null);
+                          setSongToExportPdf(song);
+                        }}
+                        className="w-full text-left px-3 py-2 flex items-center gap-2.5 text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1F1F24] transition-colors cursor-pointer"
+                      >
+                        <Share2 className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                        <span>Partager / PDF</span>
+                      </button>
+
+                      {canManageSongs && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMobileActionsSongId(null);
+                            handleEditSong(song);
+                          }}
+                          className="w-full text-left px-3 py-2 flex items-center gap-2.5 text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1F1F24] transition-colors cursor-pointer"
+                        >
+                          <FileEdit className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <span>Éditer le chant</span>
+                        </button>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Desktop / Tablette (>= md): boutons en ligne */}
+              <div className="hidden md:flex items-center gap-1 shrink-0">
+                {/* Bouton Lecteur YouTube / Spotify harmonisé */}
+                <button
+                  type="button"
+                  id={`btn-media-player-${song.id}`}
+                  onClick={(e) => {
+                    if (isMultiSelectMode) return;
+                    e.stopPropagation();
+                    handleOpenQuickMediaPopup(song);
+                  }}
+                  className={`p-1 sm:p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] transition-colors flex items-center justify-center cursor-pointer group ${
+                    (song.youtubeUrl || song.spotifyUrl)
+                      ? 'hover:bg-blue-500/15 text-slate-700 dark:text-gray-300 hover:text-blue-800 dark:hover:text-blue-300 hover:border-blue-500/50'
+                      : 'hover:bg-slate-200 dark:hover:bg-[#28282C] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 hover:border-slate-400 dark:hover:border-gray-500'
+                  }`}
+                  title={
+                    song.youtubeUrl || song.spotifyUrl
+                      ? `Lecteurs (${[song.youtubeUrl && 'YouTube', song.spotifyUrl && 'Spotify'].filter(Boolean).join(', ')})`
+                      : "Écouter le chant (lecteurs YouTube / Spotify)"
+                  }
+                  aria-label="Lecteurs multimédias"
+                >
+                  <Play className={`w-3.5 h-3.5 group-hover:scale-110 transition-transform ${
+                    (song.youtubeUrl || song.spotifyUrl)
+                      ? 'text-blue-600 dark:text-blue-400 fill-blue-400/20'
+                      : 'text-slate-600 dark:text-gray-400'
+                  }`} />
+                </button>
+
+                {/* Share & PDF Export button */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    if (isMultiSelectMode) return;
+                    e.stopPropagation();
+                    setSongToExportPdf(song);
+                  }}
+                  className="p-1 sm:p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-blue-500/15 text-slate-700 dark:text-gray-300 hover:text-blue-800 dark:hover:text-blue-300 border border-slate-300 dark:border-[#333] hover:border-blue-500/50 transition-colors flex items-center justify-center cursor-pointer group"
+                  title={isMultiSelectMode ? undefined : "Partager (QR code, lien ou PDF)"}
+                  aria-label="Partager"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform" />
+                </button>
+
+                {canManageSongs && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      if (isMultiSelectMode) return;
+                      e.stopPropagation();
+                      handleEditSong(song);
+                    }}
+                    className="p-1 sm:p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-amber-500/15 text-slate-700 dark:text-gray-300 hover:text-amber-800 dark:hover:text-amber-300 border border-slate-300 dark:border-[#333] hover:border-amber-500/50 transition-colors flex items-center justify-center cursor-pointer group"
+                    title={isMultiSelectMode ? undefined : "Éditer le chant"}
+                    aria-label="Éditer le chant"
+                  >
+                    <FileEdit className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 group-hover:scale-110 transition-transform" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

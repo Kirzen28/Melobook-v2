@@ -13,8 +13,99 @@ import {
 } from './indexedDB';
 
 const DATA_CACHE_NAME = 'melobook-data-v5';
-export const APP_CACHE_VERSION = '20261124-01';
+export const APP_BUILD_ID: string =
+  typeof __APP_BUILD_ID__ === 'string' && __APP_BUILD_ID__.length > 0
+    ? __APP_BUILD_ID__
+    : 'dev';
+export const APP_CACHE_VERSION = APP_BUILD_ID;
 const CACHE_VERSION_KEY = 'melobook_app_cache_version';
+const AUTO_RELOAD_GUARD_KEY = 'melobook_auto_reload_guard';
+const AUTO_RELOAD_COOLDOWN_MS = 60_000;
+
+export interface AppBuildInfo {
+  buildId: string;
+  shortId: string;
+  formattedDate: string;
+  displayLabel: string;
+}
+
+export interface AppUpdateCheckResult {
+  hasUpdate: boolean;
+  remoteBuildId?: string;
+  reason: 'sw' | 'manifest' | 'none';
+}
+
+export function formatBuildInfo(rawBuildId: string = APP_BUILD_ID): AppBuildInfo {
+  const buildId = rawBuildId || 'dev';
+  const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})-([a-z0-9]+)$/i.exec(buildId);
+  if (!match) {
+    return {
+      buildId,
+      shortId: buildId.slice(-4) || 'dev',
+      formattedDate: buildId === 'dev' ? 'Aperçu local' : buildId,
+      displayLabel: buildId === 'dev' ? 'Aperçu local' : `Build ${buildId}`,
+    };
+  }
+
+  const [, year, month, day, hour, minute, second, suffix] = match;
+  const utcDate = new Date(Date.UTC(
+    Number(year),
+    Number(month) - 1,
+    Number(day),
+    Number(hour),
+    Number(minute),
+    Number(second)
+  ));
+
+  const formattedDate = Number.isNaN(utcDate.getTime())
+    ? `${day}/${month}/${year} ${hour}:${minute}`
+    : new Intl.DateTimeFormat('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(utcDate);
+
+  const shortId = suffix.toLowerCase();
+  return {
+    buildId,
+    shortId,
+    formattedDate,
+    displayLabel: `${formattedDate} · #${shortId}`,
+  };
+}
+
+export function canAutoReloadForBuild(targetBuildId: string): boolean {
+  if (typeof window === 'undefined' || !window.sessionStorage) return false;
+  try {
+    const raw = window.sessionStorage.getItem(AUTO_RELOAD_GUARD_KEY);
+    if (!raw) return true;
+    const parsed = JSON.parse(raw) as { buildId?: string; ts?: number };
+    if (
+      parsed.buildId === targetBuildId &&
+      typeof parsed.ts === 'number' &&
+      Date.now() - parsed.ts < AUTO_RELOAD_COOLDOWN_MS
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function markAutoReloadForBuild(targetBuildId: string): void {
+  if (typeof window === 'undefined' || !window.sessionStorage) return;
+  try {
+    window.sessionStorage.setItem(
+      AUTO_RELOAD_GUARD_KEY,
+      JSON.stringify({ buildId: targetBuildId, ts: Date.now() })
+    );
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
+}
 
 function isOfflineDataCacheName(name: string): boolean {
   return name === DATA_CACHE_NAME || name.startsWith('melobook-data-');
@@ -91,7 +182,7 @@ export async function refreshAppCachePreservingOfflineData(): Promise<void> {
 
       if (waitingWorker) {
         await new Promise<void>((resolve) => {
-          const timeoutId = window.setTimeout(resolve, 450);
+          const timeoutId = window.setTimeout(resolve, 800);
           const onControllerChange = () => {
             window.clearTimeout(timeoutId);
             navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
@@ -122,19 +213,29 @@ export async function forceHardCacheRefresh(): Promise<void> {
 }
 
 /**
- * Vérifie si une nouvelle version publiée est disponible (Service Worker en attente ou buildId serveur différent).
+ * Vérifie de manière détaillée si une nouvelle version publiée est disponible
+ * (Service Worker en attente ou buildId serveur différent).
  */
-export async function checkForAppUpdate(): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+export async function checkForAppUpdateDetailed(): Promise<AppUpdateCheckResult> {
+  if (typeof window === 'undefined') return { hasUpdate: false, reason: 'none' };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { hasUpdate: false, reason: 'none' };
+  }
 
+  let swHasWaiting = false;
   try {
     if ('serviceWorker' in navigator && !isDevEnvironmentHost()) {
       const registrations = await navigator.serviceWorker.getRegistrations();
       for (const reg of registrations) {
-        if (reg.waiting) return true;
+        if (reg.waiting) {
+          swHasWaiting = true;
+          break;
+        }
         await reg.update().catch(() => {});
-        if (reg.waiting) return true;
+        if (reg.waiting) {
+          swHasWaiting = true;
+          break;
+        }
       }
     }
   } catch {
@@ -143,28 +244,44 @@ export async function checkForAppUpdate(): Promise<boolean> {
 
   try {
     const currentBuildId = typeof __APP_BUILD_ID__ === 'string' ? __APP_BUILD_ID__ : '';
-    if (!currentBuildId) return false;
-
-    const res = await fetch(`/version.json?t=${Date.now()}`, {
-      cache: 'no-store',
-      headers: { 'Cache-Control': 'no-cache' },
-    });
-    if (!res.ok) return false;
-    const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('application/json')) return false;
-
-    const data = (await res.json()) as { buildId?: unknown };
-    if (typeof data?.buildId === 'string' && data.buildId.length > 0 && data.buildId !== currentBuildId) {
-      return true;
+    if (currentBuildId) {
+      const res = await fetch(`/version.json?t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' },
+      });
+      if (res.ok) {
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = (await res.json()) as { buildId?: unknown };
+          if (typeof data?.buildId === 'string' && data.buildId.length > 0 && data.buildId !== currentBuildId) {
+            return { hasUpdate: true, remoteBuildId: data.buildId, reason: 'manifest' };
+          }
+        }
+      }
     }
   } catch {
     // Offline or transient network error
   }
 
-  return false;
+  if (swHasWaiting) {
+    return { hasUpdate: true, reason: 'sw' };
+  }
+
+  return { hasUpdate: false, reason: 'none' };
 }
 
-export function registerServiceWorker(onSuccess?: () => void, onUpdate?: () => void): () => void {
+/**
+ * Vérifie si une nouvelle version publiée est disponible.
+ */
+export async function checkForAppUpdate(): Promise<boolean> {
+  const res = await checkForAppUpdateDetailed();
+  return res.hasUpdate;
+}
+
+export function registerServiceWorker(
+  onSuccess?: () => void,
+  onUpdate?: () => void
+): () => void {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return () => {};
   }
@@ -203,7 +320,7 @@ export function registerServiceWorker(onSuccess?: () => void, onUpdate?: () => v
 
   const handleLoad = () => {
     navigator.serviceWorker
-      .register(`/sw.js?v=${APP_CACHE_VERSION}`, { updateViaCache: 'none' })
+      .register(`/sw.js?v=${encodeURIComponent(APP_CACHE_VERSION)}`, { updateViaCache: 'none' })
       .then((registration) => {
         activeRegistration = registration;
         registration.update().catch(() => {});

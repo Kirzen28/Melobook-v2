@@ -1,3 +1,4 @@
+import fs from 'fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -7,14 +8,30 @@ const APP_BUILD_ID = `${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0
 
 function buildVersionPlugin(): Plugin {
   const payload = JSON.stringify({ buildId: APP_BUILD_ID });
+  let resolvedOutDir = 'dist';
+
   return {
     name: 'melobook-build-version',
+    configResolved(config) {
+      resolvedOutDir = config.build.outDir || 'dist';
+    },
     configureServer(server) {
       server.middlewares.use('/version.json', (_req, res) => {
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
         res.end(payload);
       });
+      server.middlewares.use('/sw.js', (_req, res, next) => {
+        const swSrcPath = path.resolve(__dirname, 'public', 'sw.js');
+        if (!fs.existsSync(swSrcPath)) return next();
+        const swContent = fs.readFileSync(swSrcPath, 'utf-8').replace(/__MELOBOOK_BUILD_ID__/g, APP_BUILD_ID);
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        res.end(swContent);
+      });
+    },
+    transformIndexHtml(html) {
+      return html.replace(/20261124-01/g, APP_BUILD_ID);
     },
     generateBundle() {
       this.emitFile({
@@ -22,6 +39,13 @@ function buildVersionPlugin(): Plugin {
         fileName: 'version.json',
         source: payload,
       });
+    },
+    closeBundle() {
+      const swOutPath = path.resolve(__dirname, resolvedOutDir, 'sw.js');
+      if (fs.existsSync(swOutPath)) {
+        const swContent = fs.readFileSync(swOutPath, 'utf-8').replace(/__MELOBOOK_BUILD_ID__/g, APP_BUILD_ID);
+        fs.writeFileSync(swOutPath, swContent, 'utf-8');
+      }
     },
   };
 }

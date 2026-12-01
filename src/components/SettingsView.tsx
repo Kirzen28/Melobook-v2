@@ -568,7 +568,13 @@ export const SettingsView: React.FC = () => {
     promptInstall,
     songCardMetadata,
     updateSongCardMetadata,
-    isGuest
+    isGuest,
+    isUpdateAvailable,
+    isCheckingUpdate,
+    isApplyingUpdate,
+    appBuildInfo,
+    checkForManualUpdate,
+    applyAppUpdate
   } = useApp();
 
   const { 
@@ -2176,13 +2182,13 @@ export const SettingsView: React.FC = () => {
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#141416] border border-slate-200 dark:border-[#242428]">
                     <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-gray-400 mb-1">
                       <HardDrive className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                      <span>Service Worker & Cache</span>
+                      <span>Service Worker & Version</span>
                     </div>
-                    <p className="text-base font-bold text-blue-700 dark:text-blue-300">
-                      Prêt hors-ligne
+                    <p className={`text-base font-bold ${isUpdateAvailable ? 'text-amber-600 dark:text-amber-400' : 'text-blue-700 dark:text-blue-300'}`}>
+                      {isUpdateAvailable ? 'Mise à jour prête' : 'Prêt hors-ligne'}
                     </p>
-                    <p className="text-[11px] text-slate-600 dark:text-gray-400 mt-0.5">
-                      PWA installable & assets mis en cache
+                    <p className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-gray-400 mt-0.5 truncate" title={appBuildInfo.buildId}>
+                      Build {appBuildInfo.displayLabel}
                     </p>
                   </div>
 
@@ -2236,6 +2242,42 @@ export const SettingsView: React.FC = () => {
                   >
                     <RefreshCw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     <span>Vérifier le stockage</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isCheckingUpdate || isApplyingUpdate}
+                    onClick={async () => {
+                      if (isUpdateAvailable) {
+                        await applyAppUpdate();
+                      } else {
+                        await checkForManualUpdate();
+                      }
+                    }}
+                    className={`px-3.5 py-2 rounded-lg font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ${
+                      isUpdateAvailable
+                        ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm'
+                        : 'bg-[#EDF1F5] dark:bg-[#1C1C20] hover:bg-slate-200 dark:hover:bg-[#25252A] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333]'
+                    }`}
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        isCheckingUpdate || isApplyingUpdate
+                          ? 'animate-spin'
+                          : isUpdateAvailable
+                          ? 'text-white'
+                          : 'text-blue-600 dark:text-blue-400'
+                      }`}
+                    />
+                    <span>
+                      {isApplyingUpdate
+                        ? 'Mise à jour en cours...'
+                        : isCheckingUpdate
+                        ? 'Vérification...'
+                        : isUpdateAvailable
+                        ? "Mettre à jour l'application"
+                        : 'Vérifier les mises à jour'}
+                    </span>
                   </button>
 
                   {isInstallable && (

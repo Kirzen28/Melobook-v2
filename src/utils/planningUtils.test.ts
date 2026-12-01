@@ -8,6 +8,7 @@ import {
   buildLinkedRehearsalSyncPatch,
   buildPoleRoleSuggestions,
   buildTimeSelectOptions,
+  computeRecurrenceEndDate,
   countAvailableMembers,
   countAvailableMembersForSkill,
   countSlotsByPole,
@@ -17,7 +18,9 @@ import {
   filterPlanningMembersByQuery,
   findLegacyRehearsalsToMigrate,
   findLinkedRehearsalAssignments,
+  findSeriesTargetsToAffect,
   formatLinkedRehearsalTitle,
+  generateRecurringDates,
   getAssignmentForSetlist,
   groupRehearsalsByDate,
   isValidIsoDate,
@@ -26,6 +29,8 @@ import {
   mergeTeamMembersIntoSlots,
   normalizePlanningEventType,
   resolveMembersForTeamScope,
+  findPlanningLocationByName,
+  resolveLocationRehearsalDefaults,
   resolvePlanningLocationAddress,
   resolveTeamDefaultLocationPatch,
   sanitizePlanningSlots,
@@ -376,4 +381,89 @@ assert.deepEqual(emptyTeam, {
   applied: false
 });
 
+// Location rehearsal defaults resolution
+const locationsWithDefaults: PlanningLocation[] = [
+  {
+    id: 'loc_main',
+    groupId: 'g1',
+    name: 'Grande Salle',
+    address: '10 Avenue Jean Jaurès, Lyon',
+    defaultCallTime: '08:30',
+    defaultServiceTime: '10:00',
+    defaultRehearsalLocation: 'Salle Annexe',
+    defaultRehearsalTime: '19:30'
+  },
+  {
+    id: 'loc_annex',
+    groupId: 'g1',
+    name: 'Salle Annexe',
+    address: '5 Rue Voltaire, Lyon',
+    defaultRehearsalTime: '20:00'
+  }
+];
+assert.equal(findPlanningLocationByName('grande salle', locationsWithDefaults)?.defaultCallTime, '08:30');
+assert.deepEqual(
+  resolveLocationRehearsalDefaults('Grande Salle', null, locationsWithDefaults),
+  {
+    location: 'Salle Annexe',
+    locationAddress: '5 Rue Voltaire, Lyon',
+    time: '19:30'
+  }
+);
+assert.deepEqual(
+  resolveLocationRehearsalDefaults('Salle Annexe', null, locationsWithDefaults),
+  {
+    location: 'Salle Annexe',
+    locationAddress: '5 Rue Voltaire, Lyon',
+    time: '20:00'
+  }
+);
+assert.deepEqual(
+  resolveLocationRehearsalDefaults('Lieu Ponctuel', '1 Rue Test', locationsWithDefaults),
+  {
+    location: 'Lieu Ponctuel',
+    locationAddress: '1 Rue Test',
+    time: ''
+  }
+);
+
+// Recurrence date generation & series scoping
+assert.equal(computeRecurrenceEndDate('2026-12-06', '1m'), '2027-01-06');
+assert.equal(computeRecurrenceEndDate('2026-01-31', '1m'), '2026-02-28');
+assert.equal(computeRecurrenceEndDate('2026-12-06', 'custom', '2027-02-14'), '2027-02-14');
+
+assert.deepEqual(
+  generateRecurringDates('2026-12-06', 'weekly', '2026-12-27', { includeStart: true }),
+  ['2026-12-06', '2026-12-13', '2026-12-20', '2026-12-27']
+);
+assert.deepEqual(
+  generateRecurringDates('2026-12-06', 'biweekly', '2027-01-05', { includeStart: false }),
+  ['2026-12-20', '2027-01-03']
+);
+assert.deepEqual(
+  generateRecurringDates('2026-01-31', 'monthly', '2026-04-30', { includeStart: true }),
+  ['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']
+);
+assert.equal(
+  generateRecurringDates('2026-01-01', 'weekly', '2029-01-01', { includeStart: true }).length,
+  52
+);
+
+const seriesTargets = [
+  { id: 'a1', date: '2026-12-06', eventType: 'louange', assignment: { recurrenceId: 'rec_1' } },
+  { id: 'a2', date: '2026-12-13', eventType: 'louange', assignment: { recurrenceId: 'rec_1' } },
+  { id: 'a3', date: '2026-12-20', eventType: 'louange', assignment: { recurrenceId: 'rec_1' } },
+  { id: 'r1', date: '2026-12-13', eventType: 'repetition', assignment: { recurrenceId: 'rec_1' } },
+  { id: 'b1', date: '2026-12-13', eventType: 'louange', assignment: { recurrenceId: 'rec_other' } }
+];
+assert.deepEqual(
+  findSeriesTargetsToAffect(seriesTargets, seriesTargets[1], 'this_only').map(t => t.id),
+  ['a2']
+);
+assert.deepEqual(
+  findSeriesTargetsToAffect(seriesTargets, seriesTargets[1], 'this_and_following').map(t => t.id),
+  ['a2', 'a3']
+);
+
 console.log('planningUtils self-check passed');
+

@@ -165,6 +165,9 @@ interface AppContextType {
   isUpdateAvailable?: boolean;
   isUpdateDismissed?: boolean;
   isApplyingUpdate?: boolean;
+  isCheckingUpdate?: boolean;
+  appBuildInfo?: { buildId: string; shortId: string; formattedDate: string; displayLabel: string };
+  checkForManualUpdate?: () => Promise<void>;
   applyAppUpdate?: () => Promise<void>;
   dismissUpdateBanner?: () => void;
   
@@ -2758,6 +2761,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isUpdateAvailable: false,
       isUpdateDismissed: false,
       isApplyingUpdate: false,
+      isCheckingUpdate: false,
+      appBuildInfo: { buildId: 'test', shortId: 'test', formattedDate: 'Test', displayLabel: 'Test' },
+      checkForManualUpdate: async () => {},
       applyAppUpdate: async () => {},
       dismissUpdateBanner: () => {},
     }}>

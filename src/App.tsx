@@ -23,6 +23,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { MelobookLogo } from './components/MelobookLogo';
 import { UpdateBanner } from './components/UpdateBanner';
 import { RoadmapView } from './components/RoadmapView';
+import { ChangelogView } from './components/ChangelogView';
 import { PlanningManager } from './components/PlanningManager';
 import { MembersDirectory } from './components/MembersDirectory';
 import { SuperAdminView } from './components/SuperAdminView';
@@ -48,6 +49,7 @@ const AppContent: React.FC = () => {
 
   const renderMainView = () => {
     if (activeTab === 'roadmap') return <RoadmapView />;
+    if (activeTab === 'changelog') return <ChangelogView />;
     if (!isGuest && activeTab === 'superadmin' && isSuperAdmin) return <SuperAdminView />;
     if (!isGuest && isRegieOnly) {
       if (activeTab === 'planning') return <PlanningManager />;
@@ -77,7 +79,7 @@ const AppContent: React.FC = () => {
       <main className="flex-1 relative overflow-x-hidden">
         <AnimatePresence mode="wait">
           <motion.div
-            key={activeTab === 'roadmap' ? 'roadmap' : (!isGuest && isRegieOnly ? (activeTab === 'planning' ? 'planning' : 'presentation') : activeTab)}
+            key={activeTab === 'roadmap' ? 'roadmap' : activeTab === 'changelog' ? 'changelog' : (!isGuest && isRegieOnly ? (activeTab === 'planning' ? 'planning' : 'presentation') : activeTab)}
             variants={viewVariants}
             initial="initial"
             animate="animate"

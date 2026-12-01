@@ -824,3 +824,130 @@ export function resolveTeamDefaultLocationPatch(
     applied: true
   };
 }
+
+export function findPlanningLocationByName(
+  locationName?: string | null,
+  libraryLocations: PlanningLocation[] = []
+): PlanningLocation | undefined {
+  const cleanName = typeof locationName === 'string' ? locationName.trim().toLowerCase() : '';
+  if (!cleanName) return undefined;
+  return libraryLocations.find(loc => (loc.name || '').trim().toLowerCase() === cleanName);
+}
+
+export function resolveLocationRehearsalDefaults(
+  locationName?: string | null,
+  locationAddress?: string | null,
+  libraryLocations: PlanningLocation[] = []
+): { location: string; locationAddress: string; time: string } {
+  const matched = findPlanningLocationByName(locationName, libraryLocations);
+  const customRehLoc =
+    typeof matched?.defaultRehearsalLocation === 'string'
+      ? matched.defaultRehearsalLocation.trim()
+      : '';
+  const targetLoc = customRehLoc || (typeof locationName === 'string' ? locationName.trim() : '');
+  const targetAddr = customRehLoc
+    ? resolvePlanningLocationAddress(
+        customRehLoc,
+        matched?.defaultRehearsalLocationAddress,
+        libraryLocations
+      ) || ''
+    : resolvePlanningLocationAddress(locationName, locationAddress, libraryLocations) || '';
+  const targetTime =
+    typeof matched?.defaultRehearsalTime === 'string' ? matched.defaultRehearsalTime.trim() : '';
+
+  return {
+    location: targetLoc,
+    locationAddress: targetAddr,
+    time: targetTime
+  };
+}
+
+export const MAX_RECURRENCE_OCCURRENCES = 52;
+
+export type PlanningRecurrenceDurationPreset = '1m' | '3m' | '6m' | '1y' | 'custom';
+
+export const RECURRENCE_FREQUENCY_LABELS: Record<'weekly' | 'biweekly' | 'monthly', string> = {
+  weekly: 'Hebdomadaire',
+  biweekly: 'Toutes les 2 semaines',
+  monthly: 'Mensuelle'
+};
+
+const addMonthsUtcIso = (year: number, monthIndex0: number, day: number, monthsToAdd: number): string => {
+  const totalMonths = year * 12 + monthIndex0 + monthsToAdd;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = totalMonths % 12;
+  const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(day, daysInTargetMonth);
+  const dt = new Date(Date.UTC(targetYear, targetMonth, clampedDay));
+  return dt.toISOString().slice(0, 10);
+};
+
+export function computeRecurrenceEndDate(
+  startDateIso: string,
+  preset: PlanningRecurrenceDurationPreset,
+  customUntil?: string
+): string {
+  if (!isValidIsoDate(startDateIso)) return '';
+  if (preset === 'custom') {
+    return customUntil && isValidIsoDate(customUntil) ? customUntil : '';
+  }
+  const [y, m, d] = startDateIso.split('-').map(Number);
+  const months =
+    preset === '1m' ? 1 : preset === '3m' ? 3 : preset === '6m' ? 6 : 12;
+  return addMonthsUtcIso(y, m - 1, d, months);
+}
+
+export function generateRecurringDates(
+  startDateIso: string,
+  frequency: 'weekly' | 'biweekly' | 'monthly',
+  endDateIso: string,
+  options?: { includeStart?: boolean; maxOccurrences?: number }
+): string[] {
+  if (!isValidIsoDate(startDateIso) || !isValidIsoDate(endDateIso)) return [];
+  if (endDateIso < startDateIso) return [];
+
+  const includeStart = options?.includeStart ?? true;
+  const maxOccurrences = Math.max(1, options?.maxOccurrences ?? MAX_RECURRENCE_OCCURRENCES);
+  const [startY, startM, startD] = startDateIso.split('-').map(Number);
+
+  const results: string[] = [];
+  let step = includeStart ? 0 : 1;
+
+  while (results.length < maxOccurrences) {
+    let candidate = '';
+    if (frequency === 'monthly') {
+      candidate = addMonthsUtcIso(startY, startM - 1, startD, step);
+    } else {
+      const stepDays = frequency === 'biweekly' ? 14 : 7;
+      const dt = new Date(Date.UTC(startY, startM - 1, startD + step * stepDays));
+      candidate = dt.toISOString().slice(0, 10);
+    }
+
+    if (candidate > endDateIso) break;
+    results.push(candidate);
+    step++;
+  }
+
+  return results;
+}
+
+export function findSeriesTargetsToAffect<
+  T extends { id: string; date: string; eventType?: string; assignment?: { recurrenceId?: string | null } }
+>(
+  targets: T[],
+  sourceTarget: T,
+  scope: 'this_only' | 'this_and_following'
+): T[] {
+  const recId = sourceTarget.assignment?.recurrenceId?.trim();
+  if (scope === 'this_only' || !recId) {
+    return [sourceTarget];
+  }
+  return targets
+    .filter(
+      (t) =>
+        t.eventType !== 'repetition' &&
+        t.assignment?.recurrenceId === recId &&
+        (t.id === sourceTarget.id || (isValidIsoDate(t.date) && isValidIsoDate(sourceTarget.date) && t.date >= sourceTarget.date))
+    )
+    .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+}

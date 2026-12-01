@@ -311,13 +311,21 @@ service cloud.firestore {
     function isValidPlanningLocation(data, groupId) {
       return data.keys().hasAll(['id', 'groupId', 'name'])
         && data.keys().hasOnly([
-          'id', 'groupId', 'name', 'address', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+          'id', 'groupId', 'name', 'address', 'notes',
+          'defaultCallTime', 'defaultServiceTime',
+          'defaultRehearsalLocation', 'defaultRehearsalLocationAddress', 'defaultRehearsalTime',
+          'createdBy', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.groupId == groupId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && (!('address' in data) || data.address == null || (data.address is string && data.address.size() <= 300))
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 300))
+        && (!('defaultCallTime' in data) || data.defaultCallTime == null || (data.defaultCallTime is string && data.defaultCallTime.size() <= 20))
+        && (!('defaultServiceTime' in data) || data.defaultServiceTime == null || (data.defaultServiceTime is string && data.defaultServiceTime.size() <= 20))
+        && (!('defaultRehearsalLocation' in data) || data.defaultRehearsalLocation == null || (data.defaultRehearsalLocation is string && data.defaultRehearsalLocation.size() <= 200))
+        && (!('defaultRehearsalLocationAddress' in data) || data.defaultRehearsalLocationAddress == null || (data.defaultRehearsalLocationAddress is string && data.defaultRehearsalLocationAddress.size() <= 300))
+        && (!('defaultRehearsalTime' in data) || data.defaultRehearsalTime == null || (data.defaultRehearsalTime is string && data.defaultRehearsalTime.size() <= 20))
         && (!('createdBy' in data) || data.createdBy == null || (data.createdBy is string && data.createdBy.size() <= 128));
     }
 
@@ -365,6 +373,7 @@ service cloud.firestore {
           'callTime', 'serviceTime', 'location', 'locationAddress',
           'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
           'teamPresetId', 'teamPresetName',
+          'recurrenceId', 'recurrenceFrequency', 'recurrenceUntil',
           'slots', 'notes', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -384,6 +393,9 @@ service cloud.firestore {
         && (!('rehearsalLocation' in data) || data.rehearsalLocation == null || (data.rehearsalLocation is string && data.rehearsalLocation.size() <= 200))
         && (!('teamPresetId' in data) || data.teamPresetId == null || (data.teamPresetId is string && data.teamPresetId.size() <= 128))
         && (!('teamPresetName' in data) || data.teamPresetName == null || (data.teamPresetName is string && data.teamPresetName.size() <= 120))
+        && (!('recurrenceId' in data) || data.recurrenceId == null || (data.recurrenceId is string && data.recurrenceId.size() <= 128 && data.recurrenceId.matches('^[a-zA-Z0-9_-]+$')))
+        && (!('recurrenceFrequency' in data) || data.recurrenceFrequency == null || data.recurrenceFrequency in ['weekly', 'biweekly', 'monthly'])
+        && (!('recurrenceUntil' in data) || data.recurrenceUntil == null || (data.recurrenceUntil is string && data.recurrenceUntil.size() == 10 && data.recurrenceUntil.matches('^\\d{4}-\\d{2}-\\d{2}$')))
         && data.slots is list && data.slots.size() <= 100
         && (data.slots.size() == 0 || data.slots[0] is map)
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 5000))
@@ -447,6 +459,40 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
         && (!('authorPhotoURL' in data) || data.authorPhotoURL == null || (data.authorPhotoURL is string && data.authorPhotoURL.size() <= 2048))
         && data.createdAt == request.time;
+    }
+
+    function isValidChangelogTextList(items) {
+      return items is list
+        && items.size() <= 30
+        && (
+          items.size() == 0 ||
+          (items[0] is string && items[0].size() >= 1 && items[0].size() <= 300)
+        );
+    }
+
+    function isValidChangelogEntry(data) {
+      return data.keys().hasAll([
+          'id', 'version', 'releaseDate', 'title',
+          'features', 'improvements', 'fixes',
+          'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'version', 'releaseDate', 'title', 'summary',
+          'features', 'improvements', 'fixes',
+          'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 40
+        && data.releaseDate is string && data.releaseDate.size() == 10 && data.releaseDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('summary' in data) || data.summary == null || (data.summary is string && data.summary.size() <= 1000))
+        && isValidChangelogTextList(data.features)
+        && isValidChangelogTextList(data.improvements)
+        && isValidChangelogTextList(data.fixes)
+        && (data.features.size() + data.improvements.size() + data.fixes.size()) >= 1
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // Global App Configuration (branding & default member skills, writes strictly restricted to Supreme Admin)
@@ -704,7 +750,9 @@ service cloud.firestore {
             'eventType', 'parentAssignmentId',
             'setlistId', 'setlistName', 'date', 'title', 'callTime', 'serviceTime',
             'location', 'locationAddress', 'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
-            'teamPresetId', 'teamPresetName', 'slots', 'notes',
+            'teamPresetId', 'teamPresetName',
+            'recurrenceId', 'recurrenceFrequency', 'recurrenceUntil',
+            'slots', 'notes',
             'updatedBy', 'updatedByName', 'updatedAt'
           ]);
         allow delete: if canEditLibrarySetlists(groupId) && isValidId(assignmentId);
@@ -724,7 +772,10 @@ service cloud.firestore {
           && incoming().id == existing().id
           && incoming().groupId == existing().groupId
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'address', 'notes', 'updatedAt'
+            'name', 'address', 'notes',
+            'defaultCallTime', 'defaultServiceTime',
+            'defaultRehearsalLocation', 'defaultRehearsalLocationAddress', 'defaultRehearsalTime',
+            'updatedAt'
           ]);
         allow delete: if canEditLibrarySetlists(groupId) && isValidId(locationId);
       }
@@ -872,6 +923,35 @@ service cloud.firestore {
             getAfter(/databases/$(database)/documents/roadmap_items/$(itemId)).data.commentsCount == get(/databases/$(database)/documents/roadmap_items/$(itemId)).data.commentsCount - 1
           );
       }
+    }
+
+    // Application Changelog / Release Notes (readable by all users, writes restricted to Supreme Admin)
+    match /changelog_entries/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isBootstrappedAdmin()
+        && isValidId(entryId)
+        && isValidChangelogEntry(incoming())
+        && incoming().id == entryId
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isBootstrappedAdmin()
+        && isValidId(entryId)
+        && isValidChangelogEntry(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'version', 'releaseDate', 'title', 'summary',
+          'features', 'improvements', 'fixes', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn()
+        && isBootstrappedAdmin()
+        && isValidId(entryId);
     }
   }
 }

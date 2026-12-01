@@ -341,10 +341,17 @@ export interface PlanningLocation {
   name: string;
   address?: string;
   notes?: string;
+  defaultCallTime?: string;
+  defaultServiceTime?: string;
+  defaultRehearsalLocation?: string;
+  defaultRehearsalLocationAddress?: string;
+  defaultRehearsalTime?: string;
   createdBy?: string;
   createdAt?: any;
   updatedAt?: any;
 }
+
+export type PlanningRecurrenceFrequency = 'weekly' | 'biweekly' | 'monthly';
 
 export interface PlanningAssignment {
   id: string;
@@ -364,6 +371,9 @@ export interface PlanningAssignment {
   rehearsalLocation?: string;
   teamPresetId?: string | null;
   teamPresetName?: string | null;
+  recurrenceId?: string | null;
+  recurrenceFrequency?: PlanningRecurrenceFrequency | null;
+  recurrenceUntil?: string | null;
   slots: PlanningSlot[];
   notes?: string;
   updatedBy?: string;
@@ -410,3 +420,21 @@ export interface MemberSkillsConfig {
   updatedBy?: string;
   updatedAt?: any;
 }
+
+export type ChangelogCategory = 'feature' | 'improvement' | 'fix';
+
+export interface ChangelogEntry {
+  id: string;
+  version: string;
+  releaseDate: string; // YYYY-MM-DD
+  title: string;
+  summary?: string;
+  features: string[];
+  improvements: string[];
+  fixes: string[];
+  authorId?: string;
+  createdAt?: any;
+  updatedAt?: any;
+  isSeed?: boolean;
+}
+

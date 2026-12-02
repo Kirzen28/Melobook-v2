@@ -42,6 +42,7 @@ import { VocalArrangementSelector } from './editor/VocalArrangementSelector';
 import { KeySelectorKeypad } from './KeySelectorKeypad';
 import { metronomeAudio } from '../utils/metronomeAudio';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
+import { resolveSetlistSongLead } from '../utils/planningUtils';
 import { 
   Play, 
   Pause, 
@@ -139,6 +140,8 @@ interface SongReaderProps {
   hasNext?: boolean;
   hasPrev?: boolean;
   setlistContextName?: string;
+  setlistDirectorName?: string;
+  songLeadName?: string;
   setlistPosition?: { current: number; total: number };
   autoScrollPanelOpen?: boolean;
   onAutoScrollPanelChange?: (open: boolean) => void;
@@ -153,6 +156,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
   hasNext,
   hasPrev,
   setlistContextName,
+  setlistDirectorName,
+  songLeadName,
   setlistPosition,
   autoScrollPanelOpen,
   onAutoScrollPanelChange
@@ -239,6 +244,15 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const isSetlistMode = Boolean(setlistId || setlistContextName || (selectedSetlist && (activeTab === 'planning' || activeTab === 'stage')));
   const currentSetlist = (setlistId ? setlists.find(st => st.id === setlistId) : null) || selectedSetlist;
   const setlistOverride = (isSetlistMode && currentSetlist && song) ? currentSetlist.songOverrides?.[song.id] : undefined;
+  const resolvedSetlistLead = isInSetlist
+    ? resolveSetlistSongLead(currentSetlist, song?.id)
+    : { uid: null, name: null, isInherited: true };
+  const effectiveSetlistDirectorName = isInSetlist
+    ? (setlistDirectorName?.trim() || currentSetlist?.directorName?.trim() || undefined)
+    : undefined;
+  const effectiveSongLeadName = isInSetlist
+    ? (songLeadName?.trim() || resolvedSetlistLead.name?.trim() || undefined)
+    : undefined;
   
   const hasSetlistOverrides = Boolean(
     setlistOverride && (
@@ -2738,6 +2752,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       (Chant {setlistPosition.current}/{setlistPosition.total})
                     </span>
                   )}
+                  {effectiveSetlistDirectorName && (
+                    <p className="text-[11px] text-neutral-600 mt-0.5">
+                      Direction : <span className="font-semibold text-neutral-900">{effectiveSetlistDirectorName}</span>
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -2771,6 +2790,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 <div className="flex items-center gap-1">
                   <span className="font-semibold text-neutral-500 uppercase text-[10px] tracking-wider">Durée :</span>
                   <span className="font-mono font-bold text-black">{effectiveDuration}</span>
+                </div>
+              )}
+              {effectiveSongLeadName && (
+                <div className="flex items-center gap-1">
+                  <span className="font-semibold text-neutral-500 uppercase text-[10px] tracking-wider">Lead :</span>
+                  <span className="text-neutral-900 font-semibold">{effectiveSongLeadName}</span>
                 </div>
               )}
               {song.language && (
@@ -3167,8 +3192,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
               )}
             </div>
 
-            {/* Ligne Artiste & Album */}
-            {((metaVis.artist && song.artist) || (metaVis.album !== false && (song.album || parsedData.album))) && (
+            {/* Ligne Artiste, Album & Lead Setlist */}
+            {((metaVis.artist && song.artist) || (metaVis.album !== false && (song.album || parsedData.album)) || effectiveSongLeadName || effectiveSetlistDirectorName) && (
               <div className="w-full flex items-center gap-1.5 sm:gap-2 flex-wrap mb-1.5 sm:mb-2 text-xs">
                 {metaVis.artist && song.artist && (
                   <div 
@@ -3189,6 +3214,28 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   >
                     <Disc className="w-3.5 h-3.5 text-gray-500 shrink-0" />
                     <span>{(song.album || parsedData.album || '').trim()}</span>
+                  </div>
+                )}
+                {((metaVis.artist && song.artist) || (metaVis.album !== false && (song.album || parsedData.album))) && (effectiveSongLeadName || effectiveSetlistDirectorName) && (
+                  <span className="text-slate-500 dark:text-gray-600 select-none">·</span>
+                )}
+                {effectiveSongLeadName && (
+                  <div
+                    className="text-slate-600 dark:text-gray-400 break-words shrink-0"
+                    style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
+                  >
+                    Lead : <span className="font-semibold text-slate-800 dark:text-gray-200">{effectiveSongLeadName}</span>
+                  </div>
+                )}
+                {effectiveSongLeadName && effectiveSetlistDirectorName && (
+                  <span className="text-slate-500 dark:text-gray-600 select-none">·</span>
+                )}
+                {effectiveSetlistDirectorName && (
+                  <div
+                    className="text-slate-600 dark:text-gray-400 break-words shrink-0"
+                    style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
+                  >
+                    Direction : <span className="font-semibold text-slate-800 dark:text-gray-200">{effectiveSetlistDirectorName}</span>
                   </div>
                 )}
               </div>

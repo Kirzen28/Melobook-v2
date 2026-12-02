@@ -77,6 +77,8 @@ export interface SetlistSongOverride {
   notes?: string;
   sectionRepeats?: Record<number, number>;
   spotifyUrl?: string;
+  leadUid?: string | null;
+  leadName?: string | null;
 }
 
 export interface Setlist {
@@ -88,6 +90,8 @@ export interface Setlist {
   songOverrides?: Record<string, SetlistSongOverride>;
   notes?: string;
   targetDuration?: number;
+  directorUid?: string | null;
+  directorName?: string | null;
   createdAt?: any;
 }
 
@@ -243,7 +247,16 @@ export interface CustomPad {
 
 export type RoadmapCategory = 'idea' | 'bug';
 
-export type RoadmapStatus = 'idea_bug' | 'in_progress' | 'live';
+export type RoadmapStatus = 'idea_bug' | 'planned' | 'in_progress' | 'live';
+
+export interface RoadmapFeature {
+  id: string;
+  name: string;
+  order: number;
+  authorId: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
 
 export interface RoadmapItem {
   id: string;
@@ -251,6 +264,8 @@ export interface RoadmapItem {
   description: string;
   category: RoadmapCategory;
   status: RoadmapStatus;
+  featureId?: string | null;
+  featureName?: string | null;
   images: string[];
   authorId: string;
   authorName: string;

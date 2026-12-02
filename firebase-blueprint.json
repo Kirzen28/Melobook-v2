@@ -116,6 +116,8 @@
         "songOverrides": { "type": "object" },
         "notes": { "type": "string", "maxLength": 5000 },
         "targetDuration": { "type": "number" },
+        "directorUid": { "type": "string", "maxLength": 128 },
+        "directorName": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "groupId", "name", "songIds"]
@@ -170,7 +172,9 @@
         "title": { "type": "string", "minLength": 1, "maxLength": 160 },
         "description": { "type": "string", "minLength": 1, "maxLength": 4000 },
         "category": { "type": "string", "enum": ["idea", "bug"] },
-        "status": { "type": "string", "enum": ["idea_bug", "in_progress", "live"] },
+        "status": { "type": "string", "enum": ["idea_bug", "planned", "in_progress", "live"] },
+        "featureId": { "type": "string", "maxLength": 128 },
+        "featureName": { "type": "string", "maxLength": 80 },
         "images": { "type": "array" },
         "authorId": { "type": "string", "maxLength": 128 },
         "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
@@ -194,6 +198,20 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RoadmapFeature": {
+      "title": "RoadmapFeature",
+      "description": "Configurable application feature/module option for categorizing roadmap items",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "order": { "type": "number" },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "order", "authorId", "createdAt", "updatedAt"]
     },
     "RoadmapLike": {
       "title": "RoadmapLike",
@@ -487,6 +505,10 @@
     "/roadmap_items/{itemId}/comments/{commentId}": {
       "schema": "RoadmapComment",
       "description": "Comments on a roadmap item"
+    },
+    "/roadmap_features/{featureId}": {
+      "schema": "RoadmapFeature",
+      "description": "Managed list of application features for roadmap categorization"
     },
     "/changelog_entries/{entryId}": {
       "schema": "ChangelogEntry",

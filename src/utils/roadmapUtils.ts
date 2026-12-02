@@ -1,4 +1,4 @@
-import { RoadmapCategory, RoadmapItem, RoadmapStatus } from '../types';
+import { RoadmapCategory, RoadmapFeature, RoadmapItem, RoadmapStatus } from '../types';
 
 export const MAIN_ADMIN_EMAIL = 'kriveravelasquez@rivera-marketing.com';
 
@@ -6,9 +6,26 @@ export const MAIN_ADMIN_EMAIL = 'kriveravelasquez@rivera-marketing.com';
 export const ROADMAP_TITLE_MAX = 160;
 export const ROADMAP_DESCRIPTION_MAX = 4000;
 export const ROADMAP_COMMENT_MAX = 2000;
+export const ROADMAP_FEATURE_NAME_MAX = 80;
 export const ROADMAP_MAX_IMAGES = 3;
 export const ROADMAP_IMAGE_MAX_CHARS = 260000;
 export const ROADMAP_IMAGE_TARGET_CHARS = 225000;
+
+export const DEFAULT_ROADMAP_FEATURES: ReadonlyArray<{
+  id: string;
+  name: string;
+  order: number;
+}> = [
+  { id: 'feat_repertoire', name: 'Répertoire & Chants', order: 0 },
+  { id: 'feat_planning', name: 'Planning & Répétitions', order: 1 },
+  { id: 'feat_setlists', name: 'Setlists & Mode Live', order: 2 },
+  { id: 'feat_reader', name: 'Lecteur & Accords', order: 3 },
+  { id: 'feat_editor', name: 'Éditeur ChordPro', order: 4 },
+  { id: 'feat_stage', name: 'Projection & Scène', order: 5 },
+  { id: 'feat_pdf', name: 'Export PDF & Partage', order: 6 },
+  { id: 'feat_members', name: 'Équipe & Membres', order: 7 },
+  { id: 'feat_general', name: 'Général / Interface', order: 8 }
+];
 
 export const ROADMAP_COLUMNS: ReadonlyArray<{
   id: RoadmapStatus;
@@ -19,6 +36,11 @@ export const ROADMAP_COLUMNS: ReadonlyArray<{
     id: 'idea_bug',
     label: 'Idée / Bug',
     emptyText: 'Aucune idée ou anomalie proposée pour le moment.'
+  },
+  {
+    id: 'planned',
+    label: 'Planifié',
+    emptyText: 'Aucune fonctionnalité planifiée pour le moment.'
   },
   {
     id: 'in_progress',
@@ -54,15 +76,50 @@ export const canChangeRoadmapStatus = (
   return isMainAppAdmin(email);
 };
 
+export const moveRoadmapItemStatus = (
+  items: ReadonlyArray<RoadmapItem>,
+  itemId: string,
+  targetStatus: RoadmapStatus
+): RoadmapItem[] =>
+  items.map((item) =>
+    item.id === itemId && item.status !== targetStatus
+      ? { ...item, status: targetStatus }
+      : item
+  );
+
+export const sanitizeRoadmapFeatureName = (name: string): string => {
+  const clean = name.trim().slice(0, ROADMAP_FEATURE_NAME_MAX);
+  if (!clean) {
+    throw new Error('Le nom de la fonctionnalité est obligatoire.');
+  }
+  return clean;
+};
+
+export const resolveRoadmapItemFeatureName = (
+  item: Pick<RoadmapItem, 'featureId' | 'featureName'>,
+  features: ReadonlyArray<Pick<RoadmapFeature, 'id' | 'name'>>
+): string | null => {
+  if (item.featureId) {
+    const live = features.find((f) => f.id === item.featureId);
+    if (live?.name?.trim()) return live.name.trim();
+  }
+  const fallback = typeof item.featureName === 'string' ? item.featureName.trim() : '';
+  return fallback || null;
+};
+
 export const sanitizeRoadmapInput = (input: {
   title: string;
   description: string;
   category: RoadmapCategory;
+  featureId?: string | null;
+  featureName?: string | null;
   images: string[];
 }): {
   title: string;
   description: string;
   category: RoadmapCategory;
+  featureId: string | null;
+  featureName: string | null;
   images: string[];
 } => {
   const title = input.title.trim().slice(0, ROADMAP_TITLE_MAX);
@@ -74,11 +131,25 @@ export const sanitizeRoadmapInput = (input: {
     throw new Error('La description est obligatoire.');
   }
   const category: RoadmapCategory = input.category === 'bug' ? 'bug' : 'idea';
+  const rawFeatureId = typeof input.featureId === 'string' ? input.featureId.trim() : '';
+  const validFeatureId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawFeatureId) ? rawFeatureId : '';
+  const cleanFeatureName =
+    typeof input.featureName === 'string'
+      ? input.featureName.trim().slice(0, ROADMAP_FEATURE_NAME_MAX)
+      : '';
+  const hasFeature = Boolean(validFeatureId && cleanFeatureName);
   const images = (Array.isArray(input.images) ? input.images : [])
     .filter((img): img is string => typeof img === 'string' && img.length > 0 && img.length <= ROADMAP_IMAGE_MAX_CHARS)
     .slice(0, ROADMAP_MAX_IMAGES);
 
-  return { title, description, category, images };
+  return {
+    title,
+    description,
+    category,
+    featureId: hasFeature ? validFeatureId : null,
+    featureName: hasFeature ? cleanFeatureName : null,
+    images
+  };
 };
 
 export const sanitizeRoadmapComment = (text: string): string => {

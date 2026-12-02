@@ -10,6 +10,7 @@ import {
   getSongDuration,
   isChordGridToken
 } from './chordUtils';
+import { resolveSetlistSongLead } from './planningUtils';
 
 export interface PdfExportOptions {
   includeCover: boolean;
@@ -124,15 +125,18 @@ export async function generateSetlistPdf(
 
     let currentY = marginY + 4;
 
+    const directorName = setlist.directorName?.trim() || '';
+    const coverCardHeight = directorName ? 42 : 38;
+
     // Header Card
     doc.setFillColor(colors.cardBg[0], colors.cardBg[1], colors.cardBg[2]);
     doc.setDrawColor(colors.border[0], colors.border[1], colors.border[2]);
     doc.setLineWidth(0.4);
-    doc.roundedRect(marginX, currentY, contentWidth, 38, 3, 3, 'FD');
+    doc.roundedRect(marginX, currentY, contentWidth, coverCardHeight, 3, 3, 'FD');
 
     // Accent line on left of Header Card
     doc.setFillColor(colors.primary[0], colors.primary[1], colors.primary[2]);
-    doc.roundedRect(marginX, currentY, 3, 38, 1.5, 1.5, 'F');
+    doc.roundedRect(marginX, currentY, 3, coverCardHeight, 1.5, 1.5, 'F');
 
     // Title
     doc.setFont('helvetica', 'bold');
@@ -140,7 +144,7 @@ export async function generateSetlistPdf(
     doc.setTextColor(colors.text[0], colors.text[1], colors.text[2]);
     doc.text(setlist.name, marginX + 8, currentY + 11);
 
-    // Meta details (Date, Total Chants, Durée)
+    // Meta details (Date, Total Chants, Durée, Direction)
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
@@ -149,9 +153,21 @@ export async function generateSetlistPdf(
     const dateText = `Date : ${setlist.date || 'Non définie'}`;
     const countText = `${setlistSongs.length} Chants`;
     const durText = totalDurationSecs > 0 ? `   •   Durée : ${formatSetlistDuration(totalDurationSecs)}` : '';
-    doc.text(`${dateText}   •   ${countText}${durText}`, marginX + 8, currentY + 24);
+    doc.text(`${dateText}   •   ${countText}${durText}`, marginX + 8, currentY + 23);
 
-    currentY += 46;
+    if (directorName) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
+      const dirLabel = 'Direction : ';
+      doc.text(dirLabel, marginX + 8, currentY + 32);
+      const dirLabelW = doc.getTextWidth(dirLabel);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(colors.text[0], colors.text[1], colors.text[2]);
+      doc.text(directorName, marginX + 8 + dirLabelW, currentY + 32);
+    }
+
+    currentY += coverCardHeight + 8;
 
     // Section title: Programme de la Setlist
     doc.setFont('helvetica', 'bold');
@@ -168,11 +184,12 @@ export async function generateSetlistPdf(
     doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
 
     doc.text('#', marginX + 4, currentY + 5.5);
-    doc.text('TITRE DU CHANT', marginX + 13, currentY + 5.5);
-    doc.text('AUTEUR', marginX + 86, currentY + 5.5);
-    doc.text('TONALITÉ', marginX + 130, currentY + 5.5);
-    doc.text('TEMPO', marginX + 152, currentY + 5.5);
-    doc.text('DURÉE', marginX + 172, currentY + 5.5);
+    doc.text('TITRE DU CHANT', marginX + 12, currentY + 5.5);
+    doc.text('AUTEUR', marginX + 74, currentY + 5.5);
+    doc.text('LEAD', marginX + 108, currentY + 5.5);
+    doc.text('TONALITÉ', marginX + 138, currentY + 5.5);
+    doc.text('TEMPO', marginX + 157, currentY + 5.5);
+    doc.text('DURÉE', marginX + contentWidth - 3, currentY + 5.5, { align: 'right' });
 
     currentY += 9;
 
@@ -181,6 +198,7 @@ export async function generateSetlistPdf(
       const offset = options.transposeOffsets?.[song.id] || 0;
       const effectiveKey = offset !== 0 ? transposeChord(song.key, offset, options.notation) : (options.notation === 'latin' ? transposeChord(song.key, 0, 'latin') : song.key);
       const rowHeight = 12;
+      const songLeadName = resolveSetlistSongLead(setlist, song.id).name || '-';
 
       // Alternating row background
       if (idx % 2 === 1) {
@@ -200,34 +218,41 @@ export async function generateSetlistPdf(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(colors.text[0], colors.text[1], colors.text[2]);
-      const safeTitle = song.title.length > 34 ? song.title.substring(0, 32) + '...' : song.title;
-      doc.text(safeTitle, marginX + 13, currentY + 6.5);
+      const safeTitle = song.title.length > 30 ? song.title.substring(0, 28) + '...' : song.title;
+      doc.text(safeTitle, marginX + 12, currentY + 6.5);
 
       // Artist
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
-      const safeArtist = (song.artist || 'Auteur').length > 22 ? (song.artist || 'Auteur').substring(0, 20) + '...' : (song.artist || 'Auteur');
-      doc.text(safeArtist, marginX + 86, currentY + 6.5);
+      const safeArtist = (song.artist || 'Auteur').length > 17 ? (song.artist || 'Auteur').substring(0, 15) + '...' : (song.artist || 'Auteur');
+      doc.text(safeArtist, marginX + 74, currentY + 6.5);
+
+      // Lead
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(colors.text[0], colors.text[1], colors.text[2]);
+      const safeLead = songLeadName.length > 15 ? songLeadName.substring(0, 13) + '...' : songLeadName;
+      doc.text(safeLead, marginX + 108, currentY + 6.5);
 
       // Key
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.setTextColor(colors.primary[0], colors.primary[1], colors.primary[2]);
-      doc.text(effectiveKey, marginX + 130, currentY + 6.5);
+      doc.text(effectiveKey, marginX + 138, currentY + 6.5);
 
       // Tempo
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(colors.text[0], colors.text[1], colors.text[2]);
       const tempoStr = song.tempo ? `${song.tempo} BPM` : '-';
-      doc.text(tempoStr, marginX + 152, currentY + 6.5);
+      doc.text(tempoStr, marginX + 157, currentY + 6.5);
 
       // Duration
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
-      doc.text(getSongDuration(song) || '-', marginX + 172, currentY + 6.5);
+      doc.text(getSongDuration(song) || '-', marginX + contentWidth - 3, currentY + 6.5, { align: 'right' });
 
       currentY += rowHeight;
     });
@@ -261,6 +286,8 @@ export async function generateSetlistPdf(
     // --- Song Header ---
     const isSingleSongExport = setlist.id === 'single-song' && setlistSongs.length === 1;
     const headerHeight = isSingleSongExport ? 23 : 28;
+    const setlistDirectorName = !isSingleSongExport ? (setlist.directorName?.trim() || '') : '';
+    const songLead = !isSingleSongExport ? resolveSetlistSongLead(setlist, song.id) : { uid: null, name: null, isInherited: true };
 
     doc.setFillColor(colors.cardBg[0], colors.cardBg[1], colors.cardBg[2]);
     doc.setDrawColor(colors.border[0], colors.border[1], colors.border[2]);
@@ -272,7 +299,9 @@ export async function generateSetlistPdf(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
       doc.setTextColor(colors.primary[0], colors.primary[1], colors.primary[2]);
-      doc.text(`CHANT ${sIdx + 1} SUR ${setlistSongs.length} • SETLIST : ${setlist.name.toUpperCase()}`, marginX + 5, textY);
+      const bannerText = `CHANT ${sIdx + 1} SUR ${setlistSongs.length} • SETLIST : ${setlist.name.toUpperCase()}${setlistDirectorName ? ` • DIRECTION : ${setlistDirectorName.toUpperCase()}` : ''}`;
+      const safeBanner = bannerText.length > 98 ? `${bannerText.substring(0, 95)}...` : bannerText;
+      doc.text(safeBanner, marginX + 5, textY);
       textY = currentY + 13;
     } else {
       textY = currentY + 9;
@@ -321,6 +350,9 @@ export async function generateSetlistPdf(
     }
     if (effectiveCapo > 0) {
       metaItems.push({ label: 'Capo : ', value: String(effectiveCapo) });
+    }
+    if (songLead.name) {
+      metaItems.push({ label: 'Lead : ', value: songLead.name });
     }
 
     let metaX = marginX + 5;

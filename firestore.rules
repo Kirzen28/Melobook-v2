@@ -247,15 +247,20 @@ service cloud.firestore {
 
     function isValidSetlist(data, groupId) {
       return data.keys().hasAll(['id', 'groupId', 'name', 'songIds'])
-        && data.keys().hasOnly(['id', 'groupId', 'name', 'date', 'songIds', 'songOverrides', 'notes', 'targetDuration', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'groupId', 'name', 'date', 'songIds', 'songOverrides',
+          'notes', 'targetDuration', 'directorUid', 'directorName', 'createdAt'
+        ])
         && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
         && data.groupId == groupId
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
-        && (!('date' in data) || (data.date is string && data.date.size() <= 64))
+        && (!('date' in data) || data.date == null || (data.date is string && data.date.size() <= 64))
         && data.songIds is list && data.songIds.size() <= 200
-        && (!('songOverrides' in data) || data.songOverrides is map)
-        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 5000))
-        && (!('targetDuration' in data) || data.targetDuration is number);
+        && (!('songOverrides' in data) || data.songOverrides == null || data.songOverrides is map)
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 5000))
+        && (!('targetDuration' in data) || data.targetDuration == null || data.targetDuration is number)
+        && (!('directorUid' in data) || data.directorUid == null || (data.directorUid is string && data.directorUid.size() <= 128))
+        && (!('directorName' in data) || data.directorName == null || (data.directorName is string && data.directorName.size() <= 120));
     }
 
     function isValidSetlistHistory(data, groupId) {
@@ -422,7 +427,7 @@ service cloud.firestore {
           'authorId', 'authorName', 'likesCount', 'commentsCount', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'title', 'description', 'category', 'status', 'images',
+          'id', 'title', 'description', 'category', 'status', 'featureId', 'featureName', 'images',
           'authorId', 'authorName', 'authorPhotoURL',
           'likesCount', 'commentsCount', 'lastCommentId', 'createdAt', 'updatedAt'
         ])
@@ -430,7 +435,9 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && data.description is string && data.description.size() >= 1 && data.description.size() <= 4000
         && data.category in ['idea', 'bug']
-        && data.status in ['idea_bug', 'in_progress', 'live']
+        && data.status in ['idea_bug', 'planned', 'in_progress', 'live']
+        && (!('featureId' in data) || data.featureId == null || (data.featureId is string && data.featureId.size() >= 1 && data.featureId.size() <= 128 && isValidId(data.featureId)))
+        && (!('featureName' in data) || data.featureName == null || (data.featureName is string && data.featureName.size() >= 1 && data.featureName.size() <= 80))
         && isValidRoadmapImages(data.images)
         && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
@@ -438,6 +445,17 @@ service cloud.firestore {
         && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000
         && data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 1000000
         && (!('lastCommentId' in data) || data.lastCommentId == null || (data.lastCommentId is string && data.lastCommentId.size() >= 1 && data.lastCommentId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoadmapFeature(data) {
+      return data.keys().hasAll(['id', 'name', 'order', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'order', 'authorId', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.order is int && data.order >= 0 && data.order <= 10000
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -836,12 +854,12 @@ service cloud.firestore {
           // Action 1: Main app admin changes status (or moderates)
           (
             isBootstrappedAdmin()
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'description', 'category', 'images', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'description', 'category', 'featureId', 'featureName', 'images', 'updatedAt'])
           ) ||
           // Action 2: Author edits post content (cannot change status)
           (
             existing().authorId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'images', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'featureId', 'featureName', 'images', 'updatedAt'])
           ) ||
           // Action 3: Signed-in user adds like atomically
           (
@@ -952,6 +970,32 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && isBootstrappedAdmin()
         && isValidId(entryId);
+    }
+
+    // Global Roadmap Features taxonomy (readable by all users, writes strictly restricted to Supreme Admin)
+    match /roadmap_features/{featureId} {
+      allow get: if isValidId(featureId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isBootstrappedAdmin()
+        && isValidId(featureId)
+        && isValidRoadmapFeature(incoming())
+        && incoming().id == featureId
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isBootstrappedAdmin()
+        && isValidId(featureId)
+        && isValidRoadmapFeature(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'updatedAt']);
+      allow delete: if isSignedIn()
+        && isBootstrappedAdmin()
+        && isValidId(featureId);
     }
   }
 }

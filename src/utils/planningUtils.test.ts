@@ -7,6 +7,7 @@ import {
   buildGoogleMapsDirectionsUrl,
   buildLinkedRehearsalSyncPatch,
   buildPoleRoleSuggestions,
+  buildSongLeadOverridePatch,
   buildTimeSelectOptions,
   computeRecurrenceEndDate,
   countAvailableMembers,
@@ -20,18 +21,21 @@ import {
   findLinkedRehearsalAssignments,
   findSeriesTargetsToAffect,
   formatLinkedRehearsalTitle,
+  formatMemberLeadOptionLabel,
   generateRecurringDates,
   getAssignmentForSetlist,
   groupRehearsalsByDate,
   isValidIsoDate,
   makeAvailabilityDocId,
   memberHasSkillMatch,
+  normalizePlanningTimeFromEight,
   mergeTeamMembersIntoSlots,
   normalizePlanningEventType,
   resolveMembersForTeamScope,
   findPlanningLocationByName,
   resolveLocationRehearsalDefaults,
   resolvePlanningLocationAddress,
+  resolveSetlistSongLead,
   resolveTeamDefaultLocationPatch,
   sanitizePlanningSlots,
   sanitizePlanningTeamMembers,
@@ -272,11 +276,13 @@ const dedupedRehearsalMap = groupRehearsalsByDate([
 ]);
 assert.equal(dedupedRehearsalMap.size, 0);
 
-// 30-min time selector slots & legacy preservation
+// 30-min time selector slots starting at 08:00 (00:00–07:30 at end) & pre-08:00 normalization
 assert.equal(PLANNING_HALF_HOUR_SLOTS.length, 48);
-assert.equal(PLANNING_HALF_HOUR_SLOTS[0], '00:00');
-assert.equal(PLANNING_HALF_HOUR_SLOTS[17], '08:30');
-assert.equal(PLANNING_HALF_HOUR_SLOTS[47], '23:30');
+assert.equal(PLANNING_HALF_HOUR_SLOTS[0], '08:00');
+assert.equal(PLANNING_HALF_HOUR_SLOTS[1], '08:30');
+assert.equal(PLANNING_HALF_HOUR_SLOTS[31], '23:30');
+assert.equal(PLANNING_HALF_HOUR_SLOTS[32], '00:00');
+assert.equal(PLANNING_HALF_HOUR_SLOTS[47], '07:30');
 
 assert.equal(buildTimeSelectOptions('08:30').length, 48);
 assert.equal(buildTimeSelectOptions('').length, 48);
@@ -285,6 +291,21 @@ assert.equal(legacyTimeOptions.length, 49);
 const idx1930 = legacyTimeOptions.indexOf('19:30');
 assert.equal(legacyTimeOptions[idx1930 + 1], '19:45');
 assert.equal(legacyTimeOptions[idx1930 + 2], '20:00');
+
+const nightCustomOptions = buildTimeSelectOptions('02:15');
+assert.equal(nightCustomOptions.length, 49);
+const idx0200 = nightCustomOptions.indexOf('02:00');
+assert.equal(nightCustomOptions[idx0200 + 1], '02:15');
+assert.equal(nightCustomOptions[idx0200 + 2], '02:30');
+assert.ok(idx0200 > nightCustomOptions.indexOf('23:30'));
+
+assert.equal(normalizePlanningTimeFromEight(''), '');
+assert.equal(normalizePlanningTimeFromEight(null), '');
+assert.equal(normalizePlanningTimeFromEight('00:00'), '08:00');
+assert.equal(normalizePlanningTimeFromEight('07:30'), '08:00');
+assert.equal(normalizePlanningTimeFromEight('07:59'), '08:00');
+assert.equal(normalizePlanningTimeFromEight('08:00'), '08:00');
+assert.equal(normalizePlanningTimeFromEight('19:30'), '19:30');
 
 // Google Maps directions URL builder
 assert.equal(buildGoogleMapsDirectionsUrl(''), null);
@@ -463,6 +484,94 @@ assert.deepEqual(
 assert.deepEqual(
   findSeriesTargetsToAffect(seriesTargets, seriesTargets[1], 'this_and_following').map(t => t.id),
   ['a2', 'a3']
+);
+
+// Setlist Direction & per-song Lead resolution
+assert.deepEqual(
+  resolveSetlistSongLead(
+    {
+      directorUid: 'u1',
+      directorName: 'Sarah M.',
+      songOverrides: {
+        s1: { key: 'G' },
+        s2: { leadUid: 'u2', leadName: 'Lucas P.' },
+        s3: { leadUid: null, leadName: null }
+      }
+    },
+    's1'
+  ),
+  { uid: 'u1', name: 'Sarah M.', isInherited: true }
+);
+assert.deepEqual(
+  resolveSetlistSongLead(
+    {
+      directorUid: 'u1',
+      directorName: 'Sarah M.',
+      songOverrides: {
+        s2: { leadUid: 'u2', leadName: 'Lucas P.' }
+      }
+    },
+    's2'
+  ),
+  { uid: 'u2', name: 'Lucas P.', isInherited: false }
+);
+assert.deepEqual(
+  resolveSetlistSongLead(
+    {
+      directorUid: 'u1',
+      directorName: 'Sarah M.',
+      songOverrides: {
+        s3: { leadUid: null, leadName: null }
+      }
+    },
+    's3'
+  ),
+  { uid: 'u1', name: 'Sarah M.', isInherited: true }
+);
+assert.deepEqual(
+  resolveSetlistSongLead({ directorUid: null, directorName: null }, 's1'),
+  { uid: null, name: null, isInherited: true }
+);
+assert.equal(
+  formatMemberLeadOptionLabel({ displayName: 'Sarah Martin', email: 's@test.com' }, { status: 'available' }),
+  'Martin SARAH (Disponible)'
+);
+assert.equal(
+  formatMemberLeadOptionLabel({ displayName: 'Lucas Petit', email: 'l@test.com' }, { status: 'maybe' }),
+  'Petit LUCAS (À confirmer)'
+);
+assert.equal(
+  formatMemberLeadOptionLabel({ displayName: 'Marc Dupont', email: 'm@test.com' }, { status: 'unavailable' }),
+  'Dupont MARC (Absent)'
+);
+
+assert.deepEqual(
+  buildSongLeadOverridePatch(
+    { directorUid: 'u1', directorName: 'Martin SARAH' },
+    { uid: 'u1', name: 'Martin SARAH' }
+  ),
+  { leadUid: null, leadName: null }
+);
+assert.deepEqual(
+  buildSongLeadOverridePatch(
+    { directorUid: 'u1', directorName: 'Martin SARAH' },
+    { uid: 'u2', name: 'Petit LUCAS' }
+  ),
+  { leadUid: 'u2', leadName: 'Petit LUCAS' }
+);
+assert.deepEqual(
+  buildSongLeadOverridePatch(
+    { directorUid: null, directorName: null },
+    { uid: 'u2', name: 'Petit LUCAS' }
+  ),
+  { leadUid: 'u2', leadName: 'Petit LUCAS' }
+);
+assert.deepEqual(
+  buildSongLeadOverridePatch(
+    { directorUid: null, directorName: null },
+    { uid: null, name: null }
+  ),
+  { leadUid: null, leadName: null }
 );
 
 console.log('planningUtils self-check passed');

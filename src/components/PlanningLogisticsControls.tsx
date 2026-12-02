@@ -1,12 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Edit3, MapPin, Navigation, Plus, Trash2, X } from 'lucide-react';
-import { PlanningLocation } from '../types';
+import { PlanningAvailability, PlanningLocation, UserProfile } from '../types';
 import {
   buildGoogleMapsDirectionsUrl,
   buildTimeSelectOptions,
-  resolvePlanningLocationAddress
+  formatMemberLeadOptionLabel,
+  normalizePlanningTimeFromEight,
+  resolvePlanningLocationAddress,
+  sortMembersByAvailability
 } from '../utils/planningUtils';
+import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 
 interface PlanningTimeSelectProps {
@@ -672,11 +676,11 @@ export const PlanningLocationsModal: React.FC<PlanningLocationsModalProps> = ({
                                   setEditName(loc.name);
                                   setEditAddress(loc.address || '');
                                   setEditNotes(loc.notes || '');
-                                  setEditCallTime(loc.defaultCallTime || '');
-                                  setEditServiceTime(loc.defaultServiceTime || '');
+                                  setEditCallTime(normalizePlanningTimeFromEight(loc.defaultCallTime));
+                                  setEditServiceTime(normalizePlanningTimeFromEight(loc.defaultServiceTime));
                                   setEditRehLocation(loc.defaultRehearsalLocation || '');
                                   setEditRehLocationAddress(loc.defaultRehearsalLocationAddress || '');
-                                  setEditRehTime(loc.defaultRehearsalTime || '');
+                                  setEditRehTime(normalizePlanningTimeFromEight(loc.defaultRehearsalTime));
                                   setConfirmDeleteId(null);
                                 }}
                                 title="Modifier ce lieu"
@@ -726,5 +730,130 @@ export const PlanningLocationsModal: React.FC<PlanningLocationsModalProps> = ({
         </motion.div>
       )}
     </AnimatePresence>
+  );
+};
+
+interface PlanningLeadMemberSelectProps {
+  valueUid?: string | null;
+  valueName?: string | null;
+  users: UserProfile[];
+  availabilitiesForDate: PlanningAvailability[];
+  emptyLabel: string;
+  allowEmpty?: boolean;
+  ariaLabel?: string;
+  disabled?: boolean;
+  onChange: (next: { uid: string | null; name: string | null }) => void;
+  className?: string;
+}
+
+export const PlanningLeadMemberSelect: React.FC<PlanningLeadMemberSelectProps> = ({
+  valueUid,
+  valueName,
+  users,
+  availabilitiesForDate,
+  emptyLabel,
+  allowEmpty = true,
+  ariaLabel,
+  disabled = false,
+  onChange,
+  className = ''
+}) => {
+  const sortedMembers = useMemo(
+    () => sortMembersByAvailability(users, availabilitiesForDate),
+    [users, availabilitiesForDate]
+  );
+
+  const availableMembers = useMemo(
+    () => sortedMembers.filter(m => m.availability?.status === 'available'),
+    [sortedMembers]
+  );
+  const otherMembers = useMemo(
+    () => sortedMembers.filter(m => !m.availability || m.availability.status === 'maybe'),
+    [sortedMembers]
+  );
+  const unavailableMembers = useMemo(
+    () => sortedMembers.filter(m => m.availability?.status === 'unavailable'),
+    [sortedMembers]
+  );
+
+  const trimmedName = (valueName || '').trim();
+  const matchedUser = useMemo(() => {
+    if (valueUid) {
+      const byUid = users.find(u => u.uid === valueUid);
+      if (byUid) return byUid;
+    }
+    if (trimmedName) {
+      const lower = trimmedName.toLowerCase();
+      return users.find(
+        u => formatMemberDisplayName(u.displayName || u.email, 'Membre').toLowerCase() === lower
+      );
+    }
+    return undefined;
+  }, [users, valueUid, trimmedName]);
+
+  const selectValue = matchedUser
+    ? matchedUser.uid
+    : trimmedName
+      ? `__custom__:${trimmedName}`
+      : '';
+
+  return (
+    <select
+      value={selectValue}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      onChange={(e) => {
+        const nextVal = e.target.value;
+        if (!nextVal) {
+          onChange({ uid: null, name: null });
+          return;
+        }
+        if (nextVal.startsWith('__custom__:')) return;
+        const user = users.find(u => u.uid === nextVal);
+        if (!user) return;
+        onChange({
+          uid: user.uid,
+          name: formatMemberDisplayName(user.displayName || user.email, 'Membre')
+        });
+      }}
+      className={
+        className ||
+        'w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/40 cursor-pointer disabled:opacity-60 disabled:cursor-default'
+      }
+    >
+      {(allowEmpty || !selectValue) && (
+        <option value="">{emptyLabel}</option>
+      )}
+      {!matchedUser && trimmedName && (
+        <option value={`__custom__:${trimmedName}`}>{trimmedName}</option>
+      )}
+      {availableMembers.length > 0 && (
+        <optgroup label="Disponibles">
+          {availableMembers.map(({ user, availability }) => (
+            <option key={user.uid} value={user.uid}>
+              {formatMemberLeadOptionLabel(user, availability)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {otherMembers.length > 0 && (
+        <optgroup label="Autres membres">
+          {otherMembers.map(({ user, availability }) => (
+            <option key={user.uid} value={user.uid}>
+              {formatMemberLeadOptionLabel(user, availability)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {unavailableMembers.length > 0 && (
+        <optgroup label="Absents">
+          {unavailableMembers.map(({ user, availability }) => (
+            <option key={user.uid} value={user.uid}>
+              {formatMemberLeadOptionLabel(user, availability)}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </select>
   );
 };

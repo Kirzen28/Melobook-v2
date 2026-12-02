@@ -13,14 +13,15 @@ import {
   Loader2,
   Maximize2
 } from 'lucide-react';
-import { RoadmapComment, RoadmapItem, RoadmapStatus } from '../types';
+import { RoadmapComment, RoadmapFeature, RoadmapItem, RoadmapStatus } from '../types';
 import {
   ROADMAP_COLUMNS,
   ROADMAP_COMMENT_MAX,
   canChangeRoadmapStatus,
   canEditRoadmapItem,
   formatRoadmapDate,
-  isMainAppAdmin
+  isMainAppAdmin,
+  resolveRoadmapItemFeatureName
 } from '../utils/roadmapUtils';
 import {
   addRoadmapComment,
@@ -36,6 +37,7 @@ import { formatMemberDisplayName } from '../utils/memberNameUtils';
 
 interface RoadmapDetailModalProps {
   item: RoadmapItem | null;
+  features?: ReadonlyArray<Pick<RoadmapFeature, 'id' | 'name'>>;
   isLiked: boolean;
   onClose: () => void;
   onEdit: (item: RoadmapItem) => void;
@@ -43,6 +45,7 @@ interface RoadmapDetailModalProps {
 
 export const RoadmapDetailModal: React.FC<RoadmapDetailModalProps> = ({
   item,
+  features = [],
   isLiked,
   onClose,
   onEdit
@@ -115,6 +118,7 @@ export const RoadmapDetailModal: React.FC<RoadmapDetailModalProps> = ({
 
   const currentStatusMeta =
     ROADMAP_COLUMNS.find((c) => c.id === item.status) || ROADMAP_COLUMNS[0];
+  const featureLabel = resolveRoadmapItemFeatureName(item, features);
 
   const handleToggleLike = async () => {
     if (isGuest || !uid) {
@@ -221,10 +225,18 @@ export const RoadmapDetailModal: React.FC<RoadmapDetailModalProps> = ({
                 <span>Idée</span>
               </span>
             )}
+            {featureLabel && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-slate-700 dark:text-gray-300 font-medium truncate">
+                  {featureLabel}
+                </span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
-            <span className="text-slate-700 dark:text-gray-300 font-medium">{currentStatusMeta.label}</span>
+            <span className="text-slate-700 dark:text-gray-300 font-medium shrink-0">{currentStatusMeta.label}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-gray-500">
+            <span className="font-mono tabular-nums text-gray-500 shrink-0">
               {formatRoadmapDate(item.createdAt)}
             </span>
           </div>

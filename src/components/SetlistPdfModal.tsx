@@ -4,6 +4,7 @@ import { Setlist, Song } from '../types';
 import { useApp } from '../context/AppContext';
 import { generateSetlistPdf, PdfExportOptions, DEFAULT_PDF_OPTIONS } from '../utils/pdfExport';
 import { parseChordPro, transposeChord, stripParentheses } from '../utils/chordUtils';
+import { resolveSetlistSongLead } from '../utils/planningUtils';
 import {
   FileDown,
   X,
@@ -254,13 +255,24 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
     }
 
     const dateLabel = formatFrDate(setlist.date);
-    const header = `*${setlist.name}*${dateLabel ? ` (${dateLabel})` : ''}\n${songCount} chant${songCount > 1 ? 's' : ''} :`;
+    const directorName = setlist.directorName?.trim() || '';
+    const headerLines = [
+      `*${setlist.name}*${dateLabel ? ` (${dateLabel})` : ''}`,
+      directorName ? `Direction : ${directorName}` : '',
+      `${songCount} chant${songCount > 1 ? 's' : ''} :`
+    ].filter(Boolean);
+    const header = headerLines.join('\n');
     const listLines = setlistSongs.map((s, idx) => {
       const overrideKey = setlist.songOverrides?.[s.id]?.key;
       const rawKey = overrideKey || s.key || parseChordPro(s.contentChordPro || s.content || '').key || '';
       const offset = options.transposeOffsets?.[s.id] ?? (overrideKey ? 0 : (setlist.songOverrides?.[s.id]?.transposeOffset ?? 0));
       const displayKey = rawKey ? transposeChord(rawKey, offset, options.notation) : '';
-      return `${idx + 1}. *${stripParentheses(s.title)}*${s.artist ? ` — ${s.artist}` : ''}${displayKey ? ` (Tonalité : ${displayKey})` : ''}`;
+      const songLeadName = resolveSetlistSongLead(setlist, s.id).name;
+      const details = [
+        displayKey ? `Tonalité : ${displayKey}` : '',
+        songLeadName ? `Lead : ${songLeadName}` : ''
+      ].filter(Boolean).join(' · ');
+      return `${idx + 1}. *${stripParentheses(s.title)}*${s.artist ? ` — ${s.artist}` : ''}${details ? ` (${details})` : ''}`;
     });
 
     return [header, '', ...listLines].join('\n');

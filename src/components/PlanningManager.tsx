@@ -21,6 +21,7 @@ import {
   MapPin,
   Mic2,
   Monitor,
+  MoreHorizontal,
   Music2,
   Pencil,
   Plus,
@@ -84,6 +85,7 @@ import {
   isValidIsoDate,
   mergeTeamMembersIntoSlots,
   normalizePlanningEventType,
+  normalizePlanningTimeFromEight,
   resolveLocationRehearsalDefaults,
   resolveMembersForTeamScope,
   resolvePlanningLocationAddress,
@@ -103,6 +105,7 @@ import { UserAvatar } from '../utils/avatarPresets';
 import { DarkDateInput } from './SetlistDatePickerModal';
 import {
   PlanningDirectionsLink,
+  PlanningLeadMemberSelect,
   PlanningLocationSelector,
   PlanningLocationsModal,
   PlanningTimeSelect
@@ -222,9 +225,13 @@ export const PlanningManager: React.FC = () => {
   const [createSetlistTargetAssignmentId, setCreateSetlistTargetAssignmentId] = useState<string | null>(null);
   const drawerTeamTabRef = useRef<HTMLButtonElement>(null);
   const drawerSetlistTabRef = useRef<HTMLButtonElement>(null);
+  const [isDrawerMenuOpen, setIsDrawerMenuOpen] = useState(false);
+  const drawerMenuRef = useRef<HTMLDivElement>(null);
   const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
   const [pickerYear, setPickerYear] = useState<number>(todayY);
   const monthPickerRef = useRef<HTMLDivElement>(null);
+  const [isCalendarMenuOpen, setIsCalendarMenuOpen] = useState(false);
+  const calendarMenuRef = useRef<HTMLDivElement>(null);
 
   // Logistics editing
   const [isEditingDetails, setIsEditingDetails] = useState(false);
@@ -357,10 +364,51 @@ export const PlanningManager: React.FC = () => {
     };
   }, [isMonthPickerOpen]);
 
+  // Close calendar overflow menu on outside click / Escape
+  useEffect(() => {
+    if (!isCalendarMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (calendarMenuRef.current && !calendarMenuRef.current.contains(e.target as Node)) {
+        setIsCalendarMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsCalendarMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isCalendarMenuOpen]);
+
+  // Close drawer overflow menu on outside click / Escape
+  useEffect(() => {
+    if (!isDrawerMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (drawerMenuRef.current && !drawerMenuRef.current.contains(e.target as Node)) {
+        setIsDrawerMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsDrawerMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isDrawerMenuOpen]);
+
   // Close off-canvas drawer on Escape when no secondary modal or inline edit is open
   useEffect(() => {
     if (!isDayDrawerOpen) return;
     const hasOverlayOrInlineEdit =
+      isDrawerMenuOpen ||
       isCreatePlanOpen ||
       isApplyModalOpen ||
       isSaveAsTeamOpen ||
@@ -385,6 +433,7 @@ export const PlanningManager: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [
     isDayDrawerOpen,
+    isDrawerMenuOpen,
     isCreatePlanOpen,
     isApplyModalOpen,
     isSaveAsTeamOpen,
@@ -553,7 +602,9 @@ export const PlanningManager: React.FC = () => {
       songIds: [...st.songIds],
       songOverrides: st.songOverrides ? JSON.parse(JSON.stringify(st.songOverrides)) : undefined,
       notes: st.notes || '',
-      targetDuration: st.targetDuration || 20
+      targetDuration: st.targetDuration || 20,
+      directorUid: st.directorUid ?? null,
+      directorName: st.directorName ?? null
     });
     if (newId) {
       setSelectedPlanningTargetId(newId);
@@ -973,6 +1024,7 @@ export const PlanningManager: React.FC = () => {
 
   // Sync logistics draft when activeTarget changes
   useEffect(() => {
+    setIsDrawerMenuOpen(false);
     setIsEditingDetails(false);
     setAddingPole(null);
     setShowOtherTeamsMembers(false);
@@ -985,8 +1037,8 @@ export const PlanningManager: React.FC = () => {
     setIsSeriesEditScopeOpen(false);
     setIsSeriesDeleteModalOpen(false);
     if (!activeTarget) return;
-    setDetailCallTime(activeTarget.assignment?.callTime || '');
-    setDetailServiceTime(activeTarget.assignment?.serviceTime || '');
+    setDetailCallTime(normalizePlanningTimeFromEight(activeTarget.assignment?.callTime));
+    setDetailServiceTime(normalizePlanningTimeFromEight(activeTarget.assignment?.serviceTime));
     setDetailLocation(activeTarget.assignment?.location || '');
     setDetailLocationAddress(
       activeTarget.assignment?.locationAddress ||
@@ -1821,10 +1873,10 @@ export const PlanningManager: React.FC = () => {
       const matchedLoc = findPlanningLocationByName(locPatch.location, planningLocations);
       if (matchedLoc) {
         if (newPlanType === 'louange') {
-          if (matchedLoc.defaultCallTime) setNewPlanCallTime(matchedLoc.defaultCallTime);
-          if (matchedLoc.defaultServiceTime) setNewPlanServiceTime(matchedLoc.defaultServiceTime);
+          if (matchedLoc.defaultCallTime) setNewPlanCallTime(normalizePlanningTimeFromEight(matchedLoc.defaultCallTime));
+          if (matchedLoc.defaultServiceTime) setNewPlanServiceTime(normalizePlanningTimeFromEight(matchedLoc.defaultServiceTime));
         } else if (matchedLoc.defaultRehearsalTime) {
-          setNewPlanServiceTime(matchedLoc.defaultRehearsalTime);
+          setNewPlanServiceTime(normalizePlanningTimeFromEight(matchedLoc.defaultRehearsalTime));
         }
       }
       setNewPlanRehearsalDrafts(prev =>
@@ -2331,13 +2383,13 @@ export const PlanningManager: React.FC = () => {
         {/* Right Toolbar */}
         {mode === 'planning' ? (
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-0.5 bg-[#F4F6F9] dark:bg-[#0A0A0B] p-0.5 rounded-lg border border-slate-200 dark:border-[#222224] text-xs font-semibold">
+            <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-[#17171C] p-0.5 rounded-lg text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setCalendarFilter('all')}
-                className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+                className={`px-2.5 py-1.5 rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   calendarFilter === 'all'
-                    ? 'bg-white dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-200 dark:border-[#333]'
+                    ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
@@ -2346,9 +2398,9 @@ export const PlanningManager: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setCalendarFilter('mine')}
-                className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+                className={`px-2.5 py-1.5 rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                   calendarFilter === 'mine'
-                    ? 'bg-white dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-200 dark:border-[#333]'
+                    ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
                     : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
@@ -2356,31 +2408,65 @@ export const PlanningManager: React.FC = () => {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={openExportModal}
-              className="px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-800 dark:text-gray-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Exporter le Planning</span>
-            </button>
-
-            {canManagePlanning && (
+            <div ref={calendarMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => setIsLocationsModalOpen(true)}
-                className="px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-800 dark:text-gray-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => setIsCalendarMenuOpen(v => !v)}
+                aria-expanded={isCalendarMenuOpen}
+                aria-haspopup="menu"
+                aria-label="Plus d'options du planning"
+                title="Plus d'options"
+                className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                  isCalendarMenuOpen
+                    ? 'bg-slate-100 dark:bg-[#1C1C22] text-slate-900 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22]'
+                }`}
               >
-                <MapPin className="w-3.5 h-3.5 text-slate-600 dark:text-gray-300" />
-                <span>Gérer les lieux</span>
+                <MoreHorizontal className="w-4 h-4" />
               </button>
-            )}
+
+              {isCalendarMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Options du planning"
+                  className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1.5 z-30"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsCalendarMenuOpen(false);
+                      openExportModal();
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span>Exporter le Planning</span>
+                  </button>
+
+                  {canManagePlanning && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsCalendarMenuOpen(false);
+                        setIsLocationsModalOpen(true);
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                      <span>Gérer les lieux</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {(canManagePlanning || canManageSetlists) && (
               <button
                 type="button"
                 onClick={() => openCreateDateModal(selectedDate || todayIso)}
-                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Planifier</span>
@@ -2977,91 +3063,101 @@ export const PlanningManager: React.FC = () => {
               className="w-full sm:w-[540px] max-w-full h-full bg-white dark:bg-[#111112] border-l border-slate-200 dark:border-[#222224] shadow-2xl flex flex-col overflow-hidden"
             >
               {/* Sticky Drawer Header */}
-              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-[#222224] flex items-start justify-between gap-3 shrink-0 bg-white dark:bg-[#111112]">
-                <div className="min-w-0 space-y-0.5">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white truncate capitalize">
+              <div className="px-5 sm:px-6 pt-5 pb-4 border-b border-slate-200/80 dark:border-[#222226] flex items-start justify-between gap-4 shrink-0 bg-white dark:bg-[#111112]">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate capitalize">
                     {subTab === 'planning' && activeTarget
                       ? activeTarget.title
                       : formatPlanningDateLongFr(selectedDate)}
                   </h2>
 
                   {subTab === 'planning' ? (
-                    activeTarget ? (
-                      <div className="text-xs text-slate-600 dark:text-gray-400 flex items-center gap-1.5 flex-wrap tabular-nums">
-                        <span
-                          className={`font-semibold ${
-                            activeTarget.eventType === 'repetition'
-                              ? 'text-amber-700 dark:text-amber-400'
-                              : 'text-blue-700 dark:text-blue-400'
-                          }`}
-                        >
-                          {activeTarget.eventType === 'repetition' ? 'Répétition' : 'Louange'}
-                        </span>
-                        <span>·</span>
-                        <span className="capitalize font-medium text-slate-800 dark:text-gray-200">
-                          {activeTarget.hasValidDate
-                            ? formatPlanningDateLongFr(activeTarget.date)
-                            : `Sans date (${todayIso})`}
-                        </span>
-                        {activeTarget.eventType !== 'repetition' && activeTarget.assignment?.callTime && (
-                          <>
-                            <span>·</span>
-                            <span className="inline-flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              Balance {activeTarget.assignment.callTime}
+                    activeTarget ? (() => {
+                      const callTime = activeTarget.eventType !== 'repetition' ? activeTarget.assignment?.callTime : undefined;
+                      const serviceTime = activeTarget.assignment?.serviceTime || activeTarget.assignment?.rehearsalTime;
+                      const headerLoc = activeTarget.assignment?.location || activeTarget.assignment?.rehearsalLocation;
+                      const headerAddr = headerLoc
+                        ? resolvePlanningLocationAddress(headerLoc, activeTarget.assignment?.locationAddress, planningLocations)
+                        : null;
+                      const teamLabel = assignedTeamForActiveTarget?.name || activeTarget.assignment?.teamPresetName;
+                      const isRecurring = activeTarget.eventType === 'louange' && Boolean(activeTarget.assignment?.recurrenceId);
+
+                      return (
+                        <div className="text-xs text-slate-500 dark:text-gray-400 space-y-1 tabular-nums leading-relaxed">
+                          {/* Ligne 1 : Type et date */}
+                          <div className="flex items-center gap-x-2 flex-wrap">
+                            <span
+                              className={`font-semibold ${
+                                activeTarget.eventType === 'repetition'
+                                  ? 'text-amber-700 dark:text-amber-400'
+                                  : 'text-blue-600 dark:text-blue-400'
+                              }`}
+                            >
+                              {activeTarget.eventType === 'repetition' ? 'Répétition' : 'Louange'}
                             </span>
-                          </>
-                        )}
-                        {(activeTarget.assignment?.serviceTime || activeTarget.assignment?.rehearsalTime) && (
-                          <>
-                            <span>·</span>
-                            <span>
-                              {activeTarget.eventType === 'repetition'
-                                ? `Horaire ${activeTarget.assignment?.serviceTime || activeTarget.assignment?.rehearsalTime}`
-                                : `Service ${activeTarget.assignment?.serviceTime}`}
+                            <span aria-hidden="true">·</span>
+                            <span className="capitalize font-medium text-slate-700 dark:text-gray-200">
+                              {activeTarget.hasValidDate
+                                ? formatPlanningDateLongFr(activeTarget.date)
+                                : `Sans date (${todayIso})`}
                             </span>
-                          </>
-                        )}
-                        {(activeTarget.assignment?.location || activeTarget.assignment?.rehearsalLocation) && (() => {
-                          const headerLoc = activeTarget.assignment?.location || activeTarget.assignment?.rehearsalLocation;
-                          const headerAddr = resolvePlanningLocationAddress(
-                            headerLoc,
-                            activeTarget.assignment?.locationAddress,
-                            planningLocations
-                          );
-                          return (
-                            <>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1.5">
-                                <span className="inline-flex items-center gap-1">
-                                  <MapPin className="w-3 h-3" />
-                                  {headerLoc}
+                          </div>
+
+                          {/* Ligne 2 : Horaires */}
+                          {(callTime || serviceTime) && (
+                            <div className="flex items-center gap-x-2 flex-wrap">
+                              <Clock className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-gray-500" />
+                              {callTime && (
+                                <span className="text-slate-700 dark:text-gray-200">
+                                  Balance <span className="font-medium">{callTime}</span>
                                 </span>
-                                {headerAddr && <PlanningDirectionsLink destination={headerAddr} compact />}
-                              </span>
-                            </>
-                          );
-                        })()}
-                        {(assignedTeamForActiveTarget || activeTarget.assignment?.teamPresetName) && (
-                          <>
-                            <span>·</span>
-                            <span className="font-medium text-slate-700 dark:text-gray-300">
-                              Équipe {assignedTeamForActiveTarget?.name || activeTarget.assignment?.teamPresetName}
-                            </span>
-                          </>
-                        )}
-                        {activeTarget.eventType === 'louange' &&
-                          (rehearsalsByParentId.get(activeTarget.id)?.length || 0) > 0 && (
-                            <>
-                              <span>·</span>
-                              <span className="text-amber-700 dark:text-amber-400 font-medium">
-                                {rehearsalsByParentId.get(activeTarget.id)!.length} répétition
-                                {rehearsalsByParentId.get(activeTarget.id)!.length > 1 ? 's' : ''}
-                              </span>
-                            </>
+                              )}
+                              {callTime && serviceTime && <span aria-hidden="true">·</span>}
+                              {serviceTime && (
+                                <span className="text-slate-700 dark:text-gray-200">
+                                  {activeTarget.eventType === 'repetition' ? 'Horaire ' : 'Service '}
+                                  <span className="font-medium">{serviceTime}</span>
+                                </span>
+                              )}
+                            </div>
                           )}
-                      </div>
-                    ) : (
+
+                          {/* Ligne 3 : Lieu */}
+                          {headerLoc && (
+                            <div className="flex items-center gap-x-2 flex-wrap">
+                              <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-gray-200 min-w-0">
+                                <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-gray-500" />
+                                <span className="truncate font-medium">{headerLoc}</span>
+                              </span>
+                              {headerAddr && <PlanningDirectionsLink destination={headerAddr} compact />}
+                            </div>
+                          )}
+
+                          {/* Ligne 4 : Équipe et récurrence */}
+                          {(teamLabel || isRecurring) && (
+                            <div className="flex items-center gap-x-2 flex-wrap">
+                              {teamLabel && (
+                                <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-gray-300">
+                                  <Users className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-gray-500" />
+                                  <span>Équipe {teamLabel}</span>
+                                </span>
+                              )}
+                              {teamLabel && isRecurring && <span aria-hidden="true">·</span>}
+                              {isRecurring && (
+                                <span className="inline-flex items-center gap-1 text-slate-600 dark:text-gray-300">
+                                  <Repeat className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                  <span>
+                                    {activeTarget.assignment?.recurrenceFrequency
+                                      ? RECURRENCE_FREQUENCY_LABELS[activeTarget.assignment.recurrenceFrequency]
+                                      : 'Récurrent'}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })() : (
                       <div className="text-xs text-slate-500 dark:text-gray-400">
                         Aucun service prévu ce jour
                       </div>
@@ -3073,18 +3169,228 @@ export const PlanningManager: React.FC = () => {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsDayDrawerOpen(false)}
-                  aria-label="Fermer le panneau"
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {subTab === 'planning' &&
+                    activeTarget &&
+                    canManagePlanning &&
+                    !activeTarget.isReadOnlyLinkedRehearsal && (() => {
+                      const canShowTeamActions = planningTeams.length > 0;
+                      const canSavePreset = activeTarget.slots.some(s => s.uid);
+                      const canMakeRecurring =
+                        activeTarget.eventType === 'louange' &&
+                        !activeTarget.assignment?.recurrenceId &&
+                        activeTarget.hasValidDate;
+                      const canDeleteSeries = Boolean(activeTarget.assignment?.recurrenceId);
+                      const canDeleteSingle = Boolean(!activeTarget.setlist && activeTarget.assignment);
+                      const hasMenuActions =
+                        canShowTeamActions ||
+                        canSavePreset ||
+                        canMakeRecurring ||
+                        canDeleteSeries ||
+                        canDeleteSingle;
+                      const headerLinkedRehearsals =
+                        activeTarget.eventType === 'louange'
+                          ? rehearsalsByParentId.get(activeTarget.id) || []
+                          : [];
+
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsDrawerMenuOpen(false);
+                              setIsEditingDetails(v => !v);
+                            }}
+                            aria-pressed={isEditingDetails}
+                            aria-label="Modifier lieu, horaires et consignes"
+                            title="Modifier lieu, horaires et consignes"
+                            className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                              isEditingDetails
+                                ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400'
+                                : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22]'
+                            }`}
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+
+                          {hasMenuActions && (
+                            <div ref={drawerMenuRef} className="relative">
+                              <button
+                                type="button"
+                                onClick={() => setIsDrawerMenuOpen(v => !v)}
+                                aria-expanded={isDrawerMenuOpen}
+                                aria-haspopup="menu"
+                                aria-label="Plus d'actions"
+                                title="Plus d'actions"
+                                className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                                  isDrawerMenuOpen
+                                    ? 'bg-slate-100 dark:bg-[#1C1C22] text-slate-900 dark:text-white'
+                                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22]'
+                                }`}
+                              >
+                                <MoreHorizontal className="w-4 h-4" />
+                              </button>
+
+                              {isDrawerMenuOpen && (
+                                <div
+                                  role="menu"
+                                  aria-label="Actions sur l'événement"
+                                  className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1.5 z-30"
+                                >
+                                  {canShowTeamActions && (
+                                    <div className="px-3 py-2 space-y-1.5">
+                                      <label
+                                        htmlFor="drawer-menu-team-select"
+                                        className="block text-[11px] font-medium text-slate-500 dark:text-gray-400"
+                                      >
+                                        Équipe assignée
+                                      </label>
+                                      <select
+                                        id="drawer-menu-team-select"
+                                        value={assignedTeamForActiveTarget?.id || ''}
+                                        onChange={(e) => {
+                                          void handleAssignTeamToActiveTarget(e.target.value);
+                                          setIsDrawerMenuOpen(false);
+                                        }}
+                                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#F4F6F9] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2E2E38] text-xs font-medium text-slate-800 dark:text-gray-200 cursor-pointer focus:outline-none focus:border-blue-500"
+                                      >
+                                        <option value="">Toutes les équipes</option>
+                                        {planningTeams.map(team => (
+                                          <option key={team.id} value={team.id}>
+                                            {team.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  )}
+
+                                  {canShowTeamActions && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setApplyTeamId(assignedTeamForActiveTarget?.id || planningTeams[0]?.id || '');
+                                        setApplyTeamMode(activeTarget.slots.length === 0 ? 'replace' : 'append');
+                                        setIsDrawerMenuOpen(false);
+                                        setIsApplyModalOpen(true);
+                                      }}
+                                      className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                                    >
+                                      <Layers className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                      <span>Appliquer un modèle</span>
+                                    </button>
+                                  )}
+
+                                  {canSavePreset && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setSaveAsTeamName(activeTarget.title);
+                                        setIsDrawerMenuOpen(false);
+                                        setIsSaveAsTeamOpen(true);
+                                      }}
+                                      className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                                    >
+                                      <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                                      <span>Enregistrer comme modèle</span>
+                                    </button>
+                                  )}
+
+                                  {canMakeRecurring && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setMakeRecFreq('weekly');
+                                        setMakeRecDuration('3m');
+                                        setMakeRecCustomUntil('');
+                                        setMakeRecCreateSetlist(Boolean(activeTarget.setlist || canManageSetlists));
+                                        setIsDrawerMenuOpen(false);
+                                        setIsMakeRecurringOpen(true);
+                                      }}
+                                      className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                                    >
+                                      <Repeat className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                      <span>Rendre récurrent</span>
+                                    </button>
+                                  )}
+
+                                  {(canDeleteSeries || canDeleteSingle) && (
+                                    <div className="mt-1 pt-1 border-t border-slate-200/80 dark:border-[#24242C]">
+                                      {canDeleteSeries ? (
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={() => {
+                                            setIsDrawerMenuOpen(false);
+                                            setIsSeriesDeleteModalOpen(true);
+                                          }}
+                                          className="w-full px-3 py-2 text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2.5 cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                          <span>Supprimer la série…</span>
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={async () => {
+                                            if (confirmDeletePlanId === activeTarget.id) {
+                                              await deletePlanningAssignment(activeTarget.id);
+                                              setConfirmDeletePlanId(null);
+                                              setIsDrawerMenuOpen(false);
+                                              setSelectedPlanningTargetId(null);
+                                            } else {
+                                              setConfirmDeletePlanId(activeTarget.id);
+                                            }
+                                          }}
+                                          className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                            confirmDeletePlanId === activeTarget.id
+                                              ? 'bg-rose-600 text-white font-semibold'
+                                              : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                                          }`}
+                                        >
+                                          {confirmDeletePlanId === activeTarget.id ? (
+                                            <>
+                                              <Check className="w-3.5 h-3.5 shrink-0" />
+                                              <span>
+                                                {headerLinkedRehearsals.length > 0
+                                                  ? `Confirmer (+${headerLinkedRehearsals.length} répét.)`
+                                                  : 'Confirmer la suppression'}
+                                              </span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                              <span>Supprimer l’événement</span>
+                                            </>
+                                          )}
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsDayDrawerOpen(false)}
+                    aria-label="Fermer le panneau"
+                    className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               {/* Scrollable Drawer Body */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-6">
                 {subTab === 'planning' ? (
                   <>
                     {/* Event switcher if multiple events on selectedDate */}
@@ -3095,12 +3401,12 @@ export const PlanningManager: React.FC = () => {
                             key={t.id}
                             type="button"
                             onClick={() => setSelectedPlanningTargetId(t.id)}
-                            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                               activeTarget?.id === t.id
                                 ? t.eventType === 'repetition'
-                                  ? 'bg-amber-600 text-white border-amber-500'
-                                  : 'bg-blue-600 text-white border-blue-500'
-                                : 'bg-[#F4F6F9] dark:bg-[#16161A] border-slate-200 dark:border-[#242429] text-slate-700 dark:text-gray-300'
+                                  ? 'bg-amber-600 text-white'
+                                  : 'bg-blue-600 text-white'
+                                : 'bg-slate-100 dark:bg-[#1A1A20] text-slate-700 dark:text-gray-300 hover:bg-slate-200/80 dark:hover:bg-[#23232B]'
                             }`}
                           >
                             {t.eventType === 'repetition' ? `Répét. · ${t.parentTitle || t.title}` : t.title}
@@ -3110,40 +3416,38 @@ export const PlanningManager: React.FC = () => {
                     )}
 
                     {!activeTarget ? (
-                      <div className="space-y-3">
-                        <div className="bg-[#F4F6F9] dark:bg-[#16161A] border border-slate-200 dark:border-[#242429] rounded-xl p-5 flex flex-col gap-3">
-                          <div className="text-xs text-slate-600 dark:text-gray-400">
+                      <div className="space-y-6">
+                        <div className="py-4 space-y-3 border-b border-slate-200/80 dark:border-[#222226]">
+                          <p className="text-xs text-slate-500 dark:text-gray-400">
                             Aucun service planifié pour cette date.
-                          </div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {(canManagePlanning || canManageSetlists) && (
-                              <button
-                                type="button"
-                                onClick={() => openCreateDateModal(selectedDate)}
-                                className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>Planifier</span>
-                              </button>
-                            )}
-                          </div>
+                          </p>
+                          {(canManagePlanning || canManageSetlists) && (
+                            <button
+                              type="button"
+                              onClick={() => openCreateDateModal(selectedDate)}
+                              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Planifier</span>
+                            </button>
+                          )}
                         </div>
 
                         {rehearsalsForSelectedDate.length > 0 && (
-                          <div className="bg-[#F8FAFC] dark:bg-[#151518] border border-slate-200 dark:border-[#222226] rounded-xl p-3.5 space-y-2">
+                          <div className="space-y-2.5">
                             <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
                               Répétitions prévues ce jour
                             </div>
-                            <div className="space-y-1.5">
+                            <div className="divide-y divide-slate-200/80 dark:divide-[#222226]">
                               {rehearsalsForSelectedDate.map(t => (
                                 <button
                                   key={`drawer_reh_${t.id}`}
                                   type="button"
                                   onClick={() => setSelectedPlanningTargetId(t.id)}
-                                  className="w-full text-left text-xs bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#242429] hover:border-amber-500/60 rounded-lg px-3 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                                  className="w-full text-left text-xs py-2.5 flex items-center justify-between gap-2 cursor-pointer group transition-colors"
                                 >
                                   <div className="min-w-0">
-                                    <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                    <div className="font-semibold text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300 truncate">
                                       {t.title}
                                     </div>
                                     <div className="text-[11px] text-slate-500 dark:text-gray-400 tabular-nums truncate">
@@ -3178,29 +3482,135 @@ export const PlanningManager: React.FC = () => {
                       return (
                       <>
                         {isReadOnlyRehearsal && (
-                          <div className="bg-amber-50/90 dark:bg-amber-950/25 border border-amber-300/80 dark:border-amber-700/50 rounded-xl px-3.5 py-3 flex items-center justify-between gap-3 flex-wrap">
+                          <div className="rounded-lg bg-amber-50/75 dark:bg-amber-950/25 px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap">
                             <div className="min-w-0 space-y-0.5">
                               <div className="text-xs font-semibold text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
                                 <Lock className="w-3.5 h-3.5 shrink-0" />
                                 <span className="truncate">
-                                  Synchronisé en lecture seule avec : {activeTarget.parentTitle || 'Louange'}
+                                  Synchronisé avec : {activeTarget.parentTitle || 'Louange'}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-amber-800/85 dark:text-amber-300/80">
-                                Équipe, chants et modifications se gèrent depuis l’événement Louange.
+                              <p className="text-[11px] text-amber-800/80 dark:text-amber-300/75">
+                                Lecture seule depuis la répétition.
                               </p>
                             </div>
                             {parentLouangeTarget && (
                               <button
                                 type="button"
                                 onClick={() => jumpToPlanningTarget(parentLouangeTarget)}
-                                className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
                               >
                                 <span>Ouvrir la Louange</span>
                                 <ArrowUpRight className="w-3.5 h-3.5" />
                               </button>
                             )}
                           </div>
+                        )}
+
+                        {isEditingDetails && canEditActiveTarget && (
+                          <form
+                            onSubmit={handleSaveDetails}
+                            className="pb-5 border-b border-slate-200/80 dark:border-[#222226] space-y-3"
+                          >
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                Lieu
+                              </label>
+                              <PlanningLocationSelector
+                                locationName={detailLocation}
+                                locationAddress={detailLocationAddress}
+                                locations={planningLocations}
+                                onChange={(next) => {
+                                  setDetailLocation(next.name);
+                                  setDetailLocationAddress(next.address);
+                                  if (next.location) {
+                                    if (activeTarget.eventType === 'repetition') {
+                                      if (next.location.defaultRehearsalTime) {
+                                        setDetailServiceTime(normalizePlanningTimeFromEight(next.location.defaultRehearsalTime));
+                                      }
+                                    } else {
+                                      if (next.location.defaultCallTime) {
+                                        setDetailCallTime(normalizePlanningTimeFromEight(next.location.defaultCallTime));
+                                      }
+                                      if (next.location.defaultServiceTime) {
+                                        setDetailServiceTime(normalizePlanningTimeFromEight(next.location.defaultServiceTime));
+                                      }
+                                    }
+                                  }
+                                }}
+                                canManageLocations={canManagePlanning}
+                                onOpenManageLocations={() => setIsLocationsModalOpen(true)}
+                                selectClassName="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                                inputClassName="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                              />
+                            </div>
+                            <div className={`grid gap-2.5 ${activeTarget.eventType !== 'repetition' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                              {activeTarget.eventType !== 'repetition' && (
+                                <div>
+                                  <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                    Balance
+                                  </label>
+                                  <PlanningTimeSelect
+                                    value={detailCallTime}
+                                    onChange={setDetailCallTime}
+                                    ariaLabel="Horaire de balance"
+                                    className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
+                                  />
+                                </div>
+                              )}
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                  {activeTarget.eventType === 'repetition' ? 'Horaire' : 'Service'}
+                                </label>
+                                <PlanningTimeSelect
+                                  value={detailServiceTime}
+                                  onChange={setDetailServiceTime}
+                                  ariaLabel={activeTarget.eventType === 'repetition' ? 'Horaire' : 'Horaire du service'}
+                                  className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                Consignes
+                              </label>
+                              <textarea
+                                rows={2}
+                                maxLength={1000}
+                                value={detailNotes}
+                                onChange={(e) => setDetailNotes(e.target.value)}
+                                className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDetailCallTime(normalizePlanningTimeFromEight(activeTarget.assignment?.callTime));
+                                  setDetailServiceTime(normalizePlanningTimeFromEight(activeTarget.assignment?.serviceTime));
+                                  setDetailLocation(activeTarget.assignment?.location || '');
+                                  setDetailLocationAddress(
+                                    activeTarget.assignment?.locationAddress ||
+                                      resolvePlanningLocationAddress(activeTarget.assignment?.location, null, planningLocations) ||
+                                      ''
+                                  );
+                                  setDetailNotes(activeTarget.assignment?.notes || '');
+                                  setIsEditingDetails(false);
+                                }}
+                                className="px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                              >
+                                Annuler
+                              </button>
+                              <button
+                                type="submit"
+                                className="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+                              >
+                                Enregistrer
+                              </button>
+                            </div>
+                          </form>
                         )}
 
                         {/* Drawer Tabs: Équipe & Planning vs Setlist */}
@@ -3218,7 +3628,7 @@ export const PlanningManager: React.FC = () => {
                               drawerTeamTabRef.current?.focus();
                             }
                           }}
-                          className="grid grid-cols-2 gap-1.5 p-1.5 rounded-xl bg-slate-100 dark:bg-[#17171B] border border-slate-200 dark:border-[#2A2A32]"
+                          className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100/90 dark:bg-[#17171B]"
                         >
                           <button
                             ref={drawerTeamTabRef}
@@ -3228,13 +3638,13 @@ export const PlanningManager: React.FC = () => {
                             aria-selected={drawerTab === 'team'}
                             tabIndex={drawerTab === 'team' ? 0 : -1}
                             onClick={() => setDrawerTab('team')}
-                            className={`w-full min-h-[42px] px-3 py-2 rounded-lg text-[13px] sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                            className={`w-full min-h-[38px] px-3 py-1.5 rounded-md text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                               drawerTab === 'team'
-                                ? 'bg-blue-600 text-white shadow-sm'
-                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/75 dark:hover:bg-[#222228]'
+                                ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
-                            <Users className="w-4 h-4 shrink-0" />
+                            <Users className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">Équipe &amp; Planning</span>
                           </button>
 
@@ -3246,22 +3656,16 @@ export const PlanningManager: React.FC = () => {
                             aria-selected={drawerTab === 'setlist'}
                             tabIndex={drawerTab === 'setlist' ? 0 : -1}
                             onClick={() => setDrawerTab('setlist')}
-                            className={`w-full min-h-[42px] px-3 py-2 rounded-lg text-[13px] sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                            className={`w-full min-h-[38px] px-3 py-1.5 rounded-md text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                               drawerTab === 'setlist'
-                                ? 'bg-blue-600 text-white shadow-sm'
-                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/75 dark:hover:bg-[#222228]'
+                                ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
-                            <ListMusic className="w-4 h-4 shrink-0" />
+                            <ListMusic className="w-3.5 h-3.5 shrink-0" />
                             <span>Setlist</span>
                             {activeTarget.setlist && (
-                              <span
-                                className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md transition-colors ${
-                                  drawerTab === 'setlist'
-                                    ? 'bg-white/20 text-white'
-                                    : 'bg-slate-200/90 dark:bg-[#24242C] text-slate-700 dark:text-gray-300'
-                                }`}
-                              >
+                              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
                                 {activeTarget.setlist.songIds.filter(id => existingSongIdsSet.has(id)).length}
                               </span>
                             )}
@@ -3273,1402 +3677,1058 @@ export const PlanningManager: React.FC = () => {
                           aria-labelledby="planning-drawer-tab-team"
                           hidden={drawerTab !== 'team'}
                         >
-                          <div className="space-y-4">
-                        {/* Event Actions, Schedules & Availability Summary Card */}
-                        <div className="bg-[#F8FAFC] dark:bg-[#151518] border border-slate-200 dark:border-[#222226] rounded-xl p-3.5 space-y-3">
-                          {canEditActiveTarget && (
-                            planningTeams.length > 0 ||
-                            activeTarget.slots.some(s => s.uid) ||
-                            Boolean(activeTarget.assignment?.recurrenceId) ||
-                            (!activeTarget.setlist && activeTarget.assignment)
-                          ) && (
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {planningTeams.length > 0 && (
-                                <>
-                                  <select
-                                    aria-label="Équipe assignée à l’événement"
-                                    value={assignedTeamForActiveTarget?.id || ''}
-                                    onChange={(e) => void handleAssignTeamToActiveTarget(e.target.value)}
-                                    className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-xs font-medium text-slate-800 dark:text-gray-200 cursor-pointer focus:outline-none focus:border-blue-500 max-w-[190px]"
-                                  >
-                                    <option value="">Équipe : Toutes</option>
-                                    {planningTeams.map(team => (
-                                      <option key={team.id} value={team.id}>
-                                        Équipe : {team.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setApplyTeamId(assignedTeamForActiveTarget?.id || planningTeams[0]?.id || '');
-                                      setApplyTeamMode(activeTarget.slots.length === 0 ? 'replace' : 'append');
-                                      setIsApplyModalOpen(true);
-                                    }}
-                                    className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    <Layers className="w-3.5 h-3.5" />
-                                    <span>Modèle</span>
-                                  </button>
-                                </>
-                              )}
+                          <div className="divide-y divide-slate-200/80 dark:divide-[#222226]">
+                            {/* Notes & Setlist Direction */}
+                            {(activeTarget.assignment?.notes || activeTarget.setlist) && (
+                              <div className="pb-5 space-y-4">
+                                {activeTarget.assignment?.notes && (
+                                  <p className="text-xs text-slate-600 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
+                                    {activeTarget.assignment.notes}
+                                  </p>
+                                )}
 
-                              {activeTarget.slots.some(s => s.uid) && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSaveAsTeamName(activeTarget.title);
-                                    setIsSaveAsTeamOpen(true);
-                                  }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-xs font-medium text-slate-800 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer"
-                                  title="Enregistrer cette composition comme modèle d’équipe"
-                                >
-                                  <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                                  <span>Sauver</span>
-                                </button>
-                              )}
-
-                              {activeTarget.assignment?.recurrenceId ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setIsSeriesDeleteModalOpen(true)}
-                                  className="px-2 py-1.5 rounded-lg border text-xs transition-colors cursor-pointer ml-auto inline-flex items-center gap-1 bg-white dark:bg-[#1C1C1E] text-rose-600 dark:text-rose-400 border-slate-300 dark:border-[#333] hover:bg-rose-500/15"
-                                  title="Supprimer cet événement ou la suite de la série"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              ) : (
-                                !activeTarget.setlist &&
-                                activeTarget.assignment && (
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      if (confirmDeletePlanId === activeTarget.id) {
-                                        await deletePlanningAssignment(activeTarget.id);
-                                        setConfirmDeletePlanId(null);
-                                        setSelectedPlanningTargetId(null);
-                                      } else {
-                                        setConfirmDeletePlanId(activeTarget.id);
-                                      }
-                                    }}
-                                    className={`px-2 py-1.5 rounded-lg border text-xs transition-colors cursor-pointer ml-auto inline-flex items-center gap-1 ${
-                                      confirmDeletePlanId === activeTarget.id
-                                        ? 'bg-rose-600 text-white border-rose-500 font-semibold'
-                                        : 'bg-white dark:bg-[#1C1C1E] text-rose-600 dark:text-rose-400 border-slate-300 dark:border-[#333] hover:bg-rose-500/15'
-                                    }`}
-                                    title={
-                                      confirmDeletePlanId === activeTarget.id
-                                        ? linkedRehearsals.length > 0
-                                          ? `Supprimer aussi ${linkedRehearsals.length} répétition(s)`
-                                          : 'Confirmer'
-                                        : 'Supprimer'
-                                    }
-                                  >
-                                    {confirmDeletePlanId === activeTarget.id ? (
-                                      <>
-                                        <Check className="w-3.5 h-3.5" />
-                                        {linkedRehearsals.length > 0 && (
-                                          <span>+{linkedRehearsals.length} répét.</span>
-                                        )}
-                                      </>
+                                {activeTarget.setlist && (
+                                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                                    <span className="text-xs font-medium text-slate-600 dark:text-gray-400 inline-flex items-center gap-1.5 shrink-0">
+                                      <UserCheck className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500" />
+                                      <span>Direction de la setlist</span>
+                                    </span>
+                                    {canEditActiveSetlist ? (
+                                      <div className="flex-1 min-w-[180px] max-w-[260px]">
+                                        <PlanningLeadMemberSelect
+                                          valueUid={activeTarget.setlist.directorUid}
+                                          valueName={activeTarget.setlist.directorName}
+                                          users={allUsers}
+                                          availabilitiesForDate={availabilitiesForDetailDate}
+                                          emptyLabel="Aucune direction assignée"
+                                          ariaLabel="Direction de la setlist"
+                                          onChange={(next) =>
+                                            void updateSetlist(activeTarget.setlist!.id, {
+                                              directorUid: next.uid,
+                                              directorName: next.name
+                                            })
+                                          }
+                                        />
+                                      </div>
                                     ) : (
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    )}
-                                  </button>
-                                )
-                              )}
-                            </div>
-                          )}
-
-                          {/* Schedules & Linked Rehearsals Section */}
-                          <div className="space-y-2.5">
-                            <div className="flex items-center justify-between gap-2 flex-wrap">
-                              <span className="text-xs font-semibold text-slate-800 dark:text-gray-200 inline-flex items-center gap-1.5">
-                                <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                                <span>
-                                  {activeTarget.eventType === 'repetition'
-                                    ? 'Horaires de répétition'
-                                    : 'Horaires & Répétitions'}
-                                </span>
-                              </span>
-
-                              {canEditActiveTarget && !isEditingDetails && (
-                                <div className="flex items-center gap-1.5">
-                                  {activeTarget.eventType === 'louange' &&
-                                    !activeTarget.assignment?.recurrenceId &&
-                                    activeTarget.hasValidDate && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setMakeRecFreq('weekly');
-                                          setMakeRecDuration('3m');
-                                          setMakeRecCustomUntil('');
-                                          setMakeRecCreateSetlist(Boolean(activeTarget.setlist || canManageSetlists));
-                                          setIsMakeRecurringOpen(true);
-                                        }}
-                                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-[11px] font-medium text-blue-700 dark:text-blue-400 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                                      >
-                                        <Repeat className="w-3 h-3" />
-                                        <span>Rendre récurrent</span>
-                                      </button>
-                                    )}
-                                  <button
-                                    type="button"
-                                    onClick={() => setIsEditingDetails(true)}
-                                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-[11px] font-medium text-slate-700 dark:text-gray-200 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                    <span>Modifier</span>
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-
-                            {activeTarget.eventType === 'louange' && activeTarget.assignment?.recurrenceId && (
-                              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#242429] text-[11px] text-slate-600 dark:text-gray-300">
-                                <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-                                  <Repeat className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                                  <span className="font-semibold text-slate-800 dark:text-gray-100">
-                                    Événement récurrent
-                                  </span>
-                                  <span>·</span>
-                                  <span>
-                                    {activeTarget.assignment.recurrenceFrequency
-                                      ? RECURRENCE_FREQUENCY_LABELS[activeTarget.assignment.recurrenceFrequency]
-                                      : 'Série'}
-                                  </span>
-                                  {activeTarget.assignment.recurrenceUntil && (
-                                    <>
-                                      <span>·</span>
-                                      <span className="tabular-nums">
-                                        jusqu’au {formatPlanningDateFr(activeTarget.assignment.recurrenceUntil)}
+                                      <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                        {activeTarget.setlist.directorName?.trim() || 'Non définie'}
                                       </span>
-                                    </>
-                                  )}
-                                </span>
-                                <span className="text-[11px] text-slate-500 dark:text-gray-400 tabular-nums shrink-0">
-                                  {followingSeriesTargets.length} à venir
-                                </span>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             )}
 
-                            {!isEditingDetails ? (
-                              <div className="space-y-2 text-xs">
-                                {activeTarget.eventType === 'repetition' ? (() => {
-                                  const repLoc = activeTarget.assignment?.location || activeTarget.assignment?.rehearsalLocation;
-                                  const repAddr = resolvePlanningLocationAddress(
-                                    repLoc,
-                                    activeTarget.assignment?.locationAddress,
-                                    planningLocations
-                                  );
-                                  return (
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#242429] rounded-lg px-3 py-2">
-                                      <div className="min-w-0">
-                                        <div className="text-[11px] text-slate-500 dark:text-gray-400">Date</div>
-                                        <div className="font-semibold text-slate-900 dark:text-white tabular-nums capitalize truncate">
-                                          {activeTarget.hasValidDate ? formatPlanningDateFr(activeTarget.date) : '—'}
-                                        </div>
-                                      </div>
-                                      <div className="min-w-0">
-                                        <div className="text-[11px] text-slate-500 dark:text-gray-400">Horaire</div>
-                                        <div className="font-semibold text-slate-900 dark:text-white tabular-nums truncate">
-                                          {activeTarget.assignment?.serviceTime || activeTarget.assignment?.rehearsalTime || '—'}
-                                        </div>
-                                      </div>
-                                      <div className="min-w-0 space-y-1">
-                                        <div className="text-[11px] text-slate-500 dark:text-gray-400">Lieu</div>
-                                        <div className="flex items-center justify-between gap-1.5">
-                                          <span className="font-semibold text-slate-900 dark:text-white truncate">
-                                            {repLoc || '—'}
-                                          </span>
-                                          {repAddr && <PlanningDirectionsLink destination={repAddr} compact />}
-                                        </div>
-                                        {repAddr && (
-                                          <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
-                                            {repAddr}
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })() : (
-                                  <>
-                                    {(() => {
-                                      const louangeLoc = activeTarget.assignment?.location;
-                                      const louangeAddr = resolvePlanningLocationAddress(
-                                        louangeLoc,
-                                        activeTarget.assignment?.locationAddress,
-                                        planningLocations
-                                      );
-                                      return (
-                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#242429] rounded-lg px-3 py-2">
-                                          <div className="min-w-0">
-                                            <div className="text-[11px] text-slate-500 dark:text-gray-400">Balance</div>
-                                            <div className="font-semibold text-slate-900 dark:text-white tabular-nums truncate">
-                                              {activeTarget.assignment?.callTime || '—'}
-                                            </div>
-                                          </div>
-                                          <div className="min-w-0">
-                                            <div className="text-[11px] text-slate-500 dark:text-gray-400">Service</div>
-                                            <div className="font-semibold text-slate-900 dark:text-white tabular-nums truncate">
-                                              {activeTarget.assignment?.serviceTime || '—'}
-                                            </div>
-                                          </div>
-                                          <div className="min-w-0 space-y-1">
-                                            <div className="text-[11px] text-slate-500 dark:text-gray-400">Lieu</div>
-                                            <div className="flex items-center justify-between gap-1.5">
-                                              <span className="font-semibold text-slate-900 dark:text-white truncate">
-                                                {louangeLoc || '—'}
-                                              </span>
-                                              {louangeAddr && <PlanningDirectionsLink destination={louangeAddr} compact />}
-                                            </div>
-                                            {louangeAddr && (
-                                              <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
-                                                {louangeAddr}
-                                              </div>
-                                            )}
-                                          </div>
-                                        </div>
-                                      );
-                                    })()}
-
-                                    {/* Linked Rehearsals List & Creation inside Louange */}
-                                    <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#242429] rounded-lg px-3 py-2.5 space-y-2">
-                                      <div className="flex items-center justify-between gap-2">
-                                        <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 tabular-nums">
-                                          Répétitions ({linkedRehearsals.length})
-                                        </div>
-                                        {canManagePlanning && !isAddingRehearsalInline && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              const rehLocPatch = resolveTeamDefaultLocationPatch(
-                                                activeTarget.assignment?.location,
-                                                activeTarget.assignment?.locationAddress,
-                                                assignedTeamForActiveTarget,
-                                                planningLocations
-                                              );
-                                              const rehDefaults = resolveLocationRehearsalDefaults(
-                                                rehLocPatch.location,
-                                                rehLocPatch.locationAddress,
-                                                planningLocations
-                                              );
-                                              setInlineRehDate(activeTarget.hasValidDate ? activeTarget.date : todayIso);
-                                              setInlineRehTime(rehDefaults.time || '19:30');
-                                              setInlineRehLocation(rehDefaults.location);
-                                              setInlineRehLocationAddress(rehDefaults.locationAddress);
-                                              setInlineRehNotes('');
-                                              setEditingRehearsalId(null);
-                                              setIsAddingRehearsalInline(true);
-                                            }}
-                                            className="px-2 py-1 rounded-md bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 border border-amber-300/80 dark:border-amber-700/50 text-[11px] font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1 cursor-pointer"
-                                          >
-                                            <Plus className="w-3 h-3" />
-                                            <span>Ajouter une répétition</span>
-                                          </button>
-                                        )}
-                                      </div>
-
-                                      {linkedRehearsals.length === 0 && !isAddingRehearsalInline ? (
-                                        activeTarget.assignment?.rehearsalDate ? (() => {
-                                          const legacyLoc = activeTarget.assignment.rehearsalLocation;
-                                          const legacyAddr = resolvePlanningLocationAddress(legacyLoc, null, planningLocations);
-                                          return (
-                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
-                                              <div className="min-w-0">
-                                                <div className="text-[11px] text-slate-500 dark:text-gray-400">Date</div>
-                                                <div className="font-semibold text-slate-900 dark:text-white tabular-nums capitalize truncate">
-                                                  {formatPlanningDateFr(activeTarget.assignment.rehearsalDate)}
-                                                </div>
-                                              </div>
-                                              <div className="min-w-0">
-                                                <div className="text-[11px] text-slate-500 dark:text-gray-400">Horaire</div>
-                                                <div className="font-semibold text-slate-900 dark:text-white tabular-nums truncate">
-                                                  {activeTarget.assignment.rehearsalTime || '—'}
-                                                </div>
-                                              </div>
-                                              <div className="min-w-0 space-y-1">
-                                                <div className="text-[11px] text-slate-500 dark:text-gray-400">Lieu</div>
-                                                <div className="flex items-center justify-between gap-1.5">
-                                                  <span className="font-semibold text-slate-900 dark:text-white truncate">
-                                                    {legacyLoc || '—'}
-                                                  </span>
-                                                  {legacyAddr && <PlanningDirectionsLink destination={legacyAddr} compact />}
-                                                </div>
-                                              </div>
-                                            </div>
-                                          );
-                                        })() : (
-                                          <div className="text-[11px] text-slate-500 dark:text-gray-400">
-                                            Aucune répétition planifiée. L’équipe et les chants sont automatiquement synchronisés sur chaque répétition créée.
-                                          </div>
-                                        )
-                                      ) : (
-                                        <div className="divide-y divide-slate-200 dark:divide-[#202026]">
-                                          {linkedRehearsals.map(rep => {
-                                            const isEditingThisRep = editingRehearsalId === rep.id;
-                                            const repTime = rep.assignment?.serviceTime || rep.assignment?.rehearsalTime;
-                                            const repLoc = rep.assignment?.location || rep.assignment?.rehearsalLocation;
-                                            const repAddr = resolvePlanningLocationAddress(
-                                              repLoc,
-                                              rep.assignment?.locationAddress,
-                                              planningLocations
-                                            );
-                                            const repNotes = rep.assignment?.notes;
-
-                                            if (isEditingThisRep && canManagePlanning) {
-                                              return (
-                                                <form
-                                                  key={rep.id}
-                                                  onSubmit={(e) => handleSaveEditedRehearsal(e, rep)}
-                                                  className="py-2 space-y-2"
-                                                >
-                                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                                    <div>
-                                                      <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
-                                                        Date *
-                                                      </label>
-                                                      <DarkDateInput value={editRehDate} onChange={setEditRehDate} />
-                                                    </div>
-                                                    <div>
-                                                      <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
-                                                        Horaire
-                                                      </label>
-                                                      <PlanningTimeSelect
-                                                        value={editRehTime}
-                                                        onChange={setEditRehTime}
-                                                        ariaLabel="Horaire de répétition"
-                                                        className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
-                                                      />
-                                                    </div>
-                                                  </div>
-                                                  <div>
-                                                    <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
-                                                      Lieu
-                                                    </label>
-                                                    <PlanningLocationSelector
-                                                      compact
-                                                      locationName={editRehLocation}
-                                                      locationAddress={editRehLocationAddress}
-                                                      locations={planningLocations}
-                                                      onChange={(next) => {
-                                                        setEditRehLocation(next.name);
-                                                        setEditRehLocationAddress(next.address);
-                                                        if (next.location?.defaultRehearsalTime) {
-                                                          setEditRehTime(next.location.defaultRehearsalTime);
-                                                        }
-                                                      }}
-                                                      canManageLocations={canManagePlanning}
-                                                      onOpenManageLocations={() => setIsLocationsModalOpen(true)}
-                                                    />
-                                                  </div>
-                                                  <input
-                                                    type="text"
-                                                    value={editRehNotes}
-                                                    onChange={(e) => setEditRehNotes(e.target.value)}
-                                                    placeholder="Consignes (optionnel)"
-                                                    maxLength={500}
-                                                    className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                                                  />
-                                                  <div className="flex items-center justify-end gap-1.5">
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => setEditingRehearsalId(null)}
-                                                      className="px-2.5 py-1 rounded text-[11px] text-slate-600 dark:text-gray-400 cursor-pointer"
-                                                    >
-                                                      Annuler
-                                                    </button>
-                                                    <button
-                                                      type="submit"
-                                                      disabled={!isValidIsoDate(editRehDate)}
-                                                      className="px-2.5 py-1 rounded text-[11px] font-semibold bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50 cursor-pointer"
-                                                    >
-                                                      Enregistrer
-                                                    </button>
-                                                  </div>
-                                                </form>
-                                              );
-                                            }
-
-                                            return (
-                                              <div
-                                                key={rep.id}
-                                                className="py-2 first:pt-1 last:pb-0.5 flex items-center justify-between gap-2"
-                                              >
-                                                <button
-                                                  type="button"
-                                                  onClick={() => jumpToPlanningTarget(rep)}
-                                                  className="min-w-0 flex-1 text-left group cursor-pointer"
-                                                  title="Ouvrir la fiche de cette répétition"
-                                                >
-                                                  <div className="font-semibold text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300 capitalize tabular-nums truncate">
-                                                    {rep.hasValidDate ? formatPlanningDateFr(rep.date) : 'Date non définie'}
-                                                    {repTime ? ` · ${repTime}` : ''}
-                                                  </div>
-                                                  {(repLoc || repAddr || repNotes) && (
-                                                    <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
-                                                      {[repLoc, repAddr, repNotes].filter(Boolean).join(' · ')}
-                                                    </div>
-                                                  )}
-                                                </button>
-
-                                                <div className="flex items-center gap-1 shrink-0">
-                                                  {repAddr && <PlanningDirectionsLink destination={repAddr} compact />}
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => jumpToPlanningTarget(rep)}
-                                                    className="p-1 rounded text-slate-500 hover:text-amber-700 dark:hover:text-amber-300 cursor-pointer"
-                                                    title="Ouvrir la fiche Répétition"
-                                                  >
-                                                    <ArrowUpRight className="w-3.5 h-3.5" />
-                                                  </button>
-                                                  {canManagePlanning && (
-                                                    <>
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                          setEditingRehearsalId(rep.id);
-                                                          setEditRehDate(rep.date || todayIso);
-                                                          setEditRehTime(repTime || '');
-                                                          setEditRehLocation(repLoc || '');
-                                                          setEditRehLocationAddress(repAddr || '');
-                                                          setEditRehNotes(repNotes || '');
-                                                          setIsAddingRehearsalInline(false);
-                                                        }}
-                                                        className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                                                        title="Modifier cette répétition"
-                                                      >
-                                                        <Edit3 className="w-3 h-3" />
-                                                      </button>
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                          if (confirmDeleteRehearsalId === rep.id) {
-                                                            void handleDeleteLinkedRehearsal(rep.id);
-                                                          } else {
-                                                            setConfirmDeleteRehearsalId(rep.id);
-                                                          }
-                                                        }}
-                                                        className={`p-1 rounded cursor-pointer ${
-                                                          confirmDeleteRehearsalId === rep.id
-                                                            ? 'bg-rose-600 text-white'
-                                                            : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400'
-                                                        }`}
-                                                        title={
-                                                          confirmDeleteRehearsalId === rep.id
-                                                            ? 'Confirmer la suppression'
-                                                            : 'Supprimer cette répétition'
-                                                        }
-                                                      >
-                                                        {confirmDeleteRehearsalId === rep.id ? (
-                                                          <Check className="w-3 h-3" />
-                                                        ) : (
-                                                          <Trash2 className="w-3 h-3" />
-                                                        )}
-                                                      </button>
-                                                    </>
-                                                  )}
-                                                </div>
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-
-                                      {isAddingRehearsalInline && canManagePlanning && (
-                                        <form
-                                          onSubmit={handleCreateLinkedRehearsal}
-                                          className="pt-2 border-t border-slate-200 dark:border-[#202026] space-y-2"
-                                        >
-                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                            <div>
-                                              <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
-                                                Date *
-                                              </label>
-                                              <DarkDateInput value={inlineRehDate} onChange={setInlineRehDate} />
-                                            </div>
-                                            <div>
-                                              <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
-                                                Horaire
-                                              </label>
-                                              <PlanningTimeSelect
-                                                value={inlineRehTime}
-                                                onChange={setInlineRehTime}
-                                                ariaLabel="Horaire de répétition"
-                                                className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
-                                              />
-                                            </div>
-                                          </div>
-                                          <div>
-                                            <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
-                                              Lieu
-                                            </label>
-                                            <PlanningLocationSelector
-                                              compact
-                                              locationName={inlineRehLocation}
-                                              locationAddress={inlineRehLocationAddress}
-                                              locations={planningLocations}
-                                              onChange={(next) => {
-                                                setInlineRehLocation(next.name);
-                                                setInlineRehLocationAddress(next.address);
-                                                if (next.location?.defaultRehearsalTime) {
-                                                  setInlineRehTime(next.location.defaultRehearsalTime);
-                                                }
-                                              }}
-                                              canManageLocations={canManagePlanning}
-                                              onOpenManageLocations={() => setIsLocationsModalOpen(true)}
-                                            />
-                                          </div>
-                                          <input
-                                            type="text"
-                                            value={inlineRehNotes}
-                                            onChange={(e) => setInlineRehNotes(e.target.value)}
-                                            placeholder="Consignes (optionnel)"
-                                            maxLength={500}
-                                            className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                                          />
-                                          <div className="flex items-center justify-end gap-1.5">
-                                            <button
-                                              type="button"
-                                              onClick={() => setIsAddingRehearsalInline(false)}
-                                              className="px-2.5 py-1 rounded text-[11px] text-slate-600 dark:text-gray-400 cursor-pointer"
-                                            >
-                                              Annuler
-                                            </button>
-                                            <button
-                                              type="submit"
-                                              disabled={!isValidIsoDate(inlineRehDate)}
-                                              className="px-2.5 py-1 rounded text-[11px] font-semibold bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50 cursor-pointer"
-                                            >
-                                              Créer la répétition
-                                            </button>
-                                          </div>
-                                        </form>
-                                      )}
-                                    </div>
-                                  </>
-                                )}
-
-                                {activeTarget.assignment?.notes && (
-                                  <div className="text-xs text-slate-700 dark:text-gray-300 bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#242429] rounded-lg px-3 py-2 whitespace-pre-wrap">
-                                    {activeTarget.assignment.notes}
-                                  </div>
-                                )}
-                              </div>
-                            ) : canEditActiveTarget ? (
-                              <form
-                                onSubmit={handleSaveDetails}
-                                className="pt-2.5 border-t border-slate-200 dark:border-[#222224] space-y-3"
-                              >
-                                <div>
-                                  <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                                    Lieu
-                                  </label>
-                                  <PlanningLocationSelector
-                                    locationName={detailLocation}
-                                    locationAddress={detailLocationAddress}
-                                    locations={planningLocations}
-                                    onChange={(next) => {
-                                      setDetailLocation(next.name);
-                                      setDetailLocationAddress(next.address);
-                                      if (next.location) {
-                                        if (activeTarget.eventType === 'repetition') {
-                                          if (next.location.defaultRehearsalTime) {
-                                            setDetailServiceTime(next.location.defaultRehearsalTime);
-                                          }
-                                        } else {
-                                          if (next.location.defaultCallTime) {
-                                            setDetailCallTime(next.location.defaultCallTime);
-                                          }
-                                          if (next.location.defaultServiceTime) {
-                                            setDetailServiceTime(next.location.defaultServiceTime);
-                                          }
-                                        }
-                                      }
-                                    }}
-                                    canManageLocations={canManagePlanning}
-                                    onOpenManageLocations={() => setIsLocationsModalOpen(true)}
-                                    selectClassName="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
-                                    inputClassName="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                                  />
-                                </div>
-                                <div className={`grid gap-2.5 ${activeTarget.eventType !== 'repetition' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                                  {activeTarget.eventType !== 'repetition' && (
-                                    <div>
-                                      <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                                        Balance
-                                      </label>
-                                      <PlanningTimeSelect
-                                        value={detailCallTime}
-                                        onChange={setDetailCallTime}
-                                        ariaLabel="Horaire de balance"
-                                        className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
-                                      />
-                                    </div>
-                                  )}
-                                  <div>
-                                    <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                                      {activeTarget.eventType === 'repetition' ? 'Horaire' : 'Service'}
-                                    </label>
-                                    <PlanningTimeSelect
-                                      value={detailServiceTime}
-                                      onChange={setDetailServiceTime}
-                                      ariaLabel={activeTarget.eventType === 'repetition' ? 'Horaire' : 'Horaire du service'}
-                                      className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
-                                    />
-                                  </div>
-                                </div>
-
-                                <div>
-                                  <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                                    Consignes
-                                  </label>
-                                  <textarea
-                                    rows={2}
-                                    maxLength={1000}
-                                    value={detailNotes}
-                                    onChange={(e) => setDetailNotes(e.target.value)}
-                                    className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                                  />
-                                </div>
-
-                                <div className="flex items-center justify-end gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setDetailCallTime(activeTarget.assignment?.callTime || '');
-                                      setDetailServiceTime(activeTarget.assignment?.serviceTime || '');
-                                      setDetailLocation(activeTarget.assignment?.location || '');
-                                      setDetailLocationAddress(
-                                        activeTarget.assignment?.locationAddress ||
-                                          resolvePlanningLocationAddress(activeTarget.assignment?.location, null, planningLocations) ||
-                                          ''
-                                      );
-                                      setDetailNotes(activeTarget.assignment?.notes || '');
-                                      setIsEditingDetails(false);
-                                    }}
-                                    className="px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 dark:text-gray-400 cursor-pointer"
-                                  >
-                                    Annuler
-                                  </button>
-                                  <button
-                                    type="submit"
-                                    className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
-                                  >
-                                    Enregistrer
-                                  </button>
-                                </div>
-                              </form>
-                            ) : null}
-                          </div>
-
-                          {/* Availability summary & quick self-response */}
-                          <div className="pt-2.5 border-t border-slate-200 dark:border-[#202026] flex flex-col gap-2">
-                            <div className="flex items-center justify-between gap-2 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() => setShowDateAvailPanel(v => !v)}
-                                className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer tabular-nums"
-                              >
-                                <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                <span>
-                                  Réponses : <strong className="text-emerald-700 dark:text-emerald-400">{availCountsForDetailDate.available}</strong> dispo
-                                  {' · '}
-                                  <strong className="text-amber-700 dark:text-amber-400">{availCountsForDetailDate.maybe}</strong> incertain
-                                  {' · '}
-                                  <strong className="text-slate-600 dark:text-zinc-400">{availCountsForDetailDate.unavailable}</strong> absent
-                                </span>
-                                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showDateAvailPanel ? 'rotate-180' : ''}`} />
-                              </button>
-
-                              {activeTarget.hasValidDate && currentUser && (
-                                <div className="inline-flex items-center gap-1">
-                                  {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
-                                    const meta = AVAILABILITY_STATUS_META[status];
-                                    const myStatus = availByUidForDetailDate.get(currentUser.uid)?.status;
-                                    const isActive = myStatus === status;
-                                    return (
-                                      <button
-                                        key={status}
-                                        type="button"
-                                        onClick={() => setPlanningAvailability({ date: activeTarget.date, status })}
-                                        className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
-                                          isActive
-                                            ? meta.activeButtonClass
-                                            : 'bg-white dark:bg-[#111112] border-slate-200 dark:border-[#2A2A30] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                                        }`}
-                                      >
-                                        {meta.shortLabel}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-
-                            <AnimatePresence initial={false}>
-                              {showDateAvailPanel && (
-                                <motion.div
-                                  initial={{ height: 0, opacity: 0 }}
-                                  animate={{ height: 'auto', opacity: 1 }}
-                                  exit={{ height: 0, opacity: 0 }}
-                                  className="overflow-hidden"
-                                >
-                                  <div className="pt-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                                    {sortedMembersForDetailDate.map(({ user, availability }) => {
-                                      const statusMeta = availability ? AVAILABILITY_STATUS_META[availability.status] : null;
-                                      const canEditMemberAvail =
-                                        activeTarget.hasValidDate &&
-                                        (canManagePlanning || Boolean(currentUser?.uid && user.uid === currentUser.uid));
-                                      return (
-                                        <div
-                                          key={user.uid}
-                                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#242429] text-xs"
-                                        >
-                                          <div className="min-w-0">
-                                            <div className="font-semibold text-slate-900 dark:text-white truncate">
-                                              {formatMemberDisplayName(user, user.email || 'Membre')}
-                                            </div>
-                                            {availability?.note && (
-                                              <div className="text-[10px] text-slate-500 dark:text-gray-400 truncate">
-                                                {availability.note}
-                                              </div>
-                                            )}
-                                          </div>
-                                          {canEditMemberAvail ? (
-                                            <div className="inline-flex items-center gap-1 shrink-0">
-                                              {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
-                                                const meta = AVAILABILITY_STATUS_META[status];
-                                                const isActive = availability?.status === status;
-                                                return (
-                                                  <button
-                                                    key={status}
-                                                    type="button"
-                                                    onClick={() => void handleToggleMemberAvailabilityStatus(user, status, availability)}
-                                                    aria-pressed={isActive}
-                                                    title={isActive ? `Retirer le statut ${meta.shortLabel}` : `Marquer ${meta.shortLabel}`}
-                                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                                      isActive
-                                                        ? meta.activeButtonClass
-                                                        : 'bg-white dark:bg-[#18181D] border-slate-200 dark:border-[#2A2A30] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                                                    }`}
-                                                  >
-                                                    {status === 'unavailable' && <Ban className="w-2.5 h-2.5" />}
-                                                    <span>{meta.shortLabel}</span>
-                                                  </button>
-                                                );
-                                              })}
-                                            </div>
-                                          ) : availability?.status === 'unavailable' ? (
-                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-200 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-700 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 shrink-0">
-                                              <Ban className="w-2.5 h-2.5" />
-                                              <span>Absent</span>
-                                            </span>
-                                          ) : (
-                                            <span
-                                              className={`text-[11px] font-semibold shrink-0 ${
-                                                statusMeta ? statusMeta.textClass : 'text-slate-400 dark:text-gray-500'
-                                              }`}
-                                            >
-                                              {statusMeta ? statusMeta.shortLabel : '—'}
-                                            </span>
-                                          )}
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                </motion.div>
-                              )}
-                            </AnimatePresence>
-                          </div>
-                        </div>
-
-                        {/* 3 Pôles Stacked inside Drawer */}
-                        <div className="space-y-3">
-                          {PLANNING_POLE_ORDER.map(pole => {
-                            const meta = poleMetaMap[pole];
-                            const PoleIcon = POLE_ICONS[pole];
-                            const poleSlots = activeTarget.slots.filter(s => s.pole === pole);
-                            const isAddingHere = addingPole === pole;
-                            const shortHeading =
-                              pole === 'musique' ? 'Musiciens' : pole === 'chant' ? 'Chant' : 'Régie';
-
-                            return (
-                              <div
-                                key={pole}
-                                className="bg-white dark:bg-[#151518] border border-slate-200 dark:border-[#222226] rounded-xl p-3.5 space-y-2.5"
-                              >
+                            {/* Linked Rehearsals inside Louange */}
+                            {activeTarget.eventType === 'louange' &&
+                              (linkedRehearsals.length > 0 ||
+                                canManagePlanning ||
+                                Boolean(activeTarget.assignment?.rehearsalDate)) && (
+                              <div className="py-5 first:pt-0 space-y-2.5">
                                 <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2">
-                                    <PoleIcon className={`w-4 h-4 ${meta.accentText}`} />
-                                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                                      {shortHeading}
-                                    </h3>
-                                    <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                                      {poleSlots.length}
+                                  <div className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums flex items-center gap-2">
+                                    <span>Répétitions</span>
+                                    <span className="font-mono text-slate-400 dark:text-gray-500">
+                                      {linkedRehearsals.length}
                                     </span>
                                   </div>
-
-                                  {canEditActiveTarget && !isAddingHere && (
+                                  {canManagePlanning && !isAddingRehearsalInline && (
                                     <button
                                       type="button"
-                                      onClick={() => openInlineAddForPole(pole)}
-                                      className="p-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-blue-600 dark:text-blue-400 cursor-pointer"
-                                      aria-label={`Ajouter en ${shortHeading}`}
-                                      title={`Ajouter en ${shortHeading}`}
+                                      onClick={() => {
+                                        const rehLocPatch = resolveTeamDefaultLocationPatch(
+                                          activeTarget.assignment?.location,
+                                          activeTarget.assignment?.locationAddress,
+                                          assignedTeamForActiveTarget,
+                                          planningLocations
+                                        );
+                                        const rehDefaults = resolveLocationRehearsalDefaults(
+                                          rehLocPatch.location,
+                                          rehLocPatch.locationAddress,
+                                          planningLocations
+                                        );
+                                        setInlineRehDate(activeTarget.hasValidDate ? activeTarget.date : todayIso);
+                                        setInlineRehTime(rehDefaults.time || '19:30');
+                                        setInlineRehLocation(rehDefaults.location);
+                                        setInlineRehLocationAddress(rehDefaults.locationAddress);
+                                        setInlineRehNotes('');
+                                        setEditingRehearsalId(null);
+                                        setIsAddingRehearsalInline(true);
+                                      }}
+                                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                                     >
                                       <Plus className="w-3.5 h-3.5" />
+                                      <span>Ajouter</span>
                                     </button>
                                   )}
                                 </div>
 
-                                {isAddingHere && canEditActiveTarget && (() => {
-                                  const isMemberStepActive =
-                                    !slotExternalMode &&
-                                    (selectedSlotInstrument.trim().length > 0 || showAllMembersForInstrument);
+                                {linkedRehearsals.length === 0 && !isAddingRehearsalInline ? (
+                                  activeTarget.assignment?.rehearsalDate ? (() => {
+                                    const legacyLoc = activeTarget.assignment.rehearsalLocation;
+                                    const legacyAddr = resolvePlanningLocationAddress(legacyLoc, null, planningLocations);
+                                    return (
+                                      <div className="text-xs text-slate-600 dark:text-gray-300 flex items-center justify-between gap-2 flex-wrap tabular-nums">
+                                        <span className="capitalize">
+                                          {[
+                                            formatPlanningDateFr(activeTarget.assignment.rehearsalDate),
+                                            activeTarget.assignment.rehearsalTime || null,
+                                            legacyLoc || null
+                                          ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                        </span>
+                                        {legacyAddr && <PlanningDirectionsLink destination={legacyAddr} compact />}
+                                      </div>
+                                    );
+                                  })() : (
+                                    <p className="text-xs text-slate-500 dark:text-gray-400">
+                                      Aucune répétition planifiée.
+                                    </p>
+                                  )
+                                ) : (
+                                  <div className="divide-y divide-slate-100 dark:divide-[#1D1D23]">
+                                    {linkedRehearsals.map(rep => {
+                                      const isEditingThisRep = editingRehearsalId === rep.id;
+                                      const repTime = rep.assignment?.serviceTime || rep.assignment?.rehearsalTime;
+                                      const repLoc = rep.assignment?.location || rep.assignment?.rehearsalLocation;
+                                      const repAddr = resolvePlanningLocationAddress(
+                                        repLoc,
+                                        rep.assignment?.locationAddress,
+                                        planningLocations
+                                      );
+                                      const repNotes = rep.assignment?.notes;
 
-                                  return (
-                                    <form
-                                      onSubmit={handleConfirmAddSlot}
-                                      className="p-3 rounded-xl bg-[#F4F6F9] dark:bg-[#111112] border border-slate-200 dark:border-[#2A2A32] space-y-2.5"
-                                    >
-                                      {slotExternalMode ? (
-                                        <>
-                                          <div className="flex items-center justify-between gap-2">
-                                            <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300">
-                                              Invité externe
-                                            </span>
-                                            <button
-                                              type="button"
-                                              onClick={() => setSlotExternalMode(false)}
-                                              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                                            >
-                                              Membre
-                                            </button>
-                                          </div>
-                                          <div className="space-y-2">
+                                      if (isEditingThisRep && canManagePlanning) {
+                                        return (
+                                          <form
+                                            key={rep.id}
+                                            onSubmit={(e) => handleSaveEditedRehearsal(e, rep)}
+                                            className="py-3 space-y-2.5"
+                                          >
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                              <div>
+                                                <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
+                                                  Date *
+                                                </label>
+                                                <DarkDateInput value={editRehDate} onChange={setEditRehDate} />
+                                              </div>
+                                              <div>
+                                                <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
+                                                  Horaire
+                                                </label>
+                                                <PlanningTimeSelect
+                                                  value={editRehTime}
+                                                  onChange={setEditRehTime}
+                                                  ariaLabel="Horaire de répétition"
+                                                  className="w-full bg-[#F4F6F9] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
+                                                />
+                                              </div>
+                                            </div>
+                                            <div>
+                                              <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
+                                                Lieu
+                                              </label>
+                                              <PlanningLocationSelector
+                                                compact
+                                                locationName={editRehLocation}
+                                                locationAddress={editRehLocationAddress}
+                                                locations={planningLocations}
+                                                onChange={(next) => {
+                                                  setEditRehLocation(next.name);
+                                                  setEditRehLocationAddress(next.address);
+                                                  if (next.location?.defaultRehearsalTime) {
+                                                    setEditRehTime(normalizePlanningTimeFromEight(next.location.defaultRehearsalTime));
+                                                  }
+                                                }}
+                                                canManageLocations={canManagePlanning}
+                                                onOpenManageLocations={() => setIsLocationsModalOpen(true)}
+                                              />
+                                            </div>
                                             <input
                                               type="text"
-                                              value={slotCustomName}
-                                              onChange={(e) => setSlotCustomName(e.target.value)}
-                                              placeholder="Nom complet..."
-                                              maxLength={120}
-                                              required
-                                              className="w-full bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                              value={editRehNotes}
+                                              onChange={(e) => setEditRehNotes(e.target.value)}
+                                              placeholder="Consignes (optionnel)"
+                                              maxLength={500}
+                                              className="w-full bg-[#F4F6F9] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                                             />
-                                            <input
-                                              type="text"
-                                              value={slotRoleLabel}
-                                              onChange={(e) => setSlotRoleLabel(e.target.value)}
-                                              placeholder="Poste / Instrument"
-                                              maxLength={80}
-                                              className="w-full bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-blue-500"
-                                            />
-                                          </div>
-                                          <div className="flex items-center justify-end gap-2 pt-0.5">
-                                            <button
-                                              type="button"
-                                              onClick={() => setAddingPole(null)}
-                                              className="px-2.5 py-1.5 rounded-md text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                                            >
-                                              Annuler
-                                            </button>
-                                            <button
-                                              type="submit"
-                                              className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
-                                            >
-                                              Valider
-                                            </button>
-                                          </div>
-                                        </>
-                                      ) : (
-                                        <div className="overflow-hidden">
-                                          {assignedTeamForActiveTarget && (
-                                            <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/80 dark:border-[#23232B] flex-wrap">
-                                              <span className="text-[11px] text-slate-600 dark:text-gray-400 truncate">
-                                                Équipe :{' '}
-                                                <strong className="font-semibold text-slate-900 dark:text-white">
-                                                  {assignedTeamForActiveTarget.name}
-                                                </strong>
-                                              </span>
-                                              <div
-                                                role="group"
-                                                aria-label="Filtrer par équipe"
-                                                className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/80 dark:bg-[#1A1A20] border border-slate-300/70 dark:border-[#2C2C34]"
-                                              >
-                                                <button
-                                                  type="button"
-                                                  onClick={() => setShowOtherTeamsMembers(false)}
-                                                  aria-pressed={!showOtherTeamsMembers}
-                                                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
-                                                    !showOtherTeamsMembers
-                                                      ? 'bg-blue-600 text-white shadow-xs'
-                                                      : 'text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
-                                                  }`}
-                                                >
-                                                  Équipe assignée ({assignedTeamMembersForDetailDate.length})
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => setShowOtherTeamsMembers(true)}
-                                                  aria-pressed={showOtherTeamsMembers}
-                                                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
-                                                    showOtherTeamsMembers
-                                                      ? 'bg-blue-600 text-white shadow-xs'
-                                                      : 'text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
-                                                  }`}
-                                                >
-                                                  Toutes les équipes ({sortedMembersForDetailDate.length})
-                                                </button>
-                                              </div>
-                                            </div>
-                                          )}
-                                          <AnimatePresence mode="wait" initial={false}>
-                                            {!isMemberStepActive ? (
-                                              <motion.div
-                                                key="step-instruments"
-                                                initial={{ opacity: 0, x: -20 }}
-                                                animate={{ opacity: 1, x: 0 }}
-                                                exit={{ opacity: 0, x: -20 }}
-                                                transition={{ duration: 0.15, ease: STAGE_EASE }}
-                                                className="space-y-2.5"
-                                              >
-                                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                                            <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300">
-                                              {pole === 'musique'
-                                                ? 'Choisir un instrument'
-                                                : pole === 'chant'
-                                                  ? 'Choisir une voix'
-                                                  : 'Choisir un poste'}
-                                            </span>
-                                            <button
-                                              type="button"
-                                              onClick={() => setSlotExternalMode(true)}
-                                              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                                            >
-                                              Invité
-                                            </button>
-                                          </div>
-
-                                          <div className="space-y-2">
-                                            {/* Step 1: 2-Column Instrument / Poste Grid */}
-                                            <div className="space-y-2">
-                                              <div
-                                                role="listbox"
-                                                aria-label={`Choix ${shortHeading}`}
-                                                className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto pr-0.5"
-                                              >
-                                                {visibleSkillChoices.map((choice) => {
-                                                  const hasAvailable = choice.availableCount > 0;
-                                                  return (
-                                                    <button
-                                                      key={choice.label}
-                                                      type="button"
-                                                      role="option"
-                                                      aria-selected={false}
-                                                      onClick={() => handleSelectSlotInstrument(choice.label)}
-                                                      className="min-h-[52px] px-2.5 py-2 rounded-lg border text-left flex flex-col justify-between gap-1 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 bg-white dark:bg-[#18181E] border-slate-200 dark:border-[#26262F] hover:border-blue-400 dark:hover:border-blue-500/70 hover:bg-slate-50/70 dark:hover:bg-[#1D1D25]"
-                                                    >
-                                                      <span className="flex items-center justify-between gap-1.5 w-full min-w-0">
-                                                        <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                                                          {choice.label}
-                                                        </span>
-                                                        <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-gray-600 shrink-0" />
-                                                      </span>
-                                                      <span className="flex items-baseline gap-1 tabular-nums">
-                                                        <span
-                                                          className={
-                                                            hasAvailable
-                                                              ? 'text-xs font-bold text-emerald-700 dark:text-emerald-400'
-                                                              : 'text-[11px] font-medium text-slate-400 dark:text-gray-500'
-                                                          }
-                                                        >
-                                                          {choice.availableCount}
-                                                        </span>
-                                                        <span
-                                                          className={
-                                                            hasAvailable
-                                                              ? 'text-[11px] font-medium text-emerald-700/90 dark:text-emerald-400/90'
-                                                              : 'text-[11px] text-slate-400 dark:text-gray-500'
-                                                          }
-                                                        >
-                                                          dispo
-                                                        </span>
-                                                      </span>
-                                                    </button>
-                                                  );
-                                                })}
-
-                                                {visibleSkillChoices.length === 0 && (
-                                                  <div className="col-span-2 px-3 py-4 text-center text-xs text-slate-500 dark:text-gray-400">
-                                                    Aucun instrument disponible.
-                                                  </div>
-                                                )}
-                                              </div>
-
-                                              <div className="pt-1.5 border-t border-slate-200/80 dark:border-[#23232B] flex items-center justify-between gap-2 flex-wrap">
-                                                {pole === 'musique' &&
-                                                  slotSkillChoiceGroups.extraChoices.length > 0 ? (
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => setShowExtraInstrumentChoices(v => !v)}
-                                                    className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                                                  >
-                                                    {showExtraInstrumentChoices
-                                                      ? 'Masquer les autres instruments'
-                                                      : `Autres instruments (${slotSkillChoiceGroups.extraChoices.length})`}
-                                                  </button>
-                                                ) : (
-                                                  <span />
-                                                )}
-                                                <button
-                                                  type="button"
-                                                  onClick={handleShowAllMembersWithoutSkill}
-                                                  className="text-[11px] font-medium text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:underline cursor-pointer tabular-nums"
-                                                >
-                                                  {assignedTeamForActiveTarget && !showOtherTeamsMembers
-                                                    ? `Voir l’équipe (${filteredMembersForSlotAdd.length})`
-                                                    : `Voir toute l’équipe (${filteredMembersForSlotAdd.length})`}
-                                                </button>
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          <div className="flex items-center justify-end pt-0.5">
-                                            <button
-                                              type="button"
-                                              onClick={() => setAddingPole(null)}
-                                              className="px-2.5 py-1 rounded-md text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                                            >
-                                              Annuler
-                                            </button>
-                                          </div>
-                                              </motion.div>
-                                            ) : (
-                                              <motion.div
-                                                key="step-members"
-                                                initial={{ opacity: 0, x: 20 }}
-                                                animate={{ opacity: 1, x: 0 }}
-                                                exit={{ opacity: 0, x: 20 }}
-                                                transition={{ duration: 0.15, ease: STAGE_EASE }}
-                                                className="space-y-2.5"
-                                              >
-                                            {/* Step 2 Header: Back Button + Instrument Title + Voir tous */}
-                                            <div className="flex items-center justify-between gap-2">
-                                              <div className="flex items-center gap-1.5 min-w-0">
-                                                <button
-                                                  type="button"
-                                                  onClick={handleBackToInstrumentStep}
-                                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#333] hover:bg-slate-50 dark:hover:bg-[#22222A] text-[11px] font-semibold text-slate-700 dark:text-gray-200 shrink-0 cursor-pointer"
-                                                >
-                                                  <ChevronLeft className="w-3.5 h-3.5" />
-                                                  <span>Retour</span>
-                                                </button>
-                                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                                  {selectedSlotInstrument ||
-                                                    (assignedTeamForActiveTarget && !showOtherTeamsMembers
-                                                      ? assignedTeamForActiveTarget.name
-                                                      : 'Toutes les équipes')}
-                                                </span>
-                                                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
-                                                  · {selectedSkillAvailableCount} dispo
-                                                </span>
-                                              </div>
+                                            <div className="flex items-center justify-end gap-1.5">
                                               <button
                                                 type="button"
-                                                onClick={() => setShowAllMembersForInstrument(v => !v)}
-                                                className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
-                                                  showAllMembersForInstrument
-                                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
-                                                    : 'bg-white dark:bg-[#18181D] text-blue-600 dark:text-blue-400 border-slate-300 dark:border-[#333] hover:bg-slate-50 dark:hover:bg-[#22222A]'
-                                                }`}
-                                              >
-                                                {showAllMembersForInstrument
-                                                  ? 'Dispo + profil'
-                                                  : `Voir tous (${filteredMembersForSlotAdd.length})`}
-                                              </button>
-                                            </div>
-
-                                            {/* Streamlined 1-Click Member List */}
-                                            <div
-                                              role="listbox"
-                                              aria-label="Choix des membres"
-                                              className="rounded-lg border border-slate-200 dark:border-[#26262E] bg-white dark:bg-[#151519] overflow-hidden"
-                                            >
-                                              {visibleMembersForSlotAdd.length === 0 ? (
-                                                <div className="px-3 py-5 text-center space-y-2.5">
-                                                  <p className="text-xs text-slate-500 dark:text-gray-400">
-                                                    {filteredMembersForSlotAdd.length === 0
-                                                      ? assignedTeamForActiveTarget && !showOtherTeamsMembers
-                                                        ? `Aucun membre dans l’équipe « ${assignedTeamForActiveTarget.name} ».`
-                                                        : 'Aucun membre dans ce groupe.'
-                                                      : selectedSlotInstrument
-                                                        ? assignedTeamForActiveTarget && !showOtherTeamsMembers
-                                                          ? `Aucun membre disponible dans « ${assignedTeamForActiveTarget.name} » pour « ${selectedSlotInstrument} ».`
-                                                          : `Aucun membre disponible pour « ${selectedSlotInstrument} ».`
-                                                        : 'Aucun membre disponible.'}
-                                                  </p>
-                                                  <div className="flex items-center justify-center gap-2 flex-wrap">
-                                                    {!showAllMembersForInstrument && filteredMembersForSlotAdd.length > 0 && (
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => setShowAllMembersForInstrument(true)}
-                                                        className="px-3 py-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C24] border border-slate-300 dark:border-[#333] text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-200 dark:hover:bg-[#25252F] cursor-pointer"
-                                                      >
-                                                        Voir tous ({filteredMembersForSlotAdd.length})
-                                                      </button>
-                                                    )}
-                                                    {assignedTeamForActiveTarget && !showOtherTeamsMembers && (
-                                                      <button
-                                                        type="button"
-                                                        onClick={() => setShowOtherTeamsMembers(true)}
-                                                        className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold cursor-pointer tabular-nums"
-                                                      >
-                                                        Voir les autres équipes ({sortedMembersForDetailDate.length})
-                                                      </button>
-                                                    )}
-                                                  </div>
-                                                </div>
-                                              ) : (
-                                                <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-[#202028]">
-                                                  {visibleMembersForSlotAdd.map(({ user, availability }) => {
-                                                    const availMeta = availability
-                                                      ? AVAILABILITY_STATUS_META[availability.status]
-                                                      : null;
-                                                    const isAbsent = availability?.status === 'unavailable';
-                                                    const canMarkAbsent =
-                                                      activeTarget.hasValidDate &&
-                                                      (canManagePlanning || Boolean(currentUser?.uid && user.uid === currentUser.uid));
-                                                    const assignedRoles = assignedRolesByUidForActiveTarget.get(user.uid) || [];
-                                                    const isAlreadyAssigned = assignedRoles.length > 0;
-
-                                                    return (
-                                                      <div
-                                                        key={user.uid}
-                                                        role="option"
-                                                        aria-selected={false}
-                                                        className={`flex items-center gap-1.5 ${
-                                                          isAbsent ? 'bg-slate-100/75 dark:bg-zinc-900/60' : ''
-                                                        }`}
-                                                      >
-                                                        <button
-                                                          type="button"
-                                                          onClick={() => void handleQuickAssignSlotMember(user)}
-                                                          className="flex-1 min-w-0 px-2.5 py-2.5 flex items-center gap-2.5 text-left hover:bg-blue-50/70 dark:hover:bg-blue-950/25 transition-colors duration-150 cursor-pointer group focus-visible:outline-none focus-visible:bg-blue-50/80 dark:focus-visible:bg-blue-950/35"
-                                                        >
-                                                          <UserAvatar
-                                                            displayName={formatMemberDisplayName(user, user.email || 'Membre')}
-                                                            sizeClass="w-7 h-7 text-[10px]"
-                                                            iconClass="w-3.5 h-3.5"
-                                                          />
-                                                          <span className="min-w-0 flex-1 flex items-center gap-1.5">
-                                                            <span
-                                                              className={`text-xs font-semibold truncate ${
-                                                                isAbsent
-                                                                  ? 'text-slate-500 dark:text-zinc-400'
-                                                                  : 'text-slate-900 dark:text-white'
-                                                              }`}
-                                                            >
-                                                              {formatMemberDisplayName(user, user.email || 'Membre')}
-                                                            </span>
-                                                            {isAlreadyAssigned && (
-                                                              <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 shrink-0 truncate max-w-[110px]">
-                                                                · Déjà assigné
-                                                              </span>
-                                                            )}
-                                                          </span>
-                                                          <span className="shrink-0 flex items-center gap-1.5">
-                                                            {isAbsent ? (
-                                                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-200 dark:bg-zinc-800 border border-slate-300 dark:border-zinc-700 text-[10px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums">
-                                                                <Ban className="w-2.5 h-2.5" />
-                                                                <span>Absent</span>
-                                                              </span>
-                                                            ) : (
-                                                              <span
-                                                                className={`text-[11px] font-semibold tabular-nums ${
-                                                                  availMeta
-                                                                    ? availMeta.textClass
-                                                                    : 'text-slate-400 dark:text-gray-500'
-                                                                }`}
-                                                              >
-                                                                {availMeta ? availMeta.shortLabel : '—'}
-                                                              </span>
-                                                            )}
-                                                            <Plus className="w-3.5 h-3.5 text-slate-300 dark:text-gray-600 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
-                                                          </span>
-                                                        </button>
-
-                                                        {canMarkAbsent && (
-                                                          <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                              void handleToggleMemberAvailabilityStatus(user, 'unavailable', availability)
-                                                            }
-                                                            aria-pressed={isAbsent}
-                                                            title={isAbsent ? 'Retirer le statut Absent' : 'Marquer comme absent'}
-                                                            className={`mr-2.5 px-2 py-1 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer ${
-                                                              isAbsent
-                                                                ? 'bg-slate-600 dark:bg-zinc-600 text-white border-slate-500 dark:border-zinc-500 shadow-xs hover:bg-slate-500'
-                                                                : 'bg-white dark:bg-[#1B1B22] border-slate-200 dark:border-[#2E2E38] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-zinc-500 hover:bg-slate-100 dark:hover:bg-zinc-800'
-                                                            }`}
-                                                          >
-                                                            <Ban className="w-3 h-3" />
-                                                            <span>Absent</span>
-                                                          </button>
-                                                        )}
-                                                      </div>
-                                                    );
-                                                  })}
-                                                </div>
-                                              )}
-                                            </div>
-
-                                            <div className="flex items-center justify-end">
-                                              <button
-                                                type="button"
-                                                onClick={() => setAddingPole(null)}
-                                                className="px-2.5 py-1 rounded-md text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                                onClick={() => setEditingRehearsalId(null)}
+                                                className="px-2.5 py-1 rounded text-[11px] text-slate-600 dark:text-gray-400 cursor-pointer"
                                               >
                                                 Annuler
                                               </button>
+                                              <button
+                                                type="submit"
+                                                disabled={!isValidIsoDate(editRehDate)}
+                                                className="px-2.5 py-1 rounded text-[11px] font-semibold bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50 cursor-pointer"
+                                              >
+                                                Enregistrer
+                                              </button>
                                             </div>
-                                              </motion.div>
-                                            )}
-                                          </AnimatePresence>
-                                        </div>
-                                      )}
-                                    </form>
-                                  );
-                                })()}
-
-                                {poleSlots.length === 0 ? (
-                                  <div className="text-xs text-slate-500 dark:text-gray-400 py-1">
-                                    Personne d’assigné
-                                  </div>
-                                ) : (
-                                  <div className="divide-y divide-slate-200 dark:divide-[#202026]">
-                                    {poleSlots.map(slot => {
-                                      const avail = slot.uid ? availByUidForDetailDate.get(slot.uid) : undefined;
-                                      const availMeta = avail ? AVAILABILITY_STATUS_META[avail.status] : null;
-                                      const isUnavailable = avail?.status === 'unavailable';
-                                      const isMe = Boolean(slot.uid && currentUser?.uid && slot.uid === currentUser.uid);
+                                          </form>
+                                        );
+                                      }
 
                                       return (
                                         <div
-                                          key={slot.id}
-                                          className={`py-2 flex items-center justify-between gap-2 ${
-                                            isUnavailable ? 'bg-rose-50/70 dark:bg-rose-950/20 -mx-2 px-2 rounded-md' : ''
+                                          key={rep.id}
+                                          className="py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-2 text-xs"
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={() => jumpToPlanningTarget(rep)}
+                                            className="min-w-0 flex-1 text-left group cursor-pointer"
+                                            title="Ouvrir la fiche de cette répétition"
+                                          >
+                                            <div className="font-semibold text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300 capitalize tabular-nums truncate">
+                                              {rep.hasValidDate ? formatPlanningDateFr(rep.date) : 'Date non définie'}
+                                              {repTime ? ` · ${repTime}` : ''}
+                                            </div>
+                                            {(repLoc || repAddr || repNotes) && (
+                                              <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
+                                                {[repLoc, repAddr, repNotes].filter(Boolean).join(' · ')}
+                                              </div>
+                                            )}
+                                          </button>
+
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            {repAddr && <PlanningDirectionsLink destination={repAddr} compact />}
+                                            <button
+                                              type="button"
+                                              onClick={() => jumpToPlanningTarget(rep)}
+                                              className="p-1.5 rounded text-slate-400 hover:text-amber-700 dark:hover:text-amber-300 cursor-pointer"
+                                              title="Ouvrir la fiche Répétition"
+                                            >
+                                              <ArrowUpRight className="w-3.5 h-3.5" />
+                                            </button>
+                                            {canManagePlanning && (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setEditingRehearsalId(rep.id);
+                                                    setEditRehDate(rep.date || todayIso);
+                                                    setEditRehTime(normalizePlanningTimeFromEight(repTime));
+                                                    setEditRehLocation(repLoc || '');
+                                                    setEditRehLocationAddress(repAddr || '');
+                                                    setEditRehNotes(repNotes || '');
+                                                    setIsAddingRehearsalInline(false);
+                                                  }}
+                                                  className="p-1.5 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                                  title="Modifier cette répétition"
+                                                >
+                                                  <Edit3 className="w-3 h-3" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    if (confirmDeleteRehearsalId === rep.id) {
+                                                      void handleDeleteLinkedRehearsal(rep.id);
+                                                    } else {
+                                                      setConfirmDeleteRehearsalId(rep.id);
+                                                    }
+                                                  }}
+                                                  className={`p-1.5 rounded cursor-pointer ${
+                                                    confirmDeleteRehearsalId === rep.id
+                                                      ? 'bg-rose-600 text-white'
+                                                      : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400'
+                                                  }`}
+                                                  title={
+                                                    confirmDeleteRehearsalId === rep.id
+                                                      ? 'Confirmer la suppression'
+                                                      : 'Supprimer cette répétition'
+                                                  }
+                                                >
+                                                  {confirmDeleteRehearsalId === rep.id ? (
+                                                    <Check className="w-3 h-3" />
+                                                  ) : (
+                                                    <Trash2 className="w-3 h-3" />
+                                                  )}
+                                                </button>
+                                              </>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {isAddingRehearsalInline && canManagePlanning && (
+                                  <form
+                                    onSubmit={handleCreateLinkedRehearsal}
+                                    className="pt-3 border-t border-slate-200/80 dark:border-[#222226] space-y-2.5"
+                                  >
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                      <div>
+                                        <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
+                                          Date *
+                                        </label>
+                                        <DarkDateInput value={inlineRehDate} onChange={setInlineRehDate} />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
+                                          Horaire
+                                        </label>
+                                        <PlanningTimeSelect
+                                          value={inlineRehTime}
+                                          onChange={setInlineRehTime}
+                                          ariaLabel="Horaire de répétition"
+                                          className="w-full bg-[#F4F6F9] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
+                                        />
+                                      </div>
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-medium text-slate-500 dark:text-gray-400 mb-0.5">
+                                        Lieu
+                                      </label>
+                                      <PlanningLocationSelector
+                                        compact
+                                        locationName={inlineRehLocation}
+                                        locationAddress={inlineRehLocationAddress}
+                                        locations={planningLocations}
+                                        onChange={(next) => {
+                                          setInlineRehLocation(next.name);
+                                          setInlineRehLocationAddress(next.address);
+                                          if (next.location?.defaultRehearsalTime) {
+                                            setInlineRehTime(normalizePlanningTimeFromEight(next.location.defaultRehearsalTime));
+                                          }
+                                        }}
+                                        canManageLocations={canManagePlanning}
+                                        onOpenManageLocations={() => setIsLocationsModalOpen(true)}
+                                      />
+                                    </div>
+                                    <input
+                                      type="text"
+                                      value={inlineRehNotes}
+                                      onChange={(e) => setInlineRehNotes(e.target.value)}
+                                      placeholder="Consignes (optionnel)"
+                                      maxLength={500}
+                                      className="w-full bg-[#F4F6F9] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                    />
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setIsAddingRehearsalInline(false)}
+                                        className="px-2.5 py-1 rounded text-[11px] text-slate-600 dark:text-gray-400 cursor-pointer"
+                                      >
+                                        Annuler
+                                      </button>
+                                      <button
+                                        type="submit"
+                                        disabled={!isValidIsoDate(inlineRehDate)}
+                                        className="px-2.5 py-1 rounded text-[11px] font-semibold bg-amber-600 hover:bg-amber-500 text-white disabled:opacity-50 cursor-pointer"
+                                      >
+                                        Créer la répétition
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Availability summary & quick self-response */}
+                            <div className="py-5 first:pt-0 space-y-3">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => setShowDateAvailPanel(v => !v)}
+                                  className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer tabular-nums"
+                                >
+                                  <span>
+                                    Dispos : <strong className="text-emerald-700 dark:text-emerald-400">{availCountsForDetailDate.available}</strong>
+                                    {' · '}
+                                    <strong className="text-amber-700 dark:text-amber-400">{availCountsForDetailDate.maybe}</strong> incert.
+                                    {' · '}
+                                    <strong className="text-slate-600 dark:text-zinc-400">{availCountsForDetailDate.unavailable}</strong> abs.
+                                  </span>
+                                  <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${showDateAvailPanel ? 'rotate-180' : ''}`} />
+                                </button>
+
+                                {activeTarget.hasValidDate && currentUser && (
+                                  <div className="inline-flex items-center gap-1">
+                                    {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
+                                      const meta = AVAILABILITY_STATUS_META[status];
+                                      const myStatus = availByUidForDetailDate.get(currentUser.uid)?.status;
+                                      const isActive = myStatus === status;
+                                      return (
+                                        <button
+                                          key={status}
+                                          type="button"
+                                          onClick={() => setPlanningAvailability({ date: activeTarget.date, status })}
+                                          className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                            isActive
+                                              ? meta.activeButtonClass
+                                              : 'bg-transparent border-slate-200 dark:border-[#2A2A30] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                                           }`}
                                         >
-                                          <div className="flex items-center gap-2 min-w-0">
-                                            <UserAvatar
-                                              displayName={resolveMemberDisplayNameByUid(
-                                                slot.uid,
-                                                usersByUid,
-                                                slot.memberName,
-                                                slot.memberName
-                                              )}
-                                              sizeClass="w-6 h-6 text-[10px]"
-                                              iconClass="w-3 h-3"
-                                            />
+                                          {meta.shortLabel}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+
+                              <AnimatePresence initial={false}>
+                                {showDateAvailPanel && (
+                                  <motion.div
+                                    initial={{ height: 0, opacity: 0 }}
+                                    animate={{ height: 'auto', opacity: 1 }}
+                                    exit={{ height: 0, opacity: 0 }}
+                                    className="overflow-hidden"
+                                  >
+                                    <div className="pt-1 divide-y divide-slate-100 dark:divide-[#1D1D23]">
+                                      {sortedMembersForDetailDate.map(({ user, availability }) => {
+                                        const statusMeta = availability ? AVAILABILITY_STATUS_META[availability.status] : null;
+                                        const canEditMemberAvail =
+                                          activeTarget.hasValidDate &&
+                                          (canManagePlanning || Boolean(currentUser?.uid && user.uid === currentUser.uid));
+                                        return (
+                                          <div
+                                            key={user.uid}
+                                            className="flex items-center justify-between gap-2 py-2 text-xs"
+                                          >
                                             <div className="min-w-0">
-                                              <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                                {resolveMemberDisplayNameByUid(
+                                              <div className="font-medium text-slate-900 dark:text-white truncate">
+                                                {formatMemberDisplayName(user, user.email || 'Membre')}
+                                              </div>
+                                              {availability?.note && (
+                                                <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
+                                                  {availability.note}
+                                                </div>
+                                              )}
+                                            </div>
+                                            {canEditMemberAvail ? (
+                                              <div className="inline-flex items-center gap-1 shrink-0">
+                                                {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
+                                                  const meta = AVAILABILITY_STATUS_META[status];
+                                                  const isActive = availability?.status === status;
+                                                  return (
+                                                    <button
+                                                      key={status}
+                                                      type="button"
+                                                      onClick={() => void handleToggleMemberAvailabilityStatus(user, status, availability)}
+                                                      aria-pressed={isActive}
+                                                      title={isActive ? `Retirer le statut ${meta.shortLabel}` : `Marquer ${meta.shortLabel}`}
+                                                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                                        isActive
+                                                          ? meta.activeButtonClass
+                                                          : 'bg-transparent border-slate-200 dark:border-[#2A2A30] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                                                      }`}
+                                                    >
+                                                      {status === 'unavailable' && <Ban className="w-2.5 h-2.5" />}
+                                                      <span>{meta.shortLabel}</span>
+                                                    </button>
+                                                  );
+                                                })}
+                                              </div>
+                                            ) : availability?.status === 'unavailable' ? (
+                                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400 shrink-0">
+                                                <Ban className="w-3 h-3" />
+                                                <span>Absent</span>
+                                              </span>
+                                            ) : (
+                                              <span
+                                                className={`text-[11px] font-semibold shrink-0 ${
+                                                  statusMeta ? statusMeta.textClass : 'text-slate-400 dark:text-gray-500'
+                                                }`}
+                                              >
+                                                {statusMeta ? statusMeta.shortLabel : '—'}
+                                              </span>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </motion.div>
+                                )}
+                              </AnimatePresence>
+                            </div>
+
+                            {/* 3 Pôles Open Sections inside Drawer */}
+                            {PLANNING_POLE_ORDER.map(pole => {
+                              const meta = poleMetaMap[pole];
+                              const PoleIcon = POLE_ICONS[pole];
+                              const poleSlots = activeTarget.slots.filter(s => s.pole === pole);
+                              const isAddingHere = addingPole === pole;
+                              const shortHeading =
+                                pole === 'musique' ? 'Musiciens' : pole === 'chant' ? 'Chant' : 'Régie';
+
+                              return (
+                                <div key={pole} className="py-5 last:pb-2 space-y-3">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <PoleIcon className={`w-4 h-4 ${meta.accentText}`} />
+                                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                        {shortHeading}
+                                      </h3>
+                                      <span className="text-xs font-mono tabular-nums text-slate-400 dark:text-gray-500">
+                                        {poleSlots.length}
+                                      </span>
+                                    </div>
+
+                                    {canEditActiveTarget && !isAddingHere && (
+                                      <button
+                                        type="button"
+                                        onClick={() => openInlineAddForPole(pole)}
+                                        className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                        aria-label={`Ajouter en ${shortHeading}`}
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        <span>Ajouter</span>
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {isAddingHere && canEditActiveTarget && (() => {
+                                    const isMemberStepActive =
+                                      !slotExternalMode &&
+                                      (selectedSlotInstrument.trim().length > 0 || showAllMembersForInstrument);
+
+                                    return (
+                                      <form
+                                        onSubmit={handleConfirmAddSlot}
+                                        className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-[#17171B] space-y-2.5"
+                                      >
+                                        {slotExternalMode ? (
+                                          <>
+                                            <div className="flex items-center justify-between gap-2">
+                                              <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300">
+                                                Invité externe
+                                              </span>
+                                              <button
+                                                type="button"
+                                                onClick={() => setSlotExternalMode(false)}
+                                                className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                              >
+                                                Membre
+                                              </button>
+                                            </div>
+                                            <div className="space-y-2">
+                                              <input
+                                                type="text"
+                                                value={slotCustomName}
+                                                onChange={(e) => setSlotCustomName(e.target.value)}
+                                                placeholder="Nom complet..."
+                                                maxLength={120}
+                                                required
+                                                className="w-full bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#2C2C34] rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                              />
+                                              <input
+                                                type="text"
+                                                value={slotRoleLabel}
+                                                onChange={(e) => setSlotRoleLabel(e.target.value)}
+                                                placeholder="Poste / Instrument"
+                                                maxLength={80}
+                                                className="w-full bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#2C2C34] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-blue-500"
+                                              />
+                                            </div>
+                                            <div className="flex items-center justify-end gap-2 pt-0.5">
+                                              <button
+                                                type="button"
+                                                onClick={() => setAddingPole(null)}
+                                                className="px-2.5 py-1.5 rounded-md text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                              >
+                                                Annuler
+                                              </button>
+                                              <button
+                                                type="submit"
+                                                className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white cursor-pointer"
+                                              >
+                                                Valider
+                                              </button>
+                                            </div>
+                                          </>
+                                        ) : (
+                                          <div className="overflow-hidden">
+                                            {assignedTeamForActiveTarget && (
+                                              <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/80 dark:border-[#23232B] flex-wrap">
+                                                <span className="text-[11px] text-slate-600 dark:text-gray-400 truncate">
+                                                  Équipe :{' '}
+                                                  <strong className="font-semibold text-slate-900 dark:text-white">
+                                                    {assignedTeamForActiveTarget.name}
+                                                  </strong>
+                                                </span>
+                                                <div
+                                                  role="group"
+                                                  aria-label="Filtrer par équipe"
+                                                  className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/75 dark:bg-[#1E1E24]"
+                                                >
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setShowOtherTeamsMembers(false)}
+                                                    aria-pressed={!showOtherTeamsMembers}
+                                                    className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                                                      !showOtherTeamsMembers
+                                                        ? 'bg-blue-600 text-white shadow-xs'
+                                                        : 'text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
+                                                    }`}
+                                                  >
+                                                    Équipe assignée ({assignedTeamMembersForDetailDate.length})
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setShowOtherTeamsMembers(true)}
+                                                    aria-pressed={showOtherTeamsMembers}
+                                                    className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                                                      showOtherTeamsMembers
+                                                        ? 'bg-blue-600 text-white shadow-xs'
+                                                        : 'text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
+                                                    }`}
+                                                  >
+                                                    Toutes les équipes ({sortedMembersForDetailDate.length})
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            )}
+                                            <AnimatePresence mode="wait" initial={false}>
+                                              {!isMemberStepActive ? (
+                                                <motion.div
+                                                  key="step-instruments"
+                                                  initial={{ opacity: 0, x: -20 }}
+                                                  animate={{ opacity: 1, x: 0 }}
+                                                  exit={{ opacity: 0, x: -20 }}
+                                                  transition={{ duration: 0.15, ease: STAGE_EASE }}
+                                                  className="space-y-2.5"
+                                                >
+                                                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                    <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300">
+                                                      {pole === 'musique'
+                                                        ? 'Choisir un instrument'
+                                                        : pole === 'chant'
+                                                          ? 'Choisir une voix'
+                                                          : 'Choisir un poste'}
+                                                    </span>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setSlotExternalMode(true)}
+                                                      className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                                    >
+                                                      Invité
+                                                    </button>
+                                                  </div>
+
+                                                  <div className="space-y-2">
+                                                    <div
+                                                      role="listbox"
+                                                      aria-label={`Choix ${shortHeading}`}
+                                                      className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto pr-0.5"
+                                                    >
+                                                      {visibleSkillChoices.map((choice) => {
+                                                        const hasAvailable = choice.availableCount > 0;
+                                                        return (
+                                                          <button
+                                                            key={choice.label}
+                                                            type="button"
+                                                            role="option"
+                                                            aria-selected={false}
+                                                            onClick={() => handleSelectSlotInstrument(choice.label)}
+                                                            className="min-h-[50px] px-2.5 py-2 rounded-lg text-left flex flex-col justify-between gap-1 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 bg-white dark:bg-[#1E1E24] hover:bg-blue-50/70 dark:hover:bg-[#25252E]"
+                                                          >
+                                                            <span className="flex items-center justify-between gap-1.5 w-full min-w-0">
+                                                              <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                                                {choice.label}
+                                                              </span>
+                                                              <ChevronRight className="w-3.5 h-3.5 text-slate-300 dark:text-gray-600 shrink-0" />
+                                                            </span>
+                                                            <span className="flex items-baseline gap-1 tabular-nums">
+                                                              <span
+                                                                className={
+                                                                  hasAvailable
+                                                                    ? 'text-xs font-bold text-emerald-700 dark:text-emerald-400'
+                                                                    : 'text-[11px] font-medium text-slate-400 dark:text-gray-500'
+                                                                }
+                                                              >
+                                                                {choice.availableCount}
+                                                              </span>
+                                                              <span
+                                                                className={
+                                                                  hasAvailable
+                                                                    ? 'text-[11px] font-medium text-emerald-700/90 dark:text-emerald-400/90'
+                                                                    : 'text-[11px] text-slate-400 dark:text-gray-500'
+                                                                }
+                                                              >
+                                                                dispo
+                                                              </span>
+                                                            </span>
+                                                          </button>
+                                                        );
+                                                      })}
+
+                                                      {visibleSkillChoices.length === 0 && (
+                                                        <div className="col-span-2 px-3 py-4 text-center text-xs text-slate-500 dark:text-gray-400">
+                                                          Aucun instrument disponible.
+                                                        </div>
+                                                      )}
+                                                    </div>
+
+                                                    <div className="pt-1.5 border-t border-slate-200/80 dark:border-[#23232B] flex items-center justify-between gap-2 flex-wrap">
+                                                      {pole === 'musique' &&
+                                                        slotSkillChoiceGroups.extraChoices.length > 0 ? (
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => setShowExtraInstrumentChoices(v => !v)}
+                                                          className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                                        >
+                                                          {showExtraInstrumentChoices
+                                                            ? 'Masquer les autres instruments'
+                                                            : `Autres instruments (${slotSkillChoiceGroups.extraChoices.length})`}
+                                                        </button>
+                                                      ) : (
+                                                        <span />
+                                                      )}
+                                                      <button
+                                                        type="button"
+                                                        onClick={handleShowAllMembersWithoutSkill}
+                                                        className="text-[11px] font-medium text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:underline cursor-pointer tabular-nums"
+                                                      >
+                                                        {assignedTeamForActiveTarget && !showOtherTeamsMembers
+                                                          ? `Voir l’équipe (${filteredMembersForSlotAdd.length})`
+                                                          : `Voir toute l’équipe (${filteredMembersForSlotAdd.length})`}
+                                                      </button>
+                                                    </div>
+                                                  </div>
+
+                                                  <div className="flex items-center justify-end pt-0.5">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setAddingPole(null)}
+                                                      className="px-2.5 py-1 rounded-md text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                                    >
+                                                      Annuler
+                                                    </button>
+                                                  </div>
+                                                </motion.div>
+                                              ) : (
+                                                <motion.div
+                                                  key="step-members"
+                                                  initial={{ opacity: 0, x: 20 }}
+                                                  animate={{ opacity: 1, x: 0 }}
+                                                  exit={{ opacity: 0, x: 20 }}
+                                                  transition={{ duration: 0.15, ease: STAGE_EASE }}
+                                                  className="space-y-2.5"
+                                                >
+                                                  {/* Step 2 Header: Back Button + Instrument Title + Voir tous */}
+                                                  <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                      <button
+                                                        type="button"
+                                                        onClick={handleBackToInstrumentStep}
+                                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#222228] hover:bg-slate-100 dark:hover:bg-[#2A2A32] text-[11px] font-semibold text-slate-700 dark:text-gray-200 shrink-0 cursor-pointer"
+                                                      >
+                                                        <ChevronLeft className="w-3.5 h-3.5" />
+                                                        <span>Retour</span>
+                                                      </button>
+                                                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                                        {selectedSlotInstrument ||
+                                                          (assignedTeamForActiveTarget && !showOtherTeamsMembers
+                                                            ? assignedTeamForActiveTarget.name
+                                                            : 'Toutes les équipes')}
+                                                      </span>
+                                                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                                                        · {selectedSkillAvailableCount} dispo
+                                                      </span>
+                                                    </div>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setShowAllMembersForInstrument(v => !v)}
+                                                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                                                        showAllMembersForInstrument
+                                                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                                                          : 'bg-white dark:bg-[#222228] text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#2A2A32]'
+                                                      }`}
+                                                    >
+                                                      {showAllMembersForInstrument
+                                                        ? 'Dispo + profil'
+                                                        : `Voir tous (${filteredMembersForSlotAdd.length})`}
+                                                    </button>
+                                                  </div>
+
+                                                  {/* Streamlined 1-Click Member List */}
+                                                  <div
+                                                    role="listbox"
+                                                    aria-label="Choix des membres"
+                                                    className="rounded-lg bg-white dark:bg-[#111112] overflow-hidden"
+                                                  >
+                                                    {visibleMembersForSlotAdd.length === 0 ? (
+                                                      <div className="px-3 py-5 text-center space-y-2.5">
+                                                        <p className="text-xs text-slate-500 dark:text-gray-400">
+                                                          {filteredMembersForSlotAdd.length === 0
+                                                            ? assignedTeamForActiveTarget && !showOtherTeamsMembers
+                                                              ? `Aucun membre dans l’équipe « ${assignedTeamForActiveTarget.name} ».`
+                                                              : 'Aucun membre dans ce groupe.'
+                                                            : selectedSlotInstrument
+                                                              ? assignedTeamForActiveTarget && !showOtherTeamsMembers
+                                                                ? `Aucun membre disponible dans « ${assignedTeamForActiveTarget.name} » pour « ${selectedSlotInstrument} ».`
+                                                                : `Aucun membre disponible pour « ${selectedSlotInstrument} ».`
+                                                              : 'Aucun membre disponible.'}
+                                                        </p>
+                                                        <div className="flex items-center justify-center gap-2 flex-wrap">
+                                                          {!showAllMembersForInstrument && filteredMembersForSlotAdd.length > 0 && (
+                                                            <button
+                                                              type="button"
+                                                              onClick={() => setShowAllMembersForInstrument(true)}
+                                                              className="px-3 py-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C24] text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-200 dark:hover:bg-[#25252F] cursor-pointer"
+                                                            >
+                                                              Voir tous ({filteredMembersForSlotAdd.length})
+                                                            </button>
+                                                          )}
+                                                          {assignedTeamForActiveTarget && !showOtherTeamsMembers && (
+                                                            <button
+                                                              type="button"
+                                                              onClick={() => setShowOtherTeamsMembers(true)}
+                                                              className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold cursor-pointer tabular-nums"
+                                                            >
+                                                              Voir les autres équipes ({sortedMembersForDetailDate.length})
+                                                            </button>
+                                                          )}
+                                                        </div>
+                                                      </div>
+                                                    ) : (
+                                                      <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1D1D23]">
+                                                        {visibleMembersForSlotAdd.map(({ user, availability }) => {
+                                                          const availMeta = availability
+                                                            ? AVAILABILITY_STATUS_META[availability.status]
+                                                            : null;
+                                                          const isAbsent = availability?.status === 'unavailable';
+                                                          const canMarkAbsent =
+                                                            activeTarget.hasValidDate &&
+                                                            (canManagePlanning || Boolean(currentUser?.uid && user.uid === currentUser.uid));
+                                                          const assignedRoles = assignedRolesByUidForActiveTarget.get(user.uid) || [];
+                                                          const isAlreadyAssigned = assignedRoles.length > 0;
+
+                                                          return (
+                                                            <div
+                                                              key={user.uid}
+                                                              role="option"
+                                                              aria-selected={false}
+                                                              className={`flex items-center gap-1.5 ${
+                                                                isAbsent ? 'bg-slate-100/75 dark:bg-zinc-900/60' : ''
+                                                              }`}
+                                                            >
+                                                              <button
+                                                                type="button"
+                                                                onClick={() => void handleQuickAssignSlotMember(user)}
+                                                                className="flex-1 min-w-0 px-2.5 py-2.5 flex items-center gap-2.5 text-left hover:bg-blue-50/70 dark:hover:bg-blue-950/25 transition-colors duration-150 cursor-pointer group focus-visible:outline-none focus-visible:bg-blue-50/80 dark:focus-visible:bg-blue-950/35"
+                                                              >
+                                                                <UserAvatar
+                                                                  displayName={formatMemberDisplayName(user, user.email || 'Membre')}
+                                                                  sizeClass="w-7 h-7 text-[10px]"
+                                                                  iconClass="w-3.5 h-3.5"
+                                                                />
+                                                                <span className="min-w-0 flex-1 flex items-center gap-1.5">
+                                                                  <span
+                                                                    className={`text-xs font-semibold truncate ${
+                                                                      isAbsent
+                                                                        ? 'text-slate-500 dark:text-zinc-400'
+                                                                        : 'text-slate-900 dark:text-white'
+                                                                    }`}
+                                                                  >
+                                                                    {formatMemberDisplayName(user, user.email || 'Membre')}
+                                                                  </span>
+                                                                  {isAlreadyAssigned && (
+                                                                    <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 shrink-0 truncate max-w-[110px]">
+                                                                      · Déjà assigné
+                                                                    </span>
+                                                                  )}
+                                                                </span>
+                                                                <span className="shrink-0 flex items-center gap-1.5">
+                                                                  {isAbsent ? (
+                                                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                                                                      <Ban className="w-2.5 h-2.5" />
+                                                                      <span>Absent</span>
+                                                                    </span>
+                                                                  ) : (
+                                                                    <span
+                                                                      className={`text-[11px] font-semibold tabular-nums ${
+                                                                        availMeta
+                                                                          ? availMeta.textClass
+                                                                          : 'text-slate-400 dark:text-gray-500'
+                                                                      }`}
+                                                                    >
+                                                                      {availMeta ? availMeta.shortLabel : '—'}
+                                                                    </span>
+                                                                  )}
+                                                                  <Plus className="w-3.5 h-3.5 text-slate-300 dark:text-gray-600 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
+                                                                </span>
+                                                              </button>
+
+                                                              {canMarkAbsent && (
+                                                                <button
+                                                                  type="button"
+                                                                  onClick={() =>
+                                                                    void handleToggleMemberAvailabilityStatus(user, 'unavailable', availability)
+                                                                  }
+                                                                  aria-pressed={isAbsent}
+                                                                  title={isAbsent ? 'Retirer le statut Absent' : 'Marquer comme absent'}
+                                                                  className={`mr-2 px-2 py-1 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer ${
+                                                                    isAbsent
+                                                                      ? 'bg-slate-600 dark:bg-zinc-600 text-white border-slate-500 dark:border-zinc-500 hover:bg-slate-500'
+                                                                      : 'bg-white dark:bg-[#1B1B22] border-slate-200 dark:border-[#2E2E38] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                                                                  }`}
+                                                                >
+                                                                  <Ban className="w-3 h-3" />
+                                                                  <span>Absent</span>
+                                                                </button>
+                                                              )}
+                                                            </div>
+                                                          );
+                                                        })}
+                                                      </div>
+                                                    )}
+                                                  </div>
+
+                                                  <div className="flex items-center justify-end">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setAddingPole(null)}
+                                                      className="px-2.5 py-1 rounded-md text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                                    >
+                                                      Annuler
+                                                    </button>
+                                                  </div>
+                                                </motion.div>
+                                              )}
+                                            </AnimatePresence>
+                                          </div>
+                                        )}
+                                      </form>
+                                    );
+                                  })()}
+
+                                  {poleSlots.length === 0 ? (
+                                    <div className="text-xs text-slate-400 dark:text-gray-500 py-0.5">
+                                      Aucun membre assigné
+                                    </div>
+                                  ) : (
+                                    <div className="divide-y divide-slate-100 dark:divide-[#1D1D23]">
+                                      {poleSlots.map(slot => {
+                                        const avail = slot.uid ? availByUidForDetailDate.get(slot.uid) : undefined;
+                                        const availMeta = avail ? AVAILABILITY_STATUS_META[avail.status] : null;
+                                        const isUnavailable = avail?.status === 'unavailable';
+                                        const isMe = Boolean(slot.uid && currentUser?.uid && slot.uid === currentUser.uid);
+
+                                        return (
+                                          <div
+                                            key={slot.id}
+                                            className={`py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-2 ${
+                                              isUnavailable ? 'bg-rose-50/70 dark:bg-rose-950/20 -mx-2 px-2 rounded-md' : ''
+                                            }`}
+                                          >
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                              <UserAvatar
+                                                displayName={resolveMemberDisplayNameByUid(
                                                   slot.uid,
                                                   usersByUid,
                                                   slot.memberName,
                                                   slot.memberName
                                                 )}
-                                                {isMe && (
-                                                  <span className="ml-1 font-semibold text-blue-600 dark:text-blue-400">
-                                                    (Moi)
-                                                  </span>
+                                                sizeClass="w-7 h-7 text-[10px]"
+                                                iconClass="w-3.5 h-3.5"
+                                              />
+                                              <div className="min-w-0">
+                                                <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                                  {resolveMemberDisplayNameByUid(
+                                                    slot.uid,
+                                                    usersByUid,
+                                                    slot.memberName,
+                                                    slot.memberName
+                                                  )}
+                                                  {isMe && (
+                                                    <span className="ml-1 font-semibold text-blue-600 dark:text-blue-400">
+                                                      (Moi)
+                                                    </span>
+                                                  )}
+                                                </div>
+
+                                                {editingSlotId === slot.id ? (
+                                                  <div className="flex items-center gap-1 mt-0.5">
+                                                    <input
+                                                      type="text"
+                                                      value={editingSlotRole}
+                                                      onChange={(e) => setEditingSlotRole(e.target.value)}
+                                                      onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                          e.preventDefault();
+                                                          handleSaveSlotRole(slot.id);
+                                                        } else if (e.key === 'Escape') {
+                                                          setEditingSlotId(null);
+                                                        }
+                                                      }}
+                                                      maxLength={80}
+                                                      autoFocus
+                                                      className="w-32 bg-white dark:bg-[#111112] border border-blue-500 rounded px-1.5 py-0.5 text-[11px] text-slate-900 dark:text-white focus:outline-none"
+                                                    />
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => handleSaveSlotRole(slot.id)}
+                                                      className="text-emerald-600 dark:text-emerald-400 cursor-pointer"
+                                                    >
+                                                      <Check className="w-3.5 h-3.5" />
+                                                    </button>
+                                                  </div>
+                                                ) : (
+                                                  <div className="text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap">
+                                                    <span className="truncate">{slot.roleLabel}</span>
+                                                    {activeTarget.hasValidDate && isUnavailable && (
+                                                      <>
+                                                        <span aria-hidden="true">·</span>
+                                                        <span className="inline-flex items-center gap-0.5 text-rose-700 dark:text-rose-400 font-semibold">
+                                                          <AlertTriangle className="w-3 h-3" />
+                                                          Absent
+                                                        </span>
+                                                      </>
+                                                    )}
+                                                    {activeTarget.hasValidDate && !isUnavailable && availMeta && (
+                                                      <>
+                                                        <span aria-hidden="true">·</span>
+                                                        <span className={`font-medium ${availMeta.textClass}`}>
+                                                          {availMeta.shortLabel}
+                                                        </span>
+                                                      </>
+                                                    )}
+                                                  </div>
                                                 )}
                                               </div>
-
-                                              {editingSlotId === slot.id ? (
-                                                <div className="flex items-center gap-1 mt-0.5">
-                                                  <input
-                                                    type="text"
-                                                    value={editingSlotRole}
-                                                    onChange={(e) => setEditingSlotRole(e.target.value)}
-                                                    onKeyDown={(e) => {
-                                                      if (e.key === 'Enter') {
-                                                        e.preventDefault();
-                                                        handleSaveSlotRole(slot.id);
-                                                      } else if (e.key === 'Escape') {
-                                                        setEditingSlotId(null);
-                                                      }
-                                                    }}
-                                                    maxLength={80}
-                                                    autoFocus
-                                                    className="w-32 bg-white dark:bg-[#111112] border border-blue-500 rounded px-1.5 py-0.5 text-[11px] text-slate-900 dark:text-white focus:outline-none"
-                                                  />
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleSaveSlotRole(slot.id)}
-                                                    className="text-emerald-600 dark:text-emerald-400 cursor-pointer"
-                                                  >
-                                                    <Check className="w-3.5 h-3.5" />
-                                                  </button>
-                                                </div>
-                                              ) : (
-                                                <div className="text-[11px] text-slate-600 dark:text-gray-400 flex items-center gap-1.5 flex-wrap">
-                                                  <span className="truncate">{slot.roleLabel}</span>
-                                                  {activeTarget.hasValidDate && isUnavailable && (
-                                                    <>
-                                                      <span>·</span>
-                                                      <span className="inline-flex items-center gap-0.5 text-rose-700 dark:text-rose-400 font-semibold">
-                                                        <AlertTriangle className="w-3 h-3" />
-                                                        Absent
-                                                      </span>
-                                                    </>
-                                                  )}
-                                                  {activeTarget.hasValidDate && !isUnavailable && availMeta && (
-                                                    <>
-                                                      <span>·</span>
-                                                      <span className={`font-medium ${availMeta.textClass}`}>
-                                                        {availMeta.shortLabel}
-                                                      </span>
-                                                    </>
-                                                  )}
-                                                </div>
-                                              )}
                                             </div>
+
+                                            {canEditActiveTarget && (
+                                              <div className="flex items-center gap-0.5 shrink-0">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setEditingSlotId(slot.id);
+                                                    setEditingSlotRole(slot.roleLabel);
+                                                  }}
+                                                  className="p-1.5 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                                  title="Modifier le poste"
+                                                >
+                                                  <Edit3 className="w-3 h-3" />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleRemoveSlot(slot.id)}
+                                                  className="p-1.5 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                                                  title="Retirer"
+                                                >
+                                                  <X className="w-3.5 h-3.5" />
+                                                </button>
+                                              </div>
+                                            )}
                                           </div>
-
-                                          {canEditActiveTarget && (
-                                            <div className="flex items-center gap-0.5 shrink-0">
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setEditingSlotId(slot.id);
-                                                  setEditingSlotRole(slot.roleLabel);
-                                                }}
-                                                className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                                                title="Modifier le poste"
-                                              >
-                                                <Edit3 className="w-3 h-3" />
-                                              </button>
-                                              <button
-                                                type="button"
-                                                onClick={() => handleRemoveSlot(slot.id)}
-                                                className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-                                                title="Retirer"
-                                              >
-                                                <X className="w-3.5 h-3.5" />
-                                              </button>
-                                            </div>
-                                          )}
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
 
@@ -4677,11 +4737,11 @@ export const PlanningManager: React.FC = () => {
                           aria-labelledby="planning-drawer-tab-setlist"
                           hidden={drawerTab !== 'setlist'}
                         >
-                          <div className="space-y-3">
+                          <div className="space-y-4">
                             {activeTarget.setlist ? (
                               <>
                                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                  <div className="flex items-center gap-2">
                                     {(() => {
                                       const totalSecs = activeTarget.setlist!.songIds.reduce((total, id) => {
                                         const s = songsById.get(id);
@@ -4689,15 +4749,15 @@ export const PlanningManager: React.FC = () => {
                                       }, 0);
                                       if (totalSecs <= 0) return null;
                                       return (
-                                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-cyan-50 dark:bg-cyan-950/40 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 font-mono font-medium text-xs">
-                                          <Clock className="w-3 h-3 shrink-0" />
+                                        <span className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                                          <Clock className="w-3.5 h-3.5 shrink-0" />
                                           <span>{formatSetlistDuration(totalSecs)}</span>
                                         </span>
                                       );
                                     })()}
                                   </div>
 
-                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                  <div className="flex items-center gap-1 flex-wrap">
                                     {canEditActiveSetlist && (
                                       <button
                                         type="button"
@@ -4705,7 +4765,7 @@ export const PlanningManager: React.FC = () => {
                                           setSelectedSetlist(activeTarget.setlist!);
                                           setIsAddSongModalOpen(true);
                                         }}
-                                        className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer mr-1"
                                       >
                                         <Plus className="w-3.5 h-3.5" />
                                         <span>Ajouter chant</span>
@@ -4715,7 +4775,7 @@ export const PlanningManager: React.FC = () => {
                                       <button
                                         type="button"
                                         onClick={() => handleOpenEditSetlistModal(activeTarget.setlist!)}
-                                        className="p-1.5 rounded-lg bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-400 cursor-pointer"
+                                        className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer"
                                         title="Modifier les infos de la setlist"
                                         aria-label="Modifier la setlist"
                                       >
@@ -4726,7 +4786,7 @@ export const PlanningManager: React.FC = () => {
                                       <button
                                         type="button"
                                         onClick={() => handleDuplicateSetlist(activeTarget.setlist!)}
-                                        className="p-1.5 rounded-lg bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:text-cyan-700 dark:hover:text-cyan-400 cursor-pointer"
+                                        className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer"
                                         title="Dupliquer la setlist"
                                         aria-label="Dupliquer la setlist"
                                       >
@@ -4736,11 +4796,11 @@ export const PlanningManager: React.FC = () => {
                                     <button
                                       type="button"
                                       onClick={() => setPdfModalSetlist(activeTarget.setlist!)}
-                                      className="p-1.5 rounded-lg bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-400 cursor-pointer"
+                                      className="p-2 rounded-lg text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer"
                                       title="Partager (QR code, lien ou PDF)"
                                       aria-label="Partager"
                                     >
-                                      <Share2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                                      <Share2 className="w-3.5 h-3.5" />
                                     </button>
                                     {canEditActiveSetlist && (
                                       <button
@@ -4758,10 +4818,10 @@ export const PlanningManager: React.FC = () => {
                                             setConfirmDeleteSetlistId(st.id);
                                           }
                                         }}
-                                        className={`p-1.5 rounded-lg border text-xs transition-colors cursor-pointer ${
+                                        className={`p-2 rounded-lg text-xs transition-colors cursor-pointer ${
                                           confirmDeleteSetlistId === activeTarget.setlist.id
-                                            ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-500 animate-pulse'
-                                            : 'bg-white dark:bg-[#1C1C1E] hover:bg-rose-500/15 border-slate-300 dark:border-[#333] text-rose-600 dark:text-rose-400'
+                                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                            : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10'
                                         }`}
                                         title={
                                           confirmDeleteSetlistId === activeTarget.setlist.id
@@ -4800,17 +4860,17 @@ export const PlanningManager: React.FC = () => {
                                 />
                               </>
                             ) : (
-                              <div className="bg-[#F4F6F9] dark:bg-[#16161A] border border-slate-200 dark:border-[#242429] rounded-xl p-5 flex flex-col gap-3">
-                                <div className="text-xs text-slate-600 dark:text-gray-400">
+                              <div className="py-4 space-y-3">
+                                <p className="text-xs text-slate-500 dark:text-gray-400">
                                   {isReadOnlyRehearsal
                                     ? 'Aucune setlist liée à la Louange parente.'
                                     : 'Aucune setlist liée à cet événement.'}
-                                </div>
+                                </p>
                                 {isReadOnlyRehearsal && parentLouangeTarget ? (
                                   <button
                                     type="button"
                                     onClick={() => jumpToPlanningTarget(parentLouangeTarget)}
-                                    className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 self-start cursor-pointer"
+                                    className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                                   >
                                     <span>Ouvrir la Louange</span>
                                     <ArrowUpRight className="w-3.5 h-3.5" />
@@ -4825,7 +4885,7 @@ export const PlanningManager: React.FC = () => {
                                       setNewSetNotes('');
                                       setIsCreateSetlistOpen(true);
                                     }}
-                                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 self-start cursor-pointer"
+                                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
                                     <span>Créer une setlist</span>
@@ -4852,22 +4912,22 @@ export const PlanningManager: React.FC = () => {
                     const isEditingNote = editingNoteDate === selectedDate;
 
                     return (
-                      <div className="space-y-4">
+                      <div className="divide-y divide-slate-200/80 dark:divide-[#222226]">
                         {/* Events scheduled on this date */}
-                        <div className="bg-[#F8FAFC] dark:bg-[#151518] border border-slate-200 dark:border-[#222226] rounded-xl p-3.5 space-y-2">
-                          <div className="text-xs font-semibold text-slate-700 dark:text-gray-300">
+                        <div className="pb-5 space-y-2.5">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white">
                             Services prévus
                           </div>
                           {dayTargets.length === 0 ? (
-                            <div className="text-xs text-slate-500 dark:text-gray-400">
+                            <p className="text-xs text-slate-500 dark:text-gray-400">
                               Aucun service prévu ce jour.
-                            </div>
+                            </p>
                           ) : (
-                            <div className="space-y-1.5">
+                            <div className="divide-y divide-slate-100 dark:divide-[#1D1D23]">
                               {dayTargets.map(t => (
                                 <div
                                   key={t.id}
-                                  className="text-xs bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#242429] rounded-lg px-3 py-2 space-y-0.5"
+                                  className="py-2 first:pt-0 last:pb-0 text-xs space-y-0.5"
                                 >
                                   <div className="font-semibold text-slate-900 dark:text-white">
                                     {t.title}
@@ -4896,8 +4956,8 @@ export const PlanningManager: React.FC = () => {
                         </div>
 
                         {/* Availability Status Selector */}
-                        <div className="bg-[#F8FAFC] dark:bg-[#151518] border border-slate-200 dark:border-[#222226] rounded-xl p-3.5 space-y-3">
-                          <div className="text-xs font-semibold text-slate-700 dark:text-gray-300">
+                        <div className="pt-5 space-y-4">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white">
                             Ma réponse
                           </div>
 
@@ -4920,7 +4980,7 @@ export const PlanningManager: React.FC = () => {
                                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                                     active
                                       ? meta.activeButtonClass
-                                      : 'bg-white dark:bg-[#1C1C1E] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:border-slate-400 dark:hover:border-[#444]'
+                                      : 'bg-transparent border-slate-200 dark:border-[#2E2E36] text-slate-700 dark:text-gray-300 hover:border-slate-400 dark:hover:border-[#444]'
                                   }`}
                                 >
                                   {meta.shortLabel}
@@ -4940,7 +5000,7 @@ export const PlanningManager: React.FC = () => {
                           </div>
 
                           {/* Preferred Poles */}
-                          <div className="pt-2.5 border-t border-slate-200 dark:border-[#202026] space-y-2 text-xs">
+                          <div className="space-y-2.5 text-xs">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-slate-500 dark:text-gray-400">Pôles :</span>
                               {PLANNING_POLE_ORDER.map(pole => {
@@ -4950,10 +5010,10 @@ export const PlanningManager: React.FC = () => {
                                     key={pole}
                                     type="button"
                                     onClick={() => handleTogglePreferredPole(selectedDate, pole)}
-                                    className={`px-2 py-0.5 rounded border cursor-pointer transition-colors ${
+                                    className={`px-2.5 py-1 rounded-md border cursor-pointer transition-colors ${
                                       active
                                         ? 'bg-blue-600/15 border-blue-500/50 text-blue-700 dark:text-blue-300 font-semibold'
-                                        : 'bg-white dark:bg-[#18181B] border-slate-200 dark:border-[#2A2A30] text-slate-600 dark:text-gray-400'
+                                        : 'bg-transparent border-slate-200 dark:border-[#2A2A30] text-slate-600 dark:text-gray-400'
                                     }`}
                                   >
                                     {poleMetaMap[pole].shortLabel}
@@ -4986,11 +5046,11 @@ export const PlanningManager: React.FC = () => {
                                   placeholder="Précision..."
                                   maxLength={300}
                                   autoFocus
-                                  className="flex-1 bg-white dark:bg-[#1C1C1E] border border-blue-500 rounded px-2.5 py-1 text-xs text-slate-900 dark:text-white focus:outline-none"
+                                  className="flex-1 bg-white dark:bg-[#1C1C1E] border border-blue-500 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none"
                                 />
                                 <button
                                   type="submit"
-                                  className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold cursor-pointer"
+                                  className="px-3 py-1.5 rounded-md bg-blue-600 text-white font-semibold cursor-pointer"
                                 >
                                   OK
                                 </button>
@@ -5004,7 +5064,7 @@ export const PlanningManager: React.FC = () => {
                                 }}
                                 className="text-left text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                               >
-                                {av?.note ? `Note : « ${av.note} »` : '+ Note'}
+                                {av?.note ? `Note : « ${av.note} »` : '+ Ajouter une note'}
                               </button>
                             )}
                           </div>
@@ -5181,7 +5241,7 @@ export const PlanningManager: React.FC = () => {
                           setNewPlanLocation(next.name);
                           setNewPlanLocationAddress(next.address);
                           if (next.location?.defaultRehearsalTime) {
-                            setNewPlanServiceTime(next.location.defaultRehearsalTime);
+                            setNewPlanServiceTime(normalizePlanningTimeFromEight(next.location.defaultRehearsalTime));
                           }
                         }}
                         canManageLocations={canManagePlanning}
@@ -5270,10 +5330,10 @@ export const PlanningManager: React.FC = () => {
                           setNewPlanLocationAddress(next.address);
                           if (next.location) {
                             if (next.location.defaultCallTime) {
-                              setNewPlanCallTime(next.location.defaultCallTime);
+                              setNewPlanCallTime(normalizePlanningTimeFromEight(next.location.defaultCallTime));
                             }
                             if (next.location.defaultServiceTime) {
-                              setNewPlanServiceTime(next.location.defaultServiceTime);
+                              setNewPlanServiceTime(normalizePlanningTimeFromEight(next.location.defaultServiceTime));
                             }
                           }
                         }}
@@ -5529,7 +5589,9 @@ export const PlanningManager: React.FC = () => {
                                           ...d,
                                           location: next.name,
                                           locationAddress: next.address,
-                                          time: next.location?.defaultRehearsalTime || d.time
+                                          time: next.location?.defaultRehearsalTime
+                                            ? normalizePlanningTimeFromEight(next.location.defaultRehearsalTime)
+                                            : d.time
                                         }
                                       : d
                                   )

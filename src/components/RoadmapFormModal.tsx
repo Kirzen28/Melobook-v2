@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Bug, Lightbulb, ImagePlus, Trash2, Loader2 } from 'lucide-react';
-import { RoadmapCategory, RoadmapItem } from '../types';
+import { X, Bug, Lightbulb, ImagePlus, Trash2, Loader2, SlidersHorizontal } from 'lucide-react';
+import { RoadmapCategory, RoadmapFeature, RoadmapItem } from '../types';
 import {
   ROADMAP_DESCRIPTION_MAX,
   ROADMAP_MAX_IMAGES,
@@ -15,16 +15,25 @@ interface RoadmapFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   editingItem?: RoadmapItem | null;
+  features: ReadonlyArray<Pick<RoadmapFeature, 'id' | 'name'>>;
+  isSuperAdmin?: boolean;
+  onOpenManageFeatures?: () => void;
+  disableEscapeClose?: boolean;
 }
 
 export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
   isOpen,
   onClose,
-  editingItem
+  editingItem,
+  features,
+  isSuperAdmin = false,
+  onOpenManageFeatures,
+  disableEscapeClose = false
 }) => {
   const { currentUser, firebaseUser, showNotification } = useApp();
 
   const [category, setCategory] = useState<RoadmapCategory>('idea');
+  const [featureId, setFeatureId] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [images, setImages] = useState<string[]>([]);
@@ -37,11 +46,13 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
     if (!isOpen) return;
     if (editingItem) {
       setCategory(editingItem.category);
+      setFeatureId(editingItem.featureId || '');
       setTitle(editingItem.title);
       setDescription(editingItem.description);
       setImages(Array.isArray(editingItem.images) ? [...editingItem.images] : []);
     } else {
       setCategory('idea');
+      setFeatureId('');
       setTitle('');
       setDescription('');
       setImages([]);
@@ -52,13 +63,13 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
   }, [isOpen, editingItem]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || disableEscapeClose) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isSubmitting) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, isSubmitting, onClose]);
+  }, [isOpen, disableEscapeClose, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -111,6 +122,13 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
       return;
     }
 
+    const selectedFeature = featureId
+      ? features.find((f) => f.id === featureId) ||
+        (editingItem?.featureId === featureId && editingItem.featureName
+          ? { id: featureId, name: editingItem.featureName }
+          : undefined)
+      : undefined;
+
     setIsSubmitting(true);
     try {
       if (editingItem) {
@@ -118,6 +136,8 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
           title,
           description,
           category,
+          featureId: selectedFeature ? selectedFeature.id : null,
+          featureName: selectedFeature ? selectedFeature.name : null,
           images
         });
         showNotification('Publication mise à jour', 'success');
@@ -126,6 +146,8 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
           title,
           description,
           category,
+          featureId: selectedFeature ? selectedFeature.id : null,
+          featureName: selectedFeature ? selectedFeature.name : null,
           images,
           author: {
             uid,
@@ -209,6 +231,48 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
                 <span>Bug / Anomalie</span>
               </button>
             </div>
+          </div>
+
+          {/* Fonctionnalité concernée (optionnel) */}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="roadmap-feature-select"
+                className="text-xs font-medium text-slate-600 dark:text-gray-400"
+              >
+                Fonctionnalité concernée (optionnel)
+              </label>
+              {isSuperAdmin && onOpenManageFeatures && (
+                <button
+                  type="button"
+                  onClick={onOpenManageFeatures}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>Gérer</span>
+                </button>
+              )}
+            </div>
+            <select
+              id="roadmap-feature-select"
+              value={featureId}
+              onChange={(e) => setFeatureId(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F9] dark:bg-[#0A0A0B] border border-slate-200 dark:border-[#222224] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/40 cursor-pointer"
+            >
+              <option value="">Non précisée</option>
+              {editingItem?.featureId &&
+                editingItem.featureName &&
+                !features.some((f) => f.id === editingItem.featureId) && (
+                  <option value={editingItem.featureId}>
+                    {editingItem.featureName} (archivée)
+                  </option>
+                )}
+              {features.map((feat) => (
+                <option key={feat.id} value={feat.id}>
+                  {feat.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Title */}

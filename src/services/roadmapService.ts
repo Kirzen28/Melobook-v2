@@ -15,8 +15,13 @@ import {
   OperationType,
   handleFirestoreError
 } from '../firebase';
-import { RoadmapCategory, RoadmapComment, RoadmapItem, RoadmapStatus } from '../types';
-import { sanitizeRoadmapComment, sanitizeRoadmapInput } from '../utils/roadmapUtils';
+import { RoadmapCategory, RoadmapComment, RoadmapFeature, RoadmapItem, RoadmapStatus } from '../types';
+import {
+  DEFAULT_ROADMAP_FEATURES,
+  sanitizeRoadmapComment,
+  sanitizeRoadmapFeatureName,
+  sanitizeRoadmapInput
+} from '../utils/roadmapUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 
 const generateRoadmapId = (prefix: string): string =>
@@ -39,9 +44,11 @@ export const subscribeRoadmapItems = (
           description: String(data.description || ''),
           category: data.category === 'bug' ? 'bug' : 'idea',
           status:
-            data.status === 'in_progress' || data.status === 'live'
+            data.status === 'planned' || data.status === 'in_progress' || data.status === 'live'
               ? data.status
               : 'idea_bug',
+          featureId: typeof data.featureId === 'string' && data.featureId ? data.featureId : null,
+          featureName: typeof data.featureName === 'string' && data.featureName ? data.featureName : null,
           images: Array.isArray(data.images) ? data.images : [],
           authorId: String(data.authorId || ''),
           authorName: formatMemberDisplayName(String(data.authorName || ''), 'Utilisateur'),
@@ -129,6 +136,8 @@ export const createRoadmapItem = async (params: {
   title: string;
   description: string;
   category: RoadmapCategory;
+  featureId?: string | null;
+  featureName?: string | null;
   images: string[];
   author: { uid: string; displayName: string };
 }): Promise<string> => {
@@ -142,6 +151,8 @@ export const createRoadmapItem = async (params: {
       description: clean.description,
       category: clean.category,
       status: 'idea_bug',
+      featureId: clean.featureId,
+      featureName: clean.featureName,
       images: clean.images,
       authorId: params.author.uid,
       authorName: formatMemberDisplayName(params.author.displayName, 'Utilisateur'),
@@ -162,6 +173,8 @@ export const updateRoadmapItemContent = async (
     title: string;
     description: string;
     category: RoadmapCategory;
+    featureId?: string | null;
+    featureName?: string | null;
     images: string[];
   }
 ): Promise<void> => {
@@ -172,6 +185,8 @@ export const updateRoadmapItemContent = async (
       title: clean.title,
       description: clean.description,
       category: clean.category,
+      featureId: clean.featureId,
+      featureName: clean.featureName,
       images: clean.images,
       updatedAt: serverTimestamp()
     });
@@ -289,6 +304,110 @@ export const deleteRoadmapComment = async (
     });
 
     await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+};
+
+export const subscribeRoadmapFeatures = (
+  onUpdate: (features: RoadmapFeature[]) => void,
+  onError?: (err: Error) => void
+): (() => void) => {
+  const path = 'roadmap_features';
+  const q = query(collection(db, path), orderBy('order', 'asc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const features: RoadmapFeature[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          name: String(data.name || ''),
+          order: typeof data.order === 'number' ? data.order : 0,
+          authorId: String(data.authorId || ''),
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt
+        };
+      });
+      onUpdate(features);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError) onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+};
+
+export const seedDefaultRoadmapFeatures = async (authorId: string): Promise<void> => {
+  const path = 'roadmap_features';
+  try {
+    const batch = writeBatch(db);
+    DEFAULT_ROADMAP_FEATURES.forEach((feat) => {
+      batch.set(doc(db, path, feat.id), {
+        id: feat.id,
+        name: feat.name,
+        order: feat.order,
+        authorId,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+};
+
+export const createRoadmapFeature = async (params: {
+  name: string;
+  order: number;
+  authorId: string;
+}): Promise<string> => {
+  const cleanName = sanitizeRoadmapFeatureName(params.name);
+  const id = generateRoadmapId('feat');
+  const path = `roadmap_features/${id}`;
+  try {
+    await setDoc(doc(db, 'roadmap_features', id), {
+      id,
+      name: cleanName,
+      order: Math.max(0, Math.min(10000, Math.round(params.order))),
+      authorId: params.authorId,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+};
+
+export const updateRoadmapFeature = async (
+  featureId: string,
+  params: { name: string; order?: number }
+): Promise<void> => {
+  const cleanName = sanitizeRoadmapFeatureName(params.name);
+  const path = `roadmap_features/${featureId}`;
+  const patch: Record<string, unknown> = {
+    name: cleanName,
+    updatedAt: serverTimestamp()
+  };
+  if (typeof params.order === 'number') {
+    patch.order = Math.max(0, Math.min(10000, Math.round(params.order)));
+  }
+  try {
+    await updateDoc(doc(db, 'roadmap_features', featureId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+};
+
+export const deleteRoadmapFeature = async (featureId: string): Promise<void> => {
+  const path = `roadmap_features/${featureId}`;
+  try {
+    await deleteDoc(doc(db, 'roadmap_features', featureId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

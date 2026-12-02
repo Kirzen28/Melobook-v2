@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { NAV_SPRING } from '../utils/motionPresets';
 import {
@@ -10,22 +10,29 @@ import {
   MessageSquare,
   Pencil,
   Clock,
+  CalendarCheck,
   CheckCircle2,
   Sparkles,
   LogIn,
-  ShieldAlert,
+  GripVertical,
   Loader2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  SlidersHorizontal
 } from 'lucide-react';
-import { RoadmapCategory, RoadmapItem, RoadmapStatus } from '../types';
+import { RoadmapCategory, RoadmapFeature, RoadmapItem, RoadmapStatus } from '../types';
 import {
+  DEFAULT_ROADMAP_FEATURES,
   ROADMAP_COLUMNS,
   canChangeRoadmapStatus,
   canEditRoadmapItem,
   formatRoadmapDate,
-  isMainAppAdmin
+  isMainAppAdmin,
+  moveRoadmapItemStatus,
+  resolveRoadmapItemFeatureName
 } from '../utils/roadmapUtils';
 import {
+  seedDefaultRoadmapFeatures,
+  subscribeRoadmapFeatures,
   subscribeRoadmapItems,
   subscribeUserRoadmapLikes,
   toggleRoadmapLike,
@@ -36,35 +43,47 @@ import { sendEmailVerification } from '../firebase';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { RoadmapFormModal } from './RoadmapFormModal';
 import { RoadmapDetailModal } from './RoadmapDetailModal';
+import { RoadmapFeaturesModal } from './RoadmapFeaturesModal';
 
 const COLUMN_ICONS: Record<RoadmapStatus, React.FC<{ className?: string }>> = {
   idea_bug: Sparkles,
+  planned: CalendarCheck,
   in_progress: Clock,
   live: CheckCircle2
 };
 
+const ROADMAP_FEATURES_SEEDED_KEY = 'melobook_rm_features_seeded_v1';
+
 export const RoadmapView: React.FC = () => {
-  const { currentUser, firebaseUser, isGuest, exitGuestMode, showNotification } = useApp();
+  const { currentUser, firebaseUser, isGuest, isSuperAdmin, exitGuestMode, showNotification } = useApp();
 
   const [items, setItems] = useState<RoadmapItem[]>([]);
+  const [featuresFromDb, setFeaturesFromDb] = useState<RoadmapFeature[]>([]);
+  const [featuresLoaded, setFeaturesLoaded] = useState(false);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | RoadmapCategory>('all');
+  const [featureFilter, setFeatureFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'recent' | 'likes'>('recent');
   const [mobileColumn, setMobileColumn] = useState<RoadmapStatus>('idea_bug');
 
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isFeaturesModalOpen, setIsFeaturesModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<RoadmapItem | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [pendingLikeId, setPendingLikeId] = useState<string | null>(null);
   const [pendingStatusId, setPendingStatusId] = useState<string | null>(null);
+  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
+  const [dragOverColumn, setDragOverColumn] = useState<RoadmapStatus | null>(null);
+  const justDraggedRef = useRef(false);
 
   const uid = firebaseUser?.uid || currentUser?.uid || null;
   const email = currentUser?.email || firebaseUser?.email || null;
   const canChangeStatus = canChangeRoadmapStatus(email, isGuest);
+  const canManageFeatures = !isGuest && Boolean(uid) && (isSuperAdmin || isMainAppAdmin(email));
 
   useEffect(() => {
     setLoading(true);
@@ -84,6 +103,62 @@ export const RoadmapView: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    const unsubFeatures = subscribeRoadmapFeatures(
+      (list) => {
+        setFeaturesFromDb(list);
+        setFeaturesLoaded(true);
+        if (list.length > 0 && typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem(ROADMAP_FEATURES_SEEDED_KEY, '1');
+          } catch {
+            // ignore storage errors
+          }
+        }
+      },
+      (err) => {
+        console.error('Failed to subscribe roadmap features:', err);
+        setFeaturesLoaded(true);
+      }
+    );
+    return () => unsubFeatures();
+  }, []);
+
+  useEffect(() => {
+    if (!featuresLoaded || featuresFromDb.length > 0 || !canManageFeatures || !uid) return;
+    let alreadySeeded = false;
+    try {
+      alreadySeeded = window.localStorage.getItem(ROADMAP_FEATURES_SEEDED_KEY) === '1';
+    } catch {
+      alreadySeeded = false;
+    }
+    if (alreadySeeded) return;
+    try {
+      window.localStorage.setItem(ROADMAP_FEATURES_SEEDED_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    void seedDefaultRoadmapFeatures(uid).catch((err) => {
+      console.error('Failed to seed default roadmap features:', err);
+    });
+  }, [featuresLoaded, featuresFromDb.length, canManageFeatures, uid]);
+
+  const availableFeatures = useMemo<ReadonlyArray<Pick<RoadmapFeature, 'id' | 'name' | 'order'>>>(() => {
+    if (featuresFromDb.length > 0) return featuresFromDb;
+    let alreadySeeded = false;
+    try {
+      alreadySeeded =
+        typeof window !== 'undefined' &&
+        window.localStorage.getItem(ROADMAP_FEATURES_SEEDED_KEY) === '1';
+    } catch {
+      alreadySeeded = false;
+    }
+    if (!featuresLoaded || !alreadySeeded) {
+      return DEFAULT_ROADMAP_FEATURES;
+    }
+    return [];
+  }, [featuresFromDb, featuresLoaded]);
+
+  useEffect(() => {
     if (isGuest || !uid) {
       setLikedIds(new Set());
       return;
@@ -98,10 +173,22 @@ export const RoadmapView: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     const list = items.filter((item) => {
       if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      const featureLabel = resolveRoadmapItemFeatureName(item, availableFeatures);
+      if (featureFilter === '__none__') {
+        if (featureLabel) return false;
+      } else if (featureFilter !== 'all') {
+        const matchesId = item.featureId === featureFilter;
+        const selectedFeat = availableFeatures.find((f) => f.id === featureFilter);
+        const matchesName = Boolean(
+          selectedFeat && featureLabel && featureLabel.toLowerCase() === selectedFeat.name.toLowerCase()
+        );
+        if (!matchesId && !matchesName) return false;
+      }
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
+        (featureLabel ? featureLabel.toLowerCase().includes(q) : false) ||
         formatMemberDisplayName(item.authorName, 'Utilisateur').toLowerCase().includes(q)
       );
     });
@@ -110,11 +197,12 @@ export const RoadmapView: React.FC = () => {
       return [...list].sort((a, b) => b.likesCount - a.likesCount);
     }
     return list;
-  }, [items, categoryFilter, searchQuery, sortBy]);
+  }, [items, categoryFilter, featureFilter, searchQuery, sortBy, availableFeatures]);
 
   const itemsByColumn = useMemo(() => {
     const grouped: Record<RoadmapStatus, RoadmapItem[]> = {
       idea_bug: [],
+      planned: [],
       in_progress: [],
       live: []
     };
@@ -146,18 +234,19 @@ export const RoadmapView: React.FC = () => {
     }
   };
 
-  const handleStatusChange = async (
-    e: React.ChangeEvent<HTMLSelectElement>,
-    item: RoadmapItem
-  ) => {
-    e.stopPropagation();
-    const nextStatus = e.target.value as RoadmapStatus;
-    if (!canChangeStatus || nextStatus === item.status || pendingStatusId === item.id) return;
-    setPendingStatusId(item.id);
+  const handleDropStatusChange = async (itemId: string, nextStatus: RoadmapStatus) => {
+    if (!canChangeStatus || pendingStatusId === itemId) return;
+    const targetItem = items.find((i) => i.id === itemId);
+    if (!targetItem || targetItem.status === nextStatus) return;
+
+    const previousStatus = targetItem.status;
+    setItems((prev) => moveRoadmapItemStatus(prev, itemId, nextStatus));
+    setPendingStatusId(itemId);
     try {
-      await updateRoadmapItemStatus(item.id, nextStatus);
+      await updateRoadmapItemStatus(itemId, nextStatus);
       showNotification('Statut mis à jour', 'success');
     } catch {
+      setItems((prev) => moveRoadmapItemStatus(prev, itemId, previousStatus));
       showNotification('Impossible de modifier le statut', 'error');
     } finally {
       setPendingStatusId(null);
@@ -184,12 +273,37 @@ export const RoadmapView: React.FC = () => {
   const renderCard = (item: RoadmapItem) => {
     const liked = likedIds.has(item.id);
     const isAuthor = canEditRoadmapItem(item, uid, isGuest);
+    const featureLabel = resolveRoadmapItemFeatureName(item, availableFeatures);
+    const isDraggable = canChangeStatus && pendingStatusId !== item.id;
+    const isDragging = draggedItemId === item.id;
 
     return (
       <article
         key={item.id}
-        onClick={() => setSelectedItemId(item.id)}
-        className="bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#222224] hover:border-slate-400 dark:hover:border-[#34343C] hover:-translate-y-0.5 hover:shadow-md rounded-xl p-4 space-y-3 transition-all duration-150 cursor-pointer"
+        draggable={isDraggable}
+        onDragStart={(e) => {
+          if (!isDraggable) {
+            e.preventDefault();
+            return;
+          }
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', item.id);
+          setDraggedItemId(item.id);
+          justDraggedRef.current = true;
+        }}
+        onDragEnd={() => {
+          setDraggedItemId(null);
+          setDragOverColumn(null);
+          window.setTimeout(() => {
+            justDraggedRef.current = false;
+          }, 0);
+        }}
+        onClick={() => {
+          if (!justDraggedRef.current) setSelectedItemId(item.id);
+        }}
+        className={`bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#222224] hover:border-slate-400 dark:hover:border-[#34343C] hover:-translate-y-0.5 hover:shadow-md rounded-xl p-4 space-y-3 transition-all duration-150 ${
+          isDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+        } ${isDragging ? 'opacity-50 scale-[0.98]' : ''}`}
       >
         {/* Top unboxed metadata line */}
         <div className="flex items-center justify-between gap-2">
@@ -205,6 +319,14 @@ export const RoadmapView: React.FC = () => {
                 <span>Idée</span>
               </span>
             )}
+            {featureLabel && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-slate-700 dark:text-gray-300 font-medium truncate">
+                  {featureLabel}
+                </span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span className="truncate">{formatMemberDisplayName(item.authorName, 'Utilisateur')}</span>
             <span aria-hidden="true">·</span>
@@ -213,19 +335,32 @@ export const RoadmapView: React.FC = () => {
             </span>
           </div>
 
-          {isAuthor && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openEditModal(item);
-              }}
-              className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1E1E24] transition-colors shrink-0 cursor-pointer"
-              title="Modifier ma publication"
-              aria-label="Modifier ma publication"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-            </button>
+          {(isAuthor || canChangeStatus) && (
+            <div className="flex items-center gap-1 shrink-0">
+              {isAuthor && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openEditModal(item);
+                  }}
+                  className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1E1E24] transition-colors shrink-0 cursor-pointer"
+                  title="Modifier ma publication"
+                  aria-label="Modifier ma publication"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {canChangeStatus && (
+                <span
+                  className="p-1 text-slate-400 dark:text-gray-500"
+                  title="Glisser vers une autre colonne pour changer le statut"
+                  aria-hidden="true"
+                >
+                  <GripVertical className="w-3.5 h-3.5" />
+                </span>
+              )}
+            </div>
           )}
         </div>
 
@@ -258,7 +393,7 @@ export const RoadmapView: React.FC = () => {
           </div>
         )}
 
-        {/* Footer: likes, comments, admin status selector */}
+        {/* Footer: likes, comments, images */}
         <div className="pt-2 border-t border-slate-200 dark:border-[#1E1E22] flex items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <button
@@ -288,23 +423,6 @@ export const RoadmapView: React.FC = () => {
               </span>
             )}
           </div>
-
-          {canChangeStatus && (
-            <select
-              aria-label={`Statut de ${item.title}`}
-              value={item.status}
-              disabled={pendingStatusId === item.id}
-              onClick={(e) => e.stopPropagation()}
-              onChange={(e) => handleStatusChange(e, item)}
-              className="px-2 py-1 rounded-lg bg-slate-50 dark:bg-[#18181E] border border-slate-300 dark:border-[#2C2C36] text-[11px] font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer"
-            >
-              {ROADMAP_COLUMNS.map((col) => (
-                <option key={col.id} value={col.id}>
-                  {col.label}
-                </option>
-              ))}
-            </select>
-          )}
         </div>
       </article>
     );
@@ -323,7 +441,17 @@ export const RoadmapView: React.FC = () => {
           </p>
         </div>
 
-        <div className="shrink-0">
+        <div className="shrink-0 flex items-center gap-2 flex-wrap">
+          {canManageFeatures && (
+            <button
+              type="button"
+              onClick={() => setIsFeaturesModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C1E] border border-slate-200 dark:border-[#222224] text-slate-700 dark:text-gray-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Gérer les fonctionnalités</span>
+            </button>
+          )}
           {isGuest || !uid ? (
             <button
               type="button"
@@ -438,6 +566,22 @@ export const RoadmapView: React.FC = () => {
             </button>
           </div>
 
+          {/* Feature filter */}
+          <select
+            aria-label="Filtrer par fonctionnalité"
+            value={featureFilter}
+            onChange={(e) => setFeatureFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer max-w-[210px] truncate"
+          >
+            <option value="all">Toutes les fonctionnalités</option>
+            {availableFeatures.map((feat) => (
+              <option key={feat.id} value={feat.id}>
+                {feat.name}
+              </option>
+            ))}
+            <option value="__none__">Non précisée</option>
+          </select>
+
           {/* Sort segmented control */}
           <div className="inline-flex items-center gap-1 p-1 bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl">
             <button
@@ -481,7 +625,7 @@ export const RoadmapView: React.FC = () => {
       </div>
 
       {/* Mobile column switcher (< lg) */}
-      <div className="grid grid-cols-3 gap-1 p-1 bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl lg:hidden">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl lg:hidden">
         {ROADMAP_COLUMNS.map((col) => {
           const count = itemsByColumn[col.id].length;
           const isActive = mobileColumn === col.id;
@@ -519,11 +663,11 @@ export const RoadmapView: React.FC = () => {
 
       {/* Loading skeleton */}
       {loading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="flex flex-col lg:flex-row gap-5 lg:overflow-x-auto pb-2">
           {ROADMAP_COLUMNS.map((col) => (
             <div
               key={col.id}
-              className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-4 space-y-3"
+              className="lg:min-w-[300px] lg:flex-1 bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-4 space-y-3"
             >
               <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-[#1E1E22]">
                 <span className="text-sm font-semibold text-slate-900 dark:text-white">{col.label}</span>
@@ -535,20 +679,56 @@ export const RoadmapView: React.FC = () => {
           ))}
         </div>
       ) : (
-        /* 3-Column Kanban Board */
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+        /* 4-Column Horizontal-Scroll Kanban Board */
+        <div className="flex flex-col lg:flex-row gap-5 items-stretch lg:items-start lg:overflow-x-auto pb-2">
           {ROADMAP_COLUMNS.map((col) => {
             const columnItems = itemsByColumn[col.id];
             const ColIcon = COLUMN_ICONS[col.id];
             const visibleOnMobile = mobileColumn === col.id;
+            const draggedItem = draggedItemId
+              ? items.find((i) => i.id === draggedItemId) || null
+              : null;
+            const isValidDropTarget =
+              canChangeStatus && Boolean(draggedItem) && draggedItem!.status !== col.id;
+            const isDragOver = dragOverColumn === col.id && isValidDropTarget;
 
             return (
               <section
                 key={col.id}
                 aria-label={col.label}
+                onDragOver={(e) => {
+                  if (!isValidDropTarget) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverColumn !== col.id) setDragOverColumn(col.id);
+                }}
+                onDragLeave={(e) => {
+                  if (!canChangeStatus) return;
+                  if (
+                    e.relatedTarget instanceof Node &&
+                    e.currentTarget.contains(e.relatedTarget)
+                  ) {
+                    return;
+                  }
+                  if (dragOverColumn === col.id) setDragOverColumn(null);
+                }}
+                onDrop={(e) => {
+                  if (!canChangeStatus) return;
+                  e.preventDefault();
+                  const droppedId = e.dataTransfer.getData('text/plain') || draggedItemId;
+                  setDragOverColumn(null);
+                  setDraggedItemId(null);
+                  if (droppedId) {
+                    void handleDropStatusChange(droppedId, col.id);
+                  }
+                }}
                 className={`${
                   visibleOnMobile ? 'flex' : 'hidden lg:flex'
-                } flex-col bg-[#101012] border border-[#222224] rounded-xl p-4 space-y-3 min-h-[260px]`}
+                } lg:min-w-[300px] lg:flex-1 flex-col rounded-xl p-4 space-y-3 min-h-[260px] border transition-colors duration-150 ${
+                  isDragOver
+                    ? 'bg-blue-950/20 border-blue-500/80'
+                    : 'bg-[#101012] border-[#222224]'
+                }`}
               >
                 <div className="flex items-center justify-between pb-2.5 border-b border-slate-200 dark:border-[#1E1E22]">
                   <div className="flex items-center gap-2">
@@ -558,6 +738,8 @@ export const RoadmapView: React.FC = () => {
                           ? 'text-emerald-600 dark:text-emerald-400'
                           : col.id === 'in_progress'
                           ? 'text-blue-600 dark:text-blue-400'
+                          : col.id === 'planned'
+                          ? 'text-sky-600 dark:text-sky-400'
                           : 'text-amber-600 dark:text-amber-400'
                       }`}
                     />
@@ -599,15 +781,37 @@ export const RoadmapView: React.FC = () => {
           setEditingItem(null);
         }}
         editingItem={editingItem}
+        features={availableFeatures}
+        isSuperAdmin={canManageFeatures}
+        onOpenManageFeatures={() => setIsFeaturesModalOpen(true)}
+        disableEscapeClose={isFeaturesModalOpen}
       />
 
       {/* Detail + Comments Modal */}
       <RoadmapDetailModal
         item={selectedItem}
+        features={availableFeatures}
         isLiked={selectedItem ? likedIds.has(selectedItem.id) : false}
         onClose={() => setSelectedItemId(null)}
         onEdit={openEditModal}
       />
+
+      {/* Super-Admin Feature Management Modal */}
+      {canManageFeatures && uid && (
+        <RoadmapFeaturesModal
+          isOpen={isFeaturesModalOpen}
+          onClose={() => setIsFeaturesModalOpen(false)}
+          features={featuresFromDb}
+          authorUid={uid}
+          onAfterSeed={() => {
+            try {
+              window.localStorage.setItem(ROADMAP_FEATURES_SEEDED_KEY, '1');
+            } catch {
+              // ignore storage errors
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

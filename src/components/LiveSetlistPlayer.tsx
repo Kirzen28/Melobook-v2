@@ -5,6 +5,7 @@ import { cacheSetlistInWorker } from '../utils/pwaCache';
 import { SongReader } from './SongReader';
 import { SetlistAddSongsModal } from './SetlistAddSongsModal';
 import { useMidi } from '../context/MidiContext';
+import { resolveSetlistSongLead } from '../utils/planningUtils';
 import { 
   requestFullscreenSafe, 
   exitFullscreenSafe, 
@@ -166,6 +167,11 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
   }, [liveSetlist, setlistSongs]);
 
   const currentSong = setlistSongs[activeSetlistIndex] || null;
+  const setlistDirectorName = liveSetlist?.directorName?.trim() || undefined;
+  const currentSongLead = useMemo(
+    () => resolveSetlistSongLead(liveSetlist, currentSong?.id),
+    [liveSetlist, currentSong?.id]
+  );
 
   // Next / Previous navigation with direction tracking
   const handleNext = useCallback(() => {
@@ -307,6 +313,29 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
                 </button>
               )}
             </div>
+            {(setlistDirectorName || currentSongLead.name) && (
+              <div className="text-[11px] text-slate-600 dark:text-gray-400 flex items-center gap-1.5 flex-wrap truncate mt-0.5">
+                {setlistDirectorName && (
+                  <span className="truncate">
+                    Direction :{' '}
+                    <strong className="font-semibold text-slate-800 dark:text-gray-200">
+                      {setlistDirectorName}
+                    </strong>
+                  </span>
+                )}
+                {setlistDirectorName && currentSongLead.name && (
+                  <span aria-hidden="true">·</span>
+                )}
+                {currentSongLead.name && (
+                  <span className="truncate">
+                    Lead :{' '}
+                    <strong className="font-semibold text-slate-800 dark:text-gray-200">
+                      {currentSongLead.name}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -377,6 +406,8 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
                 hasNext={activeSetlistIndex < setlistSongs.length - 1}
                 hasPrev={activeSetlistIndex > 0}
                 setlistContextName={liveSetlist.name}
+                setlistDirectorName={setlistDirectorName}
+                songLeadName={currentSongLead.name || undefined}
                 setlistPosition={{ current: activeSetlistIndex + 1, total: setlistSongs.length }}
                 autoScrollPanelOpen={isAutoScrollPanelActive}
                 onAutoScrollPanelChange={setIsAutoScrollPanelActive}

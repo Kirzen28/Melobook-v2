@@ -3253,10 +3253,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const groupId = prevSetlist?.groupId || currentGroup?.id;
     if (!groupId) return;
 
-    const nextSetlists = setlistsRef.current.map(st => st.id === id ? { ...st, ...setlistData } : st);
+    const cleanSetlistData: Partial<Setlist> = { ...setlistData };
+    if ('directorUid' in cleanSetlistData) {
+      cleanSetlistData.directorUid = cleanSetlistData.directorUid
+        ? String(cleanSetlistData.directorUid).trim().slice(0, 128)
+        : null;
+    }
+    if ('directorName' in cleanSetlistData) {
+      cleanSetlistData.directorName = cleanSetlistData.directorName
+        ? String(cleanSetlistData.directorName).trim().slice(0, 120)
+        : null;
+    }
+
+    const nextSetlists = setlistsRef.current.map(st => st.id === id ? { ...st, ...cleanSetlistData } : st);
     setlistsRef.current = nextSetlists;
-    setSetlists(prev => prev.map(st => st.id === id ? { ...st, ...setlistData } : st));
-    setSelectedSetlist(prev => prev?.id === id ? { ...prev, ...setlistData } : prev);
+    setSetlists(prev => prev.map(st => st.id === id ? { ...st, ...cleanSetlistData } : st));
+    setSelectedSetlist(prev => prev?.id === id ? { ...prev, ...cleanSetlistData } : prev);
 
     // Sync setlist rename / date changes to linked Louange & Répétition planning assignments
     const renamedTitle = typeof setlistData.name === 'string' ? setlistData.name.trim().slice(0, 200) : undefined;
@@ -3337,7 +3349,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       const docRef = doc(db, 'groups', groupId, 'setlists', id);
-      await updateDoc(docRef, stripUndefined(setlistData));
+      await updateDoc(docRef, stripUndefined(cleanSetlistData));
     } catch (e) {
       console.warn('Updated setlist locally:', e);
     }
@@ -3394,28 +3406,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateSetlistSongOverride = useCallback(async (setlistId: string, songId: string, override: Partial<SetlistSongOverride>) => {
     if (blockIfGuest()) return;
-    const groupId = setlists.find(st => st.id === setlistId)?.groupId || currentGroup?.id;
+    const latestSetlist = setlistsRef.current.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
+    const groupId = latestSetlist?.groupId || currentGroup?.id;
     if (!groupId) return;
 
-    let updatedOverrides: Record<string, SetlistSongOverride> = {};
+    const cleanOverride: Partial<SetlistSongOverride> = { ...override };
+    if ('leadUid' in cleanOverride) {
+      cleanOverride.leadUid = cleanOverride.leadUid ? String(cleanOverride.leadUid).trim().slice(0, 128) : null;
+    }
+    if ('leadName' in cleanOverride) {
+      cleanOverride.leadName = cleanOverride.leadName ? String(cleanOverride.leadName).trim().slice(0, 120) : null;
+    }
 
-    setSetlists(prev => prev.map(st => {
-      if (st.id !== setlistId) return st;
-      const currentOverrides = st.songOverrides || {};
-      const songOverride = { ...(currentOverrides[songId] || {}), ...override };
-      const newOverrides = { ...currentOverrides, [songId]: songOverride };
-      updatedOverrides = newOverrides;
-      return { ...st, songOverrides: newOverrides };
-    }));
+    const buildMergedOverrides = (currentOverrides: Record<string, SetlistSongOverride> = {}) => {
+      const nextEntry: SetlistSongOverride = { ...(currentOverrides[songId] || {}), ...cleanOverride };
+      if (nextEntry.leadUid === null) delete nextEntry.leadUid;
+      if (nextEntry.leadName === null) delete nextEntry.leadName;
+      const newOverrides = { ...currentOverrides };
+      if (Object.keys(nextEntry).length === 0) {
+        delete newOverrides[songId];
+      } else {
+        newOverrides[songId] = nextEntry;
+      }
+      return newOverrides;
+    };
+
+    const updatedOverrides = buildMergedOverrides(latestSetlist?.songOverrides || {});
+    setlistsRef.current = setlistsRef.current.map(st =>
+      st.id === setlistId ? { ...st, songOverrides: updatedOverrides } : st
+    );
+    setSetlists(prev => prev.map(st =>
+      st.id === setlistId ? { ...st, songOverrides: buildMergedOverrides(st.songOverrides || {}) } : st
+    ));
 
     if (selectedSetlist?.id === setlistId) {
       setSelectedSetlist(prev => {
         if (!prev) return null;
-        const currentOverrides = prev.songOverrides || {};
-        const songOverride = { ...(currentOverrides[songId] || {}), ...override };
         return {
           ...prev,
-          songOverrides: { ...currentOverrides, [songId]: songOverride }
+          songOverrides: buildMergedOverrides(prev.songOverrides || {})
         };
       });
     }

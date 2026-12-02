@@ -9,6 +9,7 @@ import {
   PlanningSlot,
   PlanningTeam,
   PlanningTeamMember,
+  Setlist,
   UserProfile
 } from '../types';
 import { includesAllTokensIgnoreAccents } from './songSearchUtils';
@@ -744,18 +745,44 @@ export function suggestRoleLabelForMemberInPole(
 }
 
 export const PLANNING_HALF_HOUR_SLOTS: string[] = Array.from({ length: 48 }, (_, idx) => {
-  const hour = String(Math.floor(idx / 2)).padStart(2, '0');
+  const hour = String((8 + Math.floor(idx / 2)) % 24).padStart(2, '0');
   const min = idx % 2 === 0 ? '00' : '30';
   return `${hour}:${min}`;
 });
+
+const getPlanningSlotSortMinutes = (hhmm: string): number | null => {
+  const match = /^(\d{2}):(\d{2})$/.exec(hhmm);
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh > 23 || mm > 59) return null;
+  return (hh * 60 + mm - 480 + 1440) % 1440;
+};
+
+export function normalizePlanningTimeFromEight(value?: string | null): string {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  if (!clean) return '';
+  const match = /^(\d{2}):(\d{2})$/.exec(clean);
+  if (!match) return clean;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh <= 23 && mm <= 59 && hh < 8) {
+    return '08:00';
+  }
+  return clean;
+}
 
 export function buildTimeSelectOptions(currentValue?: string | null): string[] {
   const clean = typeof currentValue === 'string' ? currentValue.trim() : '';
   if (!clean || PLANNING_HALF_HOUR_SLOTS.includes(clean)) {
     return PLANNING_HALF_HOUR_SLOTS;
   }
-  if (/^\d{2}:\d{2}$/.test(clean)) {
-    return [...PLANNING_HALF_HOUR_SLOTS, clean].sort((a, b) => a.localeCompare(b));
+  if (/^\d{2}:\d{2}$/.test(clean) && getPlanningSlotSortMinutes(clean) !== null) {
+    return [...PLANNING_HALF_HOUR_SLOTS, clean].sort((a, b) => {
+      const ka = getPlanningSlotSortMinutes(a) ?? 0;
+      const kb = getPlanningSlotSortMinutes(b) ?? 0;
+      return ka - kb;
+    });
   }
   return [clean, ...PLANNING_HALF_HOUR_SLOTS];
 }
@@ -852,8 +879,7 @@ export function resolveLocationRehearsalDefaults(
         libraryLocations
       ) || ''
     : resolvePlanningLocationAddress(locationName, locationAddress, libraryLocations) || '';
-  const targetTime =
-    typeof matched?.defaultRehearsalTime === 'string' ? matched.defaultRehearsalTime.trim() : '';
+  const targetTime = normalizePlanningTimeFromEight(matched?.defaultRehearsalTime);
 
   return {
     location: targetLoc,
@@ -951,3 +977,66 @@ export function findSeriesTargetsToAffect<
     )
     .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 }
+
+export interface ResolvedSetlistSongLead {
+  uid: string | null;
+  name: string | null;
+  isInherited: boolean;
+}
+
+export function resolveSetlistSongLead(
+  setlist?: Pick<Setlist, 'directorUid' | 'directorName' | 'songOverrides'> | null,
+  songId?: string | null
+): ResolvedSetlistSongLead {
+  const override = songId ? setlist?.songOverrides?.[songId] : undefined;
+  const overrideName = typeof override?.leadName === 'string' ? override.leadName.trim() : '';
+  if (overrideName) {
+    return {
+      uid: override?.leadUid || null,
+      name: overrideName,
+      isInherited: false
+    };
+  }
+  const directorName = typeof setlist?.directorName === 'string' ? setlist.directorName.trim() : '';
+  if (directorName) {
+    return {
+      uid: setlist?.directorUid || null,
+      name: directorName,
+      isInherited: true
+    };
+  }
+  return { uid: null, name: null, isInherited: true };
+}
+
+export function buildSongLeadOverridePatch(
+  setlist: Pick<Setlist, 'directorUid' | 'directorName'> | null | undefined,
+  next: { uid: string | null; name: string | null }
+): { leadUid: string | null; leadName: string | null } {
+  const nextUid = next.uid?.trim() || null;
+  const nextName = next.name?.trim() || null;
+  if (!nextUid && !nextName) {
+    return { leadUid: null, leadName: null };
+  }
+  const dirUid = setlist?.directorUid?.trim() || null;
+  const dirName = setlist?.directorName?.trim() || null;
+  const sameByUid = Boolean(dirUid && nextUid && dirUid === nextUid);
+  const sameByName = Boolean(
+    dirName && nextName && dirName.toLowerCase() === nextName.toLowerCase() && (!dirUid || !nextUid)
+  );
+  if (sameByUid || sameByName) {
+    return { leadUid: null, leadName: null };
+  }
+  return { leadUid: nextUid, leadName: nextName };
+}
+
+export function formatMemberLeadOptionLabel(
+  user: Pick<UserProfile, 'displayName' | 'email'>,
+  availability?: Pick<PlanningAvailability, 'status'>
+): string {
+  const baseName = formatMemberDisplayName(user.displayName || user.email, 'Membre');
+  if (availability?.status === 'available') return `${baseName} (Disponible)`;
+  if (availability?.status === 'maybe') return `${baseName} (À confirmer)`;
+  if (availability?.status === 'unavailable') return `${baseName} (Absent)`;
+  return baseName;
+}
+

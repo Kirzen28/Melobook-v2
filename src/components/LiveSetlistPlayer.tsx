@@ -18,8 +18,6 @@ import {
   Layers, 
   Music,
   CheckCircle2,
-  Maximize2,
-  Minimize2,
   Plus
 } from 'lucide-react';
 
@@ -313,33 +311,20 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
                 </button>
               )}
             </div>
-            {(setlistDirectorName || currentSongLead.name) && (
+            {setlistDirectorName && (
               <div className="text-[11px] text-slate-600 dark:text-gray-400 flex items-center gap-1.5 flex-wrap truncate mt-0.5">
-                {setlistDirectorName && (
-                  <span className="truncate">
-                    Direction :{' '}
-                    <strong className="font-semibold text-slate-800 dark:text-gray-200">
-                      {setlistDirectorName}
-                    </strong>
-                  </span>
-                )}
-                {setlistDirectorName && currentSongLead.name && (
-                  <span aria-hidden="true">·</span>
-                )}
-                {currentSongLead.name && (
-                  <span className="truncate">
-                    Lead :{' '}
-                    <strong className="font-semibold text-slate-800 dark:text-gray-200">
-                      {currentSongLead.name}
-                    </strong>
-                  </span>
-                )}
+                <span className="truncate">
+                  Direction :{' '}
+                  <strong className="font-semibold text-slate-800 dark:text-gray-200">
+                    {setlistDirectorName}
+                  </strong>
+                </span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Right: Next Song Quick Peek & Fullscreen */}
+        {/* Right: Next Song Quick Peek */}
         <div className="flex items-center gap-2 text-right shrink-0">
           <div className="hidden lg:flex items-center gap-2">
             {activeSetlistIndex < setlistSongs.length - 1 ? (
@@ -360,22 +345,6 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
               </span>
             )}
           </div>
-
-          {/* Plein écran */}
-          <button
-            type="button"
-            id="btn-live-fullscreen"
-            onClick={toggleFullscreen}
-            className={`p-1.5 rounded-md border text-xs font-medium flex items-center gap-1 transition-colors shrink-0 cursor-pointer ${
-              isFullscreen
-                ? 'bg-blue-600 border-blue-500 text-white'
-                : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#333]'
-            }`}
-            title="Plein écran"
-            aria-label="Plein écran"
-          >
-            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-          </button>
         </div>
         </div>
       </div>
@@ -411,6 +380,8 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
                 setlistPosition={{ current: activeSetlistIndex + 1, total: setlistSongs.length }}
                 autoScrollPanelOpen={isAutoScrollPanelActive}
                 onAutoScrollPanelChange={setIsAutoScrollPanelActive}
+                isFullscreen={isFullscreen}
+                onToggleFullscreen={toggleFullscreen}
               />
             </motion.div>
           )}

@@ -424,6 +424,7 @@ export async function generateSetlistPdf(
       }
 
       const sectionOffset = offset + (section.transposeOffset || 0);
+      const sectionRefKey = transposeChord(section.key || songKey, section.key ? offset : sectionOffset, 'standard');
       const secStartY = currentY;
 
       // Section Header (Title + Scoped Meta + Vocal Badges aligned side by side)
@@ -563,7 +564,7 @@ export async function generateSetlistPdf(
             bar.beats.forEach((beat) => {
               if (isChordGridToken(beat)) {
                 const disp = options.showChords
-                  ? transposeChord(beat, sectionOffset, options.notation)
+                  ? transposeChord(beat, sectionOffset, options.notation, sectionRefKey)
                   : '/';
                 doc.setFont('courier', 'bold');
                 doc.setTextColor(colors.chord[0], colors.chord[1], colors.chord[2]);
@@ -602,7 +603,7 @@ export async function generateSetlistPdf(
             let chordX = currentX;
             line.items.forEach(item => {
               const transposedChord = options.showChords && item.chord
-                ? transposeChord(item.chord, sectionOffset, options.notation)
+                ? transposeChord(item.chord, sectionOffset, options.notation, sectionRefKey)
                 : '';
               const annText = item.annotation ? `(${item.annotation})` : '';
               const topLabel = [transposedChord, annText].filter(Boolean).join(' ');
@@ -644,7 +645,7 @@ export async function generateSetlistPdf(
 
             const lyricsWidth = doc.getTextWidth(item.lyrics || ' ');
             const transposedChord = options.showChords && item.chord
-              ? transposeChord(item.chord, sectionOffset, options.notation)
+              ? transposeChord(item.chord, sectionOffset, options.notation, sectionRefKey)
               : '';
             const annText = item.annotation ? `(${item.annotation})` : '';
             const topLabel = [transposedChord, annText].filter(Boolean).join(' ');

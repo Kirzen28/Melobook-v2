@@ -3,7 +3,9 @@ import {
   AVAILABILITY_STATUS_META,
   DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS,
   PLANNING_HALF_HOUR_SLOTS,
+  type DayTimelineTargetLike,
   buildAssignedRolesByUid,
+  buildDayTimelineLayout,
   buildGoogleMapsDirectionsUrl,
   buildLinkedRehearsalSyncPatch,
   buildPoleRoleSuggestions,
@@ -17,13 +19,17 @@ import {
   filterMembersForChosenSkill,
   filterPlanningMembersAdvanced,
   filterPlanningMembersByQuery,
+  filterUpcomingPresenceTargets,
   findLegacyRehearsalsToMigrate,
   findLinkedRehearsalAssignments,
   findSeriesTargetsToAffect,
   formatLinkedRehearsalTitle,
   formatMemberLeadOptionLabel,
+  formatWeekRangeLabelFr,
   generateRecurringDates,
   getAssignmentForSetlist,
+  getNextAvailabilityStatus,
+  getWeekDatesForDate,
   groupRehearsalsByDate,
   isValidIsoDate,
   makeAvailabilityDocId,
@@ -31,6 +37,7 @@ import {
   normalizePlanningTimeFromEight,
   mergeTeamMembersIntoSlots,
   normalizePlanningEventType,
+  parseTimeToMinutes,
   resolveMembersForTeamScope,
   findPlanningLocationByName,
   resolveLocationRehearsalDefaults,
@@ -39,6 +46,7 @@ import {
   resolveTeamDefaultLocationPatch,
   sanitizePlanningSlots,
   sanitizePlanningTeamMembers,
+  shiftIsoDate,
   sortMembersByAvailability,
   sortMembersForPoleSelection
 } from './planningUtils';
@@ -485,6 +493,10 @@ assert.deepEqual(
   findSeriesTargetsToAffect(seriesTargets, seriesTargets[1], 'this_and_following').map(t => t.id),
   ['a2', 'a3']
 );
+assert.deepEqual(
+  findSeriesTargetsToAffect(seriesTargets, seriesTargets[1], 'all_series').map(t => t.id),
+  ['a1', 'a2', 'a3']
+);
 
 // Setlist Direction & per-song Lead resolution
 assert.deepEqual(
@@ -574,5 +586,132 @@ assert.deepEqual(
   { leadUid: null, leadName: null }
 );
 
-console.log('planningUtils self-check passed');
+const upcomingSampleTargets = [
+  { id: 'past-assigned', date: '2026-12-01', hasValidDate: true, slots: [{ id: 's1', uid: 'u1', memberName: 'Alice', pole: 'musique' as const, roleLabel: 'Piano', status: 'assigned' as const }] },
+  { id: 'undated', date: '', hasValidDate: false, slots: [{ id: 's2', uid: 'u1', memberName: 'Alice', pole: 'musique' as const, roleLabel: 'Piano', status: 'assigned' as const }] },
+  { id: 'today-assigned', date: '2026-12-03', hasValidDate: true, slots: [{ id: 's3', uid: 'u1', memberName: 'Alice', pole: 'musique' as const, roleLabel: 'Piano', status: 'assigned' as const }] },
+  { id: 'future-avail-only', date: '2026-12-06', hasValidDate: true, slots: [] },
+  { id: 'future-maybe', date: '2026-12-10', hasValidDate: true, slots: [] },
+  { id: 'future-unavail', date: '2026-12-13', hasValidDate: true, slots: [] },
+  { id: 'future-no-reply', date: '2026-12-17', hasValidDate: true, slots: [] },
+  { id: 'future-both', date: '2026-12-20', hasValidDate: true, slots: [{ id: 's4', uid: 'u1', memberName: 'Alice', pole: 'chant' as const, roleLabel: 'Lead', status: 'assigned' as const }] }
+];
+const upcomingAvailMap = new Map<string, Pick<PlanningAvailability, 'status'>>([
+  ['2026-12-06', { status: 'available' }],
+  ['2026-12-10', { status: 'maybe' }],
+  ['2026-12-13', { status: 'unavailable' }],
+  ['2026-12-20', { status: 'available' }]
+]);
 
+assert.deepEqual(
+  filterUpcomingPresenceTargets(upcomingSampleTargets, {
+    uid: 'u1',
+    todayIso: '2026-12-03',
+    availabilityByDate: upcomingAvailMap
+  }).map(x => x.target.id),
+  ['today-assigned', 'future-avail-only', 'future-both']
+);
+assert.deepEqual(
+  filterUpcomingPresenceTargets(upcomingSampleTargets, {
+    uid: 'u1',
+    todayIso: '2026-12-03',
+    availabilityByDate: upcomingAvailMap,
+    filter: 'assigned'
+  }).map(x => x.target.id),
+  ['today-assigned', 'future-both']
+);
+assert.deepEqual(
+  filterUpcomingPresenceTargets(upcomingSampleTargets, {
+    uid: 'u1',
+    todayIso: '2026-12-03',
+    availabilityByDate: upcomingAvailMap,
+    filter: 'available'
+  }).map(x => x.target.id),
+  ['future-avail-only']
+);
+assert.deepEqual(
+  filterUpcomingPresenceTargets(upcomingSampleTargets, {
+    uid: null,
+    todayIso: '2026-12-03',
+    availabilityByDate: upcomingAvailMap
+  }),
+  []
+);
+
+// getNextAvailabilityStatus cycle
+assert.equal(getNextAvailabilityStatus(undefined), 'available');
+assert.equal(getNextAvailabilityStatus(null), 'available');
+assert.equal(getNextAvailabilityStatus('available'), 'maybe');
+assert.equal(getNextAvailabilityStatus('maybe'), 'unavailable');
+assert.equal(getNextAvailabilityStatus('unavailable'), null);
+assert.equal(AVAILABILITY_STATUS_META.available.compactCode, 'D');
+assert.equal(AVAILABILITY_STATUS_META.maybe.compactCode, '?');
+assert.equal(AVAILABILITY_STATUS_META.unavailable.compactCode, 'A');
+
+// shiftIsoDate, getWeekDatesForDate, formatWeekRangeLabelFr
+assert.equal(shiftIsoDate('2026-12-04', 7), '2026-12-11');
+assert.equal(shiftIsoDate('2026-12-04', -7), '2026-11-27');
+assert.equal(shiftIsoDate('2026-12-31', 1), '2027-01-01');
+const weekDec4 = getWeekDatesForDate('2026-12-04');
+assert.equal(weekDec4.length, 7);
+assert.equal(weekDec4[0].dateStr, '2026-11-30');
+assert.equal(weekDec4[6].dateStr, '2026-12-06');
+assert.equal(weekDec4[5].isWeekend, true);
+assert.equal(weekDec4[0].isWeekend, false);
+assert.match(formatWeekRangeLabelFr('2026-12-07', '2026-12-13'), /^7 – 13 .*2026$/);
+assert.match(formatWeekRangeLabelFr('2026-11-30', '2026-12-06'), /^30 .* – 6 .* 2026$/);
+assert.match(formatWeekRangeLabelFr('2026-12-28', '2027-01-03'), /^28 .* 2026 – 3 .* 2027$/);
+
+// parseTimeToMinutes & buildDayTimelineLayout
+assert.equal(parseTimeToMinutes('07:00'), 420);
+assert.equal(parseTimeToMinutes('23:45'), 1425);
+assert.equal(parseTimeToMinutes('24:00'), null);
+assert.equal(parseTimeToMinutes(''), null);
+const dayLayout = buildDayTimelineLayout<DayTimelineTargetLike>(
+  [
+    {
+      id: 't1',
+      title: 'Louange',
+      eventType: 'louange' as const,
+      slots: [],
+      assignment: { callTime: '08:30', serviceTime: '10:00' }
+    },
+    {
+      id: 't2',
+      title: 'Réunion',
+      eventType: 'louange' as const,
+      slots: [],
+      assignment: { serviceTime: '10:30' }
+    },
+    {
+      id: 't3',
+      title: 'Culte sans heure',
+      eventType: 'louange' as const,
+      slots: []
+    }
+  ],
+  [
+    {
+      id: 'r1',
+      title: 'Louange',
+      slots: [],
+      assignment: { rehearsalTime: '19:30' }
+    },
+    {
+      id: 'r2',
+      title: 'Autre',
+      slots: []
+    }
+  ]
+);
+assert.equal(dayLayout.timelessTargets.map(t => t.id).join(','), 't3');
+assert.equal(dayLayout.timelessRehearsals.map(t => t.id).join(','), 'r2');
+assert.equal(dayLayout.timedEntries.length, 4);
+assert.equal(dayLayout.timedEntries[0].kind, 'call');
+assert.equal(dayLayout.timedEntries[0].startMin, 510);
+assert.equal(dayLayout.timedEntries[1].columnCount, 2);
+assert.equal(dayLayout.timedEntries[2].columnCount, 2);
+assert.equal(dayLayout.timedEntries[3].kind, 'linked_rehearsal');
+assert.equal(dayLayout.timedEntries[3].columnCount, 1);
+
+console.log('planningUtils self-check passed');

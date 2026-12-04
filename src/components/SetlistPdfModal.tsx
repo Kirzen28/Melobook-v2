@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Setlist, Song } from '../types';
+import { NotationSystem, Setlist, Song } from '../types';
 import { useApp } from '../context/AppContext';
 import { generateSetlistPdf, PdfExportOptions, DEFAULT_PDF_OPTIONS } from '../utils/pdfExport';
-import { parseChordPro, transposeChord, stripParentheses } from '../utils/chordUtils';
+import { parseChordPro, transposeChord, stripParentheses, NOTATION_SYSTEM_OPTIONS } from '../utils/chordUtils';
 import { resolveSetlistSongLead } from '../utils/planningUtils';
 import {
   FileDown,
@@ -21,7 +21,8 @@ import {
   KeyRound,
   Copy,
   Check,
-  AlertCircle
+  AlertCircle,
+  ChevronDown
 } from 'lucide-react';
 
 interface SetlistPdfModalProps {
@@ -42,7 +43,7 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
   onExportChordPro,
   onExportJson,
 }) => {
-  const { currentGroup, currentUser, isSuperAdmin, toggleLibraryGuestMode } = useApp();
+  const { currentGroup, currentUser, isSuperAdmin, toggleLibraryGuestMode, stageSettings } = useApp();
 
   const [activeTab, setActiveTab] = useState<'qr' | 'pdf'>('qr');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
@@ -54,7 +55,7 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
     ...DEFAULT_PDF_OPTIONS,
     includeCover: autoIncludeCover,
     showChords: true,
-    notation: 'standard',
+    notation: stageSettings.notation || 'standard',
     theme: 'light',
     fontSize: 'normal'
   });
@@ -230,6 +231,7 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
       parsed.sections.forEach((sec) => {
         if (sec.title) bodyLines.push(`\n*${sec.title}*`);
         const secOffset = offset + (sec.transposeOffset || 0);
+        const secRefKey = transposeChord(sec.key || rawKey || 'C', sec.key ? offset : secOffset, 'standard');
         sec.lines.forEach((line) => {
           if (line.type === 'empty') {
             bodyLines.push('');
@@ -240,7 +242,7 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
           } else if (line.type === 'lyrics') {
             const textLine = line.items
               .map((it) => {
-                const c = options.showChords && it.chord ? `[${transposeChord(it.chord, secOffset, options.notation)}]` : '';
+                const c = options.showChords && it.chord ? `[${transposeChord(it.chord, secOffset, options.notation, secRefKey)}]` : '';
                 return `${c}${it.lyrics || ''}`;
               })
               .join('')
@@ -496,11 +498,28 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
               </div>
 
               {options.showChords && (
-                <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 dark:bg-[#141416] border border-slate-200 dark:border-[#242428]">
-                  <span className="font-semibold text-slate-900 dark:text-white">Systeme de notation</span>
-                  <div className="flex items-center bg-[#EDF1F5] dark:bg-[#1C1C1E] p-0.5 rounded-md border border-slate-300 dark:border-[#333]">
-                    <button type="button" onClick={() => setOptions(prev => ({ ...prev, notation: 'standard' }))} className={`px-2.5 py-1 rounded text-xs font-semibold transition-all cursor-pointer ${options.notation === 'standard' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'}`}>ABC</button>
-                    <button type="button" onClick={() => setOptions(prev => ({ ...prev, notation: 'latin' }))} className={`px-2.5 py-1 rounded text-xs font-semibold transition-all cursor-pointer ${options.notation === 'latin' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'}`}>Do Re Mi</button>
+                <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-[#141416] border border-slate-200 dark:border-[#242428]">
+                  <label htmlFor="select-pdf-notation" className="font-semibold text-slate-900 dark:text-white">
+                    Système de notation
+                  </label>
+                  <div className="relative shrink-0">
+                    <select
+                      id="select-pdf-notation"
+                      value={options.notation}
+                      onChange={(e) => setOptions(prev => ({ ...prev, notation: e.target.value as NotationSystem }))}
+                      className="h-7 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] hover:border-blue-500/60 rounded-md pl-2.5 pr-7 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer transition-colors appearance-none"
+                    >
+                      {NOTATION_SYSTEM_OPTIONS.map((opt) => (
+                        <option
+                          key={opt.value}
+                          value={opt.value}
+                          className="bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white"
+                        >
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
                   </div>
                 </div>
               )}

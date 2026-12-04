@@ -1495,8 +1495,9 @@ export const SettingsView: React.FC = () => {
                   {sec.items.map((line, lIdx) => (
                     <div key={lIdx} className="flex flex-wrap items-end">
                       {line.pairs.map((pair, pIdx) => {
+                        const previewRefKey = transposeChord(activeSongData.key || 'G', -(stageSettings.capo || 0), 'standard');
                         const displayedChord = pair.chord
-                          ? transposeChord(pair.chord, -(stageSettings.capo || 0), stageSettings.notation)
+                          ? transposeChord(pair.chord, -(stageSettings.capo || 0), stageSettings.notation, previewRefKey)
                           : '';
 
                         return (
@@ -1786,67 +1787,7 @@ export const SettingsView: React.FC = () => {
               <div className="accordion-inner">
                 <div className="p-4 sm:p-5 pt-0 sm:pt-0">
               <div className="border-t border-slate-200 dark:border-[#222224] mb-4" />
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              
-              {/* Notation Selection */}
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#18181A] border border-slate-200 dark:border-[#262629] flex flex-col justify-between gap-2.5">
-                <div>
-                  <span className="text-xs font-bold text-slate-800 dark:text-gray-200 block">Notation</span>
-                </div>
-                <div className="theme-toggle-group flex items-center gap-1 bg-white dark:bg-[#121214] p-0.5 rounded-lg border border-slate-300 dark:border-[#2B2B30]">
-                  <button
-                    type="button"
-                    onClick={() => updateStageSettings({ notation: 'latin' })}
-                    className={`flex-1 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                      stageSettings.notation === 'latin'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'theme-toggle-inactive text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    Do Ré Mi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateStageSettings({ notation: 'standard' })}
-                    className={`flex-1 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                      stageSettings.notation === 'standard'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'theme-toggle-inactive text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    A B C
-                  </button>
-                </div>
-              </div>
-
-              {/* Columns Toggle */}
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#18181A] border border-slate-200 dark:border-[#262629] flex flex-col justify-between gap-2.5">
-                <div>
-                  <span className="text-xs font-bold text-slate-800 dark:text-gray-200 block">Disposition</span>
-                </div>
-                <div className="theme-toggle-group flex items-center gap-1 bg-white dark:bg-[#121214] p-0.5 rounded-lg border border-slate-300 dark:border-[#2B2B30]">
-                  {([1, 2, 3, 4, 5] as const).map((cols) => {
-                    const activeCols = typeof stageSettings.columns === 'number' && stageSettings.columns >= 1 && stageSettings.columns <= 5
-                      ? stageSettings.columns
-                      : 1;
-                    return (
-                      <button
-                        key={cols}
-                        type="button"
-                        onClick={() => updateStageSettings({ columns: cols })}
-                        className={`flex-1 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                          activeCols === cols
-                            ? 'bg-blue-600 text-white shadow-xs'
-                            : 'theme-toggle-inactive text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                        title={`Afficher sur ${cols} colonne${cols > 1 ? 's' : ''}`}
-                      >
-                        {cols} {cols === 1 ? 'col' : 'cols'}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <div className="grid grid-cols-1 gap-4">
 
               {/* Theme Mode Toggle */}
               <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#18181A] border border-slate-200 dark:border-[#262629] flex flex-col justify-between gap-2.5">
@@ -1884,7 +1825,7 @@ export const SettingsView: React.FC = () => {
               </div>
 
               {/* Repertoire Card: Album Visibility */}
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#18181A] border border-slate-200 dark:border-[#262629] flex items-center justify-between gap-3 sm:col-span-2 lg:col-span-3">
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#18181A] border border-slate-200 dark:border-[#262629] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Disc className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                   <div className="min-w-0">

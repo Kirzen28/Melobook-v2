@@ -109,6 +109,7 @@ export interface AvailabilityStatusMeta {
   key: PlanningAvailabilityStatus;
   label: string;
   shortLabel: string;
+  compactCode: string;
   textClass: string;
   activeButtonClass: string;
 }
@@ -118,6 +119,7 @@ export const AVAILABILITY_STATUS_META: Record<PlanningAvailabilityStatus, Availa
     key: 'available',
     label: 'Disponible',
     shortLabel: 'Dispo',
+    compactCode: 'D',
     textClass: 'text-emerald-700 dark:text-emerald-400',
     activeButtonClass: 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
   },
@@ -125,6 +127,7 @@ export const AVAILABILITY_STATUS_META: Record<PlanningAvailabilityStatus, Availa
     key: 'maybe',
     label: 'Incertain',
     shortLabel: 'Incertain',
+    compactCode: '?',
     textClass: 'text-amber-700 dark:text-amber-400',
     activeButtonClass: 'bg-amber-600 text-white border-amber-500 shadow-xs'
   },
@@ -132,10 +135,20 @@ export const AVAILABILITY_STATUS_META: Record<PlanningAvailabilityStatus, Availa
     key: 'unavailable',
     label: 'Absent',
     shortLabel: 'Absent',
+    compactCode: 'A',
     textClass: 'text-slate-600 dark:text-zinc-400',
     activeButtonClass: 'bg-slate-600 dark:bg-zinc-600 text-white border-slate-500 dark:border-zinc-500 shadow-xs'
   }
 };
+
+export function getNextAvailabilityStatus(
+  current?: PlanningAvailabilityStatus | null
+): PlanningAvailabilityStatus | null {
+  if (!current) return 'available';
+  if (current === 'available') return 'maybe';
+  if (current === 'maybe') return 'unavailable';
+  return null;
+}
 
 export function isValidIsoDate(dateStr: string): boolean {
   return typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim());
@@ -147,6 +160,62 @@ export function getTodayIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function shiftIsoDate(dateStr: string, deltaDays: number): string {
+  if (!isValidIsoDate(dateStr)) return dateStr;
+  const [y, m, d] = dateStr.trim().split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}
+
+export interface WeekDateCell {
+  dayNumber: number;
+  dateStr: string;
+  year: number;
+  monthIndex0: number;
+  isWeekend: boolean;
+}
+
+export function getWeekDatesForDate(anchorIso: string): WeekDateCell[] {
+  const safeAnchor = isValidIsoDate(anchorIso) ? anchorIso.trim() : getTodayIsoDate();
+  const [y, m, d] = safeAnchor.split('-').map(Number);
+  const anchorUtc = new Date(Date.UTC(y, m - 1, d));
+  const mondayOffset = (anchorUtc.getUTCDay() + 6) % 7;
+
+  const days: WeekDateCell[] = [];
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(Date.UTC(y, m - 1, d - mondayOffset + i));
+    const dow = dt.getUTCDay();
+    days.push({
+      dayNumber: dt.getUTCDate(),
+      dateStr: dt.toISOString().slice(0, 10),
+      year: dt.getUTCFullYear(),
+      monthIndex0: dt.getUTCMonth(),
+      isWeekend: dow === 0 || dow === 6
+    });
+  }
+  return days;
+}
+
+export function formatWeekRangeLabelFr(startIso: string, endIso: string): string {
+  if (!isValidIsoDate(startIso) || !isValidIsoDate(endIso)) return startIso || '';
+  const [sy, sm, sd] = startIso.split('-').map(Number);
+  const [ey, em, ed] = endIso.split('-').map(Number);
+  const startMonth = new Date(Date.UTC(sy, sm - 1, sd)).toLocaleDateString('fr-FR', {
+    month: 'short',
+    timeZone: 'UTC'
+  });
+  const endMonth = new Date(Date.UTC(ey, em - 1, ed)).toLocaleDateString('fr-FR', {
+    month: 'short',
+    timeZone: 'UTC'
+  });
+  if (sy === ey && sm === em) {
+    return `${sd} – ${ed} ${endMonth} ${ey}`;
+  }
+  if (sy === ey) {
+    return `${sd} ${startMonth} – ${ed} ${endMonth} ${ey}`;
+  }
+  return `${sd} ${startMonth} ${sy} – ${ed} ${endMonth} ${ey}`;
 }
 
 export function makeAvailabilityDocId(date: string, uid: string): string {
@@ -962,7 +1031,7 @@ export function findSeriesTargetsToAffect<
 >(
   targets: T[],
   sourceTarget: T,
-  scope: 'this_only' | 'this_and_following'
+  scope: 'this_only' | 'this_and_following' | 'all_series'
 ): T[] {
   const recId = sourceTarget.assignment?.recurrenceId?.trim();
   if (scope === 'this_only' || !recId) {
@@ -973,7 +1042,9 @@ export function findSeriesTargetsToAffect<
       (t) =>
         t.eventType !== 'repetition' &&
         t.assignment?.recurrenceId === recId &&
-        (t.id === sourceTarget.id || (isValidIsoDate(t.date) && isValidIsoDate(sourceTarget.date) && t.date >= sourceTarget.date))
+        (scope === 'all_series' ||
+          t.id === sourceTarget.id ||
+          (isValidIsoDate(t.date) && isValidIsoDate(sourceTarget.date) && t.date >= sourceTarget.date))
     )
     .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 }
@@ -1038,5 +1109,211 @@ export function formatMemberLeadOptionLabel(
   if (availability?.status === 'maybe') return `${baseName} (À confirmer)`;
   if (availability?.status === 'unavailable') return `${baseName} (Absent)`;
   return baseName;
+}
+
+export type UpcomingPresenceFilter = 'all' | 'assigned' | 'available';
+
+export interface UpcomingPresenceTargetLike {
+  date: string;
+  hasValidDate: boolean;
+  slots: PlanningSlot[];
+}
+
+export interface UpcomingPresenceEntry<T extends UpcomingPresenceTargetLike> {
+  target: T;
+  mySlots: PlanningSlot[];
+  isAssigned: boolean;
+  isAvailable: boolean;
+}
+
+export function filterUpcomingPresenceTargets<T extends UpcomingPresenceTargetLike>(
+  targets: T[],
+  options: {
+    uid?: string | null;
+    todayIso: string;
+    availabilityByDate: Map<string, Pick<PlanningAvailability, 'status'>>;
+    filter?: UpcomingPresenceFilter;
+  }
+): UpcomingPresenceEntry<T>[] {
+  const uid = options.uid?.trim();
+  if (!uid) return [];
+  const filter = options.filter ?? 'all';
+  const result: UpcomingPresenceEntry<T>[] = [];
+
+  for (const target of targets) {
+    if (!target.hasValidDate || !isValidIsoDate(target.date) || target.date < options.todayIso) {
+      continue;
+    }
+    const mySlots = target.slots.filter(s => s.uid === uid);
+    const isAssigned = mySlots.length > 0;
+    const isAvailable = options.availabilityByDate.get(target.date)?.status === 'available';
+    if (!isAssigned && !isAvailable) continue;
+    if (filter === 'assigned' && !isAssigned) continue;
+    if (filter === 'available' && (isAssigned || !isAvailable)) continue;
+    result.push({ target, mySlots, isAssigned, isAvailable });
+  }
+
+  return result;
+}
+
+export function parseTimeToMinutes(timeStr?: string | null): number | null {
+  if (typeof timeStr !== 'string') return null;
+  const match = timeStr.trim().match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  return h * 60 + m;
+}
+
+export interface DayTimelineTargetLike {
+  id: string;
+  title: string;
+  eventType?: PlanningEventType;
+  parentTitle?: string | null;
+  slots: PlanningSlot[];
+  assignment?: {
+    callTime?: string;
+    serviceTime?: string;
+    rehearsalTime?: string;
+    location?: string;
+    rehearsalLocation?: string;
+  };
+}
+
+export interface DayTimelineEntry<T extends DayTimelineTargetLike> {
+  key: string;
+  kind: 'service' | 'call' | 'repetition' | 'linked_rehearsal';
+  target: T;
+  startMin: number;
+  endMin: number;
+  timeLabel: string;
+  columnIndex: number;
+  columnCount: number;
+}
+
+export interface DayTimelineLayout<T extends DayTimelineTargetLike> {
+  timedEntries: DayTimelineEntry<T>[];
+  timelessTargets: T[];
+  timelessRehearsals: T[];
+}
+
+export function buildDayTimelineLayout<T extends DayTimelineTargetLike>(
+  dayTargets: T[],
+  dayRehearsals: T[]
+): DayTimelineLayout<T> {
+  const rawEntries: Array<Omit<DayTimelineEntry<T>, 'columnIndex' | 'columnCount'>> = [];
+  const timelessTargets: T[] = [];
+  const timelessRehearsals: T[] = [];
+
+  for (const target of dayTargets) {
+    const isRep = target.eventType === 'repetition';
+    if (isRep) {
+      const repTimeStr = (target.assignment?.serviceTime || target.assignment?.rehearsalTime || '').trim();
+      const repMin = parseTimeToMinutes(repTimeStr);
+      if (repMin === null) {
+        timelessTargets.push(target);
+      } else {
+        const endMin = Math.min(1440, repMin + 60);
+        rawEntries.push({
+          key: `tl_rep_${target.id}`,
+          kind: 'repetition',
+          target,
+          startMin: repMin,
+          endMin,
+          timeLabel: repTimeStr
+        });
+      }
+      continue;
+    }
+
+    const callTimeStr = (target.assignment?.callTime || '').trim();
+    const serviceTimeStr = (target.assignment?.serviceTime || '').trim();
+    const callMin = parseTimeToMinutes(callTimeStr);
+    const serviceMin = parseTimeToMinutes(serviceTimeStr);
+
+    if (serviceMin === null && callMin === null) {
+      timelessTargets.push(target);
+      continue;
+    }
+
+    if (callMin !== null && serviceMin !== null && callMin < serviceMin) {
+      rawEntries.push({
+        key: `tl_call_${target.id}`,
+        kind: 'call',
+        target,
+        startMin: callMin,
+        endMin: Math.max(callMin + 30, serviceMin),
+        timeLabel: callTimeStr
+      });
+    }
+
+    const mainMin = serviceMin ?? callMin!;
+    const mainLabel = serviceMin !== null ? serviceTimeStr : callTimeStr;
+    rawEntries.push({
+      key: `tl_srv_${target.id}`,
+      kind: 'service',
+      target,
+      startMin: mainMin,
+      endMin: Math.min(1440, mainMin + 60),
+      timeLabel: mainLabel
+    });
+  }
+
+  for (const reh of dayRehearsals) {
+    const rehTimeStr = (reh.assignment?.rehearsalTime || '').trim();
+    const rehMin = parseTimeToMinutes(rehTimeStr);
+    if (rehMin === null) {
+      timelessRehearsals.push(reh);
+    } else {
+      rawEntries.push({
+        key: `tl_linked_reh_${reh.id}`,
+        kind: 'linked_rehearsal',
+        target: reh,
+        startMin: rehMin,
+        endMin: Math.min(1440, rehMin + 60),
+        timeLabel: rehTimeStr
+      });
+    }
+  }
+
+  rawEntries.sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
+
+  // Assign side-by-side columns per overlapping cluster
+  const timedEntries: DayTimelineEntry<T>[] = [];
+  let clusterItems: Array<{ entry: Omit<DayTimelineEntry<T>, 'columnIndex' | 'columnCount'>; col: number }> = [];
+  let colEnds: number[] = [];
+  let clusterMaxEnd = -1;
+
+  const flushCluster = () => {
+    const count = Math.max(1, colEnds.length);
+    for (const item of clusterItems) {
+      timedEntries.push({
+        ...item.entry,
+        columnIndex: item.col,
+        columnCount: count
+      });
+    }
+    clusterItems = [];
+    colEnds = [];
+    clusterMaxEnd = -1;
+  };
+
+  for (const entry of rawEntries) {
+    if (clusterItems.length > 0 && entry.startMin >= clusterMaxEnd) {
+      flushCluster();
+    }
+    let col = colEnds.findIndex(end => end <= entry.startMin);
+    if (col === -1) {
+      col = colEnds.length;
+      colEnds.push(entry.endMin);
+    } else {
+      colEnds[col] = entry.endMin;
+    }
+    clusterMaxEnd = Math.max(clusterMaxEnd, entry.endMin);
+    clusterItems.push({ entry, col });
+  }
+  if (clusterItems.length > 0) flushCluster();
+
+  return { timedEntries, timelessTargets, timelessRehearsals };
 }
 

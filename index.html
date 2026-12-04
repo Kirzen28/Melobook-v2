@@ -111,9 +111,36 @@
     <meta property="og:image" content="https://bolt.new/static/og_default.png">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:image" content="https://bolt.new/static/og_default.png">
-</head>
+    <style>
+      html, body { background-color: var(--app-bg-light, #F4F6F9); color: #0F172A; margin: 0; }
+      html.dark, html.dark body { background-color: var(--app-bg-dark, #0A0A0B); color: #E0E0E0; }
+    </style>
+  </head>
   <body class="bg-[#F4F6F9] text-slate-900 dark:bg-[#0A0A0B] dark:text-[#E0E0E0] antialiased selection:bg-blue-600/20 dark:selection:bg-indigo-500/30 selection:text-blue-900 dark:selection:text-indigo-200 overflow-x-hidden min-h-screen transition-colors duration-150">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      (function() {
+        var shown = false;
+        window.__melobookShowBootFallback = function(reason) {
+          if (shown) return;
+          var root = document.getElementById('root');
+          if (!root || root.childNodes.length > 0) return;
+          shown = true;
+          var isDark = document.documentElement.classList.contains('dark');
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif;background:' + (isDark ? '#0A0A0B' : '#F4F6F9') + ';color:' + (isDark ? '#E0E0E0' : '#0F172A') + '">' +
+              '<h1 style="font-size:20px;font-weight:700;margin:0 0 10px">Chargement interrompu</h1>' +
+              '<p style="font-size:14px;opacity:0.78;max-width:420px;margin:0 0 18px;line-height:1.5">' +
+                (reason || 'Un module n\u2019a pas pu \u00eatre charg\u00e9 (limite de requ\u00eates temporaire ou erreur r\u00e9seau). Patientez quelques secondes puis rechargez.') +
+              '</p>' +
+              '<button type="button" onclick="window.location.reload()" style="padding:10px 20px;border:none;border-radius:10px;background:#2563EB;color:#fff;font-size:14px;font-weight:600;cursor:pointer">Recharger la page</button>' +
+            '</div>';
+        };
+        window.setTimeout(function() {
+          window.__melobookShowBootFallback();
+        }, 12000);
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx" onerror="window.__melobookShowBootFallback && window.__melobookShowBootFallback('Impossible de charger le script principal (erreur r\u00e9seau ou limite de requ\u00eates).')"></script>
   </body>
 </html>

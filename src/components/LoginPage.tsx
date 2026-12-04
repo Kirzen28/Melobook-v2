@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { MelobookLogo } from './MelobookLogo';
 import { formatFirstLastDisplayName, formatMemberDisplayName } from '../utils/memberNameUtils';
@@ -27,8 +27,11 @@ import {
   Check,
   QrCode
 } from 'lucide-react';
-import { GuestQrScannerModal } from './GuestQrScannerModal';
 import { ShareTargetFromQr } from '../utils/guestCodeParser';
+
+const GuestQrScannerModal = lazy(() =>
+  import('./GuestQrScannerModal').then(m => ({ default: m.GuestQrScannerModal }))
+);
 
 type LibraryChoiceMode = 'create' | 'join';
 
@@ -933,13 +936,17 @@ export const LoginPage: React.FC = () => {
         </div>
       </div>
 
-      <GuestQrScannerModal
-        isOpen={qrScannerMode !== null}
-        onClose={() => setQrScannerMode(null)}
-        onScanCode={qrScannerMode === 'member' ? handleScannedMemberInviteCode : (code) => handleScannedGuestTarget({ code })}
-        onScanTarget={qrScannerMode === 'member' ? (t) => handleScannedMemberInviteCode(t.code) : handleScannedGuestTarget}
-        mode={qrScannerMode === 'member' ? 'member' : 'guest'}
-      />
+      {qrScannerMode !== null && (
+        <Suspense fallback={null}>
+          <GuestQrScannerModal
+            isOpen={true}
+            onClose={() => setQrScannerMode(null)}
+            onScanCode={qrScannerMode === 'member' ? handleScannedMemberInviteCode : (code) => handleScannedGuestTarget({ code })}
+            onScanTarget={qrScannerMode === 'member' ? (t) => handleScannedMemberInviteCode(t.code) : handleScannedGuestTarget}
+            mode={qrScannerMode === 'member' ? 'member' : 'guest'}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

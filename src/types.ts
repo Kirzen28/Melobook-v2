@@ -4,7 +4,7 @@ export type UserRole = 'admin' | 'leader' | 'editor' | 'member' | 'viewer';
 
 export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'error';
 
-export type NotationSystem = 'standard' | 'latin';
+export type NotationSystem = 'standard' | 'latin' | 'roman' | 'nashville';
 
 export type VocalArrangementType = 'Unisson' | 'Lead' | '2e voix' | '3e voix';
 
@@ -127,7 +127,7 @@ export interface StageSettings {
   fontSize: number; // in px or rem scale
   showChords: boolean;
   transposeOffset: number; // -11 to +11
-  notation: NotationSystem; // 'standard' (A, B, C) or 'latin' (Do, Ré, Mi)
+  notation: NotationSystem; // 'standard' | 'latin' | 'roman' | 'nashville'
   autoScrollSpeed: number; // 1 to 10
   isAutoScrolling: boolean;
   columns: 1 | 2 | 3 | 4 | 5 | 'auto';

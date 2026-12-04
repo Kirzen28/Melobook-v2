@@ -5,7 +5,11 @@ import {
   computeLegacyGroupToTeamMigrations,
   computePlanningTeamMembershipUpdates,
   countActiveMembersInTeam,
-  normalizeMemberGroupColor
+  matchesAnyAccessFilter,
+  matchesAnySkillFilter,
+  matchesAnyTeamFilter,
+  normalizeMemberGroupColor,
+  toggleMultiFilterValue
 } from './memberGroupsUtils';
 import type { Group, MemberGroup, PlanningTeam, UserProfile } from '../types';
 
@@ -139,5 +143,20 @@ assert.equal(migration.teamsToCreate.length, 1);
 assert.equal(migration.teamsToCreate[0].id, 'team_mg_mg2');
 assert.equal(migration.teamsToCreate[0].color, 'purple');
 assert.equal(migration.teamsToCreate[0].members.length, 2);
+
+// 7. Multiselect OR-filter helpers
+assert.deepEqual(toggleMultiFilterValue(['a', 'b'], 'c'), ['a', 'b', 'c']);
+assert.deepEqual(toggleMultiFilterValue(['a', 'b'], 'a'), ['b']);
+assert.deepEqual(
+  toggleMultiFilterValue(['Piano'], 'piano', (x, y) => x.toLowerCase() === y.toLowerCase()),
+  []
+);
+assert.equal(matchesAnySkillFilter(['Guitare'], []), true);
+assert.equal(matchesAnySkillFilter(['Guitare'], ['Piano', 'guitare']), true);
+assert.equal(matchesAnySkillFilter(['Batterie'], ['Piano', 'Guitare']), false);
+assert.equal(matchesAnyTeamFilter(['t1'], ['t2', 't1']), true);
+assert.equal(matchesAnyTeamFilter(['t3'], ['t2', 't1']), false);
+assert.equal(matchesAnyAccessFilter(['pupitre'], ['admin', 'pupitre']), true);
+assert.equal(matchesAnyAccessFilter(['regie'], ['admin', 'pupitre']), false);
 
 console.log('memberGroupsUtils tests passed');

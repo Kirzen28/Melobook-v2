@@ -1,34 +1,43 @@
-import React from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AppProvider, useApp } from './context/AppContext';
 import { VIEW_VARIANTS } from './utils/motionPresets';
 import { MidiProvider } from './context/MidiContext';
 import { Navbar } from './components/Navbar';
-import { SongList } from './components/SongList';
-import { SongReader } from './components/SongReader';
-import { SongEditor } from './components/SongEditor';
-import { GroupManager } from './components/GroupManager';
-import { SettingsView } from './components/SettingsView';
-import { Tuner } from './components/Tuner';
-import { AuthModal } from './components/AuthModal';
 import { SnackbarNotification } from './components/SnackbarNotification';
-import { MiniPianoPopup } from './components/MiniPianoPopup';
-import { MetronomePopup } from './components/MetronomePopup';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { PresentationDisplay } from './components/PresentationDisplay';
-import { PresentationManager } from './components/PresentationManager';
-
 import { LoginPage } from './components/LoginPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MelobookLogo } from './components/MelobookLogo';
 import { UpdateBanner } from './components/UpdateBanner';
-import { RoadmapView } from './components/RoadmapView';
-import { ChangelogView } from './components/ChangelogView';
-import { PlanningManager } from './components/PlanningManager';
-import { MembersDirectory } from './components/MembersDirectory';
-import { SuperAdminView } from './components/SuperAdminView';
+
+const SongList = lazy(() => import('./components/SongList').then(m => ({ default: m.SongList })));
+const SongReader = lazy(() => import('./components/SongReader').then(m => ({ default: m.SongReader })));
+const SongEditor = lazy(() => import('./components/SongEditor').then(m => ({ default: m.SongEditor })));
+const GroupManager = lazy(() => import('./components/GroupManager').then(m => ({ default: m.GroupManager })));
+const SettingsView = lazy(() => import('./components/SettingsView').then(m => ({ default: m.SettingsView })));
+const Tuner = lazy(() => import('./components/Tuner').then(m => ({ default: m.Tuner })));
+const AuthModal = lazy(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal })));
+const MiniPianoPopup = lazy(() => import('./components/MiniPianoPopup').then(m => ({ default: m.MiniPianoPopup })));
+const MetronomePopup = lazy(() => import('./components/MetronomePopup').then(m => ({ default: m.MetronomePopup })));
+const PresentationDisplay = lazy(() => import('./components/PresentationDisplay').then(m => ({ default: m.PresentationDisplay })));
+const PresentationManager = lazy(() => import('./components/PresentationManager').then(m => ({ default: m.PresentationManager })));
+const RoadmapView = lazy(() => import('./components/RoadmapView').then(m => ({ default: m.RoadmapView })));
+const ChangelogView = lazy(() => import('./components/ChangelogView').then(m => ({ default: m.ChangelogView })));
+const PlanningManager = lazy(() => import('./components/PlanningManager').then(m => ({ default: m.PlanningManager })));
+const MembersDirectory = lazy(() => import('./components/MembersDirectory').then(m => ({ default: m.MembersDirectory })));
+const SuperAdminView = lazy(() => import('./components/SuperAdminView').then(m => ({ default: m.SuperAdminView })));
 
 const viewVariants = VIEW_VARIANTS;
+
+const ViewLoadingFallback: React.FC = () => (
+  <div className="min-h-[60vh] w-full flex flex-col items-center justify-center gap-3 text-slate-600 dark:text-gray-400">
+    <div className="p-2.5 rounded-2xl bg-white dark:bg-[#141417] border border-slate-200 dark:border-[#222225] shadow-md">
+      <MelobookLogo className="w-8 h-8 animate-pulse" />
+    </div>
+    <div className="text-xs">Chargement de la vue...</div>
+  </div>
+);
 
 const AppContent: React.FC = () => {
   const {
@@ -44,8 +53,39 @@ const AppContent: React.FC = () => {
     canAccessGroupsView,
     canManageSongs,
     canAccessSettings,
-    isSuperAdmin
+    isSuperAdmin,
+    isAuthModalOpen,
+    isPianoOpen,
+    isMetronomeOpen,
+    isTunerOpen
   } = useApp();
+
+  // Mount tool/auth modals on first open and keep mounted for exit animations
+  const [mountedModals, setMountedModals] = useState({
+    auth: isAuthModalOpen,
+    piano: isPianoOpen,
+    metronome: isMetronomeOpen,
+    tuner: isTunerOpen
+  });
+
+  useEffect(() => {
+    setMountedModals((prev) => {
+      if (
+        (prev.auth || !isAuthModalOpen) &&
+        (prev.piano || !isPianoOpen) &&
+        (prev.metronome || !isMetronomeOpen) &&
+        (prev.tuner || !isTunerOpen)
+      ) {
+        return prev;
+      }
+      return {
+        auth: prev.auth || isAuthModalOpen,
+        piano: prev.piano || isPianoOpen,
+        metronome: prev.metronome || isMetronomeOpen,
+        tuner: prev.tuner || isTunerOpen
+      };
+    });
+  }, [isAuthModalOpen, isPianoOpen, isMetronomeOpen, isTunerOpen]);
 
   const renderMainView = () => {
     if (activeTab === 'roadmap') return <RoadmapView />;
@@ -77,29 +117,35 @@ const AppContent: React.FC = () => {
       </div>
 
       <main className="flex-1 relative overflow-x-hidden">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab === 'roadmap' ? 'roadmap' : activeTab === 'changelog' ? 'changelog' : (!isGuest && isRegieOnly ? (activeTab === 'planning' ? 'planning' : 'presentation') : activeTab)}
-            variants={viewVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="w-full min-h-full"
-          >
-            {renderMainView()}
-          </motion.div>
-        </AnimatePresence>
+        <ErrorBoundary>
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab === 'roadmap' ? 'roadmap' : activeTab === 'changelog' ? 'changelog' : (!isGuest && isRegieOnly ? (activeTab === 'planning' ? 'planning' : 'presentation') : activeTab)}
+                variants={viewVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="w-full min-h-full"
+              >
+                {renderMainView()}
+              </motion.div>
+            </AnimatePresence>
+          </Suspense>
+        </ErrorBoundary>
       </main>
 
       <div className="no-print">
-        <AuthModal />
-        {canAccessTools && (
-          <>
-            <MiniPianoPopup />
-            <MetronomePopup />
-            <Tuner />
-          </>
-        )}
+        <Suspense fallback={null}>
+          {mountedModals.auth && <AuthModal />}
+          {canAccessTools && (
+            <>
+              {mountedModals.piano && <MiniPianoPopup />}
+              {mountedModals.metronome && <MetronomePopup />}
+              {mountedModals.tuner && <Tuner />}
+            </>
+          )}
+        </Suspense>
         <SnackbarNotification />
         <OfflineIndicator />
       </div>
@@ -143,7 +189,15 @@ const MotionAppShell: React.FC<{ isPresentation: boolean }> = ({ isPresentation 
   const { stageSettings } = useApp();
   return (
     <MotionConfig reducedMotion={stageSettings.reduceMotion ? 'always' : 'user'}>
-      {isPresentation ? <PresentationDisplay /> : <AppRoot />}
+      {isPresentation ? (
+        <ErrorBoundary>
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <PresentationDisplay />
+          </Suspense>
+        </ErrorBoundary>
+      ) : (
+        <AppRoot />
+      )}
     </MotionConfig>
   );
 };

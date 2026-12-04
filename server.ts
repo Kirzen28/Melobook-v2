@@ -789,15 +789,13 @@ ${JSON.stringify(sanitizedSecondary)}`;
     }
   });
 
-  // Désactiver la mise en cache HTTP agressive des navigateurs (Chrome / Brave) sur les pages, le SW et le manifeste de version
+  // Désactiver la mise en cache sur les points d'entrée HTML, le SW et le manifeste de version (sans bloquer l'ETag Vite des modules dev)
   app.use((req, res, next) => {
     if (
       req.path === '/' ||
       req.path === '/sw.js' ||
       req.path === '/version.json' ||
-      req.path.endsWith('.html') ||
-      req.path.startsWith('/@') ||
-      req.path.startsWith('/src/')
+      req.path.endsWith('.html')
     ) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
       res.setHeader('Pragma', 'no-cache');

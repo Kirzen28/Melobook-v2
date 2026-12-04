@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
-import { Song } from '../types';
+import { NotationSystem, Song } from '../types';
 import { 
   parseChordPro, 
   transposeChord, 
+  NOTATION_SYSTEM_OPTIONS,
   metronome,
   updateSectionRepeatInChordPro,
   updateSectionMetaInChordPro,
@@ -43,6 +44,11 @@ import { KeySelectorKeypad } from './KeySelectorKeypad';
 import { metronomeAudio } from '../utils/metronomeAudio';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
 import { resolveSetlistSongLead } from '../utils/planningUtils';
+import {
+  clampSectionRepeat,
+  computeUpdatedSectionRepeatsOverride,
+} from '../utils/sectionRepeatUtils';
+import { SectionRepeatSelector } from './SectionRepeatSelector';
 import { 
   Play, 
   Pause, 
@@ -78,7 +84,6 @@ import {
   Clock,
   Layers,
   Globe,
-  Repeat,
   ZoomIn,
   ZoomOut,
   SlidersHorizontal,
@@ -145,6 +150,8 @@ interface SongReaderProps {
   setlistPosition?: { current: number; total: number };
   autoScrollPanelOpen?: boolean;
   onAutoScrollPanelChange?: (open: boolean) => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 export const SongReader: React.FC<SongReaderProps> = ({
@@ -160,7 +167,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
   songLeadName,
   setlistPosition,
   autoScrollPanelOpen,
-  onAutoScrollPanelChange
+  onAutoScrollPanelChange,
+  isFullscreen: propIsFullscreen,
+  onToggleFullscreen
 }) => {
   const { 
     songs,
@@ -572,9 +581,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
   // Visual chords shift down by effectiveCapo semitones while the song keeps its real sounding key
   const visualChordTransposeSemitones = ((baseKeySemitones - effectiveCapo) % 12 + 12) % 12;
 
-  // Extract all unique chords in the current song (as written / fingered)
+  // Extract all unique chords in the current song (as written / fingered, always as note names for ChordModal)
   const allSongChords = useMemo(() => {
     if (!parsedData) return [];
+    const diagramNotation: NotationSystem = stageSettings.notation === 'latin' ? 'latin' : 'standard';
     const set = new Set<string>();
     parsedData.sections.forEach(sec => {
       const secOffset = visualChordTransposeSemitones + (sec.transposeOffset || 0);
@@ -584,7 +594,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
           l.gridBars.forEach(bar => {
             bar.beats.forEach(beat => {
               if (isChordGridToken(beat) && !parseStrumToken(beat, false)) {
-                const chordStr = transposeChord(beat, secOffset, stageSettings.notation);
+                const chordStr = transposeChord(beat, secOffset, diagramNotation);
                 if (chordStr && chordStr.trim()) {
                   set.add(chordStr.trim());
                 }
@@ -595,7 +605,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         }
         l.items.forEach(item => {
           if (item.chord) {
-            const chordStr = transposeChord(item.chord, secOffset, stageSettings.notation);
+            const chordStr = transposeChord(item.chord, secOffset, diagramNotation);
             if (chordStr && chordStr.trim()) {
               set.add(chordStr.trim());
             }
@@ -776,10 +786,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const zoomButtonRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
 
-  const calculatePopoverPos = (btn: HTMLButtonElement | null) => {
-    if (!btn) return { right: 0, width: 288 };
+  const calculatePopoverPos = (btn: HTMLButtonElement | null, customWidth = 288) => {
+    if (!btn) return { right: 0, width: customWidth };
     const rect = btn.getBoundingClientRect();
-    const popoverWidth = Math.min(288, window.innerWidth - 24);
+    const popoverWidth = Math.min(customWidth, window.innerWidth - 24);
     
     // Desired viewport position: centered under button
     let desiredLeft = rect.left + (rect.width / 2) - (popoverWidth / 2);
@@ -1022,14 +1032,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
     setShowCapoMenu(false);
   };
 
-  // Section Repeat Handler
+  // Section Repeat Permissions & Handlers
+  const canEditSectionRepeats = Boolean(
+    song && (isSetlistMode && currentSetlist ? canManageSetlists : canManageSongs)
+  );
+
   const handleUpdateSectionRepeat = async (sectionIdx: number, newRepeat: number) => {
-    if (!song) return;
-    const clampedRepeat = Math.max(1, Math.min(16, newRepeat));
+    if (!song || !canEditSectionRepeats) return;
+    const clampedRepeat = clampSectionRepeat(newRepeat);
+    const catalogRepeat = parsedData?.sections?.[sectionIdx]?.repeat || 1;
 
     if (isSetlistMode && currentSetlist) {
-      const currentRepeats = setlistOverride?.sectionRepeats || {};
-      const updatedRepeats = { ...currentRepeats, [sectionIdx]: clampedRepeat };
+      const updatedRepeats = computeUpdatedSectionRepeatsOverride(
+        setlistOverride?.sectionRepeats,
+        sectionIdx,
+        catalogRepeat,
+        clampedRepeat
+      );
       await updateSetlistSongOverride(currentSetlist.id, song.id, { sectionRepeats: updatedRepeats });
     } else {
       const updatedContent = updateSectionRepeatInChordPro(song.contentChordPro, sectionIdx, clampedRepeat);
@@ -1471,7 +1490,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
     }
   };
 
+  const effectiveIsFullscreen = propIsFullscreen !== undefined ? propIsFullscreen : isFullscreen;
+
   const handleToggleFullscreenMode = () => {
+    if (onToggleFullscreen) {
+      onToggleFullscreen();
+      return;
+    }
     if (isFullscreen) {
       toggleFullscreen(false);
     } else {
@@ -1483,7 +1508,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
     ? stageSettings.columns
     : (stageSettings.columns === 'auto' ? 2 : 1);
 
-  const isWideLayout = isFullscreen || numColumns > 1 || isBilingualMode;
+  const isWideLayout = effectiveIsFullscreen || numColumns > 1 || isBilingualMode;
 
   const currentSectionSpacing = displaySettings.typography?.sectionSpacing !== undefined
     ? displaySettings.typography.sectionSpacing
@@ -1659,7 +1684,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
     );
   };
 
-  const renderSectionLinesList = (section: any, effectiveSectionOffset: number, linesSpacingClass: string, isTranslatedCol: boolean) => {
+  const renderSectionLinesList = (
+    section: any,
+    effectiveSectionOffset: number,
+    linesSpacingClass: string,
+    isTranslatedCol: boolean,
+    referenceKey?: string
+  ) => {
+    const diagramNotation: NotationSystem = stageSettings.notation === 'latin' ? 'latin' : 'standard';
     const groupedLines: Array<
       | { kind: 'line'; line: any; key: number }
       | { kind: 'tab_block'; rows: string[]; key: number }
@@ -1774,7 +1806,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                   const strumSteps = parseStrumToken(beat, Boolean(row.isStrumRow));
 
                                   if (!row.isStrumRow && isChordGridToken(beat)) {
-                                    const displayedBeat = transposeChord(beat, effectiveSectionOffset, stageSettings.notation);
+                                    const displayedBeat = transposeChord(beat, effectiveSectionOffset, stageSettings.notation, referenceKey);
+                                    const modalBeat = transposeChord(beat, effectiveSectionOffset, diagramNotation);
                                     if (!stageSettings.showChords) {
                                       return (
                                         <span key={beatIdx} className="text-gray-500 font-mono px-0.5 print:text-neutral-500">
@@ -1788,8 +1821,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          if (displayedBeat) {
-                                            setChordModalData({ isOpen: true, chord: displayedBeat });
+                                          if (modalBeat) {
+                                            setChordModalData({ isOpen: true, chord: modalBeat });
                                           }
                                         }}
                                         className="font-mono font-bold hover:underline cursor-pointer px-0.5 transition-all active:scale-95 whitespace-nowrap print:cursor-default print:hover:no-underline print:text-blue-800"
@@ -1797,7 +1830,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                           fontSize: `${displaySettings.typography.chordSize}px`,
                                           color: getReadableChordColor(displaySettings.chordColor, effectiveTheme === 'light')
                                         }}
-                                        title={`Diagramme de l'accord ${displayedBeat}`}
+                                        title={`Diagramme de l'accord ${modalBeat}`}
                                       >
                                         {displayedBeat}
                                       </button>
@@ -1917,7 +1950,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
             <div key={lIdx} className="flex flex-wrap items-end gap-x-0.5 print:leading-tight">
               {line.items.map((item: any, iIdx: number) => {
                 const displayedChord = item.chord
-                  ? transposeChord(item.chord, effectiveSectionOffset, stageSettings.notation)
+                  ? transposeChord(item.chord, effectiveSectionOffset, stageSettings.notation, referenceKey)
+                  : '';
+                const modalChord = item.chord
+                  ? transposeChord(item.chord, effectiveSectionOffset, diagramNotation)
                   : '';
 
                 return (
@@ -1932,10 +1968,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (displayedChord) {
+                          if (modalChord) {
                             setChordModalData({
                               isOpen: true,
-                              chord: displayedChord
+                              chord: modalChord
                             });
                           }
                         }}
@@ -1948,8 +1984,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
                         }}
                         title={displayedChord
                           ? (!isTranslatedCol && effectiveCapo > 0
-                              ? `Accord joué : ${displayedChord} (Capo ${effectiveCapo}) • Son réel : ${transposeChord(item.chord, baseKeySemitones + (section.transposeOffset || 0), stageSettings.notation)}`
-                              : `Diagramme de l'accord ${displayedChord}`)
+                              ? `Accord joué : ${modalChord} (Capo ${effectiveCapo}) • Son réel : ${transposeChord(item.chord, baseKeySemitones + (section.transposeOffset || 0), diagramNotation)}`
+                              : `Diagramme de l'accord ${modalChord}`)
                           : undefined}
                       >
                         {displayedChord || '\u00A0'}
@@ -1972,13 +2008,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
     );
   };
 
-  const renderSongSections = (sectionsToRender: any[], semitonesOffset: number, isTranslatedCol: boolean) => {
+  const renderSongSections = (
+    sectionsToRender: any[],
+    semitonesOffset: number,
+    isTranslatedCol: boolean,
+    columnBaseKey: string = catalogBaseKey
+  ) => {
     return sectionsToRender.map((section, sIdx) => {
       const secColor = getSectionColor(section.type, displaySettings.sectionColors);
       const sectionRepeat = (!isTranslatedCol && setlistOverride?.sectionRepeats && setlistOverride.sectionRepeats[sIdx] !== undefined)
         ? setlistOverride.sectionRepeats[sIdx]
         : (section.repeat || 1);
       const effectiveSectionOffset = semitonesOffset + (section.transposeOffset || 0);
+      const sectionRefKey = transposeChord(
+        section.key || columnBaseKey,
+        section.key ? semitonesOffset : effectiveSectionOffset,
+        'standard'
+      );
 
       const sectionTitle = (section.title && section.title.trim()) || (
         section.type === 'verse' ? `Couplet ${sIdx + 1}` :
@@ -2052,22 +2098,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   </span>
                 )}
 
-                {sectionRepeat > 1 && (
-                  <span 
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 font-bold font-mono select-none print:bg-neutral-100 print:border-neutral-400 print:text-neutral-900 print:text-[9.5pt]"
-                    style={{ fontSize: `${Math.max(10, Math.round((displaySettings.typography?.headerSize || 12) * 0.9))}px` }}
-                    title={`Répété ${sectionRepeat} fois`}
-                  >
-                    <Repeat 
-                      style={{ 
-                        width: `${Math.max(11, Math.round((displaySettings.typography?.headerSize || 12) * 0.9))}px`,
-                        height: `${Math.max(11, Math.round((displaySettings.typography?.headerSize || 12) * 0.9))}px` 
-                      }}
-                      className="text-emerald-600 dark:text-emerald-400 shrink-0 print:text-neutral-800" 
-                    />
-                    <span>x{sectionRepeat}</span>
-                  </span>
-                )}
+                <SectionRepeatSelector
+                  repeat={sectionRepeat}
+                  catalogRepeat={section.repeat || 1}
+                  canEdit={!isTranslatedCol && canEditSectionRepeats}
+                  onChange={(nextRepeat) => handleUpdateSectionRepeat(sIdx, nextRepeat)}
+                  sectionTitle={sectionTitle || undefined}
+                  headerSize={displaySettings.typography?.headerSize || 12}
+                />
 
                 {(section.key || section.transposeOffset || section.tempo || section.timeSignature || section.gridShape?.raw) && (
                   <span className="text-[11px] font-mono text-slate-700 dark:text-gray-300/90 print:text-neutral-700">
@@ -2095,7 +2133,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
             </div>
           )}
 
-          {renderSectionLinesList(section, effectiveSectionOffset, linesSpacingClass, isTranslatedCol)}
+          {renderSectionLinesList(section, effectiveSectionOffset, linesSpacingClass, isTranslatedCol, sectionRefKey)}
         </div>
       );
     });
@@ -2332,6 +2370,72 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   </div>
                 </div>
 
+                {/* Notation */}
+                <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+                      <Music className="w-3.5 h-3.5" />
+                    </div>
+                    <label htmlFor="select-song-notation" className="text-xs font-bold text-slate-800 dark:text-gray-200 truncate">
+                      Notation
+                    </label>
+                  </div>
+                  <div className="relative shrink-0">
+                    <select
+                      id="select-song-notation"
+                      value={stageSettings.notation}
+                      onChange={(e) => updateStageSettings({ notation: e.target.value as NotationSystem })}
+                      className="h-7 bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] hover:border-blue-500/60 rounded-lg pl-2.5 pr-7 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer transition-colors appearance-none"
+                    >
+                      {NOTATION_SYSTEM_OPTIONS.map((opt) => (
+                        <option
+                          key={opt.value}
+                          value={opt.value}
+                          className="bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white"
+                        >
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                {/* Disposition (Colonnes) */}
+                <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-600 dark:text-cyan-400 shrink-0">
+                      <Columns className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 dark:text-gray-200">Disposition</div>
+                    </div>
+                  </div>
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] gap-0.5 shadow-inner shrink-0">
+                    {([1, 2, 3, 4, 5] as const).map((cols) => {
+                      const activeCols =
+                        typeof stageSettings.columns === 'number' && stageSettings.columns >= 1 && stageSettings.columns <= 5
+                          ? stageSettings.columns
+                          : 1;
+                      return (
+                        <button
+                          key={cols}
+                          type="button"
+                          onClick={() => updateStageSettings({ columns: cols })}
+                          className={`px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                            activeCols === cols
+                              ? 'bg-blue-600 text-white shadow-xs font-bold'
+                              : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                          title={`Afficher sur ${cols} colonne${cols > 1 ? 's' : ''}`}
+                        >
+                          {cols}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Taille du texte */}
                 <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
                   <div className="flex items-center gap-2 min-w-0">
@@ -2417,6 +2521,54 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       <>
                         <Play className="w-3.5 h-3.5 fill-current" />
                         <span>Play</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Plein écran */}
+                <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                      effectiveIsFullscreen
+                        ? 'bg-blue-500/20 border border-blue-500/40 text-blue-600 dark:text-blue-400'
+                        : 'bg-slate-200/70 dark:bg-[#1F1F28] border border-slate-300 dark:border-[#30303C] text-slate-700 dark:text-gray-300'
+                    }`}>
+                      {effectiveIsFullscreen ? (
+                        <Minimize2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-slate-800 dark:text-gray-200">Plein écran</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-song-fullscreen"
+                    onClick={() => {
+                      setShowSettingsDrawer(false);
+                      handleToggleFullscreenMode();
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 shadow-xs active:scale-95 ${
+                      effectiveIsFullscreen
+                        ? 'bg-blue-600 hover:bg-blue-500 text-white border border-blue-500'
+                        : 'bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#282830] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333]'
+                    }`}
+                    title={effectiveIsFullscreen ? 'Quitter le plein écran' : 'Activer le plein écran'}
+                    aria-label={effectiveIsFullscreen ? 'Quitter le plein écran' : 'Activer le plein écran'}
+                    aria-pressed={effectiveIsFullscreen}
+                  >
+                    {effectiveIsFullscreen ? (
+                      <>
+                        <Minimize2 className="w-3.5 h-3.5" />
+                        <span>Quitter</span>
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        <span>Activer</span>
                       </>
                     )}
                   </button>
@@ -2892,43 +3044,19 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   )}
 
                   {metaVis.actions && (
-                    <>
-                      {/* Plein écran (uniquement en chant individuel hors setlist) */}
-                      {!isInSetlist && (
-                        <button
-                          type="button"
-                          id="btn-song-fullscreen-compact"
-                          onClick={() => toggleFullscreen()}
-                          className={`p-1.5 rounded-lg border text-xs font-medium flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
-                            isFullscreen
-                              ? 'bg-blue-600 border-blue-500 text-white'
-                              : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#333]'
-                          }`}
-                          title={isFullscreen ? "Quitter le plein écran" : "Plein écran"}
-                          aria-label={isFullscreen ? "Quitter le plein écran" : "Plein écran"}
-                        >
-                          {isFullscreen ? (
-                            <Minimize2 className="w-3.5 h-3.5" />
-                          ) : (
-                            <Maximize2 className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
-                        className={`p-1.5 rounded-lg border transition-all shadow-xs cursor-pointer flex items-center justify-center ${
-                          showSettingsDrawer
-                            ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
-                            : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                        title="Ouvrir les options et réglages"
-                        aria-label="Options et réglages du chant"
-                      >
-                        <Settings2 className="w-3.5 h-3.5" />
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
+                      className={`p-1.5 rounded-lg border transition-all shadow-xs cursor-pointer flex items-center justify-center ${
+                        showSettingsDrawer
+                          ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
+                          : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                      title="Ouvrir les options et réglages"
+                      aria-label="Options et réglages du chant"
+                    >
+                      <Settings2 className="w-3.5 h-3.5" />
+                    </button>
                   )}
                 </div>
               </div>
@@ -3150,31 +3278,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 </div>
               </div>
 
-              {/* Right: Boutons Plein écran, Édition & Réglages */}
+              {/* Right: Bouton Réglages */}
               {metaVis.actions && (
                 <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                  {/* Bouton Plein écran (uniquement en lecture de chant individuel hors setlist) */}
-                  {!isInSetlist && (
-                    <button
-                      type="button"
-                      id="btn-song-fullscreen"
-                      onClick={() => toggleFullscreen()}
-                      className={`p-1.5 sm:p-2 rounded-lg border text-xs font-medium flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
-                        isFullscreen
-                          ? 'bg-blue-600 border-blue-500 text-white'
-                          : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#333]'
-                      }`}
-                      title={isFullscreen ? "Quitter le plein écran" : "Plein écran"}
-                      aria-label={isFullscreen ? "Quitter le plein écran" : "Plein écran"}
-                    >
-                      {isFullscreen ? (
-                        <Minimize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                      ) : (
-                        <Maximize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                      )}
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
@@ -3193,7 +3299,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
             </div>
 
             {/* Ligne Artiste, Album & Lead Setlist */}
-            {((metaVis.artist && song.artist) || (metaVis.album !== false && (song.album || parsedData.album)) || effectiveSongLeadName || effectiveSetlistDirectorName) && (
+            {((metaVis.artist && song.artist) || (metaVis.album !== false && (song.album || parsedData.album)) || effectiveSongLeadName) && (
               <div className="w-full flex items-center gap-1.5 sm:gap-2 flex-wrap mb-1.5 sm:mb-2 text-xs">
                 {metaVis.artist && song.artist && (
                   <div 
@@ -3216,7 +3322,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     <span>{(song.album || parsedData.album || '').trim()}</span>
                   </div>
                 )}
-                {((metaVis.artist && song.artist) || (metaVis.album !== false && (song.album || parsedData.album))) && (effectiveSongLeadName || effectiveSetlistDirectorName) && (
+                {((metaVis.artist && song.artist) || (metaVis.album !== false && (song.album || parsedData.album))) && effectiveSongLeadName && (
                   <span className="text-slate-500 dark:text-gray-600 select-none">·</span>
                 )}
                 {effectiveSongLeadName && (
@@ -3225,17 +3331,6 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
                   >
                     Lead : <span className="font-semibold text-slate-800 dark:text-gray-200">{effectiveSongLeadName}</span>
-                  </div>
-                )}
-                {effectiveSongLeadName && effectiveSetlistDirectorName && (
-                  <span className="text-slate-500 dark:text-gray-600 select-none">·</span>
-                )}
-                {effectiveSetlistDirectorName && (
-                  <div
-                    className="text-slate-600 dark:text-gray-400 break-words shrink-0"
-                    style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
-                  >
-                    Direction : <span className="font-semibold text-slate-800 dark:text-gray-200">{effectiveSetlistDirectorName}</span>
                   </div>
                 )}
               </div>
@@ -3727,23 +3822,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
                           </span>
                         )}
 
-                        {/* Section Repeat Badge (Lecture seule) */}
-                        {sectionRepeat > 1 && (
-                          <span 
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 font-bold font-mono select-none print:bg-neutral-100 print:border-neutral-400 print:text-neutral-900 print:text-[9.5pt]"
-                            style={{ fontSize: `${Math.max(10, Math.round((displaySettings.typography?.headerSize || 12) * 0.9))}px` }}
-                            title={`Répété ${sectionRepeat} fois`}
-                          >
-                            <Repeat 
-                              style={{ 
-                                width: `${Math.max(11, Math.round((displaySettings.typography?.headerSize || 12) * 0.9))}px`,
-                                height: `${Math.max(11, Math.round((displaySettings.typography?.headerSize || 12) * 0.9))}px` 
-                              }}
-                              className="text-emerald-600 dark:text-emerald-400 shrink-0 print:text-neutral-800" 
-                            />
-                            <span>x{sectionRepeat}</span>
-                          </span>
-                        )}
+                        <SectionRepeatSelector
+                          repeat={sectionRepeat}
+                          catalogRepeat={section.repeat || 1}
+                          canEdit={canEditSectionRepeats}
+                          onChange={(nextRepeat) => handleUpdateSectionRepeat(sIdx, nextRepeat)}
+                          sectionTitle={sectionTitle || undefined}
+                          headerSize={displaySettings.typography?.headerSize || 12}
+                        />
 
                         {(section.key || section.transposeOffset || section.tempo || section.timeSignature || section.gridShape?.raw) && (
                           <span className="text-[11px] font-mono text-slate-700 dark:text-gray-300/90 print:text-neutral-700">
@@ -3773,7 +3859,17 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   )}
 
                   {/* Section Lines */}
-                  {renderSectionLinesList(section, effectiveSectionOffset, linesSpacingClass, false)}
+                  {renderSectionLinesList(
+                    section,
+                    effectiveSectionOffset,
+                    linesSpacingClass,
+                    false,
+                    transposeChord(
+                      section.key || catalogBaseKey,
+                      section.key ? visualChordTransposeSemitones : effectiveSectionOffset,
+                      'standard'
+                    )
+                  )}
                 </div>
               );
             })}
@@ -3885,7 +3981,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     {renderSongSections(
                       parsedTranslatedData.sections, 
                       ((getSemitoneDifference((parsedTranslatedData.key || translatedSong.key || catalogBaseKey), effectiveBaseKey) - effectiveCapo) % 12 + 12) % 12, 
-                      true
+                      true,
+                      parsedTranslatedData.key || translatedSong.key || catalogBaseKey
                     )}
                   </div>
                 </>
@@ -4145,7 +4242,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         </div>
       )}
 
-      {/* Floating Bottom Quick Controls (Scroll Reset & Setlist Navigation) */}
+      {/* Floating Bottom Quick Controls (Scroll Reset, Auto-Scroll & Setlist Navigation) */}
       <div className="no-print fixed bottom-4 right-4 z-40 flex items-center gap-2">
         {scrollProgress > 15 && (
           <button
@@ -4158,6 +4255,33 @@ export const SongReader: React.FC<SongReaderProps> = ({
             <ArrowUp className="w-4 h-4" />
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={handleToggleAutoScroll}
+          className={`p-2.5 rounded-lg border shadow-lg backdrop-blur-md transition-all active:scale-95 flex items-center justify-center cursor-pointer ${
+            stageSettings.isAutoScrolling
+              ? 'bg-amber-500/75 hover:bg-amber-500/90 text-black border-amber-400/60 opacity-90 hover:opacity-100'
+              : 'bg-[#EDF1F5]/55 dark:bg-[#1C1C1E]/55 hover:bg-slate-200/80 dark:hover:bg-[#2A2A2D]/80 text-slate-800 dark:text-gray-200 border-slate-300/60 dark:border-[#333]/60 opacity-75 hover:opacity-100 focus-visible:opacity-100'
+          }`}
+          title={
+            stageSettings.isAutoScrolling
+              ? 'Mettre en pause le défilement automatique'
+              : `Activer le défilement automatique (${effectiveDuration})`
+          }
+          aria-label={
+            stageSettings.isAutoScrolling
+              ? 'Mettre en pause le défilement automatique'
+              : 'Activer le défilement automatique'
+          }
+          aria-pressed={stageSettings.isAutoScrolling}
+        >
+          {stageSettings.isAutoScrolling ? (
+            <Pause className="w-4 h-4 fill-current" />
+          ) : (
+            <Play className="w-4 h-4 fill-current" />
+          )}
+        </button>
 
         {/* Setlist Next/Prev if in a setlist */}
         {hasPrev && onPrev && (

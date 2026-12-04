@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Calendar,
   Check,
+  ChevronDown,
   Edit3,
   Layers,
   Mail,
+  MapPin,
   Mic2,
   Music2,
   Plus,
@@ -26,12 +28,14 @@ import {
   toggleAccessInList
 } from '../utils/accessUtils';
 import {
+  PLANNING_POLE_ORDER,
+  buildPlanningPoleMetaMap,
   formatPlanningDateFr,
   getTodayIsoDate,
   isValidIsoDate,
   resolvePlanningLocationAddress
 } from '../utils/planningUtils';
-import { PlanningLocationSelector } from './PlanningLogisticsControls';
+import { PlanningDirectionsLink, PlanningLocationSelector } from './PlanningLogisticsControls';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { UserAvatar } from '../utils/avatarPresets';
 import { includesAllTokensIgnoreAccents } from '../utils/songSearchUtils';
@@ -41,11 +45,16 @@ import {
   buildPlanningTeamMembersFromUids,
   buildPlanningTeamsByUid,
   countActiveMembersInTeam,
-  normalizeMemberGroupColor
+  matchesAnyAccessFilter,
+  matchesAnySkillFilter,
+  matchesAnyTeamFilter,
+  normalizeMemberGroupColor,
+  toggleMultiFilterValue
 } from '../utils/memberGroupsUtils';
 import {
   compareMembersByFirstName,
   formatMemberDisplayName,
+  resolveMemberDisplayNameByUid,
   splitMemberNameParts
 } from '../utils/memberNameUtils';
 
@@ -73,10 +82,14 @@ export const MembersDirectory: React.FC = () => {
   const defaultInstruments = memberSkillsConfig?.instruments || [];
   const defaultVocalRoles = memberSkillsConfig?.vocalRoles || [];
 
+  const [membersSubTab, setMembersSubTab] = useState<'directory' | 'teams'>('directory');
   const [searchQuery, setSearchQuery] = useState('');
-  const [accessFilter, setAccessFilter] = useState<'all' | AccessPermission>('all');
-  const [skillFilter, setSkillFilter] = useState<string>('all');
-  const [teamFilter, setTeamFilter] = useState<string>('all');
+  const [accessFilters, setAccessFilters] = useState<AccessPermission[]>([]);
+  const [skillFilters, setSkillFilters] = useState<string[]>([]);
+  const [teamFilters, setTeamFilters] = useState<string[]>([]);
+  const [openFilterMenu, setOpenFilterMenu] = useState<'skills' | 'teams' | 'access' | null>(null);
+  const filterMenusRef = useRef<HTMLDivElement | null>(null);
+  const [confirmDeleteCardTeamId, setConfirmDeleteCardTeamId] = useState<string | null>(null);
 
   // Detail & Edit modal state
   const [inspectingMember, setInspectingMember] = useState<UserProfile | null>(null);
@@ -123,6 +136,10 @@ export const MembersDirectory: React.FC = () => {
   const usersByUid = useMemo(() => new Map(allUsers.map(u => [u.uid, u])), [allUsers]);
   const activeUserUids = useMemo(() => new Set(allUsers.map(u => u.uid)), [allUsers]);
   const planningTeamsByUid = useMemo(() => buildPlanningTeamsByUid(planningTeams), [planningTeams]);
+  const poleMetaMap = useMemo(
+    () => buildPlanningPoleMetaMap(memberSkillsConfig),
+    [memberSkillsConfig]
+  );
 
   // Build dynamic list of all instruments + vocal roles present across members
   const { availableInstruments, availableVocals } = useMemo(() => {
@@ -190,17 +207,20 @@ export const MembersDirectory: React.FC = () => {
     return allUsers
       .filter(u => {
         const accs = resolveMemberAccesses(currentGroup, u.uid, u.role, u.accesses);
-        if (accessFilter !== 'all' && !accs.includes(accessFilter)) {
+        if (!matchesAnyAccessFilter(accs, accessFilters)) {
           return false;
         }
-        if (skillFilter !== 'all') {
-          const allSkills = [...(u.instruments || []), ...(u.vocalRoles || [])];
-          if (!allSkills.some(s => s.toLowerCase() === skillFilter.toLowerCase())) {
-            return false;
-          }
+        const allSkills = [...(u.instruments || []), ...(u.vocalRoles || [])];
+        if (!matchesAnySkillFilter(allSkills, skillFilters)) {
+          return false;
         }
         const uTeams = planningTeamsByUid.get(u.uid) || [];
-        if (teamFilter !== 'all' && !uTeams.some(t => t.id === teamFilter)) {
+        if (
+          !matchesAnyTeamFilter(
+            uTeams.map(t => t.id),
+            teamFilters
+          )
+        ) {
           return false;
         }
         if (q) {
@@ -227,17 +247,40 @@ export const MembersDirectory: React.FC = () => {
         if (b.uid === currentUser?.uid) return 1;
         return compareMembersByFirstName(a, b);
       });
-  }, [allUsers, currentGroup, accessFilter, skillFilter, teamFilter, searchQuery, planningTeamsByUid, currentUser?.uid]);
+  }, [
+    allUsers,
+    currentGroup,
+    accessFilters,
+    skillFilters,
+    teamFilters,
+    searchQuery,
+    planningTeamsByUid,
+    currentUser?.uid
+  ]);
 
   const hasActiveFilter = Boolean(
-    accessFilter !== 'all' || skillFilter !== 'all' || teamFilter !== 'all' || searchQuery.trim()
+    accessFilters.length > 0 ||
+      skillFilters.length > 0 ||
+      teamFilters.length > 0 ||
+      searchQuery.trim()
   );
 
+  const resetAllFilters = () => {
+    setAccessFilters([]);
+    setSkillFilters([]);
+    setTeamFilters([]);
+    setSearchQuery('');
+    setOpenFilterMenu(null);
+  };
+
   useEffect(() => {
-    if (teamFilter !== 'all' && !planningTeams.some(t => t.id === teamFilter)) {
-      setTeamFilter('all');
+    if (teamFilters.length === 0) return;
+    const validIds = new Set(planningTeams.map(t => t.id));
+    const pruned = teamFilters.filter(id => validIds.has(id));
+    if (pruned.length !== teamFilters.length) {
+      setTeamFilters(pruned);
     }
-  }, [teamFilter, planningTeams]);
+  }, [teamFilters, planningTeams]);
 
   // Keep inspectingMember synced with updated allUsers
   useEffect(() => {
@@ -246,18 +289,35 @@ export const MembersDirectory: React.FC = () => {
     if (fresh) setInspectingMember(fresh);
   }, [allUsers, inspectingMember]);
 
-  // Escape key closes topmost modal
+  // Escape key closes topmost overlay
   useEffect(() => {
-    if (!editingMember && !inspectingMember && !isTeamsModalOpen) return;
+    if (!openFilterMenu && !editingMember && !inspectingMember && !isTeamsModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (isTeamsModalOpen) setIsTeamsModalOpen(false);
+      if (openFilterMenu) setOpenFilterMenu(null);
+      else if (isTeamsModalOpen) setIsTeamsModalOpen(false);
       else if (editingMember) setEditingMember(null);
       else if (inspectingMember) setInspectingMember(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editingMember, inspectingMember, isTeamsModalOpen]);
+  }, [openFilterMenu, editingMember, inspectingMember, isTeamsModalOpen]);
+
+  // Outside click closes active filter dropdown menu
+  useEffect(() => {
+    if (!openFilterMenu) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (filterMenusRef.current && !filterMenusRef.current.contains(e.target as Node)) {
+        setOpenFilterMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+    };
+  }, [openFilterMenu]);
 
   const openEditModal = (member: UserProfile) => {
     const parts = splitMemberNameParts(member);
@@ -303,14 +363,33 @@ export const MembersDirectory: React.FC = () => {
     setConfirmDeleteTeamId(null);
   };
 
-  const openTeamsModal = () => {
-    if (planningTeams.length > 0) {
+  const openTeamsModal = (target?: PlanningTeam | 'new') => {
+    setOpenFilterMenu(null);
+    if (target === 'new') {
+      resetTeamEditorToNew();
+    } else if (target) {
+      loadTeamIntoEditor(target);
+    } else if (teamFilters.length > 0) {
+      const filteredTeam = planningTeams.find(t => t.id === teamFilters[0]);
+      if (filteredTeam) {
+        loadTeamIntoEditor(filteredTeam);
+      } else if (planningTeams.length > 0) {
+        loadTeamIntoEditor(planningTeams[0]);
+      } else {
+        resetTeamEditorToNew();
+      }
+    } else if (planningTeams.length > 0) {
       loadTeamIntoEditor(planningTeams[0]);
     } else {
       resetTeamEditorToNew();
     }
     setIsTeamsModalOpen(true);
   };
+
+  const singleSelectedTeam = useMemo(
+    () => (teamFilters.length === 1 ? planningTeams.find(t => t.id === teamFilters[0]) || null : null),
+    [teamFilters, planningTeams]
+  );
 
   const toggleMemberInTeamDraft = (uid: string) => {
     setTeamDraftMemberIds(prev =>
@@ -451,22 +530,77 @@ export const MembersDirectory: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 text-slate-900 dark:text-[#E0E0E0]">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <Users className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span>Membres</span>
-          </h1>
-          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-gray-400">
-            {hasActiveFilter
-              ? `${filteredMembers.length} / ${allUsers.length} affiché${filteredMembers.length > 1 ? 's' : ''}`
-              : `${allUsers.length} au total`}
-          </span>
+      {/* Page Header & Sub-tabs */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-baseline gap-2.5">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+              <Users className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span>Membres</span>
+            </h1>
+            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-gray-400">
+              {membersSubTab === 'directory'
+                ? hasActiveFilter
+                  ? `${filteredMembers.length} / ${allUsers.length} affiché${filteredMembers.length > 1 ? 's' : ''}`
+                  : `${allUsers.length} au total`
+                : `${planningTeams.length} équipe${planningTeams.length > 1 ? 's' : ''}`}
+            </span>
+          </div>
+
+          <div className="inline-flex items-center gap-1 bg-white dark:bg-[#111112] p-1 rounded-lg border border-slate-200 dark:border-[#222224]">
+            <button
+              type="button"
+              onClick={() => {
+                setMembersSubTab('directory');
+                setConfirmDeleteCardTeamId(null);
+              }}
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                membersSubTab === 'directory'
+                  ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333]'
+                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Membres</span>
+              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                {allUsers.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMembersSubTab('teams');
+                setOpenFilterMenu(null);
+              }}
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                membersSubTab === 'teams'
+                  ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333]'
+                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>Équipes types</span>
+              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                {planningTeams.length}
+              </span>
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {currentUser && (
+          {membersSubTab === 'teams' && canManageTeams && (
+            <button
+              type="button"
+              onClick={() => openTeamsModal('new')}
+              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nouvelle équipe</span>
+            </button>
+          )}
+
+          {membersSubTab === 'directory' && currentUser && (
             <button
               type="button"
               onClick={() => {
@@ -477,22 +611,6 @@ export const MembersDirectory: React.FC = () => {
             >
               <Edit3 className="w-3.5 h-3.5" />
               <span>Ma fiche musicale</span>
-            </button>
-          )}
-
-          {canManageTeams && (
-            <button
-              type="button"
-              onClick={openTeamsModal}
-              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C22] border border-slate-200 dark:border-[#222224] text-xs font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Layers className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Équipes</span>
-              {planningTeams.length > 0 && (
-                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                  {planningTeams.length}
-                </span>
-              )}
             </button>
           )}
 
@@ -509,11 +627,14 @@ export const MembersDirectory: React.FC = () => {
         </div>
       </div>
 
+      {membersSubTab === 'directory' ? (
+        <>
+
       {/* Search & Filter Toolbar */}
-      <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-3 sm:p-4 space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+      <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-3 sm:p-4 space-y-2.5">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
           {/* Fast Search Input */}
-          <div className="relative flex-1">
+          <div className="relative lg:flex-1 min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -541,113 +662,463 @@ export const MembersDirectory: React.FC = () => {
             )}
           </div>
 
-          {/* Instrument / Voice Dropdown Filter */}
-          <select
-            value={skillFilter}
-            onChange={(e) => setSkillFilter(e.target.value)}
-            aria-label="Filtrer par instrument ou voix"
-            className="bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg px-3 py-2 text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer md:w-60"
+          <div
+            ref={filterMenusRef}
+            className="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2 shrink-0"
           >
-            <option value="all">Tous instruments &amp; voix</option>
-            {availableInstruments.length > 0 && (
-              <optgroup label="Instruments">
-                {availableInstruments.map(inst => (
-                  <option key={`inst-${inst}`} value={inst}>
-                    {inst}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {availableVocals.length > 0 && (
-              <optgroup label="Voix / Chant">
-                {availableVocals.map(voc => (
-                  <option key={`voc-${voc}`} value={voc}>
-                    {voc}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-
-          {planningTeams.length > 0 && (
-            <select
-              value={teamFilter}
-              onChange={(e) => setTeamFilter(e.target.value)}
-              aria-label="Filtrer par équipe"
-              className="bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg px-3 py-2 text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer md:w-56"
-            >
-              <option value="all">Toutes les équipes</option>
-              {planningTeams.map(team => {
-                const count = countActiveMembersInTeam(team, activeUserUids);
-                return (
-                  <option key={team.id} value={team.id}>
-                    {team.name} ({count})
-                  </option>
-                );
-              })}
-            </select>
-          )}
-        </div>
-
-        {/* Access Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          <button
-            type="button"
-            onClick={() => setAccessFilter('all')}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-              accessFilter === 'all'
-                ? 'bg-blue-600 text-white'
-                : 'bg-[#F4F6F9] dark:bg-[#17171C] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <span>Tous</span>
-            <span className="text-[11px] font-mono tabular-nums opacity-80">
-              {accessCounts.all}
-            </span>
-          </button>
-
-          {ACCESS_ORDER.map(acc => {
-            const meta = ACCESS_DEFINITIONS[acc];
-            const active = accessFilter === acc;
-            return (
+            {/* Dropdown 1: Instruments & Voice Multiselect */}
+            <div className="relative lg:w-52">
               <button
-                key={acc}
                 type="button"
-                onClick={() => setAccessFilter(acc)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                  active
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-[#F4F6F9] dark:bg-[#17171C] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                onClick={() => setOpenFilterMenu(m => (m === 'skills' ? null : 'skills'))}
+                aria-haspopup="menu"
+                aria-expanded={openFilterMenu === 'skills'}
+                aria-label="Filtrer par instruments ou voix"
+                className={`w-full bg-[#F4F6F9] dark:bg-[#17171C] border rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                  openFilterMenu === 'skills' || skillFilters.length > 0
+                    ? 'border-blue-500 text-slate-900 dark:text-white'
+                    : 'border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
                 }`}
               >
-                <span>{meta.shortLabel}</span>
-                <span className="text-[11px] font-mono tabular-nums opacity-80">
-                  {accessCounts[acc]}
+                <span className="min-w-0 flex items-center gap-1.5 truncate">
+                  {skillFilters.length === 0 ? (
+                    <span className="truncate">Tous instruments &amp; voix</span>
+                  ) : skillFilters.length === 1 ? (
+                    <span className="truncate">{skillFilters[0]}</span>
+                  ) : (
+                    <>
+                      <span className="truncate">Instruments &amp; voix</span>
+                      <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
+                        ({skillFilters.length})
+                      </span>
+                    </>
+                  )}
                 </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0 transition-transform duration-150 ${
+                    openFilterMenu === 'skills' ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
-            );
-          })}
 
-          {hasActiveFilter && (
-            <div className="ml-auto flex items-center gap-2.5 shrink-0">
-              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                {filteredMembers.length} résultat{filteredMembers.length > 1 ? 's' : ''}
-              </span>
+              {openFilterMenu === 'skills' && (
+                <div
+                  role="menu"
+                  aria-label="Instruments et voix"
+                  className="absolute left-0 right-0 lg:right-auto lg:w-72 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
+                >
+                  <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={skillFilters.length === 0}
+                      onClick={() => {
+                        setSkillFilters([]);
+                        setOpenFilterMenu(null);
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        skillFilters.length === 0
+                          ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                      }`}
+                    >
+                      <span className="truncate">Tous instruments &amp; voix</span>
+                      {skillFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  </div>
+
+                  <div className="max-h-64 overflow-y-auto p-1.5 space-y-2">
+                    {availableInstruments.length === 0 && availableVocals.length === 0 ? (
+                      <div className="py-4 px-2 text-center text-[11px] text-slate-500 dark:text-gray-400">
+                        Aucun instrument ou rôle vocal renseigné
+                      </div>
+                    ) : (
+                      <>
+                        {availableInstruments.length > 0 && (
+                          <div className="space-y-0.5">
+                            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
+                              Instruments
+                            </div>
+                            {availableInstruments.map(inst => {
+                              const active = skillFilters.some(
+                                s => s.toLowerCase() === inst.toLowerCase()
+                              );
+                              return (
+                                <button
+                                  key={`inst-${inst}`}
+                                  type="button"
+                                  role="menuitemcheckbox"
+                                  aria-checked={active}
+                                  onClick={() =>
+                                    setSkillFilters(prev =>
+                                      toggleMultiFilterValue(
+                                        prev,
+                                        inst,
+                                        (a, b) => a.toLowerCase() === b.toLowerCase()
+                                      )
+                                    )
+                                  }
+                                  className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                    active
+                                      ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                      active
+                                        ? 'bg-blue-600 border-blue-600 text-white'
+                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
+                                    }`}
+                                  >
+                                    {active && <Check className="w-3 h-3" />}
+                                  </span>
+                                  <span className="truncate">{inst}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {availableVocals.length > 0 && (
+                          <div className="space-y-0.5">
+                            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
+                              Voix / Chant
+                            </div>
+                            {availableVocals.map(voc => {
+                              const active = skillFilters.some(
+                                s => s.toLowerCase() === voc.toLowerCase()
+                              );
+                              return (
+                                <button
+                                  key={`voc-${voc}`}
+                                  type="button"
+                                  role="menuitemcheckbox"
+                                  aria-checked={active}
+                                  onClick={() =>
+                                    setSkillFilters(prev =>
+                                      toggleMultiFilterValue(
+                                        prev,
+                                        voc,
+                                        (a, b) => a.toLowerCase() === b.toLowerCase()
+                                      )
+                                    )
+                                  }
+                                  className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                    active
+                                      ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                      active
+                                        ? 'bg-blue-600 border-blue-600 text-white'
+                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
+                                    }`}
+                                  >
+                                    {active && <Check className="w-3 h-3" />}
+                                  </span>
+                                  <span className="truncate">{voc}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Dropdown 2: Teams Multiselect + Inline Edit / Manage */}
+            {(planningTeams.length > 0 || canManageTeams) && (
+              <div className="relative lg:w-52">
+                <button
+                  type="button"
+                  onClick={() => setOpenFilterMenu(m => (m === 'teams' ? null : 'teams'))}
+                  aria-haspopup="menu"
+                  aria-expanded={openFilterMenu === 'teams'}
+                  aria-label="Filtrer ou gérer les équipes"
+                  className={`w-full bg-[#F4F6F9] dark:bg-[#17171C] border rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                    openFilterMenu === 'teams' || teamFilters.length > 0
+                      ? 'border-blue-500 text-slate-900 dark:text-white'
+                      : 'border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
+                  }`}
+                >
+                  <span className="min-w-0 flex items-center gap-2 truncate">
+                    {singleSelectedTeam ? (
+                      <>
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            MEMBER_GROUP_COLORS[normalizeMemberGroupColor(singleSelectedTeam.color)]
+                              .dotClass
+                          }`}
+                        />
+                        <span className="truncate">{singleSelectedTeam.name}</span>
+                        <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
+                          ({countActiveMembersInTeam(singleSelectedTeam, activeUserUids)})
+                        </span>
+                      </>
+                    ) : teamFilters.length > 1 ? (
+                      <>
+                        <span className="truncate">Équipes</span>
+                        <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
+                          ({teamFilters.length})
+                        </span>
+                      </>
+                    ) : (
+                      <span className="truncate">Toutes les équipes</span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0 transition-transform duration-150 ${
+                      openFilterMenu === 'teams' ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {openFilterMenu === 'teams' && (
+                  <div
+                    role="menu"
+                    aria-label="Équipes"
+                    className="absolute right-0 left-0 lg:left-auto lg:w-72 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
+                  >
+                    <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={teamFilters.length === 0}
+                        onClick={() => {
+                          setTeamFilters([]);
+                          setOpenFilterMenu(null);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          teamFilters.length === 0
+                            ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                        }`}
+                      >
+                        <span className="truncate">Toutes les équipes</span>
+                        {teamFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+                    </div>
+
+                    <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                      {planningTeams.length === 0 ? (
+                        <div className="py-4 px-2 text-center text-[11px] text-slate-500 dark:text-gray-400">
+                          Aucune équipe créée
+                        </div>
+                      ) : (
+                        planningTeams.map(team => {
+                          const count = countActiveMembersInTeam(team, activeUserUids);
+                          const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)];
+                          const active = teamFilters.includes(team.id);
+                          return (
+                            <div key={team.id} className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                role="menuitemcheckbox"
+                                aria-checked={active}
+                                onClick={() =>
+                                  setTeamFilters(prev => toggleMultiFilterValue(prev, team.id))
+                                }
+                                className={`flex-1 min-w-0 px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                  active
+                                    ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                                    : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                                }`}
+                              >
+                                <span className="min-w-0 flex items-center gap-2 truncate">
+                                  <span
+                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                      active
+                                        ? 'bg-blue-600 border-blue-600 text-white'
+                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
+                                    }`}
+                                  >
+                                    {active && <Check className="w-3 h-3" />}
+                                  </span>
+                                  <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotClass}`} />
+                                  <span className="truncate">{team.name}</span>
+                                </span>
+                                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
+                                  {count}
+                                </span>
+                              </button>
+
+                              {canManageTeams && (
+                                <button
+                                  type="button"
+                                  onClick={() => openTeamsModal(team)}
+                                  aria-label={`Modifier l’équipe ${team.name}`}
+                                  title="Modifier l’équipe"
+                                  className="p-2 rounded-lg text-slate-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#1D1D24] cursor-pointer shrink-0 transition-colors"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {canManageTeams && (
+                      <div className="p-1.5 border-t border-slate-200 dark:border-[#22222A] bg-[#F8FAFC] dark:bg-[#101014] flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openTeamsModal('new')}
+                          className="flex-1 px-2.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>Créer</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openTeamsModal()}
+                          className="flex-1 px-2.5 py-2 rounded-lg bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border border-slate-200 dark:border-[#2A2A32] text-xs font-semibold text-slate-700 dark:text-gray-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                        >
+                          <Settings2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Gérer</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Dropdown 3: Access Multiselect */}
+            <div className="relative lg:w-48">
               <button
                 type="button"
-                onClick={() => {
-                  setAccessFilter('all');
-                  setSkillFilter('all');
-                  setTeamFilter('all');
-                  setSearchQuery('');
-                }}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap"
+                onClick={() => setOpenFilterMenu(m => (m === 'access' ? null : 'access'))}
+                aria-haspopup="menu"
+                aria-expanded={openFilterMenu === 'access'}
+                aria-label="Filtrer par accès"
+                className={`w-full bg-[#F4F6F9] dark:bg-[#17171C] border rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                  openFilterMenu === 'access' || accessFilters.length > 0
+                    ? 'border-blue-500 text-slate-900 dark:text-white'
+                    : 'border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
+                }`}
               >
-                Réinitialiser
+                <span className="min-w-0 flex items-center gap-1.5 truncate">
+                  {accessFilters.length === 0 ? (
+                    <span className="truncate">Tous les accès</span>
+                  ) : accessFilters.length === 1 ? (
+                    <>
+                      <span className="truncate">{ACCESS_DEFINITIONS[accessFilters[0]].shortLabel}</span>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
+                        ({accessCounts[accessFilters[0]]})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="truncate">Accès</span>
+                      <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
+                        ({accessFilters.length})
+                      </span>
+                    </>
+                  )}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0 transition-transform duration-150 ${
+                    openFilterMenu === 'access' ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
+
+              {openFilterMenu === 'access' && (
+                <div
+                  role="menu"
+                  aria-label="Accès"
+                  className="absolute right-0 left-0 lg:left-auto lg:w-64 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
+                >
+                  <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={accessFilters.length === 0}
+                      onClick={() => {
+                        setAccessFilters([]);
+                        setOpenFilterMenu(null);
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        accessFilters.length === 0
+                          ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                      }`}
+                    >
+                      <span className="truncate">Tous les accès</span>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                          {accessCounts.all}
+                        </span>
+                        {accessFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="max-h-64 overflow-y-auto p-1.5 space-y-0.5">
+                    {ACCESS_ORDER.map(acc => {
+                      const meta = ACCESS_DEFINITIONS[acc];
+                      const active = accessFilters.includes(acc);
+                      return (
+                        <button
+                          key={acc}
+                          type="button"
+                          role="menuitemcheckbox"
+                          aria-checked={active}
+                          onClick={() =>
+                            setAccessFilters(prev => toggleMultiFilterValue(prev, acc))
+                          }
+                          className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                              : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                          }`}
+                        >
+                          <span className="min-w-0 flex items-center gap-2.5 truncate">
+                            <span
+                              className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                active
+                                  ? 'bg-blue-600 border-blue-600 text-white'
+                                  : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
+                              }`}
+                            >
+                              {active && <Check className="w-3 h-3" />}
+                            </span>
+                            <span className="truncate">{meta.shortLabel}</span>
+                          </span>
+                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
+                            {accessCounts[acc]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
+
+        {hasActiveFilter && (
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-[#1E1E24]">
+            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+              {filteredMembers.length} résultat{filteredMembers.length > 1 ? 's' : ''}
+            </span>
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="px-2 py-1 rounded-md text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Réinitialiser les filtres
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Trombinoscope Grid */}
@@ -663,12 +1134,7 @@ export const MembersDirectory: React.FC = () => {
           {hasActiveFilter && (
             <button
               type="button"
-              onClick={() => {
-                setAccessFilter('all');
-                setSkillFilter('all');
-                setTeamFilter('all');
-                setSearchQuery('');
-              }}
+              onClick={resetAllFilters}
               className="mt-1 px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 cursor-pointer"
             >
               Réinitialiser les filtres
@@ -790,6 +1256,160 @@ export const MembersDirectory: React.FC = () => {
               </div>
             );
           })}
+        </div>
+      )}
+        </>
+      ) : (
+        /* ==================== ÉQUIPES TYPES TAB ==================== */
+        <div className="space-y-4">
+          {planningTeams.length === 0 ? (
+            <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-10 text-center space-y-3">
+              <Layers className="w-9 h-9 text-slate-400 mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-slate-800 dark:text-gray-200">
+                  Aucune équipe type enregistrée
+                </p>
+                <p className="text-xs text-slate-500 dark:text-gray-400">
+                  Regroupez vos membres par équipe pour les réutiliser et filtrer les disponibilités dans le Planning.
+                </p>
+              </div>
+              {canManageTeams && (
+                <button
+                  type="button"
+                  onClick={() => openTeamsModal('new')}
+                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Créer une équipe</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {planningTeams.map(team => {
+                const counts = { musique: 0, chant: 0, regie: 0 };
+                for (const m of team.members) counts[m.pole] += 1;
+                const activeCount = countActiveMembersInTeam(team, activeUserUids);
+                const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)];
+                const teamDefaultAddr = resolvePlanningLocationAddress(
+                  team.defaultLocation,
+                  team.defaultLocationAddress,
+                  planningLocations
+                );
+
+                return (
+                  <div
+                    key={team.id}
+                    className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-4 space-y-3 flex flex-col justify-between"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 min-w-0">
+                            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${colorMeta.dotClass}`} />
+                            <span className="truncate">{team.name}</span>
+                          </h2>
+                          <div className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5 tabular-nums flex items-center gap-1.5 flex-wrap">
+                            <span>
+                              {activeCount} membre{activeCount > 1 ? 's' : ''}
+                            </span>
+                            <span>·</span>
+                            <span>
+                              {counts.musique}M · {counts.chant}C · {counts.regie}R
+                            </span>
+                            {team.description && (
+                              <>
+                                <span>·</span>
+                                <span className="text-slate-600 dark:text-gray-300">{team.description}</span>
+                              </>
+                            )}
+                            {team.defaultLocation && (
+                              <>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-1 text-slate-700 dark:text-gray-300 font-medium">
+                                  <MapPin className="w-3 h-3 shrink-0" />
+                                  {team.defaultLocation}
+                                </span>
+                                {teamDefaultAddr && <PlanningDirectionsLink destination={teamDefaultAddr} compact />}
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {canManageTeams && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openTeamsModal(team)}
+                              className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 cursor-pointer"
+                              title="Modifier l’équipe"
+                              aria-label={`Modifier l’équipe ${team.name}`}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (confirmDeleteCardTeamId === team.id) {
+                                  await deletePlanningTeam(team.id);
+                                  setConfirmDeleteCardTeamId(null);
+                                } else {
+                                  setConfirmDeleteCardTeamId(team.id);
+                                }
+                              }}
+                              className={`p-1.5 rounded-lg border cursor-pointer ${
+                                confirmDeleteCardTeamId === team.id
+                                  ? 'bg-rose-600 text-white border-rose-500'
+                                  : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-rose-600 dark:text-rose-400 border-slate-300 dark:border-[#333] hover:bg-rose-500/15'
+                              }`}
+                              title={confirmDeleteCardTeamId === team.id ? 'Confirmer la suppression' : 'Supprimer l’équipe'}
+                              aria-label={confirmDeleteCardTeamId === team.id ? `Confirmer la suppression de ${team.name}` : `Supprimer l’équipe ${team.name}`}
+                            >
+                              {confirmDeleteCardTeamId === team.id ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {team.members.length === 0 ? (
+                        <div className="text-xs text-slate-400 dark:text-gray-500">
+                          Aucun membre assigné à cette équipe.
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          {PLANNING_POLE_ORDER.map(pole => {
+                            const list = team.members.filter(m => m.pole === pole);
+                            if (list.length === 0) return null;
+                            return (
+                              <div key={pole} className="text-xs flex items-baseline gap-2">
+                                <span className={`font-semibold shrink-0 w-16 ${poleMetaMap[pole].accentText}`}>
+                                  {poleMetaMap[pole].shortLabel}
+                                </span>
+                                <span className="text-slate-700 dark:text-gray-300">
+                                  {list
+                                    .map(
+                                      m =>
+                                        `${resolveMemberDisplayNameByUid(m.uid, usersByUid, m.displayName)}${
+                                          m.roleLabel ? ` (${m.roleLabel})` : ''
+                                        }`
+                                    )
+                                    .join(', ')}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

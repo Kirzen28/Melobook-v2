@@ -1,4 +1,5 @@
 import {
+  AccessPermission,
   Group,
   MemberGroup,
   MemberGroupColor,
@@ -335,4 +336,41 @@ export function computeLegacyGroupToTeamMigrations(params: {
   }));
 
   return { teamsToCreate, teamsToUpdate, migratedGroupIds };
+}
+
+export function toggleMultiFilterValue<T>(
+  selected: T[],
+  value: T,
+  equals: (a: T, b: T) => boolean = (a, b) => a === b
+): T[] {
+  const exists = selected.some(item => equals(item, value));
+  if (exists) return selected.filter(item => !equals(item, value));
+  return [...selected, value];
+}
+
+export function matchesAnySkillFilter(
+  userSkills: string[],
+  selectedSkills: string[]
+): boolean {
+  if (selectedSkills.length === 0) return true;
+  const normalizedSelected = new Set(selectedSkills.map(s => s.trim().toLowerCase()));
+  return userSkills.some(s => normalizedSelected.has(s.trim().toLowerCase()));
+}
+
+export function matchesAnyTeamFilter(
+  userTeamIds: string[],
+  selectedTeamIds: string[]
+): boolean {
+  if (selectedTeamIds.length === 0) return true;
+  const target = new Set(selectedTeamIds);
+  return userTeamIds.some(id => target.has(id));
+}
+
+export function matchesAnyAccessFilter(
+  userAccesses: AccessPermission[],
+  selectedAccesses: AccessPermission[]
+): boolean {
+  if (selectedAccesses.length === 0) return true;
+  const target = new Set(selectedAccesses);
+  return userAccesses.some(acc => target.has(acc));
 }

@@ -305,7 +305,7 @@ interface AppContextType {
   autoDetectSongLanguages: (songIds?: string[]) => Promise<number>;
   
   createSetlist: (setlistData: Omit<Setlist, 'id' | 'groupId' | 'createdAt'>) => Promise<string>;
-  updateSetlist: (id: string, setlistData: Partial<Setlist>) => Promise<void>;
+  updateSetlist: (id: string, setlistData: Partial<Setlist>, options?: { silent?: boolean }) => Promise<void>;
   deleteSetlist: (id: string) => Promise<void>;
   updateSetlistSongOverride: (setlistId: string, songId: string, override: Partial<SetlistSongOverride>) => Promise<void>;
   removeSetlistSongOverride: (setlistId: string, songId: string) => Promise<void>;
@@ -430,7 +430,7 @@ interface AppContextType {
     date: string;
     status: PlanningAvailabilityStatus;
     preferredPoles?: PlanningPole[];
-    note?: string;
+    note?: string | null;
     targetUid?: string;
     targetDisplayName?: string;
   }) => Promise<void>;
@@ -3247,7 +3247,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newId;
   }, [currentGroup?.id, showNotification]);
 
-  const updateSetlist = useCallback(async (id: string, setlistData: Partial<Setlist>) => {
+  const updateSetlist = useCallback(async (id: string, setlistData: Partial<Setlist>, options?: { silent?: boolean }) => {
     if (blockIfGuest()) return;
     const prevSetlist = setlistsRef.current.find(st => st.id === id) || setlists.find(st => st.id === id);
     const groupId = prevSetlist?.groupId || currentGroup?.id;
@@ -3345,7 +3345,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    showNotification('Enregistré');
+    if (!options?.silent) {
+      showNotification('Enregistré');
+    }
 
     try {
       const docRef = doc(db, 'groups', groupId, 'setlists', id);
@@ -3422,6 +3424,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nextEntry: SetlistSongOverride = { ...(currentOverrides[songId] || {}), ...cleanOverride };
       if (nextEntry.leadUid === null) delete nextEntry.leadUid;
       if (nextEntry.leadName === null) delete nextEntry.leadName;
+      if ('sectionRepeats' in cleanOverride && (!cleanOverride.sectionRepeats || Object.keys(cleanOverride.sectionRepeats).length === 0)) {
+        delete nextEntry.sectionRepeats;
+      }
       const newOverrides = { ...currentOverrides };
       if (Object.keys(nextEntry).length === 0) {
         delete newOverrides[songId];
@@ -3624,8 +3629,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : undefined;
 
     const patch: Partial<PlanningTeam> = stripUndefined({
-      name: data.name !== undefined ? (data.name.trim().slice(0, 120) || 'Équipe') : undefined,
-      description: data.description !== undefined ? data.description.trim().slice(0, 500) : undefined,
+      name: typeof data.name === 'string' ? (data.name.trim().slice(0, 120) || 'Équipe') : undefined,
+      description: typeof data.description === 'string' ? data.description.trim().slice(0, 500) : undefined,
       color: data.color !== undefined ? normalizeMemberGroupColor(data.color) : undefined,
       defaultLocation: nextDefaultLocation,
       defaultLocationAddress: nextDefaultLocationAddress,
@@ -3677,13 +3682,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const cleanName = (data.name || '').trim().slice(0, 120);
     if (!cleanName) return '';
-    const cleanAddress = data.address !== undefined && data.address.trim() ? data.address.trim().slice(0, 300) : undefined;
-    const cleanNotes = data.notes !== undefined && data.notes.trim() ? data.notes.trim().slice(0, 300) : undefined;
-    const cleanCallTime = data.defaultCallTime !== undefined && data.defaultCallTime.trim() ? data.defaultCallTime.trim().slice(0, 20) : undefined;
-    const cleanServiceTime = data.defaultServiceTime !== undefined && data.defaultServiceTime.trim() ? data.defaultServiceTime.trim().slice(0, 20) : undefined;
-    const cleanRehLoc = data.defaultRehearsalLocation !== undefined && data.defaultRehearsalLocation.trim() ? data.defaultRehearsalLocation.trim().slice(0, 200) : undefined;
-    const cleanRehAddr = data.defaultRehearsalLocationAddress !== undefined && data.defaultRehearsalLocationAddress.trim() ? data.defaultRehearsalLocationAddress.trim().slice(0, 300) : undefined;
-    const cleanRehTime = data.defaultRehearsalTime !== undefined && data.defaultRehearsalTime.trim() ? data.defaultRehearsalTime.trim().slice(0, 20) : undefined;
+    const cleanAddress = typeof data.address === 'string' && data.address.trim() ? data.address.trim().slice(0, 300) : undefined;
+    const cleanNotes = typeof data.notes === 'string' && data.notes.trim() ? data.notes.trim().slice(0, 300) : undefined;
+    const cleanCallTime = typeof data.defaultCallTime === 'string' && data.defaultCallTime.trim() ? data.defaultCallTime.trim().slice(0, 20) : undefined;
+    const cleanServiceTime = typeof data.defaultServiceTime === 'string' && data.defaultServiceTime.trim() ? data.defaultServiceTime.trim().slice(0, 20) : undefined;
+    const cleanRehLoc = typeof data.defaultRehearsalLocation === 'string' && data.defaultRehearsalLocation.trim() ? data.defaultRehearsalLocation.trim().slice(0, 200) : undefined;
+    const cleanRehAddr = typeof data.defaultRehearsalLocationAddress === 'string' && data.defaultRehearsalLocationAddress.trim() ? data.defaultRehearsalLocationAddress.trim().slice(0, 300) : undefined;
+    const cleanRehTime = typeof data.defaultRehearsalTime === 'string' && data.defaultRehearsalTime.trim() ? data.defaultRehearsalTime.trim().slice(0, 20) : undefined;
     const newId = 'loc_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
 
     const newLoc: PlanningLocation = stripUndefined({
@@ -3741,11 +3746,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const groupId = planningLocations.find(l => l.id === id)?.groupId || currentGroup?.id;
     if (!groupId) return;
 
-    const cleanTrim = (val: string | undefined, max: number) =>
-      val !== undefined ? val.trim().slice(0, max) || undefined : undefined;
+    const cleanTrim = (val: string | null | undefined, max: number) =>
+      typeof val === 'string' ? val.trim().slice(0, max) || undefined : undefined;
 
     const patch: Partial<PlanningLocation> = stripUndefined({
-      name: data.name !== undefined ? (data.name.trim().slice(0, 120) || 'Lieu') : undefined,
+      name: typeof data.name === 'string' ? (data.name.trim().slice(0, 120) || 'Lieu') : undefined,
       address: cleanTrim(data.address, 300),
       notes: cleanTrim(data.notes, 300),
       defaultCallTime: cleanTrim(data.defaultCallTime, 20),
@@ -3778,13 +3783,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       await updateDoc(doc(db, 'groups', groupId, 'planning_locations', id), {
         ...(patch.name !== undefined ? { name: patch.name } : {}),
-        ...(data.address !== undefined ? { address: data.address.trim().slice(0, 300) || null } : {}),
-        ...(data.notes !== undefined ? { notes: data.notes.trim().slice(0, 300) || null } : {}),
-        ...(data.defaultCallTime !== undefined ? { defaultCallTime: data.defaultCallTime.trim().slice(0, 20) || null } : {}),
-        ...(data.defaultServiceTime !== undefined ? { defaultServiceTime: data.defaultServiceTime.trim().slice(0, 20) || null } : {}),
-        ...(data.defaultRehearsalLocation !== undefined ? { defaultRehearsalLocation: data.defaultRehearsalLocation.trim().slice(0, 200) || null } : {}),
-        ...(data.defaultRehearsalLocationAddress !== undefined ? { defaultRehearsalLocationAddress: data.defaultRehearsalLocationAddress.trim().slice(0, 300) || null } : {}),
-        ...(data.defaultRehearsalTime !== undefined ? { defaultRehearsalTime: data.defaultRehearsalTime.trim().slice(0, 20) || null } : {}),
+        ...(data.address !== undefined ? { address: cleanTrim(data.address, 300) ?? null } : {}),
+        ...(data.notes !== undefined ? { notes: cleanTrim(data.notes, 300) ?? null } : {}),
+        ...(data.defaultCallTime !== undefined ? { defaultCallTime: cleanTrim(data.defaultCallTime, 20) ?? null } : {}),
+        ...(data.defaultServiceTime !== undefined ? { defaultServiceTime: cleanTrim(data.defaultServiceTime, 20) ?? null } : {}),
+        ...(data.defaultRehearsalLocation !== undefined ? { defaultRehearsalLocation: cleanTrim(data.defaultRehearsalLocation, 200) ?? null } : {}),
+        ...(data.defaultRehearsalLocationAddress !== undefined ? { defaultRehearsalLocationAddress: cleanTrim(data.defaultRehearsalLocationAddress, 300) ?? null } : {}),
+        ...(data.defaultRehearsalTime !== undefined ? { defaultRehearsalTime: cleanTrim(data.defaultRehearsalTime, 20) ?? null } : {}),
         updatedAt: serverTimestamp()
       });
     } catch (e: any) {
@@ -3816,7 +3821,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     date: string;
     status: PlanningAvailabilityStatus;
     preferredPoles?: PlanningPole[];
-    note?: string;
+    note?: string | null;
     targetUid?: string;
     targetDisplayName?: string;
   }): Promise<void> => {
@@ -3837,7 +3842,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cleanPoles = Array.isArray(data.preferredPoles)
       ? Array.from(new Set(data.preferredPoles.filter((p): p is PlanningPole => p === 'musique' || p === 'chant' || p === 'regie'))).slice(0, 5)
       : undefined;
-    const cleanNote = data.note !== undefined ? data.note.trim().slice(0, 300) : undefined;
+    const cleanNote = typeof data.note === 'string'
+      ? (data.note.trim().slice(0, 300) || undefined)
+      : undefined;
 
     const payload: PlanningAvailability = stripUndefined({
       id: docId,

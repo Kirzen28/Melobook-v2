@@ -42,15 +42,89 @@ export function transposeNote(note: string, semitones: number, preferFlats = fal
   return preferFlats ? CHROMATIC_FLAT[newIndex] : CHROMATIC_SHARP[newIndex];
 }
 
+export const NOTATION_SYSTEM_OPTIONS: Array<{ value: NotationSystem; label: string }> = [
+  { value: 'standard', label: 'Américain (A B C)' },
+  { value: 'latin', label: 'Latin (Do Ré Mi)' },
+  { value: 'roman', label: 'Romain (I ii IV V)' },
+  { value: 'nashville', label: 'Nashville (1 2m 4 5)' }
+];
+
+const ROMAN_UPPER = ['I', 'bII', 'II', 'bIII', 'III', 'IV', '#IV', 'V', 'bVI', 'VI', 'bVII', 'VII'];
+const ROMAN_LOWER = ['i', 'bii', 'ii', 'biii', 'iii', 'iv', '#iv', 'v', 'bvi', 'vi', 'bvii', 'vii'];
+const NASHVILLE_DEGREES = ['1', 'b2', '2', 'b3', '3', '4', '#4', '5', 'b6', '6', 'b7', '7'];
+
+function getNoteIndex(note: string): number {
+  let idx = CHROMATIC_SHARP.indexOf(note);
+  if (idx === -1) idx = CHROMATIC_FLAT.indexOf(note);
+  return idx;
+}
+
+// Resolves a key string (e.g. "G", "Eb", "Am") to its major tonic semitone index (minor keys use relative major)
+function resolveMajorTonicIndex(keyContext?: string): number | null {
+  if (!keyContext || !keyContext.trim()) return null;
+  const match = keyContext.trim().match(/^([A-Ga-g][#b]?)(.*)$/);
+  if (!match) return null;
+  const root = match[1].charAt(0).toUpperCase() + (match[1].length > 1 ? match[1].charAt(1) : '');
+  const idx = getNoteIndex(root);
+  if (idx === -1) return null;
+  const rest = match[2].trim();
+  const isMinorKey = /^(?:m(?!aj)|min|-)/i.test(rest);
+  return isMinorKey ? (idx + 3) % 12 : idx;
+}
+
+function formatDegreeChord(
+  transposedRoot: string,
+  extension: string,
+  notation: 'roman' | 'nashville',
+  tonicIndex: number,
+  isBassNote = false
+): string {
+  const rootIdx = getNoteIndex(transposedRoot);
+  if (rootIdx === -1) return `${transposedRoot}${extension}`;
+  const interval = ((rootIdx - tonicIndex) % 12 + 12) % 12;
+
+  if (notation === 'nashville') {
+    return `${NASHVILLE_DEGREES[interval]}${extension}`;
+  }
+
+  if (isBassNote) {
+    return `${ROMAN_UPPER[interval]}${extension}`;
+  }
+
+  const dimMatch = extension.match(/^(?:dim|°|o(?![a-z]))(.*)$/i);
+  if (dimMatch) {
+    return `${ROMAN_LOWER[interval]}°${dimMatch[1]}`;
+  }
+
+  const halfDimMatch = extension.match(/^ø(.*)$/);
+  if (halfDimMatch) {
+    return `${ROMAN_LOWER[interval]}ø${halfDimMatch[1]}`;
+  }
+
+  const minorMatch = extension.match(/^(?:m(?!aj)|min|-)(.*)$/i);
+  if (minorMatch) {
+    return `${ROMAN_LOWER[interval]}${minorMatch[1]}`;
+  }
+
+  return `${ROMAN_UPPER[interval]}${extension}`;
+}
+
 // Transpose a full chord like "F#m7/C#", "Dsus4", "G/B", "Ab(add9)"
-export function transposeChord(chordString: string, semitones: number, notation: NotationSystem = 'standard'): string {
+// Optional keyContext (key matching the transposed chord) enables Roman & Nashville numeral formatting.
+export function transposeChord(
+  chordString: string,
+  semitones: number,
+  notation: NotationSystem = 'standard',
+  keyContext?: string,
+  isBassNote = false
+): string {
   if (!chordString || !chordString.trim()) return '';
 
   // Handle slash chords like "G/B"
   if (chordString.includes('/')) {
     const parts = chordString.split('/');
-    const main = transposeChord(parts[0], semitones, notation);
-    const bass = transposeChord(parts[1], semitones, notation);
+    const main = transposeChord(parts[0], semitones, notation, keyContext, false);
+    const bass = transposeChord(parts[1], semitones, notation, keyContext, true);
     return `${main}/${bass}`;
   }
 
@@ -67,6 +141,13 @@ export function transposeChord(chordString: string, semitones: number, notation:
   if (notation === 'latin') {
     const latinRoot = LATIN_NOTES[transposedRoot] || transposedRoot;
     return `${latinRoot}${extension}`;
+  }
+
+  if (notation === 'roman' || notation === 'nashville') {
+    const tonicIndex = resolveMajorTonicIndex(keyContext);
+    if (tonicIndex !== null) {
+      return formatDegreeChord(transposedRoot, extension, notation, tonicIndex, isBassNote);
+    }
   }
 
   return `${transposedRoot}${extension}`;

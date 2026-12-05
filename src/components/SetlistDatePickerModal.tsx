@@ -3,7 +3,6 @@ import {
   Calendar as CalendarIcon, 
   ChevronLeft, 
   ChevronRight, 
-  ChevronUp,
   ChevronDown,
   X
 } from 'lucide-react';
@@ -26,7 +25,7 @@ const MONTH_SHORT_FR = [
   'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'
 ];
 
-const DAY_SHORT_FR = ['lu', 'ma', 'me', 'je', 've', 'sa', 'di'];
+const DAY_SHORT_FR = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 
 function toLocalDateStr(year: number, month: number, day: number) {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -127,38 +126,38 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
   };
 
   return (
-    <div className="rounded-2xl bg-slate-50 dark:bg-[#13141B] border border-slate-300 dark:border-[#2C2F3E] shadow-[0_20px_50px_rgba(0,0,0,0.85)] p-3.5 text-slate-800 dark:text-gray-200">
+    <div className="rounded-xl bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] shadow-2xl p-3.5 text-slate-900 dark:text-gray-200">
       {topSlot}
 
       {/* Header Mois / Année + Navigation */}
-      <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-300 dark:border-[#232532]">
+      <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-200 dark:border-[#202026]">
         <button
           type="button"
           onClick={() => setIsMonthPickerOpen(prev => !prev)}
-          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold text-slate-900 dark:text-white hover:bg-slate-200/70 dark:hover:bg-[#1E202B] transition-colors capitalize cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-bold text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-[#1D1D24] transition-colors capitalize cursor-pointer"
         >
-          <span>{MONTH_NAMES_FR[viewMonth].toLowerCase()} {viewYear}</span>
-          <ChevronDown className={`w-3.5 h-3.5 text-blue-600 dark:text-blue-400 transition-transform ${isMonthPickerOpen ? 'rotate-180' : ''}`} />
+          <span>{MONTH_NAMES_FR[viewMonth]} {viewYear}</span>
+          <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform ${isMonthPickerOpen ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''}`} />
         </button>
 
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={handlePrevMonth}
-            className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1A1C24] hover:bg-slate-200 dark:hover:bg-[#242734] border border-slate-300 dark:border-[#2C2F3D] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg bg-[#F4F6F9] dark:bg-[#17171C] hover:bg-slate-200/70 dark:hover:bg-[#23232A] border border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             title="Mois précédent"
             aria-label="Mois précédent"
           >
-            <ChevronUp className="w-3.5 h-3.5" />
+            <ChevronLeft className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             onClick={handleNextMonth}
-            className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1A1C24] hover:bg-slate-200 dark:hover:bg-[#242734] border border-slate-300 dark:border-[#2C2F3D] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg bg-[#F4F6F9] dark:bg-[#17171C] hover:bg-slate-200/70 dark:hover:bg-[#23232A] border border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             title="Mois suivant"
             aria-label="Mois suivant"
           >
-            <ChevronDown className="w-3.5 h-3.5" />
+            <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -169,15 +168,15 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
             <button
               type="button"
               onClick={() => setViewYear(y => y - 1)}
-              className="p-1 rounded-md bg-[#EDF1F5] dark:bg-[#1A1C24] hover:bg-slate-200 dark:hover:bg-[#242734] border border-slate-300 dark:border-[#2C2F3D] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              className="p-1 rounded-md bg-[#F4F6F9] dark:bg-[#17171C] hover:bg-slate-200/70 dark:hover:bg-[#23232A] border border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
-            <span className="text-xs font-bold text-slate-900 dark:text-white font-mono">{viewYear}</span>
+            <span className="text-xs font-bold text-slate-900 dark:text-white font-mono tabular-nums">{viewYear}</span>
             <button
               type="button"
               onClick={() => setViewYear(y => y + 1)}
-              className="p-1 rounded-md bg-[#EDF1F5] dark:bg-[#1A1C24] hover:bg-slate-200 dark:hover:bg-[#242734] border border-slate-300 dark:border-[#2C2F3D] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              className="p-1 rounded-md bg-[#F4F6F9] dark:bg-[#17171C] hover:bg-slate-200/70 dark:hover:bg-[#23232A] border border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
@@ -193,10 +192,10 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
                     setViewMonth(mIdx);
                     setIsMonthPickerOpen(false);
                   }}
-                  className={`py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                     active
-                      ? 'bg-blue-600 text-white font-semibold shadow-sm'
-                      : 'bg-[#EDF1F5] dark:bg-[#1A1C24] text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#242734] hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-50/70 dark:bg-[#141417] border border-slate-200 dark:border-[#222226] text-slate-700 dark:text-gray-300 hover:border-slate-300 dark:hover:border-[#34343D] hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {label}
@@ -212,8 +211,8 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
             {DAY_SHORT_FR.map((dName, i) => (
               <div
                 key={dName}
-                className={`text-[10px] font-semibold uppercase tracking-wide py-1 ${
-                  i >= 5 ? 'text-blue-600 dark:text-blue-400/90' : 'text-slate-600 dark:text-gray-400'
+                className={`text-[10px] font-bold uppercase tracking-wider py-1 ${
+                  i >= 5 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-gray-400'
                 }`}
               >
                 {dName}
@@ -233,14 +232,14 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
                   type="button"
                   disabled={disabled}
                   onClick={() => onSelectDate(cell.dateStr)}
-                  className={`h-8 w-full rounded-lg text-xs flex items-center justify-center transition-all cursor-pointer select-none disabled:opacity-50 ${
+                  className={`h-8 w-full rounded-lg border text-xs flex items-center justify-center transition-colors cursor-pointer select-none tabular-nums disabled:opacity-50 ${
                     isSelected
-                      ? 'bg-blue-600 text-white font-bold ring-2 ring-blue-400/70 shadow-md shadow-blue-600/30'
+                      ? 'bg-[#EDF1F5] dark:bg-[#191922] border-blue-500 ring-1 ring-blue-500/50 text-blue-700 dark:text-blue-300 font-bold'
                       : isToday
-                      ? 'border border-blue-400/60 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-500/20'
+                      ? 'bg-blue-600 border-blue-600 text-white font-bold'
                       : cell.isCurrentMonth
-                      ? 'text-slate-800 dark:text-gray-200 hover:bg-slate-200 dark:hover:bg-[#232634] hover:text-slate-900 dark:hover:text-white font-medium'
-                      : 'text-slate-500 dark:text-gray-600 hover:bg-slate-200/70 dark:hover:bg-[#1B1D26] hover:text-gray-400'
+                      ? 'bg-slate-50/70 dark:bg-[#141417] border-slate-200 dark:border-[#222226] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#34343D] font-medium'
+                      : 'bg-white/60 dark:bg-[#0E0E10]/60 border-slate-200/60 dark:border-[#1B1B1F] text-slate-500 dark:text-gray-500 opacity-40 hover:opacity-75'
                   }`}
                 >
                   {cell.dayNumber}
@@ -252,7 +251,7 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
       )}
 
       {/* Pied de page : Effacer / Aujourd'hui */}
-      <div className="flex items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-slate-300 dark:border-[#232532]">
+      <div className="flex items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-slate-200 dark:border-[#202026]">
         <button
           type="button"
           disabled={disabled}
@@ -273,9 +272,9 @@ const CalendarPanel: React.FC<CalendarPanelProps> = ({
             setIsMonthPickerOpen(false);
             onSelectDate(todayStr);
           }}
-          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:bg-blue-500/10 transition-colors cursor-pointer disabled:opacity-50"
+          className="px-2.5 py-1 rounded-lg bg-[#F4F6F9] dark:bg-[#18181D] hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-slate-300 dark:border-[#2C2C34] text-[11px] font-semibold text-blue-600 dark:text-blue-400 transition-colors cursor-pointer disabled:opacity-50"
         >
-          Aujourd'hui
+          Aujourd’hui
         </button>
       </div>
     </div>
@@ -330,10 +329,10 @@ export const DarkDateInput: React.FC<DarkDateInputProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen(prev => !prev)}
-        className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs transition-all cursor-pointer border ${
+        className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs transition-colors cursor-pointer border ${
           isOpen
-            ? 'bg-[#EDF1F5] dark:bg-[#20232E] border-blue-500 ring-2 ring-blue-500/20 text-slate-900 dark:text-white'
-            : 'bg-[#EDF1F5] dark:bg-[#1E2028] hover:bg-slate-200 dark:hover:bg-[#232630] border-slate-300 dark:border-[#323542] hover:border-blue-500/40 text-slate-900 dark:text-white'
+            ? 'bg-[#F4F6F9] dark:bg-[#191922] border-blue-500 ring-1 ring-blue-500/40 text-slate-900 dark:text-white'
+            : 'bg-[#F4F6F9] dark:bg-[#17171C] hover:bg-slate-200/70 dark:hover:bg-[#202027] border-slate-300 dark:border-[#2A2A30] hover:border-blue-500/40 text-slate-900 dark:text-white'
         }`}
       >
         <span className="flex items-center gap-2 min-w-0">
@@ -427,7 +426,7 @@ export const SetlistDatePickerModal: React.FC<SetlistDatePickerModalProps> = ({
           resetSignal={isOpen}
           onSelectDate={handleSave}
           topSlot={
-            <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-300 dark:border-[#232532]">
+            <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-200 dark:border-[#202026]">
               <div className="flex items-center gap-1.5 min-w-0">
                 <CalendarIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                 <span className="text-xs font-semibold text-slate-900 dark:text-white truncate" title={setlistTitle}>

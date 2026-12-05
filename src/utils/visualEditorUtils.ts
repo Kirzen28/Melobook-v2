@@ -85,7 +85,7 @@ export function chordProToVisualSections(chordProText: string): VisualSection[] 
       {
         id: generateId('sec'),
         type: 'verse',
-        title: 'Couplet 1',
+        title: 'Couplet',
         blockKind: 'lyrics',
         vocals: [],
         repeat: 1,
@@ -175,7 +175,7 @@ export function chordProToVisualSections(chordProText: string): VisualSection[] 
       else if (sec.type === 'finale') sectionTitle = 'Finale';
       else if (sec.type === 'grid') sectionTitle = 'Grille';
       else if (sec.type === 'tab') sectionTitle = 'Tablature';
-      else if (sec.type === 'verse') sectionTitle = `Couplet ${secIdx + 1}`;
+      else if (sec.type === 'verse') sectionTitle = 'Couplet';
       else sectionTitle = SECTION_TYPES_CONFIG[sec.type]?.label || sec.type || 'Section';
     }
 
@@ -200,57 +200,90 @@ export function chordProToVisualSections(chordProText: string): VisualSection[] 
     };
   });
 
-  return recomputeSectionTitles(rawSections);
+  return rawSections;
 }
 
 /**
- * Automatically compute section titles based on their type and appearance order.
- * Chorus recall blocks ({chorus}) preserve their target recallLabel and do not renumber main choruses.
+ * Split a section title into its base label and optional trailing number (e.g. "Couplet 2" -> { baseLabel: "Couplet", sectionNumber: "2" }).
  */
-export function recomputeSectionTitles(sections: VisualSection[]): VisualSection[] {
-  const counts: Record<string, number> = {};
-  sections.forEach((sec) => {
-    if (sec.blockKind === 'chorus_recall' || sec.isChorusRecall) return;
-    const typeKey = (sec.type || 'general').trim().toLowerCase();
-    counts[typeKey] = (counts[typeKey] || 0) + 1;
-  });
-
-  const standardLabelsPattern = Object.values(SECTION_TYPES_CONFIG)
-    .map(c => c.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .concat(['Section', 'Pr[ée][- ]?refrain'])
-    .join('|');
-  const standardTitleRegex = new RegExp(`^(?:${standardLabelsPattern})(?:\\s+\\d+)?$`, 'i');
-
-  const runningIndex: Record<string, number> = {};
-
-  return sections.map((sec) => {
-    if (sec.blockKind === 'chorus_recall' || sec.isChorusRecall) {
-      return {
-        ...sec,
-        title: sec.recallLabel || sec.title || 'Refrain'
-      };
-    }
-
-    const typeKey = (sec.type || 'general').trim().toLowerCase();
-    runningIndex[typeKey] = (runningIndex[typeKey] || 0) + 1;
-    const totalForType = counts[typeKey] || 1;
-    const currentIndex = runningIndex[typeKey];
-
-    const config = getSectionTypeConfig(sec.type);
-    const baseLabel = config.label || sec.type || 'Section';
-    const trimmedTitle = (sec.title || '').trim();
-
-    if (trimmedTitle && !standardTitleRegex.test(trimmedTitle)) {
-      return sec;
-    }
-
-    const autoTitle = totalForType > 1 ? `${baseLabel} ${currentIndex}` : baseLabel;
-
+export function parseSectionTitleNumber(
+  title: string | undefined,
+  sectionType: string
+): { baseLabel: string; sectionNumber: string } {
+  const fallbackLabel = getSectionTypeConfig(sectionType).label || sectionType || 'Section';
+  const trimmed = (title || '').trim();
+  if (!trimmed) {
+    return { baseLabel: fallbackLabel, sectionNumber: '' };
+  }
+  const match = trimmed.match(/^(.*?)\s+(\d+)$/);
+  if (match && match[1].trim()) {
     return {
-      ...sec,
-      title: autoTitle
+      baseLabel: match[1].trim(),
+      sectionNumber: match[2],
     };
-  });
+  }
+  return {
+    baseLabel: trimmed,
+    sectionNumber: '',
+  };
+}
+
+/**
+ * Compose a section title from a base label and an optional manual number.
+ */
+export function composeSectionTitle(baseLabel: string, sectionNumber: string): string {
+  const cleanBase = (baseLabel || '').trim() || 'Section';
+  const cleanNum = (sectionNumber || '').trim();
+  return cleanNum ? `${cleanBase} ${cleanNum}` : cleanBase;
+}
+
+/**
+ * Deep-clone a VisualSection with fresh section, line, and item IDs.
+ */
+export function cloneVisualSection(source: VisualSection): VisualSection {
+  return {
+    ...source,
+    id: generateId('sec'),
+    vocals: [...(source.vocals || [])],
+    repeat: source.repeat || 1,
+    lines: (source.lines || []).map((l) => ({
+      ...l,
+      id: generateId('line'),
+      items: (l.items || []).map((it) => ({
+        ...it,
+        id: generateId('it'),
+      })),
+    })),
+  };
+}
+
+/**
+ * Extract a concise single-line preview snippet from a section for compact structure cards.
+ */
+export function getSectionPreviewLine(section: VisualSection): string {
+  if (section.blockKind === 'chorus_recall' || section.isChorusRecall) {
+    const target = (section.recallLabel || section.title || 'Refrain').trim();
+    return `Rappel {chorus} · ${target}`;
+  }
+  for (const line of section.lines || []) {
+    if (line.type === 'empty') continue;
+    if (line.type === 'grid_row' && line.gridRaw?.trim()) {
+      return line.gridRaw.trim();
+    }
+    if (line.type === 'tab_row' && line.tabText?.trim()) {
+      return line.tabText.trim();
+    }
+    if ((line.type === 'comment' || line.type === 'comment_italic' || line.type === 'comment_box') && line.comment?.trim()) {
+      return line.comment.trim();
+    }
+    if (line.type === 'lyrics') {
+      const lyricsText = (line.items || []).map((it) => it.lyrics || '').join('').trim();
+      if (lyricsText) return lyricsText;
+      const chordsText = (line.items || []).map((it) => it.chord || '').filter(Boolean).join(' ').trim();
+      if (chordsText) return chordsText;
+    }
+  }
+  return 'Section vide';
 }
 
 /**

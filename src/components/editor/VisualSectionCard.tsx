@@ -35,7 +35,9 @@ import {
   getCustomSectionTypes, 
   saveCustomSectionType, 
   generateId, 
-  cleanUpLineItems 
+  cleanUpLineItems,
+  parseSectionTitleNumber,
+  composeSectionTitle
 } from '../../utils/visualEditorUtils';
 import { 
   convertIntuitiveTextToVisualLines, 
@@ -191,6 +193,38 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
   const [customTypes, setCustomTypes] = useState<string[]>(() => getCustomSectionTypes());
   const [isCreatingCustomType, setIsCreatingCustomType] = useState(false);
   const [newCustomTypeName, setNewCustomTypeName] = useState('');
+
+  // Custom section type & dedicated numbering dropdowns
+  const [isTypeMenuOpen, setIsTypeMenuOpen] = useState(false);
+  const [isNumberMenuOpen, setIsNumberMenuOpen] = useState(false);
+  const [customNumberInput, setCustomNumberInput] = useState('');
+  const typeMenuRef = useRef<HTMLDivElement>(null);
+  const numberMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isTypeMenuOpen && !isNumberMenuOpen) return;
+    const handleOutsideMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (isTypeMenuOpen && typeMenuRef.current && !typeMenuRef.current.contains(target)) {
+        setIsTypeMenuOpen(false);
+      }
+      if (isNumberMenuOpen && numberMenuRef.current && !numberMenuRef.current.contains(target)) {
+        setIsNumberMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsTypeMenuOpen(false);
+        setIsNumberMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideMouseDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideMouseDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isTypeMenuOpen, isNumberMenuOpen]);
 
   const cardRef = useRef<HTMLDivElement>(null);
 
@@ -425,6 +459,7 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
   // Switch blockKind (Paroles / Grille / Tablature / Rappel Refrain)
   const handleBlockKindChange = (nextKind: 'lyrics' | 'grid' | 'tab' | 'chorus_recall') => {
     if (nextKind === effectiveBlockKind) return;
+    const currentParsed = parseSectionTitleNumber(section.title, section.type);
 
     if (nextKind === 'chorus_recall') {
       const targetTitle = availableChoruses[0]?.title || 'Refrain';
@@ -451,6 +486,7 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
       onUpdateSection({
         ...section,
         type: 'grid',
+        title: composeSectionTitle('Grille', currentParsed.sectionNumber),
         blockKind: 'grid',
         isChorusRecall: false,
         recallLabel: undefined,
@@ -464,6 +500,7 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
       onUpdateSection({
         ...section,
         type: 'tab',
+        title: composeSectionTitle('Tablature', currentParsed.sectionNumber),
         blockKind: 'tab',
         isChorusRecall: false,
         recallLabel: undefined,
@@ -479,9 +516,13 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
 
     // Switching back to lyrics
     const nextType = (section.type === 'grid' || section.type === 'tab') ? 'verse' : section.type;
+    const nextLabel = (section.type === 'grid' || section.type === 'tab')
+      ? composeSectionTitle('Couplet', currentParsed.sectionNumber)
+      : section.title;
     onUpdateSection({
       ...section,
       type: nextType,
+      title: nextLabel,
       blockKind: 'lyrics',
       isChorusRecall: false,
       recallLabel: undefined,
@@ -695,16 +736,16 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
 
   const typeConfig = getSectionTypeConfig(section.type, section.title);
 
-  // Compute selected option label with automatic numbering if multiple sections of this type exist
-  const selectedDisplayLabel = useMemo(() => {
-    if (section.title && section.title.trim()) {
-      return section.title;
-    }
-    const std = STANDARD_SECTION_TYPES.find(t => t.key === section.type);
-    if (std) return std.label;
-    if (section.type && section.type !== 'general') return section.type;
-    return 'Autre';
-  }, [section.title, section.type]);
+  // Split title into base label + manual number for independent type and number controls
+  const parsedTitle = useMemo(
+    () => parseSectionTitleNumber(section.title, section.type),
+    [section.title, section.type]
+  );
+
+  const selectedDisplayLabel = useMemo(
+    () => composeSectionTitle(parsedTitle.baseLabel, parsedTitle.sectionNumber),
+    [parsedTitle.baseLabel, parsedTitle.sectionNumber]
+  );
 
   // Compute merged custom types including any existing custom type in this section
   const mergedCustomTypes = useMemo(() => {
@@ -719,8 +760,9 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
     return list;
   }, [customTypes, section.type]);
 
-  // Handle section type change
+  // Handle section type change while keeping manual number intact
   const handleTypeChange = (newTypeVal: string) => {
+    setIsTypeMenuOpen(false);
     if (newTypeVal === '__custom__') {
       setIsCreatingCustomType(true);
       return;
@@ -734,12 +776,31 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
       return;
     }
 
+    const std = STANDARD_SECTION_TYPES.find(t => t.key === newTypeVal);
+    const nextBaseLabel = std ? std.label : newTypeVal;
+    const nextTitle = composeSectionTitle(nextBaseLabel, parsedTitle.sectionNumber);
+
     onUpdateSection({
       ...section,
       type: newTypeVal,
+      title: nextTitle,
       blockKind: effectiveBlockKind === 'grid' || effectiveBlockKind === 'tab' ? 'lyrics' : effectiveBlockKind,
-      isChorusRecall: false
+      isChorusRecall: false,
+      recallLabel: undefined
     });
+  };
+
+  // Handle manual section number selection ("", "1", "2", ...)
+  const handleNumberChange = (nextNumber: string) => {
+    const cleanNum = nextNumber.trim();
+    const nextTitle = composeSectionTitle(parsedTitle.baseLabel, cleanNum);
+    onUpdateSection({
+      ...section,
+      title: nextTitle,
+      ...(effectiveBlockKind === 'chorus_recall' ? { recallLabel: nextTitle } : {})
+    });
+    setIsNumberMenuOpen(false);
+    setCustomNumberInput('');
   };
 
   // Handle custom section type confirmation
@@ -756,7 +817,8 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
 
     onUpdateSection({
       ...section,
-      type: trimmed
+      type: trimmed,
+      title: composeSectionTitle(trimmed, parsedTitle.sectionNumber)
     });
   };
 
@@ -1065,7 +1127,7 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
       onDragOver={(e) => onDragOver && onDragOver(e, index)}
       onDrop={() => onDrop && onDrop(index)}
       style={{ 
-        zIndex: totalSections - index,
+        zIndex: (isTypeMenuOpen || isNumberMenuOpen) ? totalSections + 50 : totalSections - index,
         backgroundColor: `${sectionColor}0D`,
         borderColor: `${sectionColor}40`,
         borderLeftColor: sectionColor
@@ -1097,7 +1159,7 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
               <GripVertical className="w-4 h-4" />
             </div>
 
-            {/* Section Type Selector or Custom Type Creator */}
+            {/* Section Type Selector (custom menu) + Dedicated Numbering Selector */}
             {isCreatingCustomType ? (
               <div className="flex items-center gap-1 bg-slate-50 dark:bg-[#141416] border border-blue-500 rounded px-1.5 py-0.5 animate-in fade-in">
                 <input
@@ -1138,76 +1200,292 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
                 </button>
               </div>
             ) : (
-              <select
-                value={section.type}
-                onChange={(e) => handleTypeChange(e.target.value)}
-                style={{ 
-                  width: `${Math.max(10, selectedDisplayLabel.length + 6)}ch`,
-                  color: sectionColor,
-                  borderColor: `${sectionColor}50`,
-                  backgroundColor: `${sectionColor}1C`
-                }}
-                className="min-w-0 max-w-full pl-2.5 pr-6 py-1 rounded-md text-xs font-bold uppercase tracking-wider border cursor-pointer focus:outline-none transition-all shadow-xs"
-              >
-                <optgroup label="Sections standards">
-                  <option value="verse" className="bg-slate-50 dark:bg-[#141416] text-blue-700 dark:text-blue-300">
-                    {section.type === 'verse' ? selectedDisplayLabel : 'Couplet'}
-                  </option>
-                  <option value="chorus" className="bg-slate-50 dark:bg-[#141416] text-amber-700 dark:text-amber-300">
-                    {section.type === 'chorus' ? selectedDisplayLabel : 'Refrain'}
-                  </option>
-                  <option value="pre_chorus" className="bg-slate-50 dark:bg-[#141416] text-pink-700 dark:text-pink-300">
-                    {section.type === 'pre_chorus' ? selectedDisplayLabel : 'Pré refrain'}
-                  </option>
-                  <option value="bridge" className="bg-slate-50 dark:bg-[#141416] text-purple-700 dark:text-purple-300">
-                    {section.type === 'bridge' ? selectedDisplayLabel : 'Pont'}
-                  </option>
-                  <option value="intro" className="bg-slate-50 dark:bg-[#141416] text-cyan-700 dark:text-cyan-300">
-                    {section.type === 'intro' ? selectedDisplayLabel : 'Intro'}
-                  </option>
-                  <option value="outro" className="bg-slate-50 dark:bg-[#141416] text-rose-700 dark:text-rose-300">
-                    {section.type === 'outro' ? selectedDisplayLabel : 'Outro'}
-                  </option>
-                  <option value="solo" className="bg-slate-50 dark:bg-[#141416] text-orange-700 dark:text-orange-300">
-                    {section.type === 'solo' ? selectedDisplayLabel : 'Solo'}
-                  </option>
-                  <option value="interlude" className="bg-slate-50 dark:bg-[#141416] text-indigo-700 dark:text-indigo-300">
-                    {section.type === 'interlude' ? selectedDisplayLabel : 'Interlude'}
-                  </option>
-                  <option value="instrumental" className="bg-slate-50 dark:bg-[#141416] text-emerald-700 dark:text-emerald-300">
-                    {section.type === 'instrumental' ? selectedDisplayLabel : 'Instrumental'}
-                  </option>
-                  <option value="tag" className="bg-slate-50 dark:bg-[#141416] text-fuchsia-300">
-                    {section.type === 'tag' ? selectedDisplayLabel : 'Tag'}
-                  </option>
-                  <option value="finale" className="bg-slate-50 dark:bg-[#141416] text-red-700 dark:text-red-300">
-                    {section.type === 'finale' ? selectedDisplayLabel : 'Finale'}
-                  </option>
-                  <option value="grid" className="bg-slate-50 dark:bg-[#141416] text-amber-700 dark:text-amber-300">
-                    {section.type === 'grid' ? selectedDisplayLabel : 'Grille'}
-                  </option>
-                  <option value="tab" className="bg-slate-50 dark:bg-[#141416] text-sky-700 dark:text-sky-300">
-                    {section.type === 'tab' ? selectedDisplayLabel : 'Tablature'}
-                  </option>
-                  <option value="general" className="bg-slate-50 dark:bg-[#141416] text-slate-700 dark:text-gray-300">
-                    {section.type === 'general' ? selectedDisplayLabel : 'Autre'}
-                  </option>
-                </optgroup>
-                {mergedCustomTypes.length > 0 && (
-                  <optgroup label="Sections personnalisées">
-                    {mergedCustomTypes.map((ct) => (
-                      <option key={ct} value={ct} className="bg-slate-50 dark:bg-[#141416] text-teal-700 dark:text-teal-300">
-                        {section.type === ct ? selectedDisplayLabel : ct}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                <optgroup label="Personnaliser">
-                  <option value="__custom__" className="bg-slate-50 dark:bg-[#141416] text-amber-600 dark:text-amber-400 font-bold">
-                    + Section personnalisée...
-                  </option>
-                </optgroup>
-              </select>
+              <div className="flex items-center gap-1.5">
+                {/* Custom Styled Section Type Dropdown */}
+                <div ref={typeMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNumberMenuOpen(false);
+                      setIsTypeMenuOpen(prev => !prev);
+                    }}
+                    aria-haspopup="listbox"
+                    aria-expanded={isTypeMenuOpen}
+                    style={{
+                      color: sectionColor,
+                      borderColor: isTypeMenuOpen ? sectionColor : `${sectionColor}55`,
+                      backgroundColor: `${sectionColor}1C`
+                    }}
+                    className="inline-flex items-center gap-1.5 pl-2.5 pr-2 py-1 rounded-md text-xs font-bold uppercase tracking-wider border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 transition-all shadow-xs whitespace-nowrap shrink-0 max-w-[180px] sm:max-w-[220px]"
+                    title="Choisir le type de section"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: sectionColor }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{parsedTitle.baseLabel}</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                        isTypeMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {isTypeMenuOpen && (
+                    <div
+                      role="listbox"
+                      aria-label="Type de section"
+                      style={{ borderColor: `${sectionColor}50` }}
+                      className="absolute left-0 top-full mt-1.5 z-50 w-60 rounded-xl border bg-white dark:bg-[#141418] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+                    >
+                      <div
+                        style={{
+                          backgroundColor: `${sectionColor}14`,
+                          borderBottomColor: `${sectionColor}2A`
+                        }}
+                        className="px-3 py-2 border-b flex items-center justify-between"
+                      >
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-300">
+                          Sections standards
+                        </span>
+                        <span
+                          className="text-[10px] font-bold uppercase tracking-wider truncate max-w-[110px]"
+                          style={{ color: sectionColor }}
+                        >
+                          {parsedTitle.baseLabel}
+                        </span>
+                      </div>
+
+                      <div className="max-h-72 overflow-y-auto custom-scrollbar p-1.5 space-y-0.5">
+                        {STANDARD_SECTION_TYPES.map((item) => {
+                          const itemColor = getSectionColor(item.key, displaySettings?.sectionColors || {});
+                          const isSelected = section.type === item.key;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => handleTypeChange(item.key)}
+                              style={
+                                isSelected
+                                  ? {
+                                      backgroundColor: `${itemColor}22`,
+                                      color: itemColor
+                                    }
+                                  : undefined
+                              }
+                              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs uppercase tracking-wide text-left transition-colors cursor-pointer whitespace-nowrap ${
+                                isSelected
+                                  ? 'font-bold'
+                                  : 'font-semibold text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: itemColor }}
+                                  aria-hidden="true"
+                                />
+                                <span className="truncate">{item.label}</span>
+                              </span>
+                              {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                            </button>
+                          );
+                        })}
+
+                        {mergedCustomTypes.length > 0 && (
+                          <div className="pt-1.5 mt-1.5 border-t border-slate-200 dark:border-white/10 space-y-0.5">
+                            <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                              Sections personnalisées
+                            </div>
+                            {mergedCustomTypes.map((ct) => {
+                              const ctColor = getSectionColor(ct, displaySettings?.sectionColors || {});
+                              const isSelected = section.type.toLowerCase() === ct.toLowerCase();
+                              return (
+                                <button
+                                  key={ct}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => handleTypeChange(ct)}
+                                  style={
+                                    isSelected
+                                      ? {
+                                          backgroundColor: `${ctColor}22`,
+                                          color: ctColor
+                                        }
+                                      : undefined
+                                  }
+                                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs uppercase tracking-wide text-left transition-colors cursor-pointer whitespace-nowrap ${
+                                    isSelected
+                                      ? 'font-bold'
+                                      : 'font-semibold text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{ backgroundColor: ctColor }}
+                                      aria-hidden="true"
+                                    />
+                                    <span className="truncate">{ct}</span>
+                                  </span>
+                                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-1.5 border-t border-slate-200 dark:border-white/10 bg-slate-50/80 dark:bg-[#101014]">
+                        <button
+                          type="button"
+                          onClick={() => handleTypeChange('__custom__')}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400 hover:bg-amber-500/12 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>Section personnalisée...</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Dedicated Manual Numbering Selector */}
+                <div ref={numberMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsTypeMenuOpen(false);
+                      setIsNumberMenuOpen(prev => !prev);
+                    }}
+                    aria-haspopup="listbox"
+                    aria-expanded={isNumberMenuOpen}
+                    style={
+                      parsedTitle.sectionNumber
+                        ? {
+                            color: sectionColor,
+                            borderColor: isNumberMenuOpen ? sectionColor : `${sectionColor}55`,
+                            backgroundColor: `${sectionColor}1C`
+                          }
+                        : undefined
+                    }
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-mono font-bold tabular-nums border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 transition-all shadow-xs whitespace-nowrap shrink-0 ${
+                      parsedTitle.sectionNumber
+                        ? ''
+                        : 'bg-slate-50 dark:bg-[#18181C] hover:bg-slate-200/70 dark:hover:bg-[#222229] border-slate-200 dark:border-white/10 text-slate-500 dark:text-gray-400 hover:text-slate-800 dark:hover:text-gray-200'
+                    }`}
+                    title={
+                      parsedTitle.sectionNumber
+                        ? `Numéro de section : ${parsedTitle.sectionNumber}`
+                        : 'Choisir un numéro de section (optionnel)'
+                    }
+                    aria-label="Numéro de section"
+                  >
+                    <span>{parsedTitle.sectionNumber || 'N°'}</span>
+                    <ChevronDown
+                      className={`w-3 h-3 shrink-0 transition-transform duration-150 ${
+                        isNumberMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {isNumberMenuOpen && (
+                    <div
+                      role="listbox"
+                      aria-label="Numérotation de la section"
+                      style={{ borderColor: `${sectionColor}45` }}
+                      className="absolute left-0 top-full mt-1.5 z-50 w-52 rounded-xl border bg-white dark:bg-[#141418] shadow-2xl p-2 space-y-2 animate-in fade-in zoom-in-95 duration-100"
+                    >
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={!parsedTitle.sectionNumber}
+                        onClick={() => handleNumberChange('')}
+                        style={
+                          !parsedTitle.sectionNumber
+                            ? {
+                                backgroundColor: `${sectionColor}1E`,
+                                color: sectionColor,
+                                borderColor: `${sectionColor}45`
+                              }
+                            : undefined
+                        }
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer whitespace-nowrap ${
+                          !parsedTitle.sectionNumber
+                            ? 'font-bold'
+                            : 'font-semibold border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <span>Aucun (sans numéro)</span>
+                        {!parsedTitle.sectionNumber && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      </button>
+
+                      <div className="grid grid-cols-4 gap-1">
+                        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map((num) => {
+                          const isSelected = parsedTitle.sectionNumber === num;
+                          return (
+                            <button
+                              key={num}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => handleNumberChange(num)}
+                              style={
+                                isSelected
+                                  ? {
+                                      backgroundColor: `${sectionColor}24`,
+                                      color: sectionColor,
+                                      borderColor: `${sectionColor}60`
+                                    }
+                                  : undefined
+                              }
+                              className={`py-1.5 rounded-lg text-xs font-mono font-bold tabular-nums border transition-colors cursor-pointer text-center ${
+                                isSelected
+                                  ? ''
+                                  : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-white/[0.08]'
+                              }`}
+                            >
+                              {num}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="pt-1.5 border-t border-slate-200 dark:border-white/10 flex items-center gap-1">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={customNumberInput}
+                          onChange={(e) => setCustomNumberInput(e.target.value.replace(/[^\d]/g, ''))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && customNumberInput.trim()) {
+                              e.preventDefault();
+                              handleNumberChange(customNumberInput.trim());
+                            }
+                          }}
+                          placeholder="Autre n°..."
+                          className="flex-1 min-w-0 px-2 py-1 rounded-md bg-slate-100 dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 text-xs font-mono tabular-nums text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={!customNumberInput.trim()}
+                          onClick={() => handleNumberChange(customNumberInput.trim())}
+                          className="p-1.5 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-35 text-white transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+                          title="Appliquer le numéro"
+                          aria-label="Appliquer le numéro"
+                        >
+                          <Check className="w-3 h-3 stroke-[2.5]" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
 
             {/* Block mode selector (Paroles / Grille / Tablature / Rappel {chorus}) */}

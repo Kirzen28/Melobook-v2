@@ -52,7 +52,6 @@ import { SectionRepeatSelector } from './SectionRepeatSelector';
 import { 
   Play, 
   Pause, 
-  RotateCcw, 
   ChevronLeft, 
   ChevronRight, 
   Maximize2, 
@@ -2402,7 +2401,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 </div>
 
                 {/* Disposition (Colonnes) */}
-                <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
+                <div className="hidden sm:flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
                   <div className="flex items-center gap-2 min-w-0">
                     <div className="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-600 dark:text-cyan-400 shrink-0">
                       <Columns className="w-3.5 h-3.5" />
@@ -2481,50 +2480,6 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   </div>
                 </div>
 
-                {/* Défilement automatique */}
-                <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                      stageSettings.isAutoScrolling 
-                        ? 'bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-400' 
-                        : 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                    }`}>
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-800 dark:text-gray-200">Défilement auto</span>
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!stageSettings.isAutoScrolling) {
-                        setShowSettingsDrawer(false);
-                      }
-                      handleToggleAutoScroll();
-                    }}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 shadow-sm active:scale-95 ${
-                      stageSettings.isAutoScrolling
-                        ? 'bg-amber-500 hover:bg-amber-400 text-black shadow-amber-500/25 ring-1 ring-amber-400/40'
-                        : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-950/40 ring-1 ring-emerald-400/40'
-                    }`}
-                    title={stageSettings.isAutoScrolling ? "Mettre en pause le défilement" : `Lancer le défilement calé sur la durée (${effectiveDuration})`}
-                  >
-                    {stageSettings.isAutoScrolling ? (
-                      <>
-                        <Pause className="w-3.5 h-3.5 fill-current" />
-                        <span>Pause</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Play</span>
-                      </>
-                    )}
-                  </button>
-                </div>
 
                 {/* Plein écran */}
                 <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
@@ -4144,90 +4099,55 @@ export const SongReader: React.FC<SongReaderProps> = ({
         </div>
       </div>
 
-      {/* Floating Auto-Scroll Control Widget (toujours disponible lors de l'activation) */}
+      {/* Floating Auto-Scroll Control Widget (compact et minimaliste) */}
       {(showFloatingAutoScroll || stageSettings.isAutoScrolling) && (
-        <div className="no-print fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 p-1.5 pl-3 rounded-2xl bg-slate-50/95 dark:bg-[#16161C]/95 border border-slate-300 dark:border-[#33333F] shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-3 duration-200 text-xs max-w-[calc(100vw-32px)]">
-          {/* Status Indicator & Progress */}
-          <div className="flex items-center gap-2 shrink-0">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${
-              stageSettings.isAutoScrolling ? 'bg-amber-400 animate-ping' : 'bg-gray-500'
-            }`} />
-            <div className="flex flex-col min-w-0">
-              <span className="font-bold text-slate-900 dark:text-white text-[11px] flex items-center gap-1.5 leading-tight">
-                <span>Défilement</span>
-                <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/30 px-1 rounded">
-                  {scrollProgress}%
-                </span>
-              </span>
-              <span className="text-[9px] text-slate-600 dark:text-gray-400 font-mono leading-tight">
-                {stageSettings.isAutoScrolling ? 'En cours' : 'En pause'} • {effectiveDuration}
-              </span>
-            </div>
-          </div>
-
+        <div className="no-print fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 p-1.5 rounded-xl bg-slate-50/95 dark:bg-[#16161C]/95 border border-slate-300 dark:border-[#33333F] shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-3 duration-200 text-xs max-w-[calc(100vw-32px)]">
           {/* Multiplicateur de vitesse */}
           <div className="flex items-center bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#262630] rounded-lg p-0.5 shrink-0">
             <button
               type="button"
               onClick={() => setScrollSpeedMultiplier(prev => Math.max(0.5, Number((prev - 0.25).toFixed(2))))}
-              className="w-5 h-5 rounded flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors font-bold text-xs cursor-pointer"
+              className="w-6 h-6 rounded flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors font-bold text-xs cursor-pointer"
               title="Ralentir (-0.25x)"
+              aria-label="Ralentir le défilement (-0.25x)"
             >
               -
             </button>
-            <span className="text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400 min-w-[28px] text-center px-0.5">
+            <span className="text-[11px] font-mono tabular-nums font-bold text-blue-600 dark:text-blue-400 min-w-[32px] text-center px-0.5">
               {scrollSpeedMultiplier}x
             </span>
             <button
               type="button"
               onClick={() => setScrollSpeedMultiplier(prev => Math.min(3, Number((prev + 0.25).toFixed(2))))}
-              className="w-5 h-5 rounded flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors font-bold text-xs cursor-pointer"
+              className="w-6 h-6 rounded flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors font-bold text-xs cursor-pointer"
               title="Accélérer (+0.25x)"
+              aria-label="Accélérer le défilement (+0.25x)"
             >
               +
             </button>
           </div>
 
-          {/* Bouton bascule Pause / Reprendre */}
+          {/* Bouton bascule Pause / Reprendre (icône seule) */}
           <button
             type="button"
             onClick={handleToggleAutoScroll}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs transition-all cursor-pointer shadow-md active:scale-95 shrink-0 ${
+            className={`p-2 rounded-lg font-bold transition-all cursor-pointer shadow-md active:scale-95 shrink-0 flex items-center justify-center ${
               stageSettings.isAutoScrolling
                 ? 'bg-amber-500 hover:bg-amber-400 text-black shadow-amber-500/25 ring-1 ring-amber-400/40'
                 : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-950/40 ring-1 ring-emerald-400/40'
             }`}
             title={stageSettings.isAutoScrolling ? "Mettre en pause le défilement" : "Reprendre le défilement"}
+            aria-label={stageSettings.isAutoScrolling ? "Mettre en pause le défilement" : "Reprendre le défilement"}
+            aria-pressed={stageSettings.isAutoScrolling}
           >
             {stageSettings.isAutoScrolling ? (
-              <>
-                <Pause className="w-3.5 h-3.5 fill-current" />
-                <span>Pause</span>
-              </>
+              <Pause className="w-3.5 h-3.5 fill-current" />
             ) : (
-              <>
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Reprendre</span>
-              </>
+              <Play className="w-3.5 h-3.5 fill-current" />
             )}
           </button>
 
-          {/* Revenir au début */}
-          <button
-            type="button"
-            onClick={() => {
-              if (containerRef.current) {
-                containerRef.current.scrollTop = 0;
-                scrollPosRef.current = 0;
-              }
-            }}
-            className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#202028] hover:bg-slate-200 dark:hover:bg-[#2A2A36] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
-            title="Revenir au début du chant"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Arrêter et désactiver */}
+          {/* Arrêter et fermer */}
           <button
             type="button"
             onClick={() => {
@@ -4236,6 +4156,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
             }}
             className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors cursor-pointer shrink-0"
             title="Désactiver et fermer le défilement"
+            aria-label="Désactiver et fermer le défilement"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -4243,7 +4164,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
       )}
 
       {/* Floating Bottom Quick Controls (Scroll Reset, Auto-Scroll & Setlist Navigation) */}
-      <div className="no-print fixed bottom-4 right-4 z-40 flex items-center gap-2">
+      <div className={`no-print fixed right-4 z-40 flex items-center gap-2 transition-all ${
+        (showFloatingAutoScroll || stageSettings.isAutoScrolling) ? 'bottom-16 sm:bottom-4' : 'bottom-4'
+      }`}>
         {scrollProgress > 15 && (
           <button
             onClick={() => {
@@ -4256,32 +4179,18 @@ export const SongReader: React.FC<SongReaderProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={handleToggleAutoScroll}
-          className={`p-2.5 rounded-lg border shadow-lg backdrop-blur-md transition-all active:scale-95 flex items-center justify-center cursor-pointer ${
-            stageSettings.isAutoScrolling
-              ? 'bg-amber-500/75 hover:bg-amber-500/90 text-black border-amber-400/60 opacity-90 hover:opacity-100'
-              : 'bg-[#EDF1F5]/55 dark:bg-[#1C1C1E]/55 hover:bg-slate-200/80 dark:hover:bg-[#2A2A2D]/80 text-slate-800 dark:text-gray-200 border-slate-300/60 dark:border-[#333]/60 opacity-75 hover:opacity-100 focus-visible:opacity-100'
-          }`}
-          title={
-            stageSettings.isAutoScrolling
-              ? 'Mettre en pause le défilement automatique'
-              : `Activer le défilement automatique (${effectiveDuration})`
-          }
-          aria-label={
-            stageSettings.isAutoScrolling
-              ? 'Mettre en pause le défilement automatique'
-              : 'Activer le défilement automatique'
-          }
-          aria-pressed={stageSettings.isAutoScrolling}
-        >
-          {stageSettings.isAutoScrolling ? (
-            <Pause className="w-4 h-4 fill-current" />
-          ) : (
+        {!(showFloatingAutoScroll || stageSettings.isAutoScrolling) && (
+          <button
+            type="button"
+            onClick={handleToggleAutoScroll}
+            className="p-2.5 rounded-lg border shadow-lg backdrop-blur-md transition-all active:scale-95 flex items-center justify-center cursor-pointer bg-[#EDF1F5]/55 dark:bg-[#1C1C1E]/55 hover:bg-slate-200/80 dark:hover:bg-[#2A2A2D]/80 text-slate-800 dark:text-gray-200 border-slate-300/60 dark:border-[#333]/60 opacity-75 hover:opacity-100 focus-visible:opacity-100"
+            title={`Activer le défilement automatique (${effectiveDuration})`}
+            aria-label="Activer le défilement automatique"
+            aria-pressed={stageSettings.isAutoScrolling}
+          >
             <Play className="w-4 h-4 fill-current" />
-          )}
-        </button>
+          </button>
+        )}
 
         {/* Setlist Next/Prev if in a setlist */}
         {hasPrev && onPrev && (

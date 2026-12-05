@@ -64,7 +64,6 @@ import {
   PlanningRecurrenceDurationPreset,
   RECURRENCE_FREQUENCY_LABELS,
   buildAssignedRolesByUid,
-  buildDayTimelineLayout,
   buildLinkedRehearsalSyncPatch,
   buildPlanningPoleMetaMap,
   computeRecurrenceEndDate,
@@ -268,10 +267,6 @@ export const PlanningManager: React.FC = () => {
   const monthPickerRef = useRef<HTMLDivElement>(null);
   const [isCalendarMenuOpen, setIsCalendarMenuOpen] = useState(false);
   const calendarMenuRef = useRef<HTMLDivElement>(null);
-  const dayTimelineScrollRef = useRef<HTMLDivElement>(null);
-  const lastAutoScrolledDayElRef = useRef<HTMLDivElement | null>(null);
-  const weekTimelineScrollRef = useRef<HTMLDivElement>(null);
-  const lastAutoScrolledWeekElRef = useRef<HTMLDivElement | null>(null);
   const [showDayTeamList, setShowDayTeamList] = useState<boolean>(false);
 
   // Logistics & title editing
@@ -3049,52 +3044,17 @@ export const PlanningManager: React.FC = () => {
     );
   };
 
-  const DAY_HOUR_ROW_HEIGHT = 52;
-
-  useEffect(() => {
-    const canShowCalendarTimeline = subTab === 'planning';
-
-    const isDayTimelineVisible = calendarViewMode === 'day' && canShowCalendarTimeline;
-    if (!isDayTimelineVisible) {
-      lastAutoScrolledDayElRef.current = null;
-    } else if (
-      dayTimelineScrollRef.current &&
-      lastAutoScrolledDayElRef.current !== dayTimelineScrollRef.current
-    ) {
-      dayTimelineScrollRef.current.scrollTop = Math.max(0, 8 * DAY_HOUR_ROW_HEIGHT - 10);
-      lastAutoScrolledDayElRef.current = dayTimelineScrollRef.current;
-    }
-
-    const isWeekTimelineVisible = calendarViewMode === 'week' && canShowCalendarTimeline;
-    if (!isWeekTimelineVisible) {
-      lastAutoScrolledWeekElRef.current = null;
-    } else if (
-      weekTimelineScrollRef.current &&
-      lastAutoScrolledWeekElRef.current !== weekTimelineScrollRef.current
-    ) {
-      const container = weekTimelineScrollRef.current;
-      container.scrollTop = Math.max(0, 8 * DAY_HOUR_ROW_HEIGHT - 10);
-      if (container.scrollWidth > container.clientWidth) {
-        const anchorIso = isValidIsoDate(selectedDate) ? selectedDate : todayIso;
-        const activeColIdx = weekCells.findIndex(c => c.dateStr === anchorIso);
-        if (activeColIdx > 0) {
-          const gutterW = container.clientWidth < 640 ? 32 : 56;
-          const colW = (container.scrollWidth - gutterW) / 7;
-          container.scrollLeft = Math.max(0, activeColIdx * colW - colW * 0.4);
-        }
-      }
-      lastAutoScrolledWeekElRef.current = container;
-    }
-  }, [calendarViewMode, subTab, selectedDate, todayIso, weekCells]);
-
-  const renderDayHourlyTimeline = (mode: 'planning' | 'availabilities', dayDate: string) => {
+  const renderDayCardView = (mode: 'planning' | 'availabilities', dayDate: string) => {
     if (!isValidIsoDate(dayDate)) return null;
     const selectedDayTargets = targetsByDate.get(dayDate) || [];
     const selectedDayRehearsals = rehearsalsByDate.get(dayDate) || [];
     const isSelectedToday = dayDate === todayIso;
     const totalSelectedEvents = selectedDayTargets.length + selectedDayRehearsals.length;
-    const canCreateOnHour = mode === 'planning' && (canManagePlanning || canManageSetlists);
-    const timelineLayout = buildDayTimelineLayout(selectedDayTargets, selectedDayRehearsals);
+    const [, , dayNumStr] = dayDate.split('-');
+    const dayNumber = parseInt(dayNumStr, 10);
+    const myAvail = myAvailByDate.get(dayDate);
+    const myAvailMeta = myAvail ? AVAILABILITY_STATUS_META[myAvail.status] : null;
+    const canQuickToggleAvail = Boolean(currentUser && !isGuest);
 
     const dayAvailabilities =
       mode === 'planning' ? planningAvailabilities.filter(a => a.date === dayDate) : [];
@@ -3110,687 +3070,332 @@ export const PlanningManager: React.FC = () => {
       else if (availability?.status === 'unavailable') dayUnavailableCount++;
     }
 
-    const now = new Date();
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
-
     return (
-      <div className="space-y-3 sm:space-y-4">
-        {/* Top Day Header */}
-        <div className="flex items-center justify-between gap-2 px-3 sm:px-4">
-          <div className="min-w-0">
-            <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-white capitalize truncate">
-              {formatPlanningDateLongFr(dayDate)}
-            </div>
-            <div className="text-[11px] sm:text-xs text-slate-500 dark:text-gray-400 flex items-center gap-1.5">
-              {isSelectedToday && (
-                <span className="font-semibold text-blue-600 dark:text-blue-400">Aujourd’hui</span>
-              )}
-              {isSelectedToday && <span aria-hidden="true">·</span>}
-              <span className="tabular-nums">
-                {totalSelectedEvents > 0
-                  ? `${totalSelectedEvents} événement${totalSelectedEvents > 1 ? 's' : ''}`
-                  : 'Aucun événement'}
-              </span>
+      <div className="space-y-3.5">
+        {/* Day Header Cell (mirrors Month cell surface & today/event states) */}
+        <div
+          className={`rounded-lg border p-3 sm:p-4 flex items-center justify-between gap-3 transition-colors ${
+            isSelectedToday
+              ? 'bg-blue-50/70 dark:bg-blue-950/15 border-blue-500/40'
+              : totalSelectedEvents > 0
+              ? 'bg-blue-50/45 dark:bg-blue-950/15 border-blue-300/80 dark:border-blue-800/50'
+              : 'bg-slate-50/70 dark:bg-[#141417] border-slate-200 dark:border-[#222226]'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold tabular-nums shrink-0 ${
+                isSelectedToday
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2E2E38] text-slate-900 dark:text-white'
+              }`}
+            >
+              {dayNumber}
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-white capitalize truncate">
+                {formatPlanningDateLongFr(dayDate)}
+              </div>
+              <div className="text-xs text-slate-500 dark:text-gray-400 flex items-center gap-1.5 tabular-nums">
+                {isSelectedToday && (
+                  <span className="font-semibold text-blue-600 dark:text-blue-400">Aujourd’hui</span>
+                )}
+                {isSelectedToday && <span aria-hidden="true">·</span>}
+                <span>
+                  {totalSelectedEvents > 0
+                    ? `${totalSelectedEvents} événement${totalSelectedEvents > 1 ? 's' : ''}`
+                    : 'Aucun événement'}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Pinned Availability Bar on Top */}
-        <div className="px-3 sm:px-4">
-          {renderPersonalAvailabilityEditor(dayDate)}
-        </div>
-
-        {/* Compact Team Responses Summary (Planning tab) */}
-        {mode === 'planning' && (
-          <div className="px-3 sm:px-4 pt-2 border-t border-slate-200/80 dark:border-[#202026] space-y-2">
+          {canQuickToggleAvail && (
             <button
               type="button"
-              onClick={() => setShowDayTeamList(v => !v)}
-              className="w-full flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              onClick={() => void cycleMyAvailability(dayDate)}
+              aria-pressed={Boolean(myAvailMeta)}
+              title={
+                myAvailMeta
+                  ? `${myAvailMeta.label} — cliquer pour changer`
+                  : 'Cliquer pour indiquer ma disponibilité'
+              }
+              className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                myAvailMeta
+                  ? myAvail?.status === 'available'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
+                    : myAvail?.status === 'maybe'
+                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
+                    : 'bg-slate-200/80 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-300/80 dark:hover:bg-zinc-700'
+                  : 'bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-emerald-700 dark:hover:text-emerald-300 hover:border-emerald-500/40'
+              }`}
             >
-              <span className="font-semibold text-slate-800 dark:text-gray-200">
-                Équipe ({dayRespondedMembers.length})
-              </span>
-              <span className="inline-flex items-center gap-1.5 tabular-nums">
-                <strong className="text-emerald-700 dark:text-emerald-400">{dayAvailableCount}</strong> dispo
-                <span>·</span>
-                <strong className="text-amber-700 dark:text-amber-400">{dayMaybeCount}</strong> incert.
-                <span>·</span>
-                <strong className="text-slate-600 dark:text-zinc-400">{dayUnavailableCount}</strong> abs.
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
-                    showDayTeamList ? 'rotate-180' : ''
-                  }`}
-                />
-              </span>
+              {myAvailMeta ? myAvailMeta.shortLabel : '+ Dispo'}
             </button>
-
-            {showDayTeamList && (
-              dayRespondedMembers.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-gray-400">
-                  Aucune réponse enregistrée pour cette date.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 divide-y sm:divide-y-0 divide-slate-200/70 dark:divide-[#202026]">
-                  {dayRespondedMembers.map(({ user, availability }) => {
-                    const meta = availability ? AVAILABILITY_STATUS_META[availability.status] : null;
-                    return (
-                      <div
-                        key={`day_tl_resp_${user.uid}`}
-                        className="py-1.5 sm:border-b sm:border-slate-200/70 sm:dark:border-[#202026] flex items-center justify-between gap-2 text-xs min-w-0"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-medium text-slate-900 dark:text-white truncate">
-                            {formatMemberDisplayName(user, user.email || 'Membre')}
-                          </div>
-                          {availability?.note && (
-                            <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
-                              {availability.note}
-                            </div>
-                          )}
-                        </div>
-                        {meta && (
-                          <span className={`text-[11px] font-semibold shrink-0 ${meta.textClass}`}>
-                            {meta.shortLabel}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )
-            )}
-          </div>
-        )}
-
-        {/* Timeless / All-day Events Strip */}
-        {(timelineLayout.timelessTargets.length > 0 || timelineLayout.timelessRehearsals.length > 0) && (
-          <div className="px-3 sm:px-4 pt-2 border-t border-slate-200/80 dark:border-[#202026] flex items-center gap-2 flex-wrap text-xs">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-              Sans horaire :
-            </span>
-            {timelineLayout.timelessTargets.map(target => {
-              const isRep = target.eventType === 'repetition';
-              return (
-                <button
-                  key={`timeless_${target.id}`}
-                  type="button"
-                  onClick={() => {
-                    setSelectedDate(dayDate);
-                    setSelectedPlanningTargetId(target.id);
-                    setEditingNoteDate(null);
-                    setIsDayDrawerOpen(true);
-                  }}
-                  className={`px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer transition-colors truncate max-w-full ${
-                    isRep
-                      ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 hover:border-amber-500'
-                      : 'bg-blue-50/90 dark:bg-blue-950/30 border-blue-300 dark:border-blue-700/60 text-blue-900 dark:text-blue-200 hover:border-blue-500'
-                  }`}
-                >
-                  {isRep ? `Répét. · ${target.parentTitle || target.title}` : target.title}
-                </button>
-              );
-            })}
-            {timelineLayout.timelessRehearsals.map(target => (
-              <button
-                key={`timeless_reh_${target.id}`}
-                type="button"
-                onClick={() => {
-                  setSelectedDate(dayDate);
-                  setSelectedPlanningTargetId(target.id);
-                  setEditingNoteDate(null);
-                  setIsDayDrawerOpen(true);
-                }}
-                className="px-2.5 py-1 rounded-md border border-amber-300 dark:border-amber-700/60 bg-amber-50/90 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 hover:border-amber-500 text-xs font-semibold cursor-pointer transition-colors truncate max-w-full"
-              >
-                Répétition · {target.title}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* 24h Hourly Timeline (00h–23h, initially scrolled to 08h) */}
-        <div
-          ref={dayTimelineScrollRef}
-          className="h-[calc(100vh-290px)] min-h-[440px] sm:h-[calc(100vh-260px)] sm:min-h-[540px] overflow-y-auto border-y sm:border rounded-none sm:rounded-lg border-slate-200 dark:border-[#222226] bg-slate-50/50 dark:bg-[#0E0E10]/80 relative"
-        >
-          <div className="relative" style={{ height: `${24 * DAY_HOUR_ROW_HEIGHT}px` }}>
-            {Array.from({ length: 24 }, (_, hour) => {
-              const hourLabel = `${String(hour).padStart(2, '0')}:00`;
-              return (
-                <div
-                  key={hour}
-                  className="flex items-stretch"
-                  style={{ height: `${DAY_HOUR_ROW_HEIGHT}px` }}
-                >
-                  <div
-                    className={`w-12 sm:w-14 shrink-0 pr-2 text-right font-mono text-[11px] tabular-nums text-slate-400 dark:text-gray-500 select-none ${
-                      hour === 0 ? 'pt-0.5' : '-mt-2'
-                    }`}
-                  >
-                    {hourLabel}
-                  </div>
-
-                  {canCreateOnHour ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openCreateDateModal(dayDate, 'louange', { defaultServiceTime: hourLabel })
-                      }
-                      aria-label={`Planifier à ${hourLabel}`}
-                      className={`flex-1 min-w-0 text-left px-2 flex items-start justify-end pt-1 transition-colors cursor-pointer group/hour hover:bg-blue-500/[0.06] dark:hover:bg-blue-400/[0.06] ${
-                        hour > 0 ? 'border-t border-slate-200/80 dark:border-[#202026]' : ''
-                      }`}
-                    >
-                      <span className="opacity-0 group-hover/hour:opacity-100 group-focus-visible/hour:opacity-100 text-[10px] font-semibold text-blue-600 dark:text-blue-400 transition-opacity whitespace-nowrap">
-                        + Planifier {hourLabel}
-                      </span>
-                    </button>
-                  ) : (
-                    <div
-                      className={`flex-1 min-w-0 ${
-                        hour > 0 ? 'border-t border-slate-200/80 dark:border-[#202026]' : ''
-                      }`}
-                    />
-                  )}
-                </div>
-              );
-            })}
-
-            {/* Current Time Line */}
-            {isSelectedToday && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute left-12 sm:left-14 right-0 z-20 flex items-center"
-                style={{ top: `${(nowMinutes / 60) * DAY_HOUR_ROW_HEIGHT}px` }}
-              >
-                <span className="-ml-1 w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                <div className="h-[1.5px] flex-1 bg-rose-500/80" />
-              </div>
-            )}
-
-            {/* Positioned Events Overlay */}
-            <div className="pointer-events-none absolute top-0 bottom-0 left-12 sm:left-14 right-1 z-10">
-              {timelineLayout.timedEntries.map(entry => {
-                const topPx = (entry.startMin / 60) * DAY_HOUR_ROW_HEIGHT + 1;
-                const heightPx = Math.max(
-                  30,
-                  ((entry.endMin - entry.startMin) / 60) * DAY_HOUR_ROW_HEIGHT - 2
-                );
-                const leftPct = (entry.columnIndex / entry.columnCount) * 100;
-                const widthPct = (1 / entry.columnCount) * 100;
-                const counts = countSlotsByPole(entry.target.slots);
-                const hasAny = entry.target.slots.length > 0;
-                const iAmHere = Boolean(
-                  currentUser?.uid && entry.target.slots.some(s => s.uid === currentUser.uid)
-                );
-
-                const isCall = entry.kind === 'call';
-                const isRep = entry.kind === 'repetition' || entry.kind === 'linked_rehearsal';
-                const heading =
-                  entry.kind === 'call'
-                    ? `Balance · ${entry.target.title}`
-                    : entry.kind === 'repetition'
-                    ? `Répét. · ${entry.target.parentTitle || entry.target.title}`
-                    : entry.kind === 'linked_rehearsal'
-                    ? `Répétition · ${entry.target.title}`
-                    : entry.target.title;
-                const locationText = isRep
-                  ? entry.target.assignment?.rehearsalLocation || entry.target.assignment?.location
-                  : entry.target.assignment?.location;
-                const fullTarget = targetsById.get(entry.target.id);
-                const addressText = !isRep ? fullTarget?.assignment?.locationAddress : null;
-                const songsCount = fullTarget?.setlist?.songIds?.length ?? 0;
-                const notesText = fullTarget?.assignment?.notes?.trim();
-                const assignedPreview = entry.target.slots
-                  .map(s => {
-                    const name = resolveMemberDisplayNameByUid(
-                      s.uid,
-                      usersByUid,
-                      s.memberName,
-                      'Membre'
-                    );
-                    return s.roleLabel ? `${name} (${s.roleLabel})` : name;
-                  })
-                  .join(' · ');
-
-                return (
-                  <button
-                    key={entry.key}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedDate(dayDate);
-                      setSelectedPlanningTargetId(entry.target.id);
-                      setEditingNoteDate(null);
-                      setIsDayDrawerOpen(true);
-                    }}
-                    style={{
-                      top: `${topPx}px`,
-                      height: `${heightPx}px`,
-                      left: `calc(${leftPct}% + 2px)`,
-                      width: `calc(${widthPct}% - 4px)`
-                    }}
-                    className={`pointer-events-auto absolute rounded-lg border px-2.5 py-1 text-left transition-colors cursor-pointer overflow-hidden shadow-2xs flex flex-col justify-start gap-0.5 ${
-                      isRep
-                        ? 'bg-amber-50/95 dark:bg-amber-950/75 border-amber-300 dark:border-amber-700/70 text-amber-950 dark:text-amber-100 hover:border-amber-500'
-                        : isCall
-                        ? 'bg-sky-50/90 dark:bg-sky-950/55 border-sky-300 dark:border-sky-700/60 border-dashed text-sky-950 dark:text-sky-100 hover:border-sky-500'
-                        : 'bg-blue-50/95 dark:bg-blue-950/80 border-blue-300 dark:border-blue-700/70 text-blue-950 dark:text-blue-100 hover:border-blue-500'
-                    }`}
-                    title={`${entry.timeLabel} · ${heading}`}
-                  >
-                    <div className="flex items-center justify-between gap-2 min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold">
-                        <span className="font-mono tabular-nums shrink-0">{entry.timeLabel}</span>
-                        <span className="truncate">{heading}</span>
-                      </div>
-
-                      {!isCall && (
-                        <div className="flex items-center gap-1.5 shrink-0 text-[10px] font-semibold tabular-nums">
-                          {iAmHere && (
-                            <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white leading-none">
-                              Moi
-                            </span>
-                          )}
-                          {songsCount > 0 && (
-                            <span className="hidden sm:inline opacity-80">
-                              {songsCount} chant{songsCount > 1 ? 's' : ''}
-                            </span>
-                          )}
-                          <span className="opacity-85">
-                            {hasAny
-                              ? `${counts.musique}M · ${counts.chant}C · ${counts.regie}R`
-                              : 'À compléter'}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {heightPx >= 40 && (
-                      <div className="text-[11px] opacity-85 truncate">
-                        {isCall
-                          ? [
-                              locationText || null,
-                              addressText || null
-                            ]
-                              .filter(Boolean)
-                              .join(' · ') || 'Cliquer pour voir les détails'
-                          : [
-                              locationText
-                                ? addressText
-                                  ? `${locationText} (${addressText})`
-                                  : locationText
-                                : null,
-                              assignedPreview || 'Aucun membre assigné'
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                      </div>
-                    )}
-
-                    {heightPx >= 68 && !isCall && notesText && (
-                      <div className="text-[10px] opacity-70 truncate italic">
-                        {notesText}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          )}
         </div>
-      </div>
-    );
-  };
 
-  const renderWeekHourlyTimeline = (mode: 'planning' | 'availabilities', activeDayIso: string) => {
-    const canCreateOnHour = mode === 'planning' && (canManagePlanning || canManageSetlists);
-    const canQuickToggleAvail = Boolean(currentUser && !isGuest);
+        {/* 2-Column Content: Events List + Availability & Team */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+          {/* Programme du jour */}
+          <div className="lg:col-span-7 xl:col-span-8 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                Programme du jour
+              </h2>
+              {totalSelectedEvents > 0 && (
+                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                  {totalSelectedEvents}
+                </span>
+              )}
+            </div>
 
-    const now = new Date();
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
-
-    const weekDayData = weekCells.map((cell, idx) => {
-      const dayTargets = targetsByDate.get(cell.dateStr) || [];
-      const dayRehearsals = rehearsalsByDate.get(cell.dateStr) || [];
-      return {
-        cell,
-        idx,
-        dayTargets,
-        dayRehearsals,
-        timelineLayout: buildDayTimelineLayout(dayTargets, dayRehearsals)
-      };
-    });
-
-    return (
-      /* 7-Day × 24h Timeline Grid (All 7 days fit viewport width, sticky hours + sticky day headers) */
-      <div
-        ref={weekTimelineScrollRef}
-        className="h-[calc(100vh-230px)] min-h-[460px] sm:h-[calc(100vh-215px)] sm:min-h-[560px] overflow-auto border-y sm:border rounded-none sm:rounded-lg border-slate-200 dark:border-[#222226] bg-slate-50/50 dark:bg-[#0E0E10]/80 relative"
-      >
-          <div className="w-full">
-            {/* Sticky Day Columns Header */}
-            <div className="sticky top-0 z-30 flex bg-white dark:bg-[#111112] border-b border-slate-200 dark:border-[#222226]">
-              <div className="sticky left-0 z-40 w-8 sm:w-14 shrink-0 bg-white dark:bg-[#111112] border-r border-slate-200 dark:border-[#222226]" />
-              <div className="flex-1 grid grid-cols-7 divide-x divide-slate-200 dark:divide-[#202026]">
-                {weekDayData.map(({ cell, idx, dayTargets, timelineLayout }) => {
-                  const isToday = cell.dateStr === todayIso;
-                  const isSelected = cell.dateStr === activeDayIso;
-                  const myAvail = myAvailByDate.get(cell.dateStr);
-                  const myAvailMeta = myAvail ? AVAILABILITY_STATUS_META[myAvail.status] : null;
-                  const hasTimeless =
-                    timelineLayout.timelessTargets.length > 0 ||
-                    timelineLayout.timelessRehearsals.length > 0;
+            {totalSelectedEvents === 0 ? (
+              <div className="rounded-lg border border-slate-200 dark:border-[#222226] bg-slate-50/70 dark:bg-[#141417] p-6 text-center space-y-3">
+                <p className="text-xs text-slate-500 dark:text-gray-400">
+                  Aucun service ni répétition prévu ce jour.
+                </p>
+                {mode === 'planning' && (canManagePlanning || canManageSetlists) && (
+                  <button
+                    type="button"
+                    onClick={() => openCreateDateModal(dayDate)}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Planifier cette date</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {selectedDayTargets.map(target => {
+                  const counts = countSlotsByPole(target.slots);
+                  const hasAny = target.slots.length > 0;
+                  const iAmHere = Boolean(
+                    currentUser?.uid && target.slots.some(s => s.uid === currentUser.uid)
+                  );
+                  const isRep = target.eventType === 'repetition';
+                  const timeBadge = isRep
+                    ? target.assignment?.serviceTime || target.assignment?.rehearsalTime
+                    : target.assignment?.serviceTime;
+                  const callTime = !isRep ? target.assignment?.callTime : undefined;
+                  const locationText = isRep
+                    ? target.assignment?.rehearsalLocation || target.assignment?.location
+                    : target.assignment?.location;
+                  const songsCount = target.setlist?.songIds?.length ?? 0;
+                  const assignedPreview = target.slots
+                    .map(s => {
+                      const name = resolveMemberDisplayNameByUid(
+                        s.uid,
+                        usersByUid,
+                        s.memberName,
+                        'Membre'
+                      );
+                      return s.roleLabel ? `${name} (${s.roleLabel})` : name;
+                    })
+                    .join(' · ');
+                  const isFocused = activeTarget?.id === target.id && isDayDrawerOpen;
 
                   return (
-                    <div
-                      key={`wk_hdr_${cell.dateStr}`}
-                      className={`p-0.5 sm:p-1.5 min-w-0 flex flex-col gap-0.5 sm:gap-1 transition-colors ${
-                        isSelected
-                          ? 'bg-blue-50/80 dark:bg-blue-950/30'
-                          : isToday
-                          ? 'bg-blue-50/35 dark:bg-blue-950/15'
-                          : ''
+                    <button
+                      key={`day_card_${target.id}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedDate(dayDate);
+                        setSelectedPlanningTargetId(target.id);
+                        setEditingNoteDate(null);
+                        setIsDayDrawerOpen(true);
+                      }}
+                      className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer space-y-1.5 ${
+                        isRep
+                          ? isFocused
+                            ? 'bg-amber-600 text-white border-amber-500'
+                            : 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300/90 dark:border-amber-700/50 text-amber-950 dark:text-amber-100 hover:border-amber-500/70'
+                          : isFocused
+                          ? 'bg-blue-600 text-white border-blue-500'
+                          : 'bg-white dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 hover:border-blue-500/50'
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedDate(cell.dateStr);
-                          setSelectedPlanningTargetId(dayTargets[0]?.id || null);
-                          setEditingNoteDate(null);
-                        }}
-                        className="w-full flex flex-col sm:flex-row items-center sm:justify-between gap-0.5 sm:gap-1 cursor-pointer text-left rounded px-0.5 py-0.5 hover:bg-slate-100/80 dark:hover:bg-[#1D1D24]"
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <span className="text-sm font-semibold truncate">
+                          {isRep ? `Répét. · ${target.parentTitle || target.title}` : target.title}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {timeBadge && (
+                            <span
+                              className={`text-xs font-mono font-semibold tabular-nums ${
+                                isFocused
+                                  ? 'text-white/90'
+                                  : isRep
+                                  ? 'text-amber-800 dark:text-amber-300'
+                                  : 'text-slate-600 dark:text-gray-300'
+                              }`}
+                            >
+                              {timeBadge}
+                            </span>
+                          )}
+                          <ChevronRight
+                            className={`w-4 h-4 shrink-0 ${
+                              isFocused ? 'text-white/80' : 'text-slate-400'
+                            }`}
+                          />
+                        </div>
+                      </div>
+
+                      <div
+                        className={`text-xs truncate tabular-nums ${
+                          isFocused
+                            ? isRep
+                              ? 'text-amber-100'
+                              : 'text-blue-100'
+                            : isRep
+                            ? 'text-amber-800/80 dark:text-amber-300/80'
+                            : 'text-slate-500 dark:text-gray-400'
+                        }`}
                       >
-                        <span
-                          className={`text-[9px] sm:text-[10px] font-bold uppercase tracking-tight sm:tracking-wider ${
-                            idx >= 5
-                              ? 'text-blue-600 dark:text-blue-400'
+                        {[
+                          callTime ? `Balance ${callTime}` : null,
+                          hasAny
+                            ? `${counts.musique}M · ${counts.chant}C · ${counts.regie}R`
+                            : 'À compléter',
+                          locationText || null,
+                          songsCount > 0
+                            ? `${songsCount} chant${songsCount > 1 ? 's' : ''}`
+                            : null,
+                          iAmHere ? 'Moi' : null
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+
+                      {assignedPreview && (
+                        <div
+                          className={`text-[11px] truncate ${
+                            isFocused
+                              ? 'text-white/80'
+                              : isRep
+                              ? 'text-amber-800/75 dark:text-amber-300/75'
                               : 'text-slate-500 dark:text-gray-400'
                           }`}
                         >
-                          {DAY_NAMES_FR[idx]}
-                        </span>
-                        <span
-                          className={`text-[11px] sm:text-xs font-bold w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center tabular-nums shrink-0 ${
-                            isToday
-                              ? 'bg-blue-600 text-white'
-                              : isSelected
-                              ? 'bg-slate-200/80 dark:bg-[#272732] text-blue-700 dark:text-blue-300'
-                              : 'text-slate-800 dark:text-gray-200'
-                          }`}
-                        >
-                          {cell.dayNumber}
-                        </span>
-                      </button>
-
-                      {canQuickToggleAvail && isValidIsoDate(cell.dateStr) && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedDate(cell.dateStr);
-                            setSelectedPlanningTargetId(dayTargets[0]?.id || null);
-                            setEditingNoteDate(null);
-                            void cycleMyAvailability(cell.dateStr);
-                          }}
-                          aria-pressed={Boolean(myAvailMeta)}
-                          aria-label={
-                            myAvailMeta
-                              ? `Ma disponibilité le ${cell.dayNumber} : ${myAvailMeta.label} (cliquer pour changer)`
-                              : `Indiquer ma disponibilité le ${cell.dayNumber}`
-                          }
-                          title={
-                            myAvailMeta
-                              ? `${myAvailMeta.label} — cliquer pour changer`
-                              : 'Cliquer pour indiquer ma disponibilité'
-                          }
-                          className={`w-full px-0.5 sm:px-1.5 py-0.5 sm:py-1 rounded text-[9px] sm:text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap truncate text-center ${
-                            myAvailMeta
-                              ? myAvail?.status === 'available'
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
-                                : myAvail?.status === 'maybe'
-                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
-                                : 'bg-slate-200/80 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-300/80 dark:hover:bg-zinc-700'
-                              : 'bg-slate-100/80 dark:bg-[#191920] text-slate-500 dark:text-gray-400 hover:text-emerald-700 dark:hover:text-emerald-300 hover:bg-emerald-500/10'
-                          }`}
-                        >
-                          {myAvailMeta ? myAvailMeta.shortLabel : '+ Dispo'}
-                        </button>
-                      )}
-
-                      {hasTimeless && (
-                        <div className="space-y-0.5 pt-0.5">
-                          {timelineLayout.timelessTargets.map(target => {
-                            const isRep = target.eventType === 'repetition';
-                            return (
-                              <button
-                                key={`wk_timeless_${cell.dateStr}_${target.id}`}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedDate(cell.dateStr);
-                                  setSelectedPlanningTargetId(target.id);
-                                  setEditingNoteDate(null);
-                                  setIsDayDrawerOpen(true);
-                                }}
-                                className={`w-full text-left px-1.5 py-0.5 rounded border text-[10px] font-semibold truncate cursor-pointer transition-colors ${
-                                  isRep
-                                    ? 'bg-amber-50/90 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 hover:border-amber-500'
-                                    : 'bg-blue-50/90 dark:bg-blue-950/35 border-blue-300 dark:border-blue-700/60 text-blue-900 dark:text-blue-200 hover:border-blue-500'
-                                }`}
-                                title={
-                                  isRep
-                                    ? `Répét. · ${target.parentTitle || target.title}`
-                                    : target.title
-                                }
-                              >
-                                {isRep
-                                  ? `Répét. · ${target.parentTitle || target.title}`
-                                  : target.title}
-                              </button>
-                            );
-                          })}
-                          {timelineLayout.timelessRehearsals.map(target => (
-                            <button
-                              key={`wk_timeless_reh_${cell.dateStr}_${target.id}`}
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedDate(cell.dateStr);
-                                setSelectedPlanningTargetId(target.id);
-                                setEditingNoteDate(null);
-                                setIsDayDrawerOpen(true);
-                              }}
-                              className="w-full text-left px-1.5 py-0.5 rounded border border-amber-300 dark:border-amber-700/60 bg-amber-50/90 dark:bg-amber-950/35 text-amber-900 dark:text-amber-200 hover:border-amber-500 text-[10px] font-semibold truncate cursor-pointer transition-colors"
-                              title={`Répétition · ${target.title}`}
-                            >
-                              Répét. · {target.title}
-                            </button>
-                          ))}
+                          {assignedPreview}
                         </div>
                       )}
-                    </div>
+                    </button>
                   );
                 })}
-              </div>
-            </div>
 
-            {/* 24h Body: Sticky Hour Ruler + 7 Day Columns */}
-            <div className="flex relative" style={{ height: `${24 * DAY_HOUR_ROW_HEIGHT}px` }}>
-              {/* Sticky Left Hour Labels */}
-              <div className="sticky left-0 z-20 w-8 sm:w-14 shrink-0 bg-white/95 dark:bg-[#111112]/95 border-r border-slate-200 dark:border-[#222226] select-none">
-                {Array.from({ length: 24 }, (_, hour) => {
-                  const hourLabel = `${String(hour).padStart(2, '0')}:00`;
-                  return (
-                    <div
-                      key={`wk_hr_${hour}`}
-                      style={{ height: `${DAY_HOUR_ROW_HEIGHT}px` }}
-                      className={`pr-1 sm:pr-2 text-right font-mono text-[9px] sm:text-[11px] tabular-nums text-slate-400 dark:text-gray-500 ${
-                        hour === 0 ? 'pt-0.5' : '-mt-2'
-                      }`}
-                    >
-                      <span className="sm:hidden">{String(hour).padStart(2, '0')}h</span>
-                      <span className="hidden sm:inline">{hourLabel}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* 7 Hourly Day Columns */}
-              <div className="flex-1 grid grid-cols-7 divide-x divide-slate-200 dark:divide-[#202026]">
-                {weekDayData.map(({ cell, dayTargets, timelineLayout }) => {
-                  const isToday = cell.dateStr === todayIso;
-                  const isSelected = cell.dateStr === activeDayIso;
-
-                  return (
-                    <div
-                      key={`wk_col_${cell.dateStr}`}
-                      className={`relative h-full min-w-0 ${
-                        isSelected ? 'bg-blue-500/[0.025] dark:bg-blue-400/[0.025]' : ''
-                      }`}
-                    >
-                      {Array.from({ length: 24 }, (_, hour) => {
-                        const hourLabel = `${String(hour).padStart(2, '0')}:00`;
-                        return canCreateOnHour ? (
-                          <button
-                            key={`wk_slot_${cell.dateStr}_${hour}`}
-                            type="button"
-                            style={{ height: `${DAY_HOUR_ROW_HEIGHT}px` }}
-                            onClick={() => {
-                              setSelectedDate(cell.dateStr);
-                              openCreateDateModal(cell.dateStr, 'louange', {
-                                defaultServiceTime: hourLabel
-                              });
-                            }}
-                            aria-label={`Planifier le ${cell.dayNumber} à ${hourLabel}`}
-                            className={`w-full text-left px-1.5 flex items-start justify-end pt-1 transition-colors cursor-pointer group/hour hover:bg-blue-500/[0.07] dark:hover:bg-blue-400/[0.07] ${
-                              hour > 0 ? 'border-t border-slate-200/80 dark:border-[#202026]' : ''
-                            }`}
-                          >
-                            <span className="opacity-0 group-hover/hour:opacity-100 group-focus-visible/hour:opacity-100 text-[10px] font-semibold text-blue-600 dark:text-blue-400 transition-opacity whitespace-nowrap">
-                              + {hourLabel}
-                            </span>
-                          </button>
-                        ) : (
-                          <div
-                            key={`wk_slot_${cell.dateStr}_${hour}`}
-                            style={{ height: `${DAY_HOUR_ROW_HEIGHT}px` }}
-                            onClick={() => {
-                              setSelectedDate(cell.dateStr);
-                              setSelectedPlanningTargetId(dayTargets[0]?.id || null);
-                              setEditingNoteDate(null);
-                              if (mode === 'availabilities') setIsDayDrawerOpen(true);
-                            }}
-                            className={`w-full cursor-pointer ${
-                              hour > 0 ? 'border-t border-slate-200/80 dark:border-[#202026]' : ''
-                            }`}
-                          />
-                        );
-                      })}
-
-                      {/* Current Time Line on Today's Column */}
-                      {isToday && (
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute left-0 right-0 z-20 flex items-center"
-                          style={{ top: `${(nowMinutes / 60) * DAY_HOUR_ROW_HEIGHT}px` }}
-                        >
-                          <span className="-ml-1 w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                          <div className="h-[1.5px] flex-1 bg-rose-500/80" />
-                        </div>
-                      )}
-
-                      {/* Positioned Timed Events Overlay */}
-                      <div className="pointer-events-none absolute inset-y-0 left-0.5 right-0.5 z-10">
-                        {timelineLayout.timedEntries.map(entry => {
-                          const topPx = (entry.startMin / 60) * DAY_HOUR_ROW_HEIGHT + 1;
-                          const heightPx = Math.max(
-                            26,
-                            ((entry.endMin - entry.startMin) / 60) * DAY_HOUR_ROW_HEIGHT - 2
-                          );
-                          const leftPct = (entry.columnIndex / entry.columnCount) * 100;
-                          const widthPct = (1 / entry.columnCount) * 100;
-                          const counts = countSlotsByPole(entry.target.slots);
-                          const hasAny = entry.target.slots.length > 0;
-                          const iAmHere = Boolean(
-                            currentUser?.uid &&
-                              entry.target.slots.some(s => s.uid === currentUser.uid)
-                          );
-
-                          const isCall = entry.kind === 'call';
-                          const isRep =
-                            entry.kind === 'repetition' || entry.kind === 'linked_rehearsal';
-                          const heading =
-                            entry.kind === 'call'
-                              ? `Balance · ${entry.target.title}`
-                              : entry.kind === 'repetition'
-                              ? `Répét. · ${entry.target.parentTitle || entry.target.title}`
-                              : entry.kind === 'linked_rehearsal'
-                              ? `Répétition · ${entry.target.title}`
-                              : entry.target.title;
-                          const locationText = isRep
-                            ? entry.target.assignment?.rehearsalLocation ||
-                              entry.target.assignment?.location
-                            : entry.target.assignment?.location;
-
-                          return (
-                            <button
-                              key={`wk_ev_${cell.dateStr}_${entry.key}`}
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedDate(cell.dateStr);
-                                setSelectedPlanningTargetId(entry.target.id);
-                                setEditingNoteDate(null);
-                                setIsDayDrawerOpen(true);
-                              }}
-                              style={{
-                                top: `${topPx}px`,
-                                height: `${heightPx}px`,
-                                left: `calc(${leftPct}% + 1px)`,
-                                width: `calc(${widthPct}% - 2px)`
-                              }}
-                              className={`pointer-events-auto absolute rounded-md border px-0.5 sm:px-1.5 py-0.5 text-left transition-colors cursor-pointer overflow-hidden shadow-2xs ${
-                                isRep
-                                  ? 'bg-amber-50/95 dark:bg-amber-950/75 border-amber-300 dark:border-amber-700/70 text-amber-950 dark:text-amber-100 hover:border-amber-500'
-                                  : isCall
-                                  ? 'bg-sky-50/90 dark:bg-sky-950/55 border-sky-300 dark:border-sky-700/60 border-dashed text-sky-950 dark:text-sky-100 hover:border-sky-500'
-                                  : 'bg-blue-50/95 dark:bg-blue-950/80 border-blue-300 dark:border-blue-700/70 text-blue-950 dark:text-blue-100 hover:border-blue-500'
-                              }`}
-                              title={`${entry.timeLabel} · ${heading}`}
-                            >
-                              <div className="flex flex-col sm:flex-row sm:items-center gap-0 sm:gap-1 min-w-0 text-[9px] sm:text-[11px] leading-tight font-semibold">
-                                <span className="font-mono tabular-nums shrink-0">
-                                  {entry.timeLabel}
-                                </span>
-                                <span className="truncate">{heading}</span>
-                              </div>
-                              {heightPx >= 42 && !isCall && (
-                                <div className="text-[9px] sm:text-[10px] opacity-80 truncate tabular-nums">
-                                  {[
-                                    hasAny
-                                      ? `${counts.musique}M · ${counts.chant}C · ${counts.regie}R`
-                                      : 'À compléter',
-                                    locationText || null,
-                                    iAmHere ? 'Moi' : null
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                </div>
-                              )}
-                            </button>
-                          );
-                        })}
+                {selectedDayRehearsals.map(target => (
+                  <button
+                    key={`day_card_reh_${target.id}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate(dayDate);
+                      setSelectedPlanningTargetId(target.id);
+                      setEditingNoteDate(null);
+                      setIsDayDrawerOpen(true);
+                    }}
+                    className="w-full text-left p-3 rounded-lg border border-amber-300/90 dark:border-amber-700/50 bg-amber-50/90 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200 hover:border-amber-500/70 transition-colors cursor-pointer space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="text-sm font-semibold truncate">
+                        Répétition · {target.title}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {target.assignment?.rehearsalTime && (
+                          <span className="text-xs font-mono font-semibold tabular-nums text-amber-800 dark:text-amber-300">
+                            {target.assignment.rehearsalTime}
+                          </span>
+                        )}
+                        <ChevronRight className="w-4 h-4 text-amber-600/70 dark:text-amber-400/70 shrink-0" />
                       </div>
                     </div>
-                  );
-                })}
+                    <div className="text-xs text-amber-800/80 dark:text-amber-300/80 truncate tabular-nums">
+                      {[
+                        target.assignment?.rehearsalLocation || null,
+                        target.hasValidDate ? `Service le ${formatPlanningDateFr(target.date)}` : null
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Cliquer pour ouvrir la fiche'}
+                    </div>
+                  </button>
+                ))}
               </div>
-            </div>
+            )}
+          </div>
+
+          {/* Side Column: My Availability + Team Responses */}
+          <div className="lg:col-span-5 xl:col-span-4 space-y-3">
+            {currentUser && !isGuest && (
+              <div className="rounded-lg border border-slate-200 dark:border-[#222226] bg-slate-50/70 dark:bg-[#141417] p-3.5">
+                {renderPersonalAvailabilityEditor(dayDate)}
+              </div>
+            )}
+
+            {mode === 'planning' && (
+              <div className="rounded-lg border border-slate-200 dark:border-[#222226] bg-slate-50/70 dark:bg-[#141417] p-3.5 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowDayTeamList(v => !v)}
+                  className="w-full flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    Équipe ({dayRespondedMembers.length})
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <strong className="text-emerald-700 dark:text-emerald-400">{dayAvailableCount}</strong> dispo
+                    <span>·</span>
+                    <strong className="text-amber-700 dark:text-amber-400">{dayMaybeCount}</strong> incert.
+                    <span>·</span>
+                    <strong className="text-slate-600 dark:text-zinc-400">{dayUnavailableCount}</strong> abs.
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                        showDayTeamList ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {showDayTeamList && (
+                  dayRespondedMembers.length === 0 ? (
+                    <p className="text-xs text-slate-500 dark:text-gray-400 pt-1 border-t border-slate-200/70 dark:border-[#202026]">
+                      Aucune réponse enregistrée pour cette date.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-[#202026] border-t border-slate-200/70 dark:border-[#202026]">
+                      {dayRespondedMembers.map(({ user, availability }) => {
+                        const meta = availability ? AVAILABILITY_STATUS_META[availability.status] : null;
+                        return (
+                          <div
+                            key={`day_card_resp_${user.uid}`}
+                            className="py-1.5 flex items-center justify-between gap-2 text-xs min-w-0"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-medium text-slate-900 dark:text-white truncate">
+                                {formatMemberDisplayName(user, user.email || 'Membre')}
+                              </div>
+                              {availability?.note && (
+                                <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
+                                  {availability.note}
+                                </div>
+                              )}
+                            </div>
+                            {meta && (
+                              <span className={`text-[11px] font-semibold shrink-0 ${meta.textClass}`}>
+                                {meta.shortLabel}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                )}
+              </div>
+            )}
           </div>
         </div>
+      </div>
     );
   };
 
@@ -3816,22 +3421,10 @@ export const PlanningManager: React.FC = () => {
         ? 'Semaine suivante'
         : 'Jour suivant';
 
-    const isFullWidthMode = calendarViewMode === 'week' || calendarViewMode === 'day';
-
     return (
-    <div
-      className={`bg-white dark:bg-[#111112] border-slate-200 dark:border-[#222224] ${
-        isFullWidthMode
-          ? 'border-y sm:border rounded-none sm:rounded-xl py-3 sm:py-4 px-0 space-y-3'
-          : 'border rounded-xl p-3 sm:p-5 space-y-3.5'
-      }`}
-    >
+    <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-3 sm:p-5 space-y-3.5">
       {/* Calendar Toolbar */}
-      <div
-        className={`flex items-center justify-between gap-2.5 flex-wrap pb-3 border-b border-slate-200 dark:border-[#202026] ${
-          isFullWidthMode ? 'px-3 sm:px-4' : ''
-        }`}
-      >
+      <div className="flex items-center justify-between gap-2.5 flex-wrap pb-3 border-b border-slate-200 dark:border-[#202026]">
         <div className="flex items-center gap-2 flex-wrap">
           <div
             ref={monthPickerRef}
@@ -4118,12 +3711,8 @@ export const PlanningManager: React.FC = () => {
       </div>
 
       {calendarViewMode === 'day' ? (
-        <div className="pt-1">
-          {renderDayHourlyTimeline(mode, activeDayIso)}
-        </div>
-      ) : calendarViewMode === 'week' ? (
-        <div className="pt-1">
-          {renderWeekHourlyTimeline(mode, activeDayIso)}
+        <div className="pt-0.5">
+          {renderDayCardView(mode, activeDayIso)}
         </div>
       ) : (
         <>
@@ -4141,9 +3730,9 @@ export const PlanningManager: React.FC = () => {
             ))}
           </div>
 
-          {/* Month Cells */}
+          {/* Month / Week Cells */}
           <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
-            {calendarCells.map((cell, idx) => {
+            {(calendarViewMode === 'week' ? weekCells : calendarCells).map((cell, idx) => {
           const isToday = cell.dateStr === todayIso;
           const isSelected = cell.dateStr === selectedDate;
           const dayTargets = targetsByDate.get(cell.dateStr) || [];
@@ -4175,7 +3764,7 @@ export const PlanningManager: React.FC = () => {
                 handleSelectDate(cell.dateStr, { openDrawer: !isCompactMobile });
               }}
               className={`min-h-[54px] ${
-                calendarViewMode === 'week' ? 'sm:min-h-[128px]' : 'sm:min-h-[96px]'
+                calendarViewMode === 'week' ? 'sm:min-h-[240px]' : 'sm:min-h-[96px]'
               } p-1 sm:p-2 rounded-lg border flex flex-col justify-between transition-colors cursor-pointer group select-none min-w-0 overflow-hidden ${
                 isSelected
                   ? 'bg-[#EDF1F5] dark:bg-[#191922] border-blue-500 ring-1 ring-blue-500/50'
@@ -4317,7 +3906,7 @@ export const PlanningManager: React.FC = () => {
               {/* Desktop Cell body */}
               {mode === 'planning' ? (
                 <div className="hidden sm:block mt-1 space-y-1 overflow-hidden">
-                  {dayTargets.slice(0, calendarViewMode === 'week' ? 5 : 3).map(target => {
+                  {dayTargets.slice(0, calendarViewMode === 'week' ? 8 : 3).map(target => {
                     const counts = countSlotsByPole(target.slots);
                     const hasAny = target.slots.length > 0;
                     const iAmHere = Boolean(
@@ -4328,6 +3917,11 @@ export const PlanningManager: React.FC = () => {
                     const timeBadge = isRep
                       ? target.assignment?.serviceTime || target.assignment?.rehearsalTime
                       : target.assignment?.serviceTime;
+                    const locationBadge = calendarViewMode === 'week'
+                      ? (isRep
+                          ? target.assignment?.rehearsalLocation || target.assignment?.location
+                          : target.assignment?.location)
+                      : undefined;
 
                     return (
                       <button
@@ -4365,21 +3959,26 @@ export const PlanningManager: React.FC = () => {
                               : 'text-slate-500 dark:text-gray-400'
                           }`}
                         >
-                          {timeBadge ? `${timeBadge} · ` : ''}
-                          {hasAny
-                            ? `${counts.musique}M · ${counts.chant}C · ${counts.regie}R`
-                            : 'À compléter'}
-                          {iAmHere ? ' · Moi' : ''}
+                          {[
+                            timeBadge || null,
+                            hasAny
+                              ? `${counts.musique}M · ${counts.chant}C · ${counts.regie}R`
+                              : 'À compléter',
+                            locationBadge || null,
+                            iAmHere ? 'Moi' : null
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </div>
                       </button>
                     );
                   })}
-                  {dayTargets.length > (calendarViewMode === 'week' ? 5 : 3) && (
+                  {dayTargets.length > (calendarViewMode === 'week' ? 8 : 3) && (
                     <div className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 pl-1 tabular-nums">
-                      +{dayTargets.length - (calendarViewMode === 'week' ? 5 : 3)}
+                      +{dayTargets.length - (calendarViewMode === 'week' ? 8 : 3)}
                     </div>
                   )}
-                  {dayRehearsals.slice(0, 2).map(target => (
+                  {dayRehearsals.slice(0, calendarViewMode === 'week' ? 4 : 2).map(target => (
                     <button
                       key={`reh_${target.id}`}
                       type="button"
@@ -4398,9 +3997,9 @@ export const PlanningManager: React.FC = () => {
                       {target.title}
                     </button>
                   ))}
-                  {dayRehearsals.length > 2 && (
+                  {dayRehearsals.length > (calendarViewMode === 'week' ? 4 : 2) && (
                     <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 pl-1 tabular-nums">
-                      +{dayRehearsals.length - 2} répét.
+                      +{dayRehearsals.length - (calendarViewMode === 'week' ? 4 : 2)} répét.
                     </div>
                   )}
                 </div>
@@ -4451,11 +4050,7 @@ export const PlanningManager: React.FC = () => {
 
       {/* Compact strip for undated setlists in planning mode */}
       {mode === 'planning' && undatedTargets.length > 0 && (
-        <div
-          className={`pt-2.5 border-t border-slate-200 dark:border-[#202026] flex items-center gap-2 flex-wrap text-xs ${
-            isFullWidthMode ? 'px-3 sm:px-4' : ''
-          }`}
-        >
+        <div className="pt-2.5 border-t border-slate-200 dark:border-[#202026] flex items-center gap-2 flex-wrap text-xs">
           <span className="text-slate-500 dark:text-gray-400 font-medium">Sans date :</span>
           {undatedTargets.map(t => {
             const active = activeTarget?.id === t.id;
@@ -4483,23 +4078,10 @@ export const PlanningManager: React.FC = () => {
     );
   };
 
-  const isTimelineFullWidth =
-    subTab === 'planning' && (calendarViewMode === 'week' || calendarViewMode === 'day');
-
   return (
-    <div
-      className={
-        isTimelineFullWidth
-          ? 'w-full px-0 sm:px-3 py-3 sm:py-4 space-y-3 text-slate-900 dark:text-[#E0E0E0]'
-          : 'max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 text-slate-900 dark:text-[#E0E0E0]'
-      }
-    >
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 text-slate-900 dark:text-[#E0E0E0]">
       {/* Page Header & Concise Sub-tabs */}
-      <div
-        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-          isTimelineFullWidth ? 'px-3 sm:px-1' : ''
-        }`}
-      >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
           <CalendarCheck2 className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
           <span>Planning</span>

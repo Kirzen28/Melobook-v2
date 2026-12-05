@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo, useEffect, useImperativeHandle } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useImperativeHandle, useCallback } from 'react';
 import {
   Video,
   Image as ImageIcon,
@@ -16,7 +16,14 @@ import {
   X,
   FolderPlus,
   FolderOpen,
-  Search
+  Search,
+  HardDrive,
+  ChevronRight,
+  RefreshCw,
+  Play,
+  Loader2,
+  LogOut,
+  AlertCircle
 } from 'lucide-react';
 import {
   MediaType,
@@ -26,6 +33,22 @@ import {
   extractYouTubeVideoId,
   inferMediaTypeFromUrl
 } from '../utils/presentationUtils';
+import { useApp } from '../context/AppContext';
+import {
+  DriveMediaItem,
+  DriveApiError,
+  initDriveAuth,
+  connectGoogleDrive,
+  disconnectGoogleDrive,
+  getDriveAccessToken,
+  getDriveUserEmail,
+  subscribeDriveAuthState,
+  getDriveFolderMeta,
+  listDriveFolderContents,
+  cacheDriveMediaForProjection,
+  fetchDriveImageBlobUrl,
+  formatDriveFileSize
+} from '../services/googleDriveService';
 
 export interface MediaProjectionHandle {
   projectCurrent: () => Promise<void>;
@@ -62,13 +85,71 @@ const MEDIA_TYPE_LABELS: Record<MediaType, string> = {
 const SOURCE_LABELS: Record<MediaSourceType, string> = {
   youtube: 'YouTube',
   url: 'URL directe',
-  local: 'Fichier local'
+  local: 'Fichier local',
+  drive: 'Google Drive'
 };
 
 const renderTypeIcon = (type: MediaType, className = 'w-3.5 h-3.5') => {
   if (type === 'image') return <ImageIcon className={`${className} text-blue-600 dark:text-blue-400 shrink-0`} />;
   if (type === 'audio') return <Music className={`${className} text-emerald-600 dark:text-emerald-400 shrink-0`} />;
   return <Video className={`${className} text-purple-600 dark:text-purple-400 shrink-0`} />;
+};
+
+const DriveThumbnail: React.FC<{ item: DriveMediaItem; accessToken: string | null }> = ({
+  item,
+  accessToken
+}) => {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [thumbFailed, setThumbFailed] = useState(false);
+
+  useEffect(() => {
+    setBlobUrl(null);
+    setThumbFailed(false);
+  }, [item.id]);
+
+  useEffect(() => {
+    return () => {
+      if (blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+      }
+    };
+  }, [blobUrl]);
+
+  const handleThumbError = async () => {
+    if (blobUrl) {
+      setThumbFailed(true);
+      return;
+    }
+    if (item.kind === 'image' && accessToken && (!item.sizeBytes || item.sizeBytes <= 8 * 1024 * 1024)) {
+      try {
+        const nextUrl = await fetchDriveImageBlobUrl(item.id, accessToken);
+        setBlobUrl(nextUrl);
+        return;
+      } catch {}
+    }
+    setThumbFailed(true);
+  };
+
+  const imgSrc = blobUrl || item.thumbnailLink;
+
+  if (!imgSrc || thumbFailed) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center bg-[#EDF1F5] dark:bg-[#13131A] text-slate-500 dark:text-gray-500 gap-1">
+        {renderTypeIcon(item.kind === 'video' ? 'video' : 'image', 'w-6 h-6')}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={imgSrc}
+      alt={item.name}
+      referrerPolicy="no-referrer"
+      onError={handleThumbError}
+      className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+      loading="lazy"
+    />
+  );
 };
 
 export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, MediaProjectionModuleProps>(({
@@ -175,6 +256,211 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
     }
   }, [youtubeVideoId]);
 
+  const { currentGroup, canManageGroups, setActiveTab } = useApp();
+
+  // Google Drive state (token kept strictly in memory via googleDriveService)
+  const configuredDriveFolderId = currentGroup?.googleDriveFolderId || null;
+  const configuredDriveFolderLabel = currentGroup?.googleDriveFolderName || 'Dossier partagé';
+  const [librarySectionTab, setLibrarySectionTab] = useState<'drive' | 'favorites'>(() =>
+    configuredDriveFolderId ? 'drive' : 'favorites'
+  );
+  const [driveToken, setDriveToken] = useState<string | null>(() => getDriveAccessToken());
+  const [driveUserEmail, setDriveUserEmail] = useState<string | null>(() => getDriveUserEmail());
+  const [isConnectingDrive, setIsConnectingDrive] = useState<boolean>(false);
+  const [driveAuthError, setDriveAuthError] = useState<string | null>(null);
+  const [driveFolderStack, setDriveFolderStack] = useState<Array<{ id: string; name: string }>>([]);
+  const [driveItems, setDriveItems] = useState<DriveMediaItem[]>([]);
+  const [isLoadingDrive, setIsLoadingDrive] = useState<boolean>(false);
+  const [driveLoadError, setDriveLoadError] = useState<string | null>(null);
+  const [driveSearchInput, setDriveSearchInput] = useState<string>('');
+  const [debouncedDriveSearch, setDebouncedDriveSearch] = useState<string>('');
+  const [driveTypeFilter, setDriveTypeFilter] = useState<'all' | 'image' | 'video'>('all');
+  const [driveSelectedMedia, setDriveSelectedMedia] = useState<{
+    item: DriveMediaItem;
+    cachedUrl: string;
+  } | null>(null);
+  const [loadingDriveFileId, setLoadingDriveFileId] = useState<string | null>(null);
+  const driveCachedUrlMapRef = useRef<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    const unsubInit = initDriveAuth(
+      (user, token) => {
+        setDriveToken(token);
+        setDriveUserEmail(user.email || null);
+      },
+      () => {
+        setDriveToken(getDriveAccessToken());
+        setDriveUserEmail(getDriveUserEmail());
+      }
+    );
+    const unsubMem = subscribeDriveAuthState(() => {
+      setDriveToken(getDriveAccessToken());
+      setDriveUserEmail(getDriveUserEmail());
+    });
+    return () => {
+      unsubInit();
+      unsubMem();
+    };
+  }, []);
+
+  // Reset Drive breadcrumb and preview when library changes
+  useEffect(() => {
+    if (configuredDriveFolderId) {
+      setDriveFolderStack([{ id: configuredDriveFolderId, name: configuredDriveFolderLabel }]);
+      setLibrarySectionTab('drive');
+    } else {
+      setDriveFolderStack([]);
+      setDriveItems([]);
+    }
+    setDriveSelectedMedia(null);
+    setSelectedSource((prev) => (prev === 'drive' ? 'youtube' : prev));
+    setDriveSearchInput('');
+    setDebouncedDriveSearch('');
+    setDriveLoadError(null);
+  }, [configuredDriveFolderId, configuredDriveFolderLabel]);
+
+  // Debounce Drive search query
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedDriveSearch(driveSearchInput.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [driveSearchInput]);
+
+  const currentDriveFolder = driveFolderStack[driveFolderStack.length - 1] || null;
+  const shouldResolveRootName =
+    driveFolderStack.length === 1 && driveFolderStack[0]?.name === 'Dossier partagé';
+
+  const fetchDriveContents = useCallback(
+    async (folderId: string, token: string, search: string, resolveRootName = false) => {
+      setIsLoadingDrive(true);
+      setDriveLoadError(null);
+      try {
+        // Resolve real folder name if root still uses generic fallback
+        if (resolveRootName) {
+          try {
+            const meta = await getDriveFolderMeta(folderId, token);
+            setDriveFolderStack((prev) =>
+              prev.length === 1 && prev[0]?.id === meta.id ? [{ id: meta.id, name: meta.name }] : prev
+            );
+          } catch {}
+        }
+        const items = await listDriveFolderContents(folderId, token, search);
+        setDriveItems(items);
+      } catch (err: any) {
+        if (err instanceof DriveApiError && err.status === 401) {
+          setDriveToken(null);
+        }
+        setDriveLoadError(err?.message || 'Impossible de charger le dossier Google Drive.');
+      } finally {
+        setIsLoadingDrive(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (librarySectionTab !== 'drive' || !currentDriveFolder?.id || !driveToken) return;
+    fetchDriveContents(currentDriveFolder.id, driveToken, debouncedDriveSearch, shouldResolveRootName);
+  }, [librarySectionTab, currentDriveFolder?.id, driveToken, debouncedDriveSearch, fetchDriveContents]);
+
+  const handleConnectGoogleDrive = async () => {
+    setIsConnectingDrive(true);
+    setDriveAuthError(null);
+    setDriveLoadError(null);
+    try {
+      const res = await connectGoogleDrive();
+      setDriveToken(res.accessToken);
+      setDriveUserEmail(res.email);
+    } catch (err: any) {
+      setDriveAuthError(
+        err?.code === 'auth/popup-closed-by-user'
+          ? 'Connexion Google annulée.'
+          : err?.message || 'Impossible de se connecter à Google Drive.'
+      );
+    } finally {
+      setIsConnectingDrive(false);
+    }
+  };
+
+  const handleDisconnectGoogleDrive = async () => {
+    await disconnectGoogleDrive();
+    setDriveToken(null);
+    setDriveUserEmail(null);
+    setDriveItems([]);
+    setDriveLoadError(null);
+  };
+
+  const resolveDriveMediaCachedUrl = async (item: DriveMediaItem): Promise<string | null> => {
+    if (!driveToken) return null;
+    const existing = driveCachedUrlMapRef.current.get(item.id);
+    if (existing) return existing;
+
+    setLoadingDriveFileId(item.id);
+    setDriveLoadError(null);
+    try {
+      const cachedUrl = await cacheDriveMediaForProjection(item, driveToken);
+      driveCachedUrlMapRef.current.set(item.id, cachedUrl);
+      return cachedUrl;
+    } catch (err: any) {
+      if (err instanceof DriveApiError && err.status === 401) {
+        setDriveToken(null);
+      }
+      setDriveLoadError(err?.message || `Impossible de charger « ${item.name} ».`);
+      return null;
+    } finally {
+      setLoadingDriveFileId(null);
+    }
+  };
+
+  const handleSelectDriveItemForPreview = async (item: DriveMediaItem) => {
+    if (item.kind === 'folder') {
+      setDriveSearchInput('');
+      setDebouncedDriveSearch('');
+      setDriveFolderStack((prev) => [...prev, { id: item.id, name: item.name }]);
+      return;
+    }
+
+    const cachedUrl = await resolveDriveMediaCachedUrl(item);
+    if (!cachedUrl) return;
+    setSelectedSource('drive');
+    setDriveSelectedMedia({ item, cachedUrl });
+  };
+
+  const handleProjectDriveItemNow = async (item: DriveMediaItem, e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (item.kind === 'folder') return;
+    const cachedUrl = await resolveDriveMediaCachedUrl(item);
+    if (!cachedUrl) return;
+    setSelectedSource('drive');
+    setDriveSelectedMedia({ item, cachedUrl });
+    const mediaType: MediaType = item.kind === 'video' ? 'video' : 'image';
+    onProjectMedia({
+      isActive: true,
+      type: mediaType,
+      source: 'drive',
+      url: cachedUrl,
+      title: item.name.replace(/\.[^/.]+$/, '') || item.name,
+      isLoop,
+      isMuted: mediaType === 'video' ? isMuted : false
+    });
+  };
+
+  const displayedDriveItems = useMemo(() => {
+    const q = driveSearchInput.trim().toLowerCase();
+    return driveItems.filter((item) => {
+      if (item.kind !== 'folder') {
+        if (driveTypeFilter === 'image' && item.kind !== 'image') return false;
+        if (driveTypeFilter === 'video' && item.kind !== 'video') return false;
+      }
+      if (q && !item.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [driveItems, driveTypeFilter, driveSearchInput]);
+
   const effectiveMediaType: MediaType = useMemo(() => {
     if (selectedSource === 'youtube') {
       return youtubeMode;
@@ -182,8 +468,11 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
     if (selectedSource === 'local') {
       return localFileMedia?.type || 'video';
     }
+    if (selectedSource === 'drive') {
+      return driveSelectedMedia?.item.kind === 'video' ? 'video' : 'image';
+    }
     return urlTypeOverride === 'auto' ? urlDetection.type : urlTypeOverride;
-  }, [selectedSource, youtubeMode, localFileMedia?.type, urlTypeOverride, urlDetection.type]);
+  }, [selectedSource, youtubeMode, localFileMedia?.type, driveSelectedMedia?.item.kind, urlTypeOverride, urlDetection.type]);
 
   const readFileAsDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -419,8 +708,9 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
   const canProject = useMemo(() => {
     if (selectedSource === 'youtube') return Boolean(youtubeVideoId);
     if (selectedSource === 'url') return Boolean(urlInput.trim());
+    if (selectedSource === 'drive') return Boolean(driveSelectedMedia);
     return Boolean(localFileMedia);
-  }, [selectedSource, youtubeVideoId, urlInput, localFileMedia]);
+  }, [selectedSource, youtubeVideoId, urlInput, driveSelectedMedia, localFileMedia]);
 
   const handleProjectCurrent = async () => {
     if (selectedSource === 'youtube') {
@@ -453,6 +743,20 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
         title: fallbackName,
         isLoop,
         isMuted: effectiveMediaType === 'video' ? isMuted : false
+      });
+      return;
+    }
+
+    if (selectedSource === 'drive' && driveSelectedMedia) {
+      const mediaType: MediaType = driveSelectedMedia.item.kind === 'video' ? 'video' : 'image';
+      onProjectMedia({
+        isActive: true,
+        type: mediaType,
+        source: 'drive',
+        url: driveSelectedMedia.cachedUrl,
+        title: driveSelectedMedia.item.name.replace(/\.[^/.]+$/, '') || driveSelectedMedia.item.name,
+        isLoop,
+        isMuted: mediaType === 'video' ? isMuted : false
       });
       return;
     }
@@ -892,6 +1196,20 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
                   <audio src={urlInput} controls className="w-full" />
                 </div>
               )
+            ) : selectedSource === 'drive' && driveSelectedMedia ? (
+              driveSelectedMedia.item.kind === 'video' ? (
+                <video
+                  src={driveSelectedMedia.cachedUrl}
+                  controls
+                  className="w-full h-full object-contain rounded-lg"
+                />
+              ) : (
+                <img
+                  src={driveSelectedMedia.cachedUrl}
+                  alt={driveSelectedMedia.item.name}
+                  className="w-full h-full object-contain rounded-lg"
+                />
+              )
             ) : selectedSource === 'local' && localFileMedia ? (
               localFileMedia.type === 'video' ? (
                 <video src={localFileMedia.url} controls className="w-full h-full object-contain rounded-lg" />
@@ -912,7 +1230,7 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
               <div className="text-center px-4 space-y-1.5">
                 <MonitorPlay className="w-8 h-8 text-slate-500 dark:text-gray-600 mx-auto" />
                 <p className="text-xs text-gray-500">
-                  Saisissez un lien ou choisissez un fichier pour l'aperçu
+                  Saisissez un lien, choisissez un fichier ou parcourez Google Drive
                 </p>
               </div>
             )}
@@ -920,32 +1238,93 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
         </div>
       </div>
 
-      {/* 4. Bibliothèque Dossiers & Favoris (placée en bas sous le panneau de projection) */}
+      {/* 4. Bibliothèque Google Drive & Favoris (section ciblée sous le panneau de projection) */}
       <div className="pt-4 border-t border-slate-200 dark:border-[#22222C] space-y-3">
-        {/* En-tête de bibliothèque */}
+        {/* Sélecteur de bibliothèque : Google Drive | Dossiers & Favoris */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs">
-            <Star className="w-4 h-4 text-amber-600 dark:text-amber-400 fill-amber-400 shrink-0" />
-            <span className="font-semibold text-slate-900 dark:text-white">Dossiers & Favoris</span>
-            <span aria-hidden="true" className="text-slate-500 dark:text-gray-600">·</span>
-            <span className="text-slate-600 dark:text-gray-400 tabular-nums font-mono text-[11px]">
-              {mediaFavorites.length} enregistré{mediaFavorites.length > 1 ? 's' : ''}
-            </span>
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#16161E] border border-slate-300 dark:border-[#262634]">
+            <button
+              type="button"
+              onClick={() => setLibrarySectionTab('drive')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                librarySectionTab === 'drive'
+                  ? 'bg-white dark:bg-[#232332] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#343448]'
+                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+              }`}
+            >
+              <HardDrive className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span>Google Drive</span>
+              {configuredDriveFolderId && (
+                <span className="text-[11px] text-slate-500 dark:text-gray-400 font-normal truncate max-w-[110px]">
+                  · {driveFolderStack[0]?.name || configuredDriveFolderLabel}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLibrarySectionTab('favorites')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                librarySectionTab === 'favorites'
+                  ? 'bg-white dark:bg-[#232332] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#343448]'
+                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+              }`}
+            >
+              <Star className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 fill-amber-400 shrink-0" />
+              <span>Dossiers & Favoris</span>
+              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                {mediaFavorites.length}
+              </span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            {mediaFavorites.length > 4 && (
-              <div className="relative flex items-center">
-                <Search className="w-3.5 h-3.5 text-gray-500 absolute left-2.5 pointer-events-none" />
-                <input
-                  type="text"
-                  value={favoritesSearch}
-                  onChange={(e) => setFavoritesSearch(e.target.value)}
-                  placeholder="Filtrer les favoris..."
-                  className="bg-[#EDF1F5] dark:bg-[#181820] border border-slate-300 dark:border-[#2A2A38] rounded-lg pl-7 pr-2.5 py-1 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-amber-500/60 w-40 sm:w-48"
-                />
-              </div>
-            )}
+          {librarySectionTab === 'drive' && configuredDriveFolderId && driveToken && (
+            <div className="flex items-center gap-2 text-xs">
+              {driveUserEmail && (
+                <span className="hidden sm:inline text-[11px] text-slate-600 dark:text-gray-400 truncate max-w-[170px]">
+                  {driveUserEmail}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentDriveFolder?.id && driveToken) {
+                    fetchDriveContents(currentDriveFolder.id, driveToken, debouncedDriveSearch);
+                  }
+                }}
+                disabled={isLoadingDrive}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-gray-300 bg-[#EDF1F5] dark:bg-[#181820] hover:bg-slate-200/70 dark:hover:bg-[#20202C] border border-slate-300 dark:border-[#2C2C3C] cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+                title="Actualiser le dossier Google Drive"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingDrive ? 'animate-spin' : ''}`} />
+                <span>Actualiser</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDisconnectGoogleDrive}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-gray-400 hover:text-rose-700 dark:hover:text-rose-300 bg-[#EDF1F5] dark:bg-[#181820] hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-slate-300 dark:border-[#2C2C3C] cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                title="Déconnecter le compte Google Drive"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Déconnecter</span>
+              </button>
+            </div>
+          )}
+
+          {librarySectionTab === 'favorites' && (
+            <div className="flex items-center gap-2">
+              {mediaFavorites.length > 4 && (
+                <div className="relative flex items-center">
+                  <Search className="w-3.5 h-3.5 text-gray-500 absolute left-2.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={favoritesSearch}
+                    onChange={(e) => setFavoritesSearch(e.target.value)}
+                    placeholder="Filtrer les favoris..."
+                    className="bg-[#EDF1F5] dark:bg-[#181820] border border-slate-300 dark:border-[#2A2A38] rounded-lg pl-7 pr-2.5 py-1 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-amber-500/60 w-40 sm:w-48"
+                  />
+                </div>
+              )}
 
             {isCreatingCategory ? (
               <form
@@ -991,134 +1370,449 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
                 <span>Nouveau dossier</span>
               </button>
             )}
-          </div>
+            </div>
+          )}
         </div>
 
-        {/* Barre des dossiers */}
-        <div className="flex items-center gap-1.5 flex-wrap text-xs">
-          <button
-            type="button"
-            onClick={() => setSelectedCategoryFilter('all')}
-            className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-              selectedCategoryFilter === 'all'
-                ? 'bg-amber-500/20 text-amber-700 dark:text-amber-200 border border-amber-500/45'
-                : 'bg-slate-50 dark:bg-[#16161E] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#252534]'
-            }`}
-          >
-            <span>Tous</span>
-            <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-gray-400">
-              {mediaFavorites.length}
-            </span>
-          </button>
-
-          {categories.map((cat) => {
-            const count = mediaFavorites.filter(f => f.category === cat).length;
-            const isSelected = selectedCategoryFilter === cat;
-            const isDefault = DEFAULT_CATEGORIES.includes(cat);
-
-            return (
-              <div key={cat} className="inline-flex items-center group">
+        {librarySectionTab === 'drive' ? (
+          !configuredDriveFolderId ? (
+            <div className="px-4 py-6 rounded-xl bg-slate-50 dark:bg-[#14141C] border border-slate-200 dark:border-[#222230] text-center space-y-2.5">
+              <HardDrive className="w-7 h-7 text-slate-400 dark:text-gray-500 mx-auto" />
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-slate-800 dark:text-gray-200">
+                  Aucun dossier Google Drive configuré pour cette bibliothèque
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-gray-400 max-w-md mx-auto">
+                  Un administrateur de la bibliothèque peut coller le lien d’un dossier Google Drive partagé dans l’onglet Bibliothèque.
+                </p>
+              </div>
+              {canManageGroups && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedCategoryFilter(cat);
-                    setTargetCategoryForAdd(cat);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                    isSelected
-                      ? 'bg-amber-500/20 text-amber-700 dark:text-amber-200 border border-amber-500/45'
-                      : 'bg-slate-50 dark:bg-[#16161E] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#252534]'
-                  }`}
+                  onClick={() => setActiveTab('groups')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <FolderOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span>{cat}</span>
-                  <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-gray-400">
-                    {count}
-                  </span>
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>Configurer dans Bibliothèque</span>
                 </button>
-
-                {!isDefault && (
-                  <button
-                    type="button"
-                    onClick={(e) => handleDeleteCategory(cat, e)}
-                    className="ml-0.5 p-1 text-gray-500 hover:text-red-800 dark:hover:text-red-400 opacity-70 group-hover:opacity-100 transition-opacity cursor-pointer"
-                    title={`Supprimer le dossier « ${cat} »`}
-                    aria-label={`Supprimer le dossier ${cat}`}
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
+              )}
+            </div>
+          ) : !driveToken ? (
+            <div className="px-4 py-6 rounded-xl bg-slate-50 dark:bg-[#14141C] border border-slate-200 dark:border-[#222230] flex flex-col items-center text-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center text-blue-600 dark:text-blue-400">
+                <HardDrive className="w-5 h-5" />
               </div>
-            );
-          })}
-        </div>
-
-        {/* Grille des favoris du dossier actif */}
-        {displayedFavorites.length === 0 ? (
-          <div className="px-4 py-5 rounded-xl bg-slate-50 dark:bg-[#14141C] border border-slate-200 dark:border-[#222230] text-center">
-            <p className="text-xs text-slate-600 dark:text-gray-400">
-              Aucun favori dans {selectedCategoryFilter === 'all' ? 'la bibliothèque' : `« ${selectedCategoryFilter} »`}. Utilisez « + Favori » ci-dessus pour enregistrer un lien YouTube ou une URL.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-1 custom-scrollbar">
-            {displayedFavorites.map((fav) => {
-              const isActive = isFavoriteActive(fav);
-
-              return (
-                <div
-                  key={fav.id}
-                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors min-h-[44px] ${
-                    isActive
-                      ? 'bg-amber-500/15 border-amber-400/60 text-slate-900 dark:text-white'
-                      : 'bg-slate-50 dark:bg-[#15151D] border-slate-300 dark:border-[#252534] hover:border-slate-400 dark:hover:border-[#36364A] hover:bg-slate-200/70 dark:hover:bg-[#191924] text-slate-800 dark:text-gray-200'
-                  }`}
+              <div className="space-y-1 max-w-md">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Connectez-vous pour parcourir « {configuredDriveFolderLabel} »
+                </p>
+                <p className="text-[11px] text-slate-600 dark:text-gray-400">
+                  L’accès en lecture seule nécessite votre autorisation Google Drive afin d’explorer les sous-dossiers, images et vidéos partagés.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleConnectGoogleDrive}
+                disabled={isConnectingDrive}
+                className="gsi-material-button inline-flex items-center gap-2.5 px-4 py-2 rounded-lg bg-white hover:bg-slate-50 text-[#1f1f1f] border border-[#747775] text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <span className="gsi-material-button-icon w-4 h-4 shrink-0">
+                  <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" className="w-full h-full block">
+                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+                    <path fill="none" d="M0 0h48v48H0z" />
+                  </svg>
+                </span>
+                <span className="gsi-material-button-contents">
+                  {isConnectingDrive ? 'Connexion en cours...' : 'Sign in with Google'}
+                </span>
+              </button>
+              {driveAuthError && (
+                <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                  {driveAuthError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* Barre d'outils Drive : Fil d'Ariane + Recherche + Filtre type */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <nav
+                  aria-label="Chemin du dossier Google Drive"
+                  className="flex items-center gap-1 flex-wrap text-xs min-w-0"
                 >
-                  <button
-                    type="button"
-                    onClick={() => handleTriggerFavorite(fav)}
-                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                    title={`Projeter « ${fav.title} »`}
-                  >
-                    {renderTypeIcon(fav.type, 'w-4 h-4')}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold truncate">{fav.title}</div>
-                      <div className="text-[11px] text-slate-600 dark:text-gray-400 truncate">
-                        {SOURCE_LABELS[fav.source]} · {MEDIA_TYPE_LABELS[fav.type]}
-                        {isActive ? ' · En direct' : ''}
-                      </div>
-                    </div>
-                  </button>
+                  {driveFolderStack.map((folder, idx) => {
+                    const isLast = idx === driveFolderStack.length - 1;
+                    return (
+                      <React.Fragment key={folder.id}>
+                        {idx > 0 && (
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 shrink-0" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isLast) return;
+                            setDriveSearchInput('');
+                            setDebouncedDriveSearch('');
+                            setDriveFolderStack((prev) => prev.slice(0, idx + 1));
+                          }}
+                          disabled={isLast}
+                          className={`px-2 py-1 rounded-md transition-colors truncate max-w-[160px] flex items-center gap-1 ${
+                            isLast
+                              ? 'font-semibold text-slate-900 dark:text-white bg-slate-100 dark:bg-[#1B1B26] cursor-default'
+                              : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1B1B26] cursor-pointer'
+                          }`}
+                          title={folder.name}
+                        >
+                          {idx === 0 && <FolderOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />}
+                          <span className="truncate">{folder.name}</span>
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+                </nav>
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    <select
-                      value={fav.category}
-                      onChange={(e) => handleChangeFavoriteCategory(fav.id, e.target.value)}
-                      aria-label={`Déplacer ${fav.title} vers un dossier`}
-                      className="text-[11px] bg-white dark:bg-[#111118] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#2A2A3B] rounded-md px-1.5 py-1 cursor-pointer focus:outline-none max-w-[105px] truncate"
-                      title="Déplacer vers un autre dossier"
-                    >
-                      {categories.map((c) => (
-                        <option key={c} value={c} className="bg-slate-50 dark:bg-[#161622] text-slate-900 dark:text-white">
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-[#16161E] border border-slate-300 dark:border-[#262634] text-[11px]">
+                    {(['all', 'image', 'video'] as const).map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => setDriveTypeFilter(kind)}
+                        className={`px-2 py-1 rounded-md font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          driveTypeFilter === kind
+                            ? 'bg-white dark:bg-[#232332] text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {kind === 'all' ? 'Tous' : kind === 'image' ? 'Images' : 'Vidéos'}
+                      </button>
+                    ))}
+                  </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => removeFavorite(fav.id, e)}
-                      className="p-1.5 rounded-md text-gray-500 hover:text-red-800 dark:hover:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/30 cursor-pointer transition-colors"
-                      title="Retirer ce favori"
-                      aria-label={`Retirer ${fav.title}`}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                  <div className="relative flex items-center">
+                    <Search className="w-3.5 h-3.5 text-gray-500 absolute left-2.5 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={driveSearchInput}
+                      onChange={(e) => setDriveSearchInput(e.target.value)}
+                      placeholder="Rechercher une image ou vidéo..."
+                      aria-label="Rechercher dans le dossier Google Drive"
+                      className="bg-[#EDF1F5] dark:bg-[#181820] border border-slate-300 dark:border-[#2A2A38] rounded-lg pl-7 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-blue-500 w-48 sm:w-56"
+                    />
+                    {driveSearchInput && (
+                      <button
+                        type="button"
+                        onClick={() => setDriveSearchInput('')}
+                        aria-label="Effacer la recherche Drive"
+                        className="absolute right-2 p-0.5 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
                 </div>
-              );
-            })}
-          </div>
+              </div>
+
+              {/* Erreur éventuelle */}
+              {driveLoadError && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/25 border border-rose-300 dark:border-rose-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{driveLoadError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!driveToken) {
+                        handleConnectGoogleDrive();
+                      } else if (currentDriveFolder?.id) {
+                        fetchDriveContents(currentDriveFolder.id, driveToken, debouncedDriveSearch);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Réessayer
+                  </button>
+                </div>
+              )}
+
+              {/* Grille des sous-dossiers, images et vidéos */}
+              {isLoadingDrive && driveItems.length === 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                  {Array.from({ length: 4 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-slate-200 dark:border-[#242432] bg-slate-100/70 dark:bg-[#14141C] overflow-hidden animate-pulse"
+                    >
+                      <div className="aspect-video w-full bg-slate-200 dark:bg-[#1D1D28]" />
+                      <div className="p-2.5 space-y-1.5">
+                        <div className="h-3 w-3/4 rounded bg-slate-200 dark:bg-[#242432]" />
+                        <div className="h-2.5 w-1/2 rounded bg-slate-200 dark:bg-[#1E1E2A]" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : displayedDriveItems.length === 0 ? (
+                <div className="px-4 py-6 rounded-xl bg-slate-50 dark:bg-[#14141C] border border-slate-200 dark:border-[#222230] text-center space-y-2">
+                  <p className="text-xs text-slate-600 dark:text-gray-400">
+                    {driveSearchInput.trim()
+                      ? `Aucun dossier, image ou vidéo ne correspond à « ${driveSearchInput.trim()} » dans ce dossier.`
+                      : 'Ce dossier ne contient aucun sous-dossier, image ou vidéo.'}
+                  </p>
+                  {driveSearchInput.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setDriveSearchInput('')}
+                      className="px-3 py-1 rounded-lg bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#282834] text-xs font-medium text-slate-700 dark:text-gray-300 cursor-pointer"
+                    >
+                      Effacer la recherche
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-[300px] overflow-y-auto pr-1 custom-scrollbar">
+                  {displayedDriveItems.map((item) => {
+                    if (item.kind === 'folder') {
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectDriveItemForPreview(item)}
+                          className="group text-left rounded-xl border border-slate-300 dark:border-[#262634] bg-slate-50 dark:bg-[#15151D] hover:bg-slate-200/70 dark:hover:bg-[#1C1C28] hover:border-blue-500/50 p-3 flex items-center gap-2.5 transition-colors cursor-pointer min-h-[60px]"
+                          title={`Ouvrir le dossier « ${item.name} »`}
+                        >
+                          <div className="w-9 h-9 rounded-lg bg-blue-500/15 border border-blue-500/25 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+                            <FolderOpen className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {item.name}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-gray-400">
+                              Sous-dossier
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    }
+
+                    const isSelectedPreview =
+                      selectedSource === 'drive' && driveSelectedMedia?.item.id === item.id;
+                    const isFileLoading = loadingDriveFileId === item.id;
+                    const cachedUrl = driveCachedUrlMapRef.current.get(item.id);
+                    const isLiveItem = Boolean(
+                      activeMedia?.isActive &&
+                        activeMedia.source === 'drive' &&
+                        cachedUrl &&
+                        activeMedia.url === cachedUrl
+                    );
+                    const sizeLabel = formatDriveFileSize(item.sizeBytes);
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`group rounded-xl border overflow-hidden flex flex-col transition-colors ${
+                          isLiveItem
+                            ? 'border-purple-500 bg-purple-500/10 dark:bg-purple-950/25'
+                            : isSelectedPreview
+                            ? 'border-blue-500 bg-blue-500/10 dark:bg-blue-950/20'
+                            : 'border-slate-300 dark:border-[#262634] bg-slate-50 dark:bg-[#15151D] hover:border-slate-400 dark:hover:border-[#3A3A4E]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectDriveItemForPreview(item)}
+                          disabled={isFileLoading}
+                          className="relative aspect-video w-full bg-black/20 overflow-hidden cursor-pointer text-left focus:outline-none"
+                          title={`Prévisualiser « ${item.name} »`}
+                        >
+                          <DriveThumbnail item={item} accessToken={driveToken} />
+                          {isFileLoading && (
+                            <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+                              <Loader2 className="w-5 h-5 text-white animate-spin" />
+                            </div>
+                          )}
+                        </button>
+
+                        <div className="p-2.5 flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectDriveItemForPreview(item)}
+                            className="min-w-0 flex-1 text-left cursor-pointer"
+                            title={item.name}
+                          >
+                            <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {item.name}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-gray-400 flex items-center gap-1 truncate tabular-nums">
+                              <span>{item.kind === 'video' ? 'Vidéo' : 'Image'}</span>
+                              {sizeLabel && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{sizeLabel}</span>
+                                </>
+                              )}
+                              {isLiveItem && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-purple-600 dark:text-purple-300 font-semibold">
+                                    En direct
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => handleProjectDriveItemNow(item, e)}
+                            disabled={isFileLoading}
+                            className="p-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                            title={`Projeter « ${item.name} »`}
+                            aria-label={`Projeter ${item.name}`}
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )
+        ) : (
+          <>
+            {/* Barre des dossiers */}
+            <div className="flex items-center gap-1.5 flex-wrap text-xs">
+              <button
+                type="button"
+                onClick={() => setSelectedCategoryFilter('all')}
+                className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  selectedCategoryFilter === 'all'
+                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-200 border border-amber-500/45'
+                    : 'bg-slate-50 dark:bg-[#16161E] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#252534]'
+                }`}
+              >
+                <span>Tous</span>
+                <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-gray-400">
+                  {mediaFavorites.length}
+                </span>
+              </button>
+
+              {categories.map((cat) => {
+                const count = mediaFavorites.filter(f => f.category === cat).length;
+                const isSelected = selectedCategoryFilter === cat;
+                const isDefault = DEFAULT_CATEGORIES.includes(cat);
+
+                return (
+                  <div key={cat} className="inline-flex items-center group">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategoryFilter(cat);
+                        setTargetCategoryForAdd(cat);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                        isSelected
+                          ? 'bg-amber-500/20 text-amber-700 dark:text-amber-200 border border-amber-500/45'
+                          : 'bg-slate-50 dark:bg-[#16161E] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#252534]'
+                      }`}
+                    >
+                      <FolderOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span>{cat}</span>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-gray-400">
+                        {count}
+                      </span>
+                    </button>
+
+                    {!isDefault && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteCategory(cat, e)}
+                        className="ml-0.5 p-1 text-gray-500 hover:text-red-800 dark:hover:text-red-400 opacity-70 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        title={`Supprimer le dossier « ${cat} »`}
+                        aria-label={`Supprimer le dossier ${cat}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Grille des favoris du dossier actif */}
+            {displayedFavorites.length === 0 ? (
+              <div className="px-4 py-5 rounded-xl bg-slate-50 dark:bg-[#14141C] border border-slate-200 dark:border-[#222230] text-center">
+                <p className="text-xs text-slate-600 dark:text-gray-400">
+                  Aucun favori dans {selectedCategoryFilter === 'all' ? 'la bibliothèque' : `« ${selectedCategoryFilter} »`}. Utilisez « + Favori » ci-dessus pour enregistrer un lien YouTube ou une URL.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-1 custom-scrollbar">
+                {displayedFavorites.map((fav) => {
+                  const isActive = isFavoriteActive(fav);
+
+                  return (
+                    <div
+                      key={fav.id}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors min-h-[44px] ${
+                        isActive
+                          ? 'bg-amber-500/15 border-amber-400/60 text-slate-900 dark:text-white'
+                          : 'bg-slate-50 dark:bg-[#15151D] border-slate-300 dark:border-[#252534] hover:border-slate-400 dark:hover:border-[#36364A] hover:bg-slate-200/70 dark:hover:bg-[#191924] text-slate-800 dark:text-gray-200'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerFavorite(fav)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                        title={`Projeter « ${fav.title} »`}
+                      >
+                        {renderTypeIcon(fav.type, 'w-4 h-4')}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold truncate">{fav.title}</div>
+                          <div className="text-[11px] text-slate-600 dark:text-gray-400 truncate">
+                            {SOURCE_LABELS[fav.source]} · {MEDIA_TYPE_LABELS[fav.type]}
+                            {isActive ? ' · En direct' : ''}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <select
+                          value={fav.category}
+                          onChange={(e) => handleChangeFavoriteCategory(fav.id, e.target.value)}
+                          aria-label={`Déplacer ${fav.title} vers un dossier`}
+                          className="text-[11px] bg-white dark:bg-[#111118] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#2A2A3B] rounded-md px-1.5 py-1 cursor-pointer focus:outline-none max-w-[105px] truncate"
+                          title="Déplacer vers un autre dossier"
+                        >
+                          {categories.map((c) => (
+                            <option key={c} value={c} className="bg-slate-50 dark:bg-[#161622] text-slate-900 dark:text-white">
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          onClick={(e) => removeFavorite(fav.id, e)}
+                          className="p-1.5 rounded-md text-gray-500 hover:text-red-800 dark:hover:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/30 cursor-pointer transition-colors"
+                          title="Retirer ce favori"
+                          aria-label={`Retirer ${fav.title}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

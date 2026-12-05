@@ -142,7 +142,7 @@ import {
 } from '../utils/memberGroupsUtils';
 
 type PlanningSubTab = 'planning' | 'list' | 'matrix';
-type CalendarFilter = 'all' | 'mine' | 'availabilities';
+type CalendarFilter = 'all' | 'availabilities';
 type CalendarViewMode = 'day' | 'week' | 'month';
 
 interface PlanningTarget {
@@ -937,7 +937,7 @@ export const PlanningManager: React.FC = () => {
   }, [exportPeriodMode, exportScope, calMonth, calYear, activeYearMonth, todayIso, exportStartDate, exportEndDate]);
 
   const openExportModal = () => {
-    setExportScope(calendarFilter === 'mine' ? 'mine' : 'all');
+    setExportScope('all');
     setExportPeriodMode('month');
     const monthStart = `${activeYearMonth}-01`;
     const lastDay = new Date(calYear, calMonth + 1, 0).getDate();
@@ -1010,17 +1010,10 @@ export const PlanningManager: React.FC = () => {
     }
   };
 
-  const filteredTargets = useMemo(() => {
-    if (calendarFilter !== 'mine') return allTargets;
-    return allTargets.filter(t =>
-      t.slots.some(s => s.uid && currentUser?.uid && s.uid === currentUser.uid)
-    );
-  }, [allTargets, calendarFilter, currentUser?.uid]);
-
   const { targetsByDate, undatedTargets, rehearsalsByDate } = useMemo(() => {
     const byDate = new Map<string, PlanningTarget[]>();
     const undated: PlanningTarget[] = [];
-    for (const t of filteredTargets) {
+    for (const t of allTargets) {
       if (!t.hasValidDate) {
         undated.push(t);
         continue;
@@ -1032,9 +1025,9 @@ export const PlanningManager: React.FC = () => {
     return {
       targetsByDate: byDate,
       undatedTargets: undated,
-      rehearsalsByDate: groupRehearsalsByDate(filteredTargets)
+      rehearsalsByDate: groupRehearsalsByDate(allTargets)
     };
-  }, [filteredTargets]);
+  }, [allTargets]);
 
   // Deep-link from SetlistManager: jump calendar to target's month & date and open drawer
   useEffect(() => {
@@ -2953,7 +2946,7 @@ export const PlanningManager: React.FC = () => {
               Aucun service ni répétition prévu ce jour.
             </p>
           ) : (
-            <div className="divide-y divide-slate-200/80 dark:divide-[#222226] border-t border-slate-200/80 dark:border-[#222226]">
+            <div className="space-y-1.5 border-t border-slate-200/80 dark:border-[#222226] pt-2">
               {selectedDayTargets.map(target => {
                 const counts = countSlotsByPole(target.slots);
                 const hasAny = target.slots.length > 0;
@@ -2975,25 +2968,39 @@ export const PlanningManager: React.FC = () => {
                       setEditingNoteDate(null);
                       setIsDayDrawerOpen(true);
                     }}
-                    className="w-full text-left py-2.5 min-h-[48px] flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-[#17171C] px-1 rounded-md transition-colors cursor-pointer"
+                    className={`w-full text-left py-2.5 px-2.5 min-h-[48px] flex items-center justify-between gap-3 rounded-lg border transition-colors cursor-pointer ${
+                      iAmHere
+                        ? 'bg-blue-50/75 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/60 hover:border-blue-500'
+                        : 'bg-transparent border-transparent hover:bg-slate-50/70 dark:hover:bg-[#17171C]'
+                    }`}
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            isRep ? 'bg-amber-500' : 'bg-blue-600 dark:bg-blue-400'
-                          }`}
-                        />
-                        <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                          {isRep ? `Répét. · ${target.parentTitle || target.title}` : target.title}
-                        </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              iAmHere
+                                ? 'bg-blue-600 dark:bg-blue-400'
+                                : isRep
+                                ? 'bg-amber-500'
+                                : 'bg-blue-600 dark:bg-blue-400'
+                            }`}
+                          />
+                          <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                            {isRep ? `Répét. · ${target.parentTitle || target.title}` : target.title}
+                          </span>
+                        </div>
+                        {iAmHere && (
+                          <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
+                            Planifié
+                          </span>
+                        )}
                       </div>
                       <div className="pl-4 text-xs text-slate-500 dark:text-gray-400 truncate tabular-nums">
                         {[
                           timeBadge || null,
                           hasAny ? `${counts.musique}M · ${counts.chant}C · ${counts.regie}R` : 'À compléter',
-                          target.assignment?.location || null,
-                          iAmHere ? 'Moi' : null
+                          target.assignment?.location || null
                         ]
                           .filter(Boolean)
                           .join(' · ')}
@@ -3004,38 +3011,58 @@ export const PlanningManager: React.FC = () => {
                 );
               })}
 
-              {selectedDayRehearsals.map(target => (
-                <button
-                  key={`day_detail_reh_${target.id}`}
-                  type="button"
-                  onClick={() => {
-                    setSelectedDate(dayDate);
-                    setSelectedPlanningTargetId(target.id);
-                    setEditingNoteDate(null);
-                    setIsDayDrawerOpen(true);
-                  }}
-                  className="w-full text-left py-2.5 min-h-[48px] flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-[#17171C] px-1 rounded-md transition-colors cursor-pointer"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                        Répétition · {target.title}
-                      </span>
+              {selectedDayRehearsals.map(target => {
+                const iAmHere = Boolean(
+                  currentUser?.uid && target.slots.some(s => s.uid === currentUser.uid)
+                );
+                return (
+                  <button
+                    key={`day_detail_reh_${target.id}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDate(dayDate);
+                      setSelectedPlanningTargetId(target.id);
+                      setEditingNoteDate(null);
+                      setIsDayDrawerOpen(true);
+                    }}
+                    className={`w-full text-left py-2.5 px-2.5 min-h-[48px] flex items-center justify-between gap-3 rounded-lg border transition-colors cursor-pointer ${
+                      iAmHere
+                        ? 'bg-blue-50/75 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/60 hover:border-blue-500'
+                        : 'bg-transparent border-transparent hover:bg-slate-50/70 dark:hover:bg-[#17171C]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              iAmHere ? 'bg-blue-600 dark:bg-blue-400' : 'bg-amber-500'
+                            }`}
+                          />
+                          <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                            Répétition · {target.title}
+                          </span>
+                        </div>
+                        {iAmHere && (
+                          <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
+                            Planifié
+                          </span>
+                        )}
+                      </div>
+                      <div className="pl-4 text-xs text-slate-500 dark:text-gray-400 truncate tabular-nums">
+                        {[
+                          target.assignment?.rehearsalTime ? `Horaire ${target.assignment.rehearsalTime}` : null,
+                          target.assignment?.rehearsalLocation || null,
+                          target.hasValidDate ? `Service le ${formatPlanningDateFr(target.date)}` : null
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Voir la fiche'}
+                      </div>
                     </div>
-                    <div className="pl-4 text-xs text-slate-500 dark:text-gray-400 truncate tabular-nums">
-                      {[
-                        target.assignment?.rehearsalTime ? `Horaire ${target.assignment.rehearsalTime}` : null,
-                        target.assignment?.rehearsalLocation || null,
-                        target.hasValidDate ? `Service le ${formatPlanningDateFr(target.date)}` : null
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || 'Voir la fiche'}
-                    </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                </button>
-              ))}
+                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -3207,12 +3234,14 @@ export const PlanningManager: React.FC = () => {
                         setIsDayDrawerOpen(true);
                       }}
                       className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer space-y-1.5 ${
-                        isRep
-                          ? isFocused
+                        isFocused
+                          ? isRep && !iAmHere
                             ? 'bg-amber-600 text-white border-amber-500'
-                            : 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300/90 dark:border-amber-700/50 text-amber-950 dark:text-amber-100 hover:border-amber-500/70'
-                          : isFocused
-                          ? 'bg-blue-600 text-white border-blue-500'
+                            : 'bg-blue-600 text-white border-blue-500'
+                          : iAmHere
+                          ? 'bg-blue-50/75 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/60 text-slate-900 dark:text-white hover:border-blue-500'
+                          : isRep
+                          ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300/90 dark:border-amber-700/50 text-amber-950 dark:text-amber-100 hover:border-amber-500/70'
                           : 'bg-white dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 hover:border-blue-500/50'
                       }`}
                     >
@@ -3221,12 +3250,21 @@ export const PlanningManager: React.FC = () => {
                           {isRep ? `Répét. · ${target.parentTitle || target.title}` : target.title}
                         </span>
                         <div className="flex items-center gap-2 shrink-0">
+                          {iAmHere && (
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                isFocused ? 'text-white' : 'text-blue-600 dark:text-blue-400'
+                              }`}
+                            >
+                              Planifié
+                            </span>
+                          )}
                           {timeBadge && (
                             <span
                               className={`text-xs font-mono font-semibold tabular-nums ${
                                 isFocused
                                   ? 'text-white/90'
-                                  : isRep
+                                  : isRep && !iAmHere
                                   ? 'text-amber-800 dark:text-amber-300'
                                   : 'text-slate-600 dark:text-gray-300'
                               }`}
@@ -3245,10 +3283,10 @@ export const PlanningManager: React.FC = () => {
                       <div
                         className={`text-xs truncate tabular-nums ${
                           isFocused
-                            ? isRep
+                            ? isRep && !iAmHere
                               ? 'text-amber-100'
                               : 'text-blue-100'
-                            : isRep
+                            : isRep && !iAmHere
                             ? 'text-amber-800/80 dark:text-amber-300/80'
                             : 'text-slate-500 dark:text-gray-400'
                         }`}
@@ -3261,8 +3299,7 @@ export const PlanningManager: React.FC = () => {
                           locationText || null,
                           songsCount > 0
                             ? `${songsCount} chant${songsCount > 1 ? 's' : ''}`
-                            : null,
-                          iAmHere ? 'Moi' : null
+                            : null
                         ]
                           .filter(Boolean)
                           .join(' · ')}
@@ -3273,7 +3310,7 @@ export const PlanningManager: React.FC = () => {
                           className={`text-[11px] truncate ${
                             isFocused
                               ? 'text-white/80'
-                              : isRep
+                              : isRep && !iAmHere
                               ? 'text-amber-800/75 dark:text-amber-300/75'
                               : 'text-slate-500 dark:text-gray-400'
                           }`}
@@ -3285,41 +3322,71 @@ export const PlanningManager: React.FC = () => {
                   );
                 })}
 
-                {selectedDayRehearsals.map(target => (
-                  <button
-                    key={`day_card_reh_${target.id}`}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDate(dayDate);
-                      setSelectedPlanningTargetId(target.id);
-                      setEditingNoteDate(null);
-                      setIsDayDrawerOpen(true);
-                    }}
-                    className="w-full text-left p-3 rounded-lg border border-amber-300/90 dark:border-amber-700/50 bg-amber-50/90 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200 hover:border-amber-500/70 transition-colors cursor-pointer space-y-1"
-                  >
-                    <div className="flex items-center justify-between gap-2 min-w-0">
-                      <span className="text-sm font-semibold truncate">
-                        Répétition · {target.title}
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {target.assignment?.rehearsalTime && (
-                          <span className="text-xs font-mono font-semibold tabular-nums text-amber-800 dark:text-amber-300">
-                            {target.assignment.rehearsalTime}
-                          </span>
-                        )}
-                        <ChevronRight className="w-4 h-4 text-amber-600/70 dark:text-amber-400/70 shrink-0" />
+                {selectedDayRehearsals.map(target => {
+                  const iAmHere = Boolean(
+                    currentUser?.uid && target.slots.some(s => s.uid === currentUser.uid)
+                  );
+                  return (
+                    <button
+                      key={`day_card_reh_${target.id}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedDate(dayDate);
+                        setSelectedPlanningTargetId(target.id);
+                        setEditingNoteDate(null);
+                        setIsDayDrawerOpen(true);
+                      }}
+                      className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer space-y-1 ${
+                        iAmHere
+                          ? 'bg-blue-50/75 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/60 text-slate-900 dark:text-white hover:border-blue-500'
+                          : 'border-amber-300/90 dark:border-amber-700/50 bg-amber-50/90 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200 hover:border-amber-500/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <span className="text-sm font-semibold truncate">
+                          Répétition · {target.title}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {iAmHere && (
+                            <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                              Planifié
+                            </span>
+                          )}
+                          {target.assignment?.rehearsalTime && (
+                            <span
+                              className={`text-xs font-mono font-semibold tabular-nums ${
+                                iAmHere
+                                  ? 'text-slate-600 dark:text-gray-300'
+                                  : 'text-amber-800 dark:text-amber-300'
+                              }`}
+                            >
+                              {target.assignment.rehearsalTime}
+                            </span>
+                          )}
+                          <ChevronRight
+                            className={`w-4 h-4 shrink-0 ${
+                              iAmHere ? 'text-slate-400' : 'text-amber-600/70 dark:text-amber-400/70'
+                            }`}
+                          />
+                        </div>
                       </div>
-                    </div>
-                    <div className="text-xs text-amber-800/80 dark:text-amber-300/80 truncate tabular-nums">
-                      {[
-                        target.assignment?.rehearsalLocation || null,
-                        target.hasValidDate ? `Service le ${formatPlanningDateFr(target.date)}` : null
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || 'Cliquer pour ouvrir la fiche'}
-                    </div>
-                  </button>
-                ))}
+                      <div
+                        className={`text-xs truncate tabular-nums ${
+                          iAmHere
+                            ? 'text-slate-500 dark:text-gray-400'
+                            : 'text-amber-800/80 dark:text-amber-300/80'
+                        }`}
+                      >
+                        {[
+                          target.assignment?.rehearsalLocation || null,
+                          target.hasValidDate ? `Service le ${formatPlanningDateFr(target.date)}` : null
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Cliquer pour ouvrir la fiche'}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -3594,20 +3661,6 @@ export const PlanningManager: React.FC = () => {
               }`}
             >
               Tout
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCalendarFilter('mine');
-                setIsDayDrawerOpen(false);
-              }}
-              className={`px-2.5 py-1.5 rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                calendarFilter === 'mine'
-                  ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Mes services
             </button>
             <button
               type="button"
@@ -3935,26 +3988,39 @@ export const PlanningManager: React.FC = () => {
                           setIsDayDrawerOpen(true);
                         }}
                         className={`w-full text-left px-1.5 py-0.5 rounded border text-[10px] sm:text-[11px] truncate transition-colors cursor-pointer ${
-                          isRep
-                            ? isFocused
+                          isFocused
+                            ? isRep && !iAmHere
                               ? 'bg-amber-600 text-white border-amber-500'
-                              : 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300/90 dark:border-amber-700/50 text-amber-950 dark:text-amber-100 hover:border-amber-500/70'
-                            : isFocused
-                            ? 'bg-blue-600 text-white border-blue-500'
+                              : 'bg-blue-600 text-white border-blue-500'
+                            : iAmHere
+                            ? 'bg-blue-50/75 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/60 text-slate-900 dark:text-white hover:border-blue-500'
+                            : isRep
+                            ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300/90 dark:border-amber-700/50 text-amber-950 dark:text-amber-100 hover:border-amber-500/70'
                             : 'bg-white dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 hover:border-blue-500/50'
                         }`}
                         title={target.title}
                       >
-                        <div className="font-semibold truncate">
-                          {isRep ? `Répét. · ${target.parentTitle || target.title}` : target.title}
+                        <div className="flex items-center justify-between gap-1 min-w-0">
+                          <span className="font-semibold truncate">
+                            {isRep ? `Répét. · ${target.parentTitle || target.title}` : target.title}
+                          </span>
+                          {iAmHere && (
+                            <span
+                              className={`text-[9px] sm:text-[10px] font-semibold shrink-0 ${
+                                isFocused ? 'text-white' : 'text-blue-600 dark:text-blue-400'
+                              }`}
+                            >
+                              Planifié
+                            </span>
+                          )}
                         </div>
                         <div
                           className={`text-[9px] sm:text-[10px] truncate tabular-nums ${
                             isFocused
-                              ? isRep
+                              ? isRep && !iAmHere
                                 ? 'text-amber-100'
                                 : 'text-blue-100'
-                              : isRep
+                              : isRep && !iAmHere
                               ? 'text-amber-800/80 dark:text-amber-300/80'
                               : 'text-slate-500 dark:text-gray-400'
                           }`}
@@ -3964,8 +4030,7 @@ export const PlanningManager: React.FC = () => {
                             hasAny
                               ? `${counts.musique}M · ${counts.chant}C · ${counts.regie}R`
                               : 'À compléter',
-                            locationBadge || null,
-                            iAmHere ? 'Moi' : null
+                            locationBadge || null
                           ]
                             .filter(Boolean)
                             .join(' · ')}
@@ -3978,25 +4043,41 @@ export const PlanningManager: React.FC = () => {
                       +{dayTargets.length - (calendarViewMode === 'week' ? 8 : 3)}
                     </div>
                   )}
-                  {dayRehearsals.slice(0, calendarViewMode === 'week' ? 4 : 2).map(target => (
-                    <button
-                      key={`reh_${target.id}`}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedPlanningTargetId(target.id);
-                        setEditingNoteDate(null);
-                        setIsDayDrawerOpen(true);
-                      }}
-                      className="w-full text-left px-1.5 py-0.5 rounded border border-amber-300/90 dark:border-amber-700/50 bg-amber-50/90 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200 hover:border-amber-500/70 text-[10px] truncate transition-colors cursor-pointer tabular-nums"
-                      title={`Répétition : ${target.title}${target.assignment?.rehearsalTime ? ` (${target.assignment.rehearsalTime})` : ''}${target.assignment?.rehearsalLocation ? ` · ${target.assignment.rehearsalLocation}` : ''}`}
-                    >
-                      <span className="font-semibold">Répét.</span>
-                      {target.assignment?.rehearsalTime ? ` ${target.assignment.rehearsalTime}` : ''}
-                      {' · '}
-                      {target.title}
-                    </button>
-                  ))}
+                  {dayRehearsals.slice(0, calendarViewMode === 'week' ? 4 : 2).map(target => {
+                    const iAmHere = Boolean(
+                      currentUser?.uid && target.slots.some(s => s.uid === currentUser.uid)
+                    );
+                    return (
+                      <button
+                        key={`reh_${target.id}`}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedPlanningTargetId(target.id);
+                          setEditingNoteDate(null);
+                          setIsDayDrawerOpen(true);
+                        }}
+                        className={`w-full text-left px-1.5 py-0.5 rounded border text-[10px] truncate transition-colors cursor-pointer tabular-nums flex items-center justify-between gap-1 ${
+                          iAmHere
+                            ? 'bg-blue-50/75 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/60 text-slate-900 dark:text-white hover:border-blue-500'
+                            : 'border-amber-300/90 dark:border-amber-700/50 bg-amber-50/90 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200 hover:border-amber-500/70'
+                        }`}
+                        title={`Répétition : ${target.title}${target.assignment?.rehearsalTime ? ` (${target.assignment.rehearsalTime})` : ''}${target.assignment?.rehearsalLocation ? ` · ${target.assignment.rehearsalLocation}` : ''}`}
+                      >
+                        <span className="truncate">
+                          <span className="font-semibold">Répét.</span>
+                          {target.assignment?.rehearsalTime ? ` ${target.assignment.rehearsalTime}` : ''}
+                          {' · '}
+                          {target.title}
+                        </span>
+                        {iAmHere && (
+                          <span className="text-[9px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
+                            Planifié
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                   {dayRehearsals.length > (calendarViewMode === 'week' ? 4 : 2) && (
                     <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 pl-1 tabular-nums">
                       +{dayRehearsals.length - (calendarViewMode === 'week' ? 4 : 2)} répét.
@@ -4029,7 +4110,7 @@ export const PlanningManager: React.FC = () => {
                   ))}
                   {myAssignedSlots.length > 0 && (
                     <div className="truncate font-semibold text-blue-600 dark:text-blue-400">
-                      {myAssignedSlots.map(s => s.roleLabel).join(', ')}
+                      Planifié · {myAssignedSlots.map(s => s.roleLabel).join(', ')}
                     </div>
                   )}
                 </div>

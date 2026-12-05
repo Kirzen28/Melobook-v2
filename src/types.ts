@@ -32,6 +32,9 @@ export interface Group {
   memberAccesses?: Record<string, AccessPermission[]>;
   inviteCode: string;
   guestEnabled?: boolean;
+  googleDriveFolderId?: string | null;
+  googleDriveFolderUrl?: string | null;
+  googleDriveFolderName?: string | null;
   description?: string;
   createdAt?: any;
 }

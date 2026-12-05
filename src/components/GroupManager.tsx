@@ -35,8 +35,15 @@ import {
   Monitor,
   RefreshCw,
   Link2,
-  QrCode
+  QrCode,
+  HardDrive,
+  FolderOpen
 } from 'lucide-react';
+import {
+  extractGoogleDriveFolderId,
+  getDriveAccessToken,
+  getDriveFolderMeta
+} from '../services/googleDriveService';
 import { AccessPermission, Group } from '../types';
 import {
   ACCESS_ORDER,
@@ -380,6 +387,13 @@ export const GroupManager: React.FC = () => {
   const [editGroupDesc, setEditGroupDesc] = useState('');
   const [isSavingGroupEdit, setIsSavingGroupEdit] = useState(false);
 
+  // Google Drive shared folder configuration state
+  const [isEditingDriveFolder, setIsEditingDriveFolder] = useState(false);
+  const [driveUrlInput, setDriveUrlInput] = useState('');
+  const [driveNameInput, setDriveNameInput] = useState('');
+  const [driveConfigError, setDriveConfigError] = useState<string | null>(null);
+  const [isSavingDriveFolder, setIsSavingDriveFolder] = useState(false);
+
   // Deletion modal state
   const [libraryToDelete, setLibraryToDelete] = useState<Group | null>(null);
   const [isDeletingLibrary, setIsDeletingLibrary] = useState(false);
@@ -543,6 +557,80 @@ export const GroupManager: React.FC = () => {
     });
     setIsSavingGroupEdit(false);
     setIsEditingGroup(false);
+  };
+
+  useEffect(() => {
+    setIsEditingDriveFolder(false);
+    setDriveConfigError(null);
+  }, [currentGroup?.id]);
+
+  const startEditDriveFolder = () => {
+    if (!currentGroup) return;
+    setDriveUrlInput(currentGroup.googleDriveFolderUrl || currentGroup.googleDriveFolderId || '');
+    setDriveNameInput(currentGroup.googleDriveFolderName || '');
+    setDriveConfigError(null);
+    setIsEditingDriveFolder(true);
+  };
+
+  const handleSaveDriveFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentGroup) return;
+    const raw = driveUrlInput.trim();
+    if (!raw) {
+      setDriveConfigError('Collez le lien ou l’identifiant du dossier Google Drive.');
+      return;
+    }
+    const folderId = extractGoogleDriveFolderId(raw);
+    if (!folderId) {
+      setDriveConfigError('Lien ou identifiant Google Drive invalide. Exemple : https://drive.google.com/drive/folders/...');
+      return;
+    }
+
+    setIsSavingDriveFolder(true);
+    setDriveConfigError(null);
+    try {
+      let resolvedName = driveNameInput.trim();
+      const existingToken = getDriveAccessToken();
+      if (!resolvedName && existingToken) {
+        try {
+          const meta = await getDriveFolderMeta(folderId, existingToken);
+          resolvedName = meta.name;
+        } catch {}
+      }
+
+      const normalizedUrl = raw.startsWith('http')
+        ? raw.slice(0, 500)
+        : `https://drive.google.com/drive/folders/${folderId}`;
+
+      const ok = await updateGroup(currentGroup.id, {
+        googleDriveFolderId: folderId,
+        googleDriveFolderUrl: normalizedUrl,
+        googleDriveFolderName: resolvedName ? resolvedName.slice(0, 200) : null
+      });
+      if (ok) {
+        setIsEditingDriveFolder(false);
+      }
+    } finally {
+      setIsSavingDriveFolder(false);
+    }
+  };
+
+  const handleClearDriveFolder = async () => {
+    if (!currentGroup) return;
+    setIsSavingDriveFolder(true);
+    try {
+      await updateGroup(currentGroup.id, {
+        googleDriveFolderId: null,
+        googleDriveFolderUrl: null,
+        googleDriveFolderName: null
+      });
+      setIsEditingDriveFolder(false);
+      setDriveUrlInput('');
+      setDriveNameInput('');
+      setDriveConfigError(null);
+    } finally {
+      setIsSavingDriveFolder(false);
+    }
   };
 
   const handleCreateGroup = async (e: React.FormEvent) => {
@@ -783,6 +871,112 @@ export const GroupManager: React.FC = () => {
                         </div>
                       );
                     })()}
+
+                    {/* Configuration du dossier Google Drive partagé (Régie Média) */}
+                    {(canManageGroups || currentGroup.googleDriveFolderId) && (
+                      <div className="w-full max-w-2xl">
+                        {isEditingDriveFolder && canManageGroups ? (
+                          <form
+                            onSubmit={handleSaveDriveFolder}
+                            className="p-3 rounded-xl bg-slate-50 dark:bg-[#16161C] border border-blue-500/40 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                <HardDrive className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                <span>Dossier Google Drive partagé (Mode Projection)</span>
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input
+                                type="text"
+                                value={driveUrlInput}
+                                onChange={(e) => {
+                                  setDriveUrlInput(e.target.value);
+                                  if (driveConfigError) setDriveConfigError(null);
+                                }}
+                                placeholder="https://drive.google.com/drive/folders/..."
+                                aria-label="Lien ou identifiant du dossier Google Drive"
+                                className="sm:col-span-2 bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E3A] focus:border-blue-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none font-mono"
+                              />
+                              <input
+                                type="text"
+                                value={driveNameInput}
+                                onChange={(e) => setDriveNameInput(e.target.value)}
+                                placeholder="Nom affiché (optionnel)"
+                                aria-label="Nom affiché du dossier Google Drive"
+                                maxLength={120}
+                                className="bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E3A] focus:border-blue-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none"
+                              />
+                            </div>
+                            {driveConfigError && (
+                              <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                                {driveConfigError}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="submit"
+                                  disabled={isSavingDriveFolder}
+                                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  {isSavingDriveFolder && <Loader2 className="w-3 h-3 animate-spin" />}
+                                  <span>Enregistrer</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsEditingDriveFolder(false);
+                                    setDriveConfigError(null);
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#282834] text-slate-700 dark:text-gray-300 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                                >
+                                  Annuler
+                                </button>
+                              </div>
+                              {currentGroup.googleDriveFolderId && (
+                                <button
+                                  type="button"
+                                  onClick={handleClearDriveFolder}
+                                  disabled={isSavingDriveFolder}
+                                  className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Dissocier ce dossier</span>
+                                </button>
+                              )}
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-[#16161C] border border-slate-300 dark:border-[#2A2A35]">
+                            <HardDrive className={`w-3.5 h-3.5 shrink-0 ${currentGroup.googleDriveFolderId ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500'}`} />
+                            <div className="text-[11px] text-slate-600 dark:text-gray-400 flex items-center gap-1.5 flex-wrap">
+                              <span>Dossier Google Drive (Projection) :</span>
+                              {currentGroup.googleDriveFolderId ? (
+                                <span className="font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1">
+                                  <FolderOpen className="w-3 h-3 text-blue-600 dark:text-blue-400 shrink-0" />
+                                  <span className="truncate max-w-[220px]">
+                                    {currentGroup.googleDriveFolderName || currentGroup.googleDriveFolderId}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="text-slate-500 dark:text-gray-500">Non configuré</span>
+                              )}
+                            </div>
+                            {canManageGroups && (
+                              <button
+                                type="button"
+                                onClick={startEditDriveFolder}
+                                className="px-2 py-0.5 rounded bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#282834] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#343440] text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>{currentGroup.googleDriveFolderId ? 'Modifier' : 'Configurer'}</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )

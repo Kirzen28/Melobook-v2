@@ -62,9 +62,9 @@ async function startServer() {
     res.json({ ok: true, state: latestPresentationState });
   });
 
-  // Temporary in-memory media store for local files projected across windows/screens
+  // Temporary in-memory media store for local files and Drive media projected across windows/screens
   const presentationMediaStore = new Map<string, { buffer: Buffer; mimeType: string }>();
-  const MAX_PRESENTATION_MEDIA_ITEMS = 8;
+  const MAX_PRESENTATION_MEDIA_ITEMS = 24;
 
   app.post(
     '/api/presentation-media',
@@ -87,6 +87,64 @@ async function startServer() {
       return res.json({ ok: true, id, url: `/api/presentation-media/${id}` });
     }
   );
+
+  app.post('/api/drive/cache-media', async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        return res.status(401).json({ error: 'Authentification Google Drive requise' });
+      }
+
+      const fileId = typeof req.body?.fileId === 'string' ? req.body.fileId.trim() : '';
+      if (!/^[a-zA-Z0-9_-]{5,128}$/.test(fileId)) {
+        return res.status(400).json({ error: 'Identifiant de fichier Google Drive invalide' });
+      }
+
+      const driveUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
+      const driveRes = await fetch(driveUrl, {
+        headers: { Authorization: authHeader },
+        signal: AbortSignal.timeout(45000)
+      });
+
+      if (!driveRes.ok) {
+        const status = driveRes.status === 401 ? 401 : driveRes.status === 403 || driveRes.status === 404 ? driveRes.status : 502;
+        return res.status(status).json({
+          error:
+            status === 401
+              ? 'Session Google Drive expirée'
+              : status === 403 || status === 404
+              ? 'Fichier Google Drive inaccessible'
+              : 'Erreur lors du téléchargement depuis Google Drive'
+        });
+      }
+
+      const arrayBuffer = await driveRes.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+      if (buffer.length === 0) {
+        return res.status(400).json({ error: 'Fichier Google Drive vide' });
+      }
+      if (buffer.length > 120 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Fichier trop volumineux pour le cache de projection (> 120 Mo)' });
+      }
+
+      const headerMime = String(driveRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      const fallbackMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
+      const rawMime = headerMime && headerMime !== 'application/octet-stream' ? headerMime : fallbackMime;
+      const allowedPrefix = rawMime.startsWith('image/') || rawMime.startsWith('video/') || rawMime.startsWith('audio/');
+      const mimeType = allowedPrefix ? rawMime : 'application/octet-stream';
+
+      const id = `drv-${fileId}-${Date.now()}`;
+      if (presentationMediaStore.size >= MAX_PRESENTATION_MEDIA_ITEMS) {
+        const oldestKey = presentationMediaStore.keys().next().value;
+        if (oldestKey) presentationMediaStore.delete(oldestKey);
+      }
+      presentationMediaStore.set(id, { buffer, mimeType });
+      return res.json({ ok: true, id, url: `/api/presentation-media/${id}`, mimeType });
+    } catch (err: any) {
+      console.error('Erreur /api/drive/cache-media:', err);
+      return res.status(500).json({ error: err?.message || 'Erreur serveur média Drive' });
+    }
+  });
 
   app.get('/api/presentation-media/:id', (req, res) => {
     const entry = presentationMediaStore.get(req.params.id);

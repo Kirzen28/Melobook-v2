@@ -80,7 +80,7 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0
 export const auth = getAuth(app);
 
 // Initialize Firestore with forced long-polling to bypass iframe/proxy streaming blocks
-const targetDatabaseId = firebaseConfig.firestoreDatabaseId || undefined;
+const targetDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId || undefined;
 
 let firestoreInstance;
 try {

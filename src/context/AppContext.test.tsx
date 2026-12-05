@@ -203,7 +203,7 @@ interface AppContextType {
   deleteSetlistHistory: (id: string) => Promise<void>;
   
   createGroup: (name: string, description?: string) => Promise<string>;
-  updateGroup: (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode'>>) => Promise<boolean>;
+  updateGroup: (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>>) => Promise<boolean>;
   deleteGroup: (groupId: string, options?: { deleteAssociatedData?: boolean }) => Promise<boolean>;
   joinGroup: (inviteCode: string) => Promise<boolean>;
   switchGroup: (groupId: string) => void;
@@ -212,7 +212,7 @@ interface AppContextType {
   setGroupMembers: (groupId: string, memberUids: string[]) => Promise<boolean>;
   // Aliases Bibliothèque
   createLibrary: (name: string, description?: string) => Promise<string>;
-  updateLibrary: (libraryId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode'>>) => Promise<boolean>;
+  updateLibrary: (libraryId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>>) => Promise<boolean>;
   deleteLibrary: (libraryId: string, options?: { deleteAssociatedData?: boolean }) => Promise<boolean>;
   joinLibrary: (inviteCode: string) => Promise<boolean>;
   switchLibrary: (libraryId: string) => void;
@@ -1901,7 +1901,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newId;
   }, [currentUser?.uid, currentUser?.role, showNotification]);
 
-  const updateGroup = useCallback(async (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode'>>): Promise<boolean> => {
+  const updateGroup = useCallback(async (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>>): Promise<boolean> => {
     if (currentUser?.role !== 'admin') {
       showNotification("Seul l'Administrateur peut modifier cette bibliothèque", 'error');
       return false;

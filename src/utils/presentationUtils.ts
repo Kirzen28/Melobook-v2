@@ -125,7 +125,7 @@ export interface CountdownState {
 }
 
 export type MediaType = 'video' | 'image' | 'audio';
-export type MediaSourceType = 'youtube' | 'url' | 'local';
+export type MediaSourceType = 'youtube' | 'url' | 'local' | 'drive';
 
 export interface MediaPresentationState {
   isActive: boolean;

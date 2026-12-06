@@ -147,6 +147,7 @@ export interface PresentationState {
   slideIndex: number;
   totalSlides: number;
   isBlackout: boolean;
+  isTextHidden?: boolean;
   fontScale?: number;
   baseFontSize?: number;
   backgroundImage?: string;
@@ -162,7 +163,24 @@ export interface PresentationState {
   secondarySongTitle?: string;
   secondaryLanguage?: string;
   secondaryLines?: string[];
+  textAnimation?: PresentationTextAnimationConfig;
   updatedAt: number;
+}
+
+export type TextAnimationGranularity = 'letter' | 'word' | 'line' | 'block';
+export type TextAnimationEffect = 'none' | 'fade' | 'slideUp' | 'slideDown' | 'blur' | 'zoom' | 'rise';
+export type TextAnimationEasing = 'smooth' | 'balanced' | 'snappy';
+export type TextAnimationTriggerMode = 'everySlide' | 'textBoundaryOnly';
+
+export interface PresentationTextAnimationConfig {
+  triggerMode: TextAnimationTriggerMode;
+  granularity: TextAnimationGranularity;
+  enterEffect: TextAnimationEffect;
+  exitEffect: TextAnimationEffect;
+  enterDurationMs: number;
+  exitDurationMs: number;
+  staggerMs: number;
+  easing: TextAnimationEasing;
 }
 
 export function extractYouTubeVideoId(url: string): string | null {
@@ -350,6 +368,99 @@ export function saveBackgroundOverlay(overlay: number): void {
   try {
     localStorage.setItem(BACKGROUND_OVERLAY_KEY, overlay.toString());
   } catch {}
+}
+
+export const TEXT_ANIMATION_KEY = 'melobook_presentation_text_animation';
+
+export const DEFAULT_TEXT_ANIMATION: PresentationTextAnimationConfig = {
+  triggerMode: 'everySlide',
+  granularity: 'block',
+  enterEffect: 'slideUp',
+  exitEffect: 'fade',
+  enterDurationMs: 240,
+  exitDurationMs: 160,
+  staggerMs: 18,
+  easing: 'balanced'
+};
+
+const VALID_TRIGGER_MODES: TextAnimationTriggerMode[] = ['everySlide', 'textBoundaryOnly'];
+const VALID_GRANULARITIES: TextAnimationGranularity[] = ['letter', 'word', 'line', 'block'];
+const VALID_EFFECTS: TextAnimationEffect[] = ['none', 'fade', 'slideUp', 'slideDown', 'blur', 'zoom', 'rise'];
+const VALID_EASINGS: TextAnimationEasing[] = ['smooth', 'balanced', 'snappy'];
+
+export function normalizeTextAnimationConfig(
+  raw?: Partial<PresentationTextAnimationConfig> | null
+): PresentationTextAnimationConfig {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_TEXT_ANIMATION };
+  const triggerMode = VALID_TRIGGER_MODES.includes(raw.triggerMode as TextAnimationTriggerMode)
+    ? (raw.triggerMode as TextAnimationTriggerMode)
+    : DEFAULT_TEXT_ANIMATION.triggerMode;
+  const granularity = VALID_GRANULARITIES.includes(raw.granularity as TextAnimationGranularity)
+    ? (raw.granularity as TextAnimationGranularity)
+    : DEFAULT_TEXT_ANIMATION.granularity;
+  const enterEffect = VALID_EFFECTS.includes(raw.enterEffect as TextAnimationEffect)
+    ? (raw.enterEffect as TextAnimationEffect)
+    : DEFAULT_TEXT_ANIMATION.enterEffect;
+  const exitEffect = VALID_EFFECTS.includes(raw.exitEffect as TextAnimationEffect)
+    ? (raw.exitEffect as TextAnimationEffect)
+    : DEFAULT_TEXT_ANIMATION.exitEffect;
+  const easing = VALID_EASINGS.includes(raw.easing as TextAnimationEasing)
+    ? (raw.easing as TextAnimationEasing)
+    : DEFAULT_TEXT_ANIMATION.easing;
+  const enterDurationMs = typeof raw.enterDurationMs === 'number' && !isNaN(raw.enterDurationMs)
+    ? Math.max(80, Math.min(900, Math.round(raw.enterDurationMs)))
+    : DEFAULT_TEXT_ANIMATION.enterDurationMs;
+  const exitDurationMs = typeof raw.exitDurationMs === 'number' && !isNaN(raw.exitDurationMs)
+    ? Math.max(60, Math.min(700, Math.round(raw.exitDurationMs)))
+    : DEFAULT_TEXT_ANIMATION.exitDurationMs;
+  const staggerMs = typeof raw.staggerMs === 'number' && !isNaN(raw.staggerMs)
+    ? Math.max(0, Math.min(120, Math.round(raw.staggerMs)))
+    : DEFAULT_TEXT_ANIMATION.staggerMs;
+
+  return {
+    triggerMode,
+    granularity,
+    enterEffect,
+    exitEffect,
+    enterDurationMs,
+    exitDurationMs,
+    staggerMs,
+    easing
+  };
+}
+
+export function getSavedTextAnimation(): PresentationTextAnimationConfig {
+  try {
+    const raw = localStorage.getItem(TEXT_ANIMATION_KEY);
+    if (raw) {
+      return normalizeTextAnimationConfig(JSON.parse(raw));
+    }
+  } catch {}
+  return { ...DEFAULT_TEXT_ANIMATION };
+}
+
+export function saveTextAnimation(config: PresentationTextAnimationConfig): void {
+  try {
+    localStorage.setItem(TEXT_ANIMATION_KEY, JSON.stringify(normalizeTextAnimationConfig(config)));
+  } catch {}
+}
+
+export function areTextAnimationsEqual(
+  a?: Partial<PresentationTextAnimationConfig> | null,
+  b?: Partial<PresentationTextAnimationConfig> | null
+): boolean {
+  const na = normalizeTextAnimationConfig(a);
+  const nb = normalizeTextAnimationConfig(b);
+  return (
+    na.triggerMode === nb.triggerMode &&
+    na.granularity === nb.granularity &&
+    na.enterEffect === nb.enterEffect &&
+    na.exitEffect === nb.exitEffect &&
+    na.enterDurationMs === nb.enterDurationMs &&
+    na.exitDurationMs === nb.exitDurationMs &&
+    na.staggerMs === nb.staggerMs &&
+    na.easing === nb.easing
+  );
 }
 
 // Singleton BroadcastChannel maintenu ouvert pour éviter l'avortement de messages

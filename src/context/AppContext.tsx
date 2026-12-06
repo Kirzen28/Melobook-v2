@@ -1474,13 +1474,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
           const groupMap = new Map<string, Group>();
           memberGroupsSnap?.forEach(d => {
-            groupMap.set(d.id, { id: d.id, ...d.data() } as Group);
+            groupMap.set(d.id, { ...d.data(), id: d.id } as Group);
           });
           ownerGroupsSnap?.forEach(d => {
-            groupMap.set(d.id, { id: d.id, ...d.data() } as Group);
+            groupMap.set(d.id, { ...d.data(), id: d.id } as Group);
           });
           allGroupsSnap?.forEach(d => {
-            groupMap.set(d.id, { id: d.id, ...d.data() } as Group);
+            groupMap.set(d.id, { ...d.data(), id: d.id } as Group);
           });
 
           const data = snap?.exists() ? (snap.data() as Partial<UserProfile>) : {};
@@ -1490,7 +1490,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             try {
               const curGroupSnap = await getDoc(doc(db, 'groups', data.currentGroupId));
               if (curGroupSnap.exists()) {
-                const cg = { id: curGroupSnap.id, ...curGroupSnap.data() } as Group;
+                const cg = { ...curGroupSnap.data(), id: curGroupSnap.id } as Group;
                 if (isBootstrappedMaster || cg.ownerId === user.uid || (Array.isArray(cg.members) && cg.members.includes(user.uid))) {
                   groupMap.set(cg.id, cg);
                 }
@@ -2257,12 +2257,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (!isGuest) {
       // Hydratation immédiate depuis le cache local isolé de CETTE bibliothèque avant réponse Firestore
-      const loadLibraryLocalCache = <T,>(key: string): T[] => {
+      const loadLibraryLocalCache = <T extends { id?: string }>(key: string): T[] => {
         try {
           const raw = localStorage.getItem(key);
           if (raw) {
             const parsed = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed : [];
+            if (!Array.isArray(parsed)) return [];
+            const seen = new Set<string>();
+            return parsed.filter((item): item is T => {
+              if (!item || typeof item !== 'object') return false;
+              const itemId = typeof item.id === 'string' ? item.id : '';
+              if (!itemId || seen.has(itemId)) return false;
+              seen.add(itemId);
+              return true;
+            });
           }
         } catch {}
         return [];
@@ -2334,7 +2342,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const deletedIds = isGuest ? new Set<string>() : getDeletedSongIds();
       const loadedSongs: Song[] = [];
       snapshot.forEach((d) => {
-        const raw = { id: d.id, ...d.data(), groupId: targetGroupId } as Song;
+        const raw = { ...d.data(), id: d.id, groupId: targetGroupId } as Song;
         if (deletedIds.has(raw.id)) return;
         const resolvedDuration = raw.duration || getSongDuration(raw);
         const resolvedLanguage = (raw.language && raw.language.trim())
@@ -2387,7 +2395,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const loadedSetlists: Setlist[] = [];
       snapshot.forEach((d) => {
         if (!deletedSetlistIds.has(d.id)) {
-          loadedSetlists.push({ id: d.id, ...d.data(), groupId: targetGroupId } as Setlist);
+          loadedSetlists.push({ ...d.data(), id: d.id, groupId: targetGroupId } as Setlist);
         }
       });
       setlistsRef.current = loadedSetlists;
@@ -2427,7 +2435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const loadedHistory: SetlistHistoryRecord[] = [];
         snapshot.forEach((d) => {
           if (!deletedHistoryIds.has(d.id)) {
-            loadedHistory.push({ id: d.id, ...d.data(), groupId: targetGroupId } as SetlistHistoryRecord);
+            loadedHistory.push({ ...d.data(), id: d.id, groupId: targetGroupId } as SetlistHistoryRecord);
           }
         });
         setSetlistHistory(loadedHistory.sort((a, b) => b.date.localeCompare(a.date)));
@@ -2444,7 +2452,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubPads = onSnapshot(collection(db, 'groups', targetGroupId, 'custom_pads'), (snapshot) => {
       const loadedPads: CustomPad[] = [];
       snapshot.forEach((d) => {
-        const pad = { id: d.id, ...d.data(), groupId: targetGroupId } as CustomPad;
+        const pad = { ...d.data(), id: d.id, groupId: targetGroupId } as CustomPad;
         loadedPads.push(pad);
         if (!isGuest) {
           saveCustomPadToIndexedDB(pad).catch(() => {});
@@ -2475,7 +2483,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubPlanningTeams = onSnapshot(collection(db, 'groups', targetGroupId, 'planning_teams'), (snapshot) => {
         const list: PlanningTeam[] = [];
         snapshot.forEach((d) => {
-          list.push({ id: d.id, ...d.data(), groupId: targetGroupId } as PlanningTeam);
+          list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningTeam);
         });
         setPlanningTeams(list.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr')));
         if (!snapshot.metadata.fromCache) {
@@ -2490,7 +2498,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubPlanningLocations = onSnapshot(collection(db, 'groups', targetGroupId, 'planning_locations'), (snapshot) => {
         const list: PlanningLocation[] = [];
         snapshot.forEach((d) => {
-          list.push({ id: d.id, ...d.data(), groupId: targetGroupId } as PlanningLocation);
+          list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningLocation);
         });
         setPlanningLocations(list.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr')));
       }, (error) => {
@@ -2502,7 +2510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubPlanningAvail = onSnapshot(collection(db, 'groups', targetGroupId, 'planning_availabilities'), (snapshot) => {
         const list: PlanningAvailability[] = [];
         snapshot.forEach((d) => {
-          list.push({ id: d.id, ...d.data(), groupId: targetGroupId } as PlanningAvailability);
+          list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningAvailability);
         });
         setPlanningAvailabilities(list);
       }, (error) => {
@@ -2514,7 +2522,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubPlanningAssign = onSnapshot(collection(db, 'groups', targetGroupId, 'planning_assignments'), (snapshot) => {
         const list: PlanningAssignment[] = [];
         snapshot.forEach((d) => {
-          list.push({ id: d.id, ...d.data(), groupId: targetGroupId } as PlanningAssignment);
+          list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningAssignment);
         });
         setPlanningAssignments(list.sort((a, b) => (a.date || '').localeCompare(b.date || '')));
       }, (error) => {
@@ -2526,7 +2534,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubMemberGroups = onSnapshot(collection(db, 'groups', targetGroupId, 'member_groups'), (snapshot) => {
         const list: MemberGroup[] = [];
         snapshot.forEach((d) => {
-          list.push({ id: d.id, ...d.data(), groupId: targetGroupId } as MemberGroup);
+          list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as MemberGroup);
         });
         setMemberGroups(list.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr')));
         if (!snapshot.metadata.fromCache) {
@@ -2573,7 +2581,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubGroups = onSnapshot(qGroups, (snapshot) => {
       const loadedGroups: Group[] = [];
       snapshot.forEach((d) => {
-        loadedGroups.push({ id: d.id, ...d.data() } as Group);
+        loadedGroups.push({ ...d.data(), id: d.id } as Group);
       });
       setAllGroups(loadedGroups);
 

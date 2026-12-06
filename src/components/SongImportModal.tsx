@@ -744,14 +744,14 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 gap-2.5">
-                    {allResults.map((song) => {
+                    {allResults.map((song, idx) => {
                       const isImported = importedIds.includes(song.id);
                       const isImporting = importingId === song.id;
                       const isLoadingDetails = loadingSongId === song.id;
 
                       return (
                         <div
-                          key={song.id}
+                          key={`${song.id}-${idx}`}
                           className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#141416] border border-slate-200 dark:border-[#222224] hover:border-slate-400 dark:hover:border-[#38383C] transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 group shadow-sm"
                         >
                           {/* Song Info */}

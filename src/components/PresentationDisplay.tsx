@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { 
-  PresentationState, 
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  PresentationState,
+  PresentationTextAnimationConfig,
   getSavedPresentationState, 
   subscribeToPresentation, 
   requestPresentationSync, 
@@ -10,12 +12,16 @@ import {
   getSavedBaseFontSize,
   getSavedBackgroundImage,
   getSavedBackgroundOverlay,
+  getSavedTextAnimation,
+  normalizeTextAnimationConfig,
+  areTextAnimationsEqual,
   FONT_SCALE_KEY,
   BASE_FONT_SIZE_KEY,
   MIN_BASE_FONT_SIZE_PX,
   MAX_BASE_FONT_SIZE_PX,
   BACKGROUND_IMAGE_KEY,
   BACKGROUND_OVERLAY_KEY,
+  TEXT_ANIMATION_KEY,
   formatRemainingTime,
   getCountdownTheme,
   cleanBibleVerseText,
@@ -26,6 +32,7 @@ import { BIBLE_BOOKS } from '../data/bibleBooksData';
 import { stripParentheses } from '../utils/chordUtils';
 import { useApp } from '../context/AppContext';
 import { requestFullscreenSafe, exitFullscreenSafe, getIsNativeFullscreen } from '../utils/fullscreen';
+import { AnimatedProjectionSlide, AnimatedTextLines } from './AnimatedProjectionText';
 import { Maximize2, Minimize2, EyeOff, Timer, Clock, Sparkles, BookOpen, Music, Video, Image as ImageIcon, ChevronRight } from 'lucide-react';
 
 
@@ -163,6 +170,12 @@ export const PresentationDisplay: React.FC = () => {
     return getSavedBackgroundOverlay();
   });
 
+  const [textAnimation, setTextAnimation] = useState<PresentationTextAnimationConfig>(() => {
+    const savedState = getSavedPresentationState();
+    if (savedState?.textAnimation) return normalizeTextAnimationConfig(savedState.textAnimation);
+    return getSavedTextAnimation();
+  });
+
   const [isControlsActive, setIsControlsActive] = useState<boolean>(false);
   const userActivityTimerRef = useRef<number | null>(null);
 
@@ -186,6 +199,10 @@ export const PresentationDisplay: React.FC = () => {
         if (!isNaN(val) && val >= 0.1 && val <= 0.95) {
           setBackgroundOverlay(val);
         }
+      } else if (e.key === TEXT_ANIMATION_KEY && e.newValue) {
+        try {
+          setTextAnimation(normalizeTextAnimationConfig(JSON.parse(e.newValue)));
+        } catch {}
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -244,6 +261,9 @@ export const PresentationDisplay: React.FC = () => {
     if (typeof incoming.backgroundOverlay === 'number' && !isNaN(incoming.backgroundOverlay)) {
       setBackgroundOverlay(incoming.backgroundOverlay);
     }
+    if (incoming.textAnimation) {
+      setTextAnimation(normalizeTextAnimationConfig(incoming.textAnimation));
+    }
     setDisplayState(prev => {
       // Éviter tout re-render si le contenu visible est identique
       if (
@@ -251,6 +271,7 @@ export const PresentationDisplay: React.FC = () => {
         prev.slideIndex === incoming.slideIndex &&
         prev.songTitle === incoming.songTitle &&
         prev.isBlackout === incoming.isBlackout &&
+        Boolean(prev.isTextHidden) === Boolean(incoming.isTextHidden) &&
         prev.itemType === incoming.itemType &&
         prev.bibleReference === incoming.bibleReference &&
         prev.lines.length === incoming.lines.length &&
@@ -259,6 +280,7 @@ export const PresentationDisplay: React.FC = () => {
         prev.baseFontSize === incoming.baseFontSize &&
         prev.backgroundImage === incoming.backgroundImage &&
         prev.backgroundOverlay === incoming.backgroundOverlay &&
+        areTextAnimationsEqual(prev.textAnimation, incoming.textAnimation) &&
         prev.isBilingual === incoming.isBilingual &&
         prev.bilingualFormat === incoming.bilingualFormat &&
         prev.primaryLanguage === incoming.primaryLanguage &&
@@ -335,7 +357,8 @@ export const PresentationDisplay: React.FC = () => {
         window.opener.postMessage({ 
           type: 'MELOBOOK_PRESENTATION_NAV', 
           slideIndex: newIndex, 
-          isBlackout: displayState.isBlackout 
+          isBlackout: displayState.isBlackout,
+          isTextHidden: false
         }, '*');
       }
     } catch {}
@@ -356,16 +379,38 @@ export const PresentationDisplay: React.FC = () => {
   const handleToggleBlackout = useCallback(() => {
     if (!displayState) return;
     const nextBlackout = !displayState.isBlackout;
+    const nextTextHidden = nextBlackout ? false : displayState.isTextHidden;
     const now = Date.now();
     lastTimestampRef.current = now;
-    setDisplayState(prev => prev ? { ...prev, isBlackout: nextBlackout, updatedAt: now } : null);
+    setDisplayState(prev => prev ? { ...prev, isBlackout: nextBlackout, isTextHidden: nextTextHidden, updatedAt: now } : null);
 
     try {
       if (window.opener && !window.opener.closed) {
         window.opener.postMessage({ 
           type: 'MELOBOOK_PRESENTATION_NAV', 
           slideIndex: displayState.slideIndex, 
-          isBlackout: nextBlackout 
+          isBlackout: nextBlackout,
+          isTextHidden: nextTextHidden
+        }, '*');
+      }
+    } catch {}
+  }, [displayState]);
+
+  const handleToggleTextHidden = useCallback(() => {
+    if (!displayState) return;
+    const nextTextHidden = !displayState.isTextHidden;
+    const nextBlackout = nextTextHidden ? false : displayState.isBlackout;
+    const now = Date.now();
+    lastTimestampRef.current = now;
+    setDisplayState(prev => prev ? { ...prev, isTextHidden: nextTextHidden, isBlackout: nextBlackout, updatedAt: now } : null);
+
+    try {
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage({
+          type: 'MELOBOOK_PRESENTATION_NAV',
+          slideIndex: displayState.slideIndex,
+          isBlackout: nextBlackout,
+          isTextHidden: nextTextHidden
         }, '*');
       }
     } catch {}
@@ -404,6 +449,9 @@ export const PresentationDisplay: React.FC = () => {
       } else if (e.key === 'b' || e.key === 'B') {
         e.preventDefault();
         handleToggleBlackout();
+      } else if (e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        handleToggleTextHidden();
       } else if (['ArrowRight', ' ', 'PageDown', 'ArrowDown'].includes(e.key)) {
         e.preventDefault();
         handleNext();
@@ -415,7 +463,7 @@ export const PresentationDisplay: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNext, handlePrev, handleToggleBlackout, toggleFullscreen]);
+  }, [handleNext, handlePrev, handleToggleBlackout, handleToggleTextHidden, toggleFullscreen]);
 
   // Clic écran : gauche = précédent, droite = suivant
   const handleScreenClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -430,6 +478,7 @@ export const PresentationDisplay: React.FC = () => {
   };
 
   const isBlackout = displayState?.isBlackout || false;
+  const isTextHidden = Boolean(displayState?.isTextHidden);
   const lines = displayState?.lines || [];
   const title = displayState?.songTitle || '';
   const currentIdx = (displayState?.slideIndex ?? 0) + 1;
@@ -495,6 +544,35 @@ export const PresentationDisplay: React.FC = () => {
     [effectiveBaseFontSize, effectiveFontScale]
   );
 
+  const slideContentKey = useMemo(() => {
+    const kind = isBibleSlide ? 'bible' : 'song';
+    const bi = displayState?.isBilingual ? `bi-${displayState.bilingualFormat || 'stacked'}` : 'mono';
+    return `${kind}|${bi}|${displayState?.bibleReference || title}|${displayState?.slideIndex ?? 0}|${lines.join('\n')}|${(displayState?.secondaryLines || []).join('\n')}`;
+  }, [
+    isBibleSlide,
+    displayState?.isBilingual,
+    displayState?.bilingualFormat,
+    displayState?.bibleReference,
+    displayState?.slideIndex,
+    displayState?.secondaryLines,
+    title,
+    lines
+  ]);
+
+  const slidePresenceKey =
+    textAnimation.triggerMode === 'textBoundaryOnly' ? 'projected-text-session' : slideContentKey;
+
+  const isSongBilingual = Boolean(
+    !isBibleSlide && displayState?.isBilingual && displayState?.secondaryLines && displayState.secondaryLines.length > 0
+  );
+  const textSlideOuterClassName = isBibleSlide
+    ? 'w-full my-auto flex items-center justify-center'
+    : isSongBilingual
+    ? displayState?.bilingualFormat === 'columns'
+      ? 'max-w-7xl w-full grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-14 items-center select-none'
+      : 'max-w-6xl w-full flex flex-col items-center justify-center gap-4 sm:gap-6 select-none'
+    : 'max-w-7xl w-full flex flex-col items-center justify-center gap-3 sm:gap-5';
+
   return (
     <div 
       data-presentation-root="true"
@@ -544,336 +622,323 @@ export const PresentationDisplay: React.FC = () => {
           ? 'items-center justify-center p-0 text-center'
           : 'items-center justify-center px-6 sm:px-12 md:px-20 text-center'
       }`}>
-        {isBlackout ? (
-          <div className="flex items-center gap-2 text-gray-400 animate-pulse text-sm">
-            <EyeOff className="w-4 h-4" />
-            <span>Écran masqué</span>
-          </div>
-        ) : isCountdownActive ? (
-          <div className="max-w-6xl w-full flex flex-col items-center justify-center gap-6 sm:gap-9 animate-presentation-slide select-none text-center">
-            {/* Badge Titre / Message d'accueil */}
-            <div className={`inline-flex items-center gap-3 px-6 sm:px-8 py-2.5 sm:py-3 rounded-full ${countdownTheme.badgeBg} border ${countdownTheme.badgeBorder} ${countdownTheme.badgeText} text-base sm:text-xl md:text-2xl font-black tracking-wider uppercase shadow-2xl backdrop-blur-md`}>
-              <Timer className={`w-5 h-5 sm:w-7 sm:h-7 ${countdownTheme.badgeIconColor} animate-pulse shrink-0`} />
-              <span>{displayState?.countdown?.title || "Le culte commence dans"}</span>
-            </div>
-
-            {/* Grand affichage numérique du décompte : plus grand, très gras, centré, avec effet de lueur */}
-            <div className="flex flex-col items-center justify-center gap-4 w-full">
-              <div 
-                className={`font-mono font-black tracking-widest leading-none drop-shadow-2xl tabular-nums select-none ${countdownTheme.textColor}`}
-                style={{
-                  fontSize: `calc(clamp(5.5rem, 16vw, 15rem) * ${effectiveFontScale})`,
-                  fontWeight: 900,
-                  textShadow: countdownTheme.glowCss,
-                  letterSpacing: '0.04em'
-                }}
-              >
-                {countdownInfo.formatted}
+        <AnimatePresence mode="wait">
+          {isBlackout ? (
+            <motion.div
+              key="blackout-screen"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="flex items-center gap-2 text-gray-400 animate-pulse text-sm"
+            >
+              <EyeOff className="w-4 h-4" />
+              <span>Écran masqué</span>
+            </motion.div>
+          ) : isCountdownActive ? (
+            <div key="countdown-screen" className="max-w-6xl w-full flex flex-col items-center justify-center gap-6 sm:gap-9 animate-presentation-slide select-none text-center">
+              {/* Badge Titre / Message d'accueil */}
+              <div className={`inline-flex items-center gap-3 px-6 sm:px-8 py-2.5 sm:py-3 rounded-full ${countdownTheme.badgeBg} border ${countdownTheme.badgeBorder} ${countdownTheme.badgeText} text-base sm:text-xl md:text-2xl font-black tracking-wider uppercase shadow-2xl backdrop-blur-md`}>
+                <Timer className={`w-5 h-5 sm:w-7 sm:h-7 ${countdownTheme.badgeIconColor} animate-pulse shrink-0`} />
+                <span>{displayState?.countdown?.title || "Le culte commence dans"}</span>
               </div>
-              
-              {countdownInfo.isExpired ? (
-                <div className="text-emerald-400 font-extrabold text-xl sm:text-3xl md:text-4xl tracking-wider uppercase animate-bounce drop-shadow-lg flex items-center justify-center gap-3 mt-3">
-                  <Sparkles className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-300 shrink-0" />
-                  <span>L'événement commence !</span>
+
+              {/* Grand affichage numérique du décompte : plus grand, très gras, centré, avec effet de lueur */}
+              <div className="flex flex-col items-center justify-center gap-4 w-full">
+                <div 
+                  className={`font-mono font-black tracking-widest leading-none drop-shadow-2xl tabular-nums select-none ${countdownTheme.textColor}`}
+                  style={{
+                    fontSize: `calc(clamp(5.5rem, 16vw, 15rem) * ${effectiveFontScale})`,
+                    fontWeight: 900,
+                    textShadow: countdownTheme.glowCss,
+                    letterSpacing: '0.04em'
+                  }}
+                >
+                  {countdownInfo.formatted}
+                </div>
+                
+                {countdownInfo.isExpired ? (
+                  <div className="text-emerald-400 font-extrabold text-xl sm:text-3xl md:text-4xl tracking-wider uppercase animate-bounce drop-shadow-lg flex items-center justify-center gap-3 mt-3">
+                    <Sparkles className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-300 shrink-0" />
+                    <span>L'événement commence !</span>
+                  </div>
+                ) : (
+                  <div className={`flex items-center justify-center gap-3 text-gray-100 text-base sm:text-xl md:text-2xl font-bold tracking-wide drop-shadow-md bg-black/60 px-6 py-2.5 rounded-2xl border ${countdownTheme.badgeBorder} backdrop-blur-md mt-1`}>
+                    <Clock className={`w-5 h-5 sm:w-6 sm:h-6 ${countdownTheme.badgeIconColor} shrink-0`} />
+                    <span>Début prévu à <strong className="text-white font-black underline decoration-2 underline-offset-4">{displayState?.countdown?.targetTime}</strong></span>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : displayState?.media?.isActive ? (
+            <div key="media-screen" className="w-full h-full flex flex-col items-center justify-center animate-presentation-slide select-none">
+              {displayState.media.type === 'video' ? (
+                displayState.media.source === 'youtube' ? (
+                  <div className="w-full h-full bg-black flex items-center justify-center">
+                    <iframe
+                      src={displayState.media.url}
+                      title={displayState.media.title}
+                      className="w-full h-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  </div>
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center bg-black">
+                    <video
+                      src={displayState.media.url}
+                      autoPlay
+                      loop={displayState.media.isLoop ?? true}
+                      muted={displayState.media.isMuted ?? false}
+                      playsInline
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                )
+              ) : displayState.media.type === 'image' ? (
+                <div className="w-full h-full flex items-center justify-center bg-black/40">
+                  {mediaImgError ? (
+                    <div className="flex flex-col items-center justify-center gap-2 p-10 text-gray-400">
+                      <ImageIcon className="w-10 h-10 text-gray-500" />
+                      <span className="text-sm font-medium text-gray-300">{displayState.media.title}</span>
+                      <span className="text-xs text-gray-500">Image indisponible sur cet écran</span>
+                    </div>
+                  ) : (
+                    <img
+                      key={displayState.media.url}
+                      src={displayState.media.url}
+                      alt={displayState.media.title}
+                      referrerPolicy="no-referrer"
+                      onError={() => setMediaImgError(true)}
+                      className="w-full h-full object-contain animate-in fade-in zoom-in-95 duration-200"
+                    />
+                  )}
                 </div>
               ) : (
-                <div className={`flex items-center justify-center gap-3 text-gray-100 text-base sm:text-xl md:text-2xl font-bold tracking-wide drop-shadow-md bg-black/60 px-6 py-2.5 rounded-2xl border ${countdownTheme.badgeBorder} backdrop-blur-md mt-1`}>
-                  <Clock className={`w-5 h-5 sm:w-6 sm:h-6 ${countdownTheme.badgeIconColor} shrink-0`} />
-                  <span>Début prévu à <strong className="text-white font-black underline decoration-2 underline-offset-4">{displayState?.countdown?.targetTime}</strong></span>
+                /* Audio : titre uniquement, lecteur caché */
+                <div className="max-w-4xl w-full px-6 flex items-center justify-center text-center animate-in fade-in zoom-in-95">
+                  <h2
+                    className="font-extrabold text-white tracking-wide drop-shadow-lg break-words"
+                    style={{ fontSize: `calc(clamp(1.75rem, 4vw, 3.25rem) * ${effectiveFontScale})` }}
+                  >
+                    {displayState.media.title}
+                  </h2>
+                  {displayState.media.source === 'youtube' ? (
+                    <iframe
+                      src={displayState.media.url}
+                      title={displayState.media.title}
+                      className="fixed -left-[9999px] top-0 w-64 h-36 opacity-0 pointer-events-none"
+                      allow="autoplay; encrypted-media"
+                    />
+                  ) : (
+                    <audio
+                      src={displayState.media.url}
+                      autoPlay
+                      loop={displayState.media.isLoop ?? true}
+                      className="hidden"
+                    />
+                  )}
                 </div>
               )}
             </div>
-          </div>
-        ) : displayState?.media?.isActive ? (
-          <div className="w-full h-full flex flex-col items-center justify-center animate-presentation-slide select-none">
-            {displayState.media.type === 'video' ? (
-              displayState.media.source === 'youtube' ? (
-                <div className="w-full h-full bg-black flex items-center justify-center">
-                  <iframe
-                    src={displayState.media.url}
-                    title={displayState.media.title}
-                    className="w-full h-full"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                </div>
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-black">
-                  <video
-                    src={displayState.media.url}
-                    autoPlay
-                    loop={displayState.media.isLoop ?? true}
-                    muted={displayState.media.isMuted ?? false}
-                    playsInline
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-              )
-            ) : displayState.media.type === 'image' ? (
-              <div className="w-full h-full flex items-center justify-center bg-black/40">
-                {mediaImgError ? (
-                  <div className="flex flex-col items-center justify-center gap-2 p-10 text-gray-400">
-                    <ImageIcon className="w-10 h-10 text-gray-500" />
-                    <span className="text-sm font-medium text-gray-300">{displayState.media.title}</span>
-                    <span className="text-xs text-gray-500">Image indisponible sur cet écran</span>
-                  </div>
-                ) : (
-                  <img
-                    key={displayState.media.url}
-                    src={displayState.media.url}
-                    alt={displayState.media.title}
-                    referrerPolicy="no-referrer"
-                    onError={() => setMediaImgError(true)}
-                    className="w-full h-full object-contain animate-in fade-in zoom-in-95 duration-200"
-                  />
-                )}
-              </div>
-            ) : (
-              /* Audio : titre uniquement, lecteur caché */
-              <div className="max-w-4xl w-full px-6 flex items-center justify-center text-center animate-in fade-in zoom-in-95">
-                <h2
-                  className="font-extrabold text-white tracking-wide drop-shadow-lg break-words"
-                  style={{ fontSize: `calc(clamp(1.75rem, 4vw, 3.25rem) * ${effectiveFontScale})` }}
-                >
-                  {displayState.media.title}
-                </h2>
-                {displayState.media.source === 'youtube' ? (
-                  <iframe
-                    src={displayState.media.url}
-                    title={displayState.media.title}
-                    className="fixed -left-[9999px] top-0 w-64 h-36 opacity-0 pointer-events-none"
-                    allow="autoplay; encrypted-media"
-                  />
-                ) : (
-                  <audio
-                    src={displayState.media.url}
-                    autoPlay
-                    loop={displayState.media.isLoop ?? true}
-                    className="hidden"
-                  />
-                )}
-              </div>
-            )}
-          </div>
-        ) : lines.length > 0 ? (
-          (displayState?.itemType === 'bible' || Boolean(displayState?.bibleReference)) ? (
-            <div className="w-full my-auto flex items-center justify-center">
-              <div className={`w-full ${isShortBibleText ? 'text-center' : 'text-left'}`}>
-                {displayState?.isBilingual && displayState?.secondaryLines && displayState.secondaryLines.length > 0 ? (
-                  displayState.bilingualFormat === 'columns' ? (
-                    <div 
-                      key={`bible-bi-cols-${displayState?.bibleReference || title}-${displayState?.slideIndex}`}
-                      className={`w-full grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8 items-start animate-presentation-slide select-none ${isShortBibleText ? 'text-center' : 'text-left'}`}
-                    >
-                      {/* Left Column : Primary Version */}
-                      <div className={`flex flex-col justify-start w-full ${isShortBibleText ? 'items-center text-center' : 'items-start text-left'}`}>
-                        <p
-                          className={`font-extrabold tracking-normal text-white select-none drop-shadow-md w-full break-words transition-all ${isShortBibleText ? 'text-center' : 'text-left'}`}
-                          style={{
-                            fontSize: uniformBilingualFontCss,
-                            lineHeight: 1.24,
-                            textShadow: '0 2px 12px rgba(0, 0, 0, 0.9), 0 4px 25px rgba(0, 0, 0, 0.7)'
-                          }}
-                        >
-                          {primaryVerseText}
-                        </p>
-                      </div>
-
-                      {/* Right Column : Secondary Version */}
-                      <div className={`flex flex-col justify-start md:border-l md:border-amber-400/25 md:pl-6 w-full ${isShortBibleText ? 'items-center text-center' : 'items-start text-left'}`}>
-                        <p
-                          className={`font-bold tracking-normal text-cyan-100/95 select-none drop-shadow-md w-full break-words transition-all ${isShortBibleText ? 'text-center' : 'text-left'}`}
-                          style={{
-                            fontSize: uniformBilingualFontCss,
-                            lineHeight: 1.24,
-                            textShadow: '0 2px 12px rgba(6, 182, 212, 0.4), 0 4px 25px rgba(0, 0, 0, 0.9)'
-                          }}
-                        >
-                          {secondaryVerseText}
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    /* Stacked / Subtitles for Bible */
-                    <div 
-                      key={`bible-bi-stacked-${displayState?.bibleReference || title}-${displayState?.slideIndex}`}
-                      className={`w-full flex flex-col justify-center gap-3 sm:gap-4 animate-presentation-slide select-none ${isShortBibleText ? 'items-center text-center' : 'items-start text-left'}`}
-                    >
-                      {/* Section 1 : Version Principale */}
-                      <p
-                        className={`font-black tracking-normal text-white select-none drop-shadow-lg w-full break-words transition-all ${isShortBibleText ? 'text-center' : 'text-left'}`}
-                        style={{
-                          fontSize: uniformBilingualFontCss,
-                          lineHeight: 1.22,
-                          textShadow: '0 2px 12px rgba(0, 0, 0, 0.95), 0 4px 30px rgba(0, 0, 0, 0.8)'
-                        }}
-                      >
-                        {primaryVerseText}
-                      </p>
-
-                      {/* Section 2 : Version Secondaire */}
-                      {secondaryVerseText && (
-                        <div className={`w-full pt-3 sm:pt-4 border-t border-amber-500/25 ${isShortBibleText ? 'text-center' : 'text-left'}`}>
-                          <p
-                            className={`font-semibold tracking-normal text-cyan-200/95 italic select-none w-full break-words transition-all ${isShortBibleText ? 'text-center' : 'text-left'}`}
-                            style={{
-                              fontSize: uniformBilingualFontCss,
-                              lineHeight: 1.22,
-                              textShadow: '0 2px 10px rgba(6, 182, 212, 0.5), 0 4px 20px rgba(0, 0, 0, 0.95)'
-                            }}
-                          >
-                            {secondaryVerseText}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  )
-                ) : (
-                  <div 
-                    key={`bible-${displayState?.bibleReference || title}-${displayState?.slideIndex}`}
-                    className={`w-full flex flex-col justify-center animate-presentation-slide select-none ${isShortBibleText ? 'items-center text-center' : 'items-start text-left'}`}
-                  >
-                    <p
-                      className={`font-bold tracking-normal text-white select-none w-full break-words transition-all ${isShortBibleText ? 'text-center' : 'text-left'}`}
-                      style={{
-                        fontSize: uniformTextFontCss,
-                        lineHeight: 1.24,
-                        textShadow: '0 2px 10px rgba(0, 0, 0, 0.9), 0 6px 30px rgba(0, 0, 0, 0.75)'
-                      }}
-                    >
-                      {primaryVerseText}
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : displayState?.isBilingual && displayState?.secondaryLines && displayState.secondaryLines.length > 0 ? (
-            displayState.bilingualFormat === 'columns' ? (
-              <div 
-                key={`bilingual-cols-${title}-${displayState?.slideIndex}`}
-                className="max-w-7xl w-full grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-14 items-center animate-presentation-slide select-none"
-              >
-                {/* Left Column : Original / Primary */}
-                <div className="flex flex-col items-start justify-center text-left space-y-2 sm:space-y-3">
-                  <div 
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 font-bold uppercase tracking-wider mb-1 transition-all self-start"
-                    style={{ fontSize: `calc(clamp(0.75rem, 1.3vw, 1.15rem) * ${effectiveFontScale})` }}
-                  >
-                    <span>{displayState.primaryLanguage || 'Original'}</span>
-                  </div>
-                  {lines.map((line, idx) => (
-                    <p
-                      key={`p-${idx}`}
-                      className="font-extrabold tracking-wide text-white leading-relaxed select-none transition-all drop-shadow-md text-left w-full"
-                      style={{
-                        fontSize: uniformBilingualFontCss,
-                        lineHeight: 1.38,
-                        textShadow: '0 2px 12px rgba(0, 0, 0, 0.9), 0 4px 25px rgba(0, 0, 0, 0.7)'
-                      }}
-                    >
-                      {line}
-                    </p>
-                  ))}
-                </div>
-
-                {/* Right Column : Secondary / Translation */}
-                <div className="flex flex-col items-start justify-center text-left space-y-2 sm:space-y-3 md:border-l md:border-white/15 md:pl-8">
-                  <div 
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/20 border border-cyan-400/30 text-cyan-200 font-bold uppercase tracking-wider mb-1 transition-all self-start"
-                    style={{ fontSize: `calc(clamp(0.75rem, 1.3vw, 1.15rem) * ${effectiveFontScale})` }}
-                  >
-                    <span>{displayState.secondaryLanguage || 'Traduction'}</span>
-                  </div>
-                  {displayState.secondaryLines.map((line, idx) => (
-                    <p
-                      key={`s-${idx}`}
-                      className="font-bold tracking-wide text-cyan-100/95 leading-relaxed select-none transition-all drop-shadow-md text-left w-full"
-                      style={{
-                        fontSize: uniformBilingualFontCss,
-                        lineHeight: 1.38,
-                        textShadow: '0 2px 12px rgba(6, 182, 212, 0.4), 0 4px 25px rgba(0, 0, 0, 0.9)'
-                      }}
-                    >
-                      {line}
-                    </p>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              /* Stacked / Subtitles : Lignes originales au dessus, lignes traduites au dessous */
-              <div 
-                key={`bilingual-stacked-${title}-${displayState?.slideIndex}`}
-                className="max-w-6xl w-full flex flex-col items-center justify-center gap-4 sm:gap-6 animate-presentation-slide select-none"
-              >
-                {lines.map((primaryLine, idx) => {
-                  const secondaryLine = displayState.secondaryLines?.[idx];
-                  return (
-                    <div key={idx} className="flex flex-col items-center text-center space-y-1">
-                      <p
-                        className="font-black tracking-wide text-white leading-tight select-none drop-shadow-lg transition-all"
-                        style={{
-                          fontSize: uniformTextFontCss,
-                          lineHeight: 1.3,
-                          textShadow: '0 2px 12px rgba(0, 0, 0, 0.95), 0 4px 30px rgba(0, 0, 0, 0.8)'
-                        }}
-                      >
-                        {primaryLine}
-                      </p>
-                      {secondaryLine && (
-                        <p
-                          className="font-semibold tracking-wide text-cyan-200/90 italic leading-snug select-none transition-all"
-                          style={{
-                            fontSize: uniformSecondarySongFontCss,
-                            lineHeight: 1.35,
-                            textShadow: '0 2px 10px rgba(6, 182, 212, 0.5), 0 4px 20px rgba(0, 0, 0, 0.95)'
-                          }}
-                        >
-                          {secondaryLine}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )
-          ) : (
-            <div 
-              key={`${title}-${displayState?.slideIndex}`}
-              className="max-w-7xl w-full flex flex-col items-center justify-center gap-3 sm:gap-5 animate-presentation-slide"
+          ) : !isTextHidden && lines.length > 0 ? (
+            <AnimatedProjectionSlide
+              key={slidePresenceKey}
+              contentKey={slideContentKey}
+              animation={textAnimation}
+              className={textSlideOuterClassName}
             >
-              {lines.map((line, idx) => (
-                <p
-                  key={idx}
-                  className="font-bold tracking-wide text-white leading-relaxed select-none transition-all"
-                  style={{
+              {(displayState?.itemType === 'bible' || Boolean(displayState?.bibleReference)) ? (
+                <div className={`w-full ${isShortBibleText ? 'text-center' : 'text-left'}`}>
+                  {displayState?.isBilingual && displayState?.secondaryLines && displayState.secondaryLines.length > 0 ? (
+                    displayState.bilingualFormat === 'columns' ? (
+                      <div className={`w-full grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-8 items-start select-none ${isShortBibleText ? 'text-center' : 'text-left'}`}>
+                        {/* Left Column : Primary Version */}
+                        <div className={`flex flex-col justify-start w-full ${isShortBibleText ? 'items-center text-center' : 'items-start text-left'}`}>
+                          <AnimatedTextLines
+                            lines={[primaryVerseText]}
+                            animation={textAnimation}
+                            lineClassName={`font-extrabold tracking-normal text-white select-none drop-shadow-md w-full break-words ${isShortBibleText ? 'text-center' : 'text-left'}`}
+                            lineStyle={{
+                              fontSize: uniformBilingualFontCss,
+                              lineHeight: 1.24,
+                              textShadow: '0 2px 12px rgba(0, 0, 0, 0.9), 0 4px 25px rgba(0, 0, 0, 0.7)'
+                            }}
+                          />
+                        </div>
+
+                        {/* Right Column : Secondary Version */}
+                        <div className={`flex flex-col justify-start md:border-l md:border-amber-400/25 md:pl-6 w-full ${isShortBibleText ? 'items-center text-center' : 'items-start text-left'}`}>
+                          <AnimatedTextLines
+                            lines={[secondaryVerseText]}
+                            animation={textAnimation}
+                            lineClassName={`font-bold tracking-normal text-cyan-100/95 select-none drop-shadow-md w-full break-words ${isShortBibleText ? 'text-center' : 'text-left'}`}
+                            lineStyle={{
+                              fontSize: uniformBilingualFontCss,
+                              lineHeight: 1.24,
+                              textShadow: '0 2px 12px rgba(6, 182, 212, 0.4), 0 4px 25px rgba(0, 0, 0, 0.9)'
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      /* Stacked / Subtitles for Bible */
+                      <div className={`w-full flex flex-col justify-center gap-3 sm:gap-4 select-none ${isShortBibleText ? 'items-center text-center' : 'items-start text-left'}`}>
+                        {/* Section 1 : Version Principale */}
+                        <AnimatedTextLines
+                          lines={[primaryVerseText]}
+                          animation={textAnimation}
+                          lineClassName={`font-black tracking-normal text-white select-none drop-shadow-lg w-full break-words ${isShortBibleText ? 'text-center' : 'text-left'}`}
+                          lineStyle={{
+                            fontSize: uniformBilingualFontCss,
+                            lineHeight: 1.22,
+                            textShadow: '0 2px 12px rgba(0, 0, 0, 0.95), 0 4px 30px rgba(0, 0, 0, 0.8)'
+                          }}
+                        />
+
+                        {/* Section 2 : Version Secondaire */}
+                        {secondaryVerseText && (
+                          <div className={`w-full pt-3 sm:pt-4 border-t border-amber-500/25 ${isShortBibleText ? 'text-center' : 'text-left'}`}>
+                            <AnimatedTextLines
+                              lines={[secondaryVerseText]}
+                              animation={textAnimation}
+                              lineClassName={`font-semibold tracking-normal text-cyan-200/95 italic select-none w-full break-words ${isShortBibleText ? 'text-center' : 'text-left'}`}
+                              lineStyle={{
+                                fontSize: uniformBilingualFontCss,
+                                lineHeight: 1.22,
+                                textShadow: '0 2px 10px rgba(6, 182, 212, 0.5), 0 4px 20px rgba(0, 0, 0, 0.95)'
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )
+                  ) : (
+                    <div className={`w-full flex flex-col justify-center select-none ${isShortBibleText ? 'items-center text-center' : 'items-start text-left'}`}>
+                      <AnimatedTextLines
+                        lines={[primaryVerseText]}
+                        animation={textAnimation}
+                        lineClassName={`font-bold tracking-normal text-white select-none w-full break-words ${isShortBibleText ? 'text-center' : 'text-left'}`}
+                        lineStyle={{
+                          fontSize: uniformTextFontCss,
+                          lineHeight: 1.24,
+                          textShadow: '0 2px 10px rgba(0, 0, 0, 0.9), 0 6px 30px rgba(0, 0, 0, 0.75)'
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : isSongBilingual ? (
+                displayState?.bilingualFormat === 'columns' ? (
+                  <>
+                    {/* Left Column : Original / Primary */}
+                    <div className="flex flex-col items-start justify-center text-left space-y-2 sm:space-y-3">
+                      <div
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-200 font-bold uppercase tracking-wider mb-1 transition-all self-start"
+                        style={{ fontSize: `calc(clamp(0.75rem, 1.3vw, 1.15rem) * ${effectiveFontScale})` }}
+                      >
+                        <span>{displayState.primaryLanguage || 'Original'}</span>
+                      </div>
+                      <AnimatedTextLines
+                        lines={lines}
+                        animation={textAnimation}
+                        lineClassName="font-extrabold tracking-wide text-white leading-relaxed select-none drop-shadow-md text-left w-full"
+                        lineStyle={{
+                          fontSize: uniformBilingualFontCss,
+                          lineHeight: 1.38,
+                          textShadow: '0 2px 12px rgba(0, 0, 0, 0.9), 0 4px 25px rgba(0, 0, 0, 0.7)'
+                        }}
+                      />
+                    </div>
+
+                    {/* Right Column : Secondary / Translation */}
+                    <div className="flex flex-col items-start justify-center text-left space-y-2 sm:space-y-3 md:border-l md:border-white/15 md:pl-8">
+                      <div
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/20 border border-cyan-400/30 text-cyan-200 font-bold uppercase tracking-wider mb-1 transition-all self-start"
+                        style={{ fontSize: `calc(clamp(0.75rem, 1.3vw, 1.15rem) * ${effectiveFontScale})` }}
+                      >
+                        <span>{displayState.secondaryLanguage || 'Traduction'}</span>
+                      </div>
+                      <AnimatedTextLines
+                        lines={displayState.secondaryLines || []}
+                        animation={textAnimation}
+                        lineClassName="font-bold tracking-wide text-cyan-100/95 leading-relaxed select-none drop-shadow-md text-left w-full"
+                        lineStyle={{
+                          fontSize: uniformBilingualFontCss,
+                          lineHeight: 1.38,
+                          textShadow: '0 2px 12px rgba(6, 182, 212, 0.4), 0 4px 25px rgba(0, 0, 0, 0.9)'
+                        }}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  /* Stacked / Subtitles : Lignes originales au dessus, lignes traduites au dessous */
+                  <>
+                    {lines.map((primaryLine, idx) => {
+                      const secondaryLine = displayState?.secondaryLines?.[idx];
+                      return (
+                        <div key={idx} className="flex flex-col items-center text-center space-y-1">
+                          <AnimatedTextLines
+                            lines={[primaryLine]}
+                            animation={textAnimation}
+                            staggerOffset={idx}
+                            lineClassName="font-black tracking-wide text-white leading-tight select-none drop-shadow-lg"
+                            lineStyle={{
+                              fontSize: uniformTextFontCss,
+                              lineHeight: 1.3,
+                              textShadow: '0 2px 12px rgba(0, 0, 0, 0.95), 0 4px 30px rgba(0, 0, 0, 0.8)'
+                            }}
+                          />
+                          {secondaryLine && (
+                            <AnimatedTextLines
+                              lines={[secondaryLine]}
+                              animation={textAnimation}
+                              staggerOffset={idx}
+                              lineClassName="font-semibold tracking-wide text-cyan-200/90 italic leading-snug select-none"
+                              lineStyle={{
+                                fontSize: uniformSecondarySongFontCss,
+                                lineHeight: 1.35,
+                                textShadow: '0 2px 10px rgba(6, 182, 212, 0.5), 0 4px 20px rgba(0, 0, 0, 0.95)'
+                              }}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </>
+                )
+              ) : (
+                <AnimatedTextLines
+                  lines={lines}
+                  animation={textAnimation}
+                  lineClassName="font-bold tracking-wide text-white leading-relaxed select-none"
+                  lineStyle={{
                     fontSize: uniformTextFontCss,
                     lineHeight: 1.42,
                     textShadow: '0 2px 10px rgba(0, 0, 0, 0.85), 0 4px 25px rgba(0, 0, 0, 0.65)'
                   }}
-                >
-                  {line}
-                </p>
-              ))}
-            </div>
-          )
-        ) : (
-          <div className="text-gray-400 text-lg">En attente de diffusion...</div>
-        )}
+                />
+              )}
+            </AnimatedProjectionSlide>
+          ) : !isTextHidden ? (
+            <div key="waiting-slide" className="text-gray-400 text-lg">En attente de diffusion...</div>
+          ) : null}
+        </AnimatePresence>
       </main>
 
-      {/* Footer minimaliste (masqué pendant la projection média pour plein écran maximal) */}
-      {!isMediaActive && (
+      {/* Footer minimaliste (masqué pendant la projection média ou en mode fond seul) */}
+      {!isMediaActive && !isTextHidden && (
       <footer className={`w-full shrink-0 ${isBibleSlide && !isCountdownActive ? 'px-3 sm:px-5 md:px-6 py-2.5 sm:py-3' : 'px-8 py-5'} relative z-20 flex items-center justify-center text-gray-300`}>
         {!isCountdownActive && !displayState?.media?.isActive && isBibleSlide ? (
           <div className="w-full flex flex-wrap items-center justify-center gap-2 sm:gap-3">
             <div
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-200 font-bold tracking-wider uppercase backdrop-blur-xs transition-all shadow-md"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1 rounded-full bg-white/10 border border-white/25 text-white font-bold tracking-wider uppercase backdrop-blur-md transition-all shadow-md"
               style={{ fontSize: 'clamp(0.75rem, 1.1vw, 0.95rem)' }}
             >
-              <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+              <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
               <span>{bibleRefs.primaryRef}</span>
               {bibleRefs.primaryFullName && (
-                <span className="text-amber-300/80 font-medium normal-case tracking-normal">
+                <span className="text-white font-medium normal-case tracking-normal">
                   · {bibleRefs.primaryFullName}
                 </span>
               )}
@@ -881,13 +946,13 @@ export const PresentationDisplay: React.FC = () => {
 
             {displayState?.isBilingual && displayState?.secondaryLines && displayState.secondaryLines.length > 0 && (
               <div
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-200 font-bold tracking-wider uppercase backdrop-blur-xs transition-all shadow-md"
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1 rounded-full bg-white/10 border border-white/25 text-white font-bold tracking-wider uppercase backdrop-blur-md transition-all shadow-md"
                 style={{ fontSize: 'clamp(0.75rem, 1.1vw, 0.95rem)' }}
               >
-                <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-cyan-400 shrink-0" />
+                <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
                 <span>{bibleRefs.secondaryRef}</span>
                 {bibleRefs.secondaryFullName && (
-                  <span className="text-cyan-300/80 font-medium normal-case tracking-normal">
+                  <span className="text-white font-medium normal-case tracking-normal">
                     · {bibleRefs.secondaryFullName}
                   </span>
                 )}
@@ -947,6 +1012,8 @@ export const PresentationDisplay: React.FC = () => {
           <span>Touche <strong>F</strong> : Plein écran</span>
           <span className="text-gray-600">•</span>
           <span><strong>B</strong> : Masquer</span>
+          <span className="text-gray-600">•</span>
+          <span><strong>C</strong> : Fond seul</span>
           <span className="text-gray-600">•</span>
           <span>Flèches / Clic : Défiler</span>
         </div>

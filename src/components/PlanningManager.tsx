@@ -71,6 +71,7 @@ import {
   countAvailableMembersForSkill,
   countSlotsByPole,
   extractPoleSkillOptions,
+  extractPoleTessituraOptions,
   filterMembersForChosenSkill,
   filterUpcomingPresenceTargets,
   UpcomingPresenceFilter,
@@ -101,6 +102,7 @@ import {
   sortMembersByAvailability,
   suggestRoleLabelForMemberInPole
 } from '../utils/planningUtils';
+import { isStandardTessitura } from '../utils/vocalRangeUtils';
 import {
   PlanningExportPeriodMode,
   PlanningExportScope,
@@ -1439,6 +1441,27 @@ export const PlanningManager: React.FC = () => {
       };
     }
 
+    if (addingPole === 'chant') {
+      const seenRoles = new Set<string>();
+      const roleLabels: string[] = [];
+      for (const raw of [
+        ...poleMetaMap.chant.suggestedRoles,
+        ...extractPoleSkillOptions(filteredMembersForSlotAdd, 'chant')
+      ]) {
+        const clean = raw.trim();
+        if (!clean || isStandardTessitura(clean)) continue;
+        const key = clean.toLowerCase();
+        if (seenRoles.has(key)) continue;
+        seenRoles.add(key);
+        roleLabels.push(clean);
+      }
+      const tessituraLabels = extractPoleTessituraOptions(filteredMembersForSlotAdd);
+      return {
+        defaultChoices: roleLabels.map(toChoice),
+        extraChoices: tessituraLabels.map(toChoice)
+      };
+    }
+
     const seen = new Set<string>();
     const labels: string[] = [];
     for (const raw of [
@@ -1607,20 +1630,24 @@ export const PlanningManager: React.FC = () => {
     return map;
   }, [planningAvailabilities]);
 
-  const { matrixAvailableInstruments, matrixAvailableVocals } = useMemo(() => {
+  const { matrixAvailableInstruments, matrixAvailableVocalRoles, matrixAvailableTessituras } = useMemo(() => {
     const instSet = new Set<string>();
-    const vocalSet = new Set<string>();
+    const vocalRoleSet = new Set<string>();
+    const tessituraSet = new Set<string>();
     for (const u of allUsers) {
       for (const inst of u.instruments || []) {
         if (inst.trim()) instSet.add(inst.trim());
       }
       for (const v of u.vocalRoles || []) {
-        if (v.trim()) vocalSet.add(v.trim());
+        if (v.trim() && !isStandardTessitura(v)) vocalRoleSet.add(v.trim());
       }
+      const vt = u.vocalProfile?.voiceType?.trim();
+      if (vt) tessituraSet.add(vt);
     }
     return {
       matrixAvailableInstruments: Array.from(instSet).sort((a, b) => a.localeCompare(b, 'fr')),
-      matrixAvailableVocals: Array.from(vocalSet).sort((a, b) => a.localeCompare(b, 'fr'))
+      matrixAvailableVocalRoles: Array.from(vocalRoleSet).sort((a, b) => a.localeCompare(b, 'fr')),
+      matrixAvailableTessituras: Array.from(tessituraSet).sort((a, b) => a.localeCompare(b, 'fr'))
     };
   }, [allUsers]);
 
@@ -1654,7 +1681,11 @@ export const PlanningManager: React.FC = () => {
       if (!matchesAnyAccessFilter(accs, matrixAccessFilters)) {
         return false;
       }
-      const allSkills = [...(u.instruments || []), ...(u.vocalRoles || [])];
+      const allSkills = [
+        ...(u.instruments || []),
+        ...(u.vocalRoles || []),
+        ...(u.vocalProfile?.voiceType ? [u.vocalProfile.voiceType] : [])
+      ];
       if (!matchesAnySkillFilter(allSkills, matrixSkillFilters)) {
         return false;
       }
@@ -1677,6 +1708,7 @@ export const PlanningManager: React.FC = () => {
           u.email,
           ...(u.instruments || []),
           ...(u.vocalRoles || []),
+          u.vocalProfile?.voiceType || '',
           ...uTeams.map(t => t.name),
           formatAccessSummary(accs)
         ].join(' ');
@@ -4570,9 +4602,11 @@ export const PlanningManager: React.FC = () => {
                       </div>
 
                       <div className="max-h-64 overflow-y-auto p-1.5 space-y-2">
-                        {matrixAvailableInstruments.length === 0 && matrixAvailableVocals.length === 0 ? (
+                        {matrixAvailableInstruments.length === 0 &&
+                        matrixAvailableVocalRoles.length === 0 &&
+                        matrixAvailableTessituras.length === 0 ? (
                           <div className="py-4 px-2 text-center text-[11px] text-slate-500 dark:text-gray-400">
-                            Aucun instrument ou rôle vocal renseigné
+                            Aucun instrument, rôle vocal ou tessiture renseigné
                           </div>
                         ) : (
                           <>
@@ -4622,12 +4656,12 @@ export const PlanningManager: React.FC = () => {
                               </div>
                             )}
 
-                            {matrixAvailableVocals.length > 0 && (
+                            {matrixAvailableVocalRoles.length > 0 && (
                               <div className="space-y-0.5">
                                 <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                                  Voix / Chant
+                                  Rôles vocaux
                                 </div>
-                                {matrixAvailableVocals.map(voc => {
+                                {matrixAvailableVocalRoles.map(voc => {
                                   const active = matrixSkillFilters.some(
                                     s => s.toLowerCase() === voc.toLowerCase()
                                   );
@@ -4662,6 +4696,52 @@ export const PlanningManager: React.FC = () => {
                                         {active && <Check className="w-3 h-3" />}
                                       </span>
                                       <span className="truncate">{voc}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {matrixAvailableTessituras.length > 0 && (
+                              <div className="space-y-0.5">
+                                <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
+                                  Tessitures
+                                </div>
+                                {matrixAvailableTessituras.map(tess => {
+                                  const active = matrixSkillFilters.some(
+                                    s => s.toLowerCase() === tess.toLowerCase()
+                                  );
+                                  return (
+                                    <button
+                                      key={`matrix-tess-${tess}`}
+                                      type="button"
+                                      role="menuitemcheckbox"
+                                      aria-checked={active}
+                                      onClick={() =>
+                                        setMatrixSkillFilters(prev =>
+                                          toggleMultiFilterValue(
+                                            prev,
+                                            tess,
+                                            (a, b) => a.toLowerCase() === b.toLowerCase()
+                                          )
+                                        )
+                                      }
+                                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                        active
+                                          ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-semibold'
+                                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                          active
+                                            ? 'bg-purple-600 border-purple-600 text-white'
+                                            : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
+                                        }`}
+                                      >
+                                        {active && <Check className="w-3 h-3" />}
+                                      </span>
+                                      <span className="truncate">{tess}</span>
                                     </button>
                                   );
                                 })}
@@ -4991,7 +5071,8 @@ export const PlanningManager: React.FC = () => {
                         {section.members.map(user => {
                           const skillsHint = [
                             ...(user.instruments || []),
-                            ...(user.vocalRoles || [])
+                            ...(user.vocalRoles || []),
+                            ...(user.vocalProfile?.voiceType ? [user.vocalProfile.voiceType] : [])
                           ].join(' · ');
                           return (
                             <tr
@@ -6439,16 +6520,20 @@ export const PlanningManager: React.FC = () => {
                                                     </div>
 
                                                     <div className="pt-1.5 border-t border-slate-200/80 dark:border-[#23232B] flex items-center justify-between gap-2 flex-wrap">
-                                                      {pole === 'musique' &&
+                                                      {(pole === 'musique' || pole === 'chant') &&
                                                         slotSkillChoiceGroups.extraChoices.length > 0 ? (
                                                         <button
                                                           type="button"
                                                           onClick={() => setShowExtraInstrumentChoices(v => !v)}
                                                           className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                                                         >
-                                                          {showExtraInstrumentChoices
-                                                            ? 'Masquer les autres instruments'
-                                                            : `Autres instruments (${slotSkillChoiceGroups.extraChoices.length})`}
+                                                          {pole === 'chant'
+                                                            ? showExtraInstrumentChoices
+                                                              ? 'Masquer les tessitures'
+                                                              : `Tessitures (${slotSkillChoiceGroups.extraChoices.length})`
+                                                            : showExtraInstrumentChoices
+                                                              ? 'Masquer les autres instruments'
+                                                              : `Autres instruments (${slotSkillChoiceGroups.extraChoices.length})`}
                                                         </button>
                                                       ) : (
                                                         <span />
@@ -6602,6 +6687,11 @@ export const PlanningManager: React.FC = () => {
                                                                   >
                                                                     {formatMemberDisplayName(user, user.email || 'Membre')}
                                                                   </span>
+                                                                  {pole === 'chant' && user.vocalProfile?.voiceType && (
+                                                                    <span className="text-[10px] font-medium text-purple-600 dark:text-purple-400 shrink-0 truncate max-w-[96px]">
+                                                                      · {user.vocalProfile.voiceType}
+                                                                    </span>
+                                                                  )}
                                                                   {isAlreadyAssigned && (
                                                                     <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 shrink-0 truncate max-w-[110px]">
                                                                       · Déjà assigné

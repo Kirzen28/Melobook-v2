@@ -129,7 +129,9 @@ export function resolveMemberActivityPoles(
   assignedPoles?: Set<PlanningPole>
 ): MemberResolvedPoles {
   const hasInstrument = (user.instruments || []).some(s => s.trim().length > 0);
-  const hasVocal = (user.vocalRoles || []).some(s => s.trim().length > 0);
+  const hasVocal =
+    (user.vocalRoles || []).some(s => s.trim().length > 0) ||
+    Boolean(user.vocalProfile?.voiceType?.trim());
   const accs = resolveMemberAccesses(currentGroup, user.uid, user.role, user.accesses);
 
   const musique = hasInstrument || Boolean(assignedPoles?.has('musique'));

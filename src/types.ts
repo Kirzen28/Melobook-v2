@@ -8,6 +8,17 @@ export type NotationSystem = 'standard' | 'latin' | 'roman' | 'nashville';
 
 export type VocalArrangementType = 'Unisson' | 'Lead' | '2e voix' | '3e voix';
 
+export type VocalGender = 'male' | 'female';
+
+export interface VocalProfile {
+  gender: VocalGender | null;
+  lowestMidi: number | null;
+  lowestNote: string | null;
+  highestMidi: number | null;
+  highestNote: string | null;
+  voiceType: string;
+}
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -19,6 +30,7 @@ export interface UserProfile {
   accesses?: AccessPermission[];
   instruments?: string[];
   vocalRoles?: string[];
+  vocalProfile?: VocalProfile | null;
   personalCapos?: Record<string, number>;
   createdAt?: any;
 }

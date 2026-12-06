@@ -197,11 +197,24 @@ service cloud.firestore {
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128;
     }
 
+    function isValidVocalProfile(vp) {
+      return vp is map
+        && vp.keys().hasAll(['gender', 'lowestMidi', 'lowestNote', 'highestMidi', 'highestNote', 'voiceType'])
+        && vp.keys().hasOnly(['gender', 'lowestMidi', 'lowestNote', 'highestMidi', 'highestNote', 'voiceType'])
+        && (vp.gender == null || vp.gender in ['male', 'female'])
+        && (vp.lowestMidi == null || (vp.lowestMidi is number && vp.lowestMidi >= 24 && vp.lowestMidi <= 108))
+        && (vp.lowestNote == null || (vp.lowestNote is string && vp.lowestNote.size() >= 1 && vp.lowestNote.size() <= 16))
+        && (vp.highestMidi == null || (vp.highestMidi is number && vp.highestMidi >= 24 && vp.highestMidi <= 108))
+        && (vp.highestNote == null || (vp.highestNote is string && vp.highestNote.size() >= 1 && vp.highestNote.size() <= 16))
+        && (vp.lowestMidi == null || vp.highestMidi == null || vp.highestMidi >= vp.lowestMidi)
+        && vp.voiceType is string && vp.voiceType.size() >= 1 && vp.voiceType.size() <= 40;
+    }
+
     function isValidLibraryMember(data) {
       return data.keys().hasAll(['uid', 'displayName', 'role'])
         && data.keys().hasOnly([
           'uid', 'displayName', 'firstName', 'lastName', 'role', 'accesses',
-          'instruments', 'vocalRoles', 'joinedAt', 'updatedAt'
+          'instruments', 'vocalRoles', 'vocalProfile', 'joinedAt', 'updatedAt'
         ])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
@@ -216,7 +229,8 @@ service cloud.firestore {
         && (!('vocalRoles' in data) || (
           data.vocalRoles is list && data.vocalRoles.size() <= 10 &&
           (data.vocalRoles.size() == 0 || (data.vocalRoles[0] is string && data.vocalRoles[0].size() >= 1 && data.vocalRoles[0].size() <= 80))
-        ));
+        ))
+        && (!('vocalProfile' in data) || data.vocalProfile == null || isValidVocalProfile(data.vocalProfile));
     }
 
     function isValidSong(data, groupId) {
@@ -655,7 +669,7 @@ service cloud.firestore {
           && (
             isLibraryAdmin(groupId) ||
             (memberId == request.auth.uid && incoming().role == existing().role && incoming().get('accesses', []) == existing().get('accesses', [])) ||
-            (canEditLibrarySetlists(groupId) && incoming().diff(existing()).affectedKeys().hasOnly(['instruments', 'vocalRoles', 'updatedAt']))
+            (canEditLibrarySetlists(groupId) && incoming().diff(existing()).affectedKeys().hasOnly(['instruments', 'vocalRoles', 'vocalProfile', 'updatedAt']))
           );
         allow delete: if isLibraryMember(groupId)
           && isValidId(memberId)

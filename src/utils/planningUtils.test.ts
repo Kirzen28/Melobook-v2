@@ -167,6 +167,27 @@ assert.deepEqual(poleSortedChant.map(x => x.user.uid), ['u2', 'u4', 'u1', 'u3'])
 assert.deepEqual(extractPoleSkillOptions(sorted, 'musique'), ['Batterie', 'Contrebasse', 'Guitare électrique', 'Piano / Clavier', 'Violoncelle']);
 assert.deepEqual(extractPoleSkillOptions(sorted, 'chant'), ['Chœur', 'Lead']);
 
+// Tessitura matching in chant pole without polluting vocalRoles options
+const sopranoMember: UserProfile = {
+  uid: 'u5',
+  email: '',
+  displayName: 'Eva',
+  currentGroupId: 'g1',
+  role: 'member',
+  vocalRoles: ['Chœur'],
+  vocalProfile: {
+    gender: 'female',
+    lowestMidi: null,
+    lowestNote: null,
+    highestMidi: null,
+    highestNote: null,
+    voiceType: 'Soprano'
+  }
+};
+assert.equal(memberHasSkillMatch(sopranoMember, 'chant', 'Soprano'), true);
+assert.equal(memberHasSkillMatch(sopranoMember, 'chant', 'Chœur'), true);
+assert.deepEqual(extractPoleSkillOptions([{ user: sopranoMember }], 'chant'), ['Chœur']);
+
 // Combined availability + instrument filter
 const filteredCombo = filterPlanningMembersAdvanced({
   members: sorted,

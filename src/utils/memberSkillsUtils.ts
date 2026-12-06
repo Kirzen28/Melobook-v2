@@ -1,4 +1,5 @@
 import { MemberSkillsConfig, MemberSkillsMutation } from '../types';
+import { isStandardTessitura } from './vocalRangeUtils';
 
 export const MEMBER_SKILLS_CACHE_KEY = 'melobook_member_skills_config';
 export const MAX_DEFAULT_INSTRUMENTS = 50;
@@ -21,11 +22,7 @@ export const DEFAULT_INSTRUMENTS: string[] = [
 export const DEFAULT_VOCAL_ROLES: string[] = [
   'Direction / Lead',
   'Chant Lead',
-  'Chœur',
-  'Soprano',
-  'Alto',
-  'Ténor',
-  'Baryton'
+  'Chœur'
 ];
 
 export const DEFAULT_MEMBER_SKILLS_CONFIG: MemberSkillsConfig = {
@@ -57,10 +54,25 @@ export const sanitizeSkillList = (
 
 export const sanitizeMemberSkillsConfig = (raw: unknown): MemberSkillsConfig => {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawVocalRoles = Array.isArray(obj.vocalRoles) ? obj.vocalRoles : null;
+  const filteredVocalRoles = rawVocalRoles
+    ? rawVocalRoles.filter(entry => typeof entry === 'string' && !isStandardTessitura(entry))
+    : null;
+  const sanitizedVocalRoles = sanitizeSkillList(
+    filteredVocalRoles,
+    DEFAULT_VOCAL_ROLES,
+    MAX_DEFAULT_VOCAL_ROLES
+  );
+  // If stored config only had legacy tessituras and no functional vocal roles, restore functional defaults
+  const finalVocalRoles =
+    rawVocalRoles !== null && rawVocalRoles.length > 0 && sanitizedVocalRoles.length === 0
+      ? [...DEFAULT_VOCAL_ROLES]
+      : sanitizedVocalRoles;
+
   return {
     id: 'member_skills',
     instruments: sanitizeSkillList(obj.instruments, DEFAULT_INSTRUMENTS, MAX_DEFAULT_INSTRUMENTS),
-    vocalRoles: sanitizeSkillList(obj.vocalRoles, DEFAULT_VOCAL_ROLES, MAX_DEFAULT_VOCAL_ROLES),
+    vocalRoles: finalVocalRoles,
     updatedBy: typeof obj.updatedBy === 'string' ? obj.updatedBy : undefined,
     updatedAt: obj.updatedAt
   };

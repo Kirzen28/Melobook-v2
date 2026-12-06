@@ -30,8 +30,10 @@ import {
   AppBrandingConfig,
   MemberSkillsConfig,
   MemberSkillsMutation,
-  MemberGroup
+  MemberGroup,
+  VocalProfile
 } from '../types';
+import { sanitizeVocalProfile, splitLegacyVocalRolesAndTessitura } from '../utils/vocalRangeUtils';
 import { isMainAppAdmin } from '../utils/roadmapUtils';
 import {
   DEFAULT_APP_BRANDING,
@@ -380,7 +382,13 @@ interface AppContextType {
 
   updateMemberDirectoryInfo: (
     memberUid: string,
-    data: { instruments: string[]; vocalRoles: string[]; firstName?: string; lastName?: string }
+    data: {
+      instruments: string[];
+      vocalRoles: string[];
+      vocalProfile?: VocalProfile | null;
+      firstName?: string;
+      lastName?: string;
+    }
   ) => Promise<void>;
 
   // Custom Pads management
@@ -2172,6 +2180,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return Array.from(byUid.values());
   }, []);
 
+  const migratedLegacyVocalDocsRef = useRef<Set<string>>(new Set());
+
   // Synchronisation en temps réel des membres de la bibliothèque active uniquement (isolation stricte)
   useEffect(() => {
     const targetGroupId = currentGroup?.id;
@@ -2184,6 +2194,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const membersPath = `groups/${targetGroupId}/members`;
     const unsubMembers = onSnapshot(collection(db, 'groups', targetGroupId, 'members'), (snap) => {
       const mList: UserProfile[] = [];
+      const curAccesses = resolveMemberAccesses(currentGroup, currentUser.uid, currentUser.role, currentUser.accesses);
+      const canEditOtherMembers =
+        isSuperAdmin ||
+        currentGroup.ownerId === currentUser.uid ||
+        curAccesses.includes('admin') ||
+        curAccesses.includes('setlists');
+
       snap.forEach(d => {
         const data = d.data() as Partial<UserProfile>;
         const uid = data.uid || d.id;
@@ -2191,6 +2208,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const rawFirst = typeof data.firstName === 'string' ? data.firstName.trim().slice(0, 80) : cached?.firstName;
         const rawLast = typeof data.lastName === 'string' ? data.lastName.trim().slice(0, 80) : cached?.lastName;
         const email = data.email || cached?.email || (uid === currentUser.uid ? currentUser.email : '');
+        const rawVocalRoles = Array.isArray(data.vocalRoles)
+          ? data.vocalRoles.filter((x): x is string => typeof x === 'string')
+          : undefined;
+        const splitVocal = splitLegacyVocalRolesAndTessitura(rawVocalRoles, data.vocalProfile);
+
+        if (splitVocal.migrated) {
+          const dedupeKey = `${targetGroupId}::${uid}`;
+          const canWriteDoc = uid === currentUser.uid || canEditOtherMembers;
+          if (canWriteDoc && !migratedLegacyVocalDocsRef.current.has(dedupeKey)) {
+            migratedLegacyVocalDocsRef.current.add(dedupeKey);
+            updateDoc(doc(db, 'groups', targetGroupId, 'members', uid), {
+              vocalRoles: splitVocal.vocalRoles,
+              vocalProfile: splitVocal.vocalProfile,
+              updatedAt: serverTimestamp()
+            }).catch(() => {});
+          }
+        }
+
         mList.push({
           uid,
           email,
@@ -2206,7 +2241,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           role: (data.role as UserRole) || 'member',
           accesses: Array.isArray(data.accesses) ? normalizeAccessList(data.accesses) : undefined,
           instruments: Array.isArray(data.instruments) ? data.instruments.filter((x): x is string => typeof x === 'string') : undefined,
-          vocalRoles: Array.isArray(data.vocalRoles) ? data.vocalRoles.filter((x): x is string => typeof x === 'string') : undefined
+          vocalRoles: rawVocalRoles !== undefined ? splitVocal.vocalRoles : undefined,
+          vocalProfile: splitVocal.vocalProfile
         });
       });
       libraryMemberDocsRef.current = mList;
@@ -4600,6 +4636,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const uid = data.uid || d.id;
         const rawFirst = typeof data.firstName === 'string' ? data.firstName.trim().slice(0, 80) : undefined;
         const rawLast = typeof data.lastName === 'string' ? data.lastName.trim().slice(0, 80) : undefined;
+        const rawVocalRoles = Array.isArray(data.vocalRoles)
+          ? data.vocalRoles.filter((x): x is string => typeof x === 'string')
+          : undefined;
+        const splitVocal = splitLegacyVocalRolesAndTessitura(rawVocalRoles, data.vocalProfile);
         docs.push({
           uid,
           email: data.email || '',
@@ -4613,7 +4653,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }, 'Musicien'),
           currentGroupId: groupId,
           role: (data.role as UserRole) || 'member',
-          accesses: Array.isArray(data.accesses) ? normalizeAccessList(data.accesses) : undefined
+          accesses: Array.isArray(data.accesses) ? normalizeAccessList(data.accesses) : undefined,
+          instruments: Array.isArray(data.instruments) ? data.instruments.filter((x): x is string => typeof x === 'string') : undefined,
+          vocalRoles: rawVocalRoles !== undefined ? splitVocal.vocalRoles : undefined,
+          vocalProfile: splitVocal.vocalProfile
         });
       });
       const reconciled = reconcileLibraryMembers(docs, targetGroup, currentUser);
@@ -4895,7 +4938,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateMemberDirectoryInfo = useCallback(async (
     memberUid: string,
-    data: { instruments: string[]; vocalRoles: string[]; firstName?: string; lastName?: string }
+    data: {
+      instruments: string[];
+      vocalRoles: string[];
+      vocalProfile?: VocalProfile | null;
+      firstName?: string;
+      lastName?: string;
+    }
   ): Promise<void> => {
     if (blockIfGuest() || !currentGroup?.id || !currentUser?.uid) return;
     const isSelf = memberUid === currentUser.uid;
@@ -4929,7 +4978,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : undefined;
 
     const cleanInstruments = Array.from(new Set(data.instruments.map(s => s.trim().slice(0, 80)).filter(Boolean))).slice(0, 20);
-    const cleanVocalRoles = Array.from(new Set(data.vocalRoles.map(s => s.trim().slice(0, 80)).filter(Boolean))).slice(0, 10);
+    const splitRoles = splitLegacyVocalRolesAndTessitura(data.vocalRoles, data.vocalProfile);
+    const cleanVocalRoles = splitRoles.vocalRoles;
+    const hasVocalProfileUpdate = data.vocalProfile !== undefined || splitRoles.migrated;
+    const cleanVocalProfile =
+      data.vocalProfile === null && !splitRoles.migrated
+        ? null
+        : hasVocalProfileUpdate
+          ? splitRoles.vocalProfile
+          : undefined;
 
     try {
       const memberRef = doc(db, 'groups', currentGroup.id, 'members', memberUid);
@@ -4938,6 +4995,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await updateDoc(memberRef, {
           instruments: cleanInstruments,
           vocalRoles: cleanVocalRoles,
+          ...(hasVocalProfileUpdate ? { vocalProfile: cleanVocalProfile } : {}),
           ...(wantsIdentityUpdate && nextDisplayName
             ? {
                 displayName: nextDisplayName,
@@ -4964,6 +5022,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           accesses: isLibraryAdmin ? accesses : undefined,
           instruments: cleanInstruments,
           vocalRoles: cleanVocalRoles,
+          ...(hasVocalProfileUpdate && cleanVocalProfile !== undefined ? { vocalProfile: cleanVocalProfile } : {}),
           joinedAt: serverTimestamp(),
           updatedAt: serverTimestamp()
         }), { merge: true });
@@ -5000,6 +5059,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ...u,
                 instruments: cleanInstruments,
                 vocalRoles: cleanVocalRoles,
+                ...(hasVocalProfileUpdate ? { vocalProfile: cleanVocalProfile } : {}),
                 ...(wantsIdentityUpdate && nextDisplayName
                   ? {
                       displayName: nextDisplayName,

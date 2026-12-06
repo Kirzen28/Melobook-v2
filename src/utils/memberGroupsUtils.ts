@@ -92,6 +92,9 @@ export function inferPrimaryMemberRoleForTeam(
   if (firstVocal) {
     return { pole: 'chant', roleLabel: firstVocal.trim().slice(0, 80) };
   }
+  if (member.vocalProfile?.voiceType?.trim()) {
+    return { pole: 'chant', roleLabel: member.vocalProfile.voiceType.trim().slice(0, 80) };
+  }
   const accs = resolveMemberAccesses(currentGroup, member.uid, member.role, member.accesses);
   if (accs.includes('regie') && !accs.includes('admin')) {
     return { pole: 'regie', roleLabel: 'Sonorisation (Façade)' };

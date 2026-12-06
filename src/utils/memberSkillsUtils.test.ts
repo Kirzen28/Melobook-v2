@@ -20,6 +20,19 @@ const deduped = sanitizeMemberSkillsConfig({
 assert.deepEqual(deduped.instruments, ['Piano', 'Basse']);
 assert.deepEqual(deduped.vocalRoles, []);
 
+// 2b. Tessituras are stripped from vocalRoles config while preserving functional roles
+const strippedTessituras = sanitizeMemberSkillsConfig({
+  instruments: ['Piano'],
+  vocalRoles: ['Chant Lead', 'Soprano', 'Alto', 'Chœur', 'Ténor']
+});
+assert.deepEqual(strippedTessituras.vocalRoles, ['Chant Lead', 'Chœur']);
+
+const onlyLegacyTessituras = sanitizeMemberSkillsConfig({
+  instruments: ['Piano'],
+  vocalRoles: ['Soprano', 'Alto']
+});
+assert.deepEqual(onlyLegacyTessituras.vocalRoles, DEFAULT_VOCAL_ROLES);
+
 // 3. Renaming updates existing member profile and deduplicates collision
 const renamed = applySkillMutationsToList(
   ['Piano / Clavier', 'Clavier', 'Basse'],

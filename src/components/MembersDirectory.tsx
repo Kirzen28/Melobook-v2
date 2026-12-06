@@ -18,8 +18,17 @@ import {
   Users,
   X
 } from 'lucide-react';
-import { AccessPermission, MemberGroupColor, PlanningTeam, UserProfile } from '../types';
+import { AccessPermission, MemberGroupColor, PlanningTeam, UserProfile, VocalProfile } from '../types';
 import { useApp } from '../context/AppContext';
+import { VocalTessituraModal } from './VocalTessituraModal';
+import {
+  STANDARD_TESSITURAS,
+  buildManualVocalProfile,
+  formatVocalProfileSummary,
+  formatVocalRangeSpan,
+  isStandardTessitura,
+  normalizeTessituraName
+} from '../utils/vocalRangeUtils';
 import {
   ACCESS_DEFINITIONS,
   ACCESS_ORDER,
@@ -98,6 +107,8 @@ export const MembersDirectory: React.FC = () => {
   const [draftLastName, setDraftLastName] = useState('');
   const [draftInstruments, setDraftInstruments] = useState<string[]>([]);
   const [draftVocalRoles, setDraftVocalRoles] = useState<string[]>([]);
+  const [draftVocalProfile, setDraftVocalProfile] = useState<VocalProfile | null>(null);
+  const [isTessituraModalOpen, setIsTessituraModalOpen] = useState(false);
   const [draftTeamIds, setDraftTeamIds] = useState<string[]>([]);
   const [customInstrumentInput, setCustomInstrumentInput] = useState('');
   const [customVocalInput, setCustomVocalInput] = useState('');
@@ -141,21 +152,25 @@ export const MembersDirectory: React.FC = () => {
     [memberSkillsConfig]
   );
 
-  // Build dynamic list of all instruments + vocal roles present across members
-  const { availableInstruments, availableVocals } = useMemo(() => {
+  // Build dynamic list of all instruments, vocal roles, and tessituras present across members
+  const { availableInstruments, availableVocalRoles, availableTessituras } = useMemo(() => {
     const instSet = new Set<string>();
-    const vocalSet = new Set<string>();
+    const vocalRoleSet = new Set<string>();
+    const tessituraSet = new Set<string>();
     for (const u of allUsers) {
       for (const inst of u.instruments || []) {
         if (inst.trim()) instSet.add(inst.trim());
       }
       for (const v of u.vocalRoles || []) {
-        if (v.trim()) vocalSet.add(v.trim());
+        if (v.trim() && !isStandardTessitura(v)) vocalRoleSet.add(v.trim());
       }
+      const vt = u.vocalProfile?.voiceType?.trim();
+      if (vt) tessituraSet.add(vt);
     }
     return {
       availableInstruments: Array.from(instSet).sort((a, b) => a.localeCompare(b, 'fr')),
-      availableVocals: Array.from(vocalSet).sort((a, b) => a.localeCompare(b, 'fr'))
+      availableVocalRoles: Array.from(vocalRoleSet).sort((a, b) => a.localeCompare(b, 'fr')),
+      availableTessituras: Array.from(tessituraSet).sort((a, b) => a.localeCompare(b, 'fr'))
     };
   }, [allUsers]);
 
@@ -210,7 +225,11 @@ export const MembersDirectory: React.FC = () => {
         if (!matchesAnyAccessFilter(accs, accessFilters)) {
           return false;
         }
-        const allSkills = [...(u.instruments || []), ...(u.vocalRoles || [])];
+        const allSkills = [
+          ...(u.instruments || []),
+          ...(u.vocalRoles || []),
+          ...(u.vocalProfile?.voiceType ? [u.vocalProfile.voiceType] : [])
+        ];
         if (!matchesAnySkillFilter(allSkills, skillFilters)) {
           return false;
         }
@@ -233,6 +252,8 @@ export const MembersDirectory: React.FC = () => {
             u.email,
             ...(u.instruments || []),
             ...(u.vocalRoles || []),
+            u.vocalProfile?.voiceType,
+            formatVocalRangeSpan(u.vocalProfile),
             ...uTeams.map(t => t.name),
             formatAccessSummary(accs)
           ].join(' ');
@@ -291,17 +312,18 @@ export const MembersDirectory: React.FC = () => {
 
   // Escape key closes topmost overlay
   useEffect(() => {
-    if (!openFilterMenu && !editingMember && !inspectingMember && !isTeamsModalOpen) return;
+    if (!openFilterMenu && !editingMember && !inspectingMember && !isTeamsModalOpen && !isTessituraModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (openFilterMenu) setOpenFilterMenu(null);
+      else if (isTessituraModalOpen) setIsTessituraModalOpen(false);
       else if (isTeamsModalOpen) setIsTeamsModalOpen(false);
       else if (editingMember) setEditingMember(null);
       else if (inspectingMember) setInspectingMember(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openFilterMenu, editingMember, inspectingMember, isTeamsModalOpen]);
+  }, [openFilterMenu, editingMember, inspectingMember, isTeamsModalOpen, isTessituraModalOpen]);
 
   // Outside click closes active filter dropdown menu
   useEffect(() => {
@@ -327,6 +349,8 @@ export const MembersDirectory: React.FC = () => {
     setIdentityError(null);
     setDraftInstruments(member.instruments || []);
     setDraftVocalRoles(member.vocalRoles || []);
+    setDraftVocalProfile(member.vocalProfile ?? null);
+    setIsTessituraModalOpen(false);
     setDraftTeamIds((planningTeamsByUid.get(member.uid) || []).map(t => t.id));
     setCustomInstrumentInput('');
     setCustomVocalInput('');
@@ -469,7 +493,8 @@ export const MembersDirectory: React.FC = () => {
         u.displayName,
         u.email,
         ...(u.instruments || []),
-        ...(u.vocalRoles || [])
+        ...(u.vocalRoles || []),
+        u.vocalProfile?.voiceType || ''
       ].join(' ');
       return includesAllTokensIgnoreAccents(haystack, q);
     });
@@ -493,6 +518,12 @@ export const MembersDirectory: React.FC = () => {
   const handleAddCustomVocal = () => {
     const trimmed = customVocalInput.trim().slice(0, 80);
     if (!trimmed) return;
+    const matchedTessitura = normalizeTessituraName(trimmed);
+    if (matchedTessitura) {
+      setDraftVocalProfile(prev => buildManualVocalProfile(matchedTessitura, prev));
+      setCustomVocalInput('');
+      return;
+    }
     if (!draftVocalRoles.some(v => v.toLowerCase() === trimmed.toLowerCase())) {
       setDraftVocalRoles(prev => [...prev, trimmed]);
     }
@@ -512,6 +543,7 @@ export const MembersDirectory: React.FC = () => {
       await updateMemberDirectoryInfo(editingMember.uid, {
         instruments: draftInstruments,
         vocalRoles: draftVocalRoles,
+        vocalProfile: draftVocalProfile,
         ...(canEditEditingMemberIdentity
           ? {
               firstName: draftFirstName.trim(),
@@ -728,9 +760,11 @@ export const MembersDirectory: React.FC = () => {
                   </div>
 
                   <div className="max-h-64 overflow-y-auto p-1.5 space-y-2">
-                    {availableInstruments.length === 0 && availableVocals.length === 0 ? (
+                    {availableInstruments.length === 0 &&
+                    availableVocalRoles.length === 0 &&
+                    availableTessituras.length === 0 ? (
                       <div className="py-4 px-2 text-center text-[11px] text-slate-500 dark:text-gray-400">
-                        Aucun instrument ou rôle vocal renseigné
+                        Aucun instrument, rôle vocal ou tessiture renseigné
                       </div>
                     ) : (
                       <>
@@ -780,12 +814,12 @@ export const MembersDirectory: React.FC = () => {
                           </div>
                         )}
 
-                        {availableVocals.length > 0 && (
+                        {availableVocalRoles.length > 0 && (
                           <div className="space-y-0.5">
                             <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                              Voix / Chant
+                              Rôles vocaux
                             </div>
-                            {availableVocals.map(voc => {
+                            {availableVocalRoles.map(voc => {
                               const active = skillFilters.some(
                                 s => s.toLowerCase() === voc.toLowerCase()
                               );
@@ -820,6 +854,52 @@ export const MembersDirectory: React.FC = () => {
                                     {active && <Check className="w-3 h-3" />}
                                   </span>
                                   <span className="truncate">{voc}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {availableTessituras.length > 0 && (
+                          <div className="space-y-0.5">
+                            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
+                              Tessitures
+                            </div>
+                            {availableTessituras.map(tess => {
+                              const active = skillFilters.some(
+                                s => s.toLowerCase() === tess.toLowerCase()
+                              );
+                              return (
+                                <button
+                                  key={`tess-${tess}`}
+                                  type="button"
+                                  role="menuitemcheckbox"
+                                  aria-checked={active}
+                                  onClick={() =>
+                                    setSkillFilters(prev =>
+                                      toggleMultiFilterValue(
+                                        prev,
+                                        tess,
+                                        (a, b) => a.toLowerCase() === b.toLowerCase()
+                                      )
+                                    )
+                                  }
+                                  className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                    active
+                                      ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-semibold'
+                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                      active
+                                        ? 'bg-purple-600 border-purple-600 text-white'
+                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
+                                    }`}
+                                  >
+                                    {active && <Check className="w-3 h-3" />}
+                                  </span>
+                                  <span className="truncate">{tess}</span>
                                 </button>
                               );
                             })}
@@ -1222,11 +1302,22 @@ export const MembersDirectory: React.FC = () => {
                       </div>
                     </div>
 
-                    {vocalRoles.length > 0 && (
+                    {(vocalRoles.length > 0 || member.vocalProfile) && (
                       <div className="flex items-start gap-2">
                         <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 text-slate-700 dark:text-gray-300">
-                          {vocalRoles.join(' · ')}
+                        <div className="min-w-0 text-slate-700 dark:text-gray-300 space-y-0.5">
+                          {vocalRoles.length > 0 && (
+                            <div className="truncate">
+                              <span className="text-slate-500 dark:text-gray-400">Rôles : </span>
+                              {vocalRoles.join(' · ')}
+                            </div>
+                          )}
+                          {member.vocalProfile && (
+                            <div className="text-[11px] text-slate-600 dark:text-gray-400 font-mono tabular-nums truncate">
+                              <span className="font-sans text-slate-500 dark:text-gray-400">Tessiture : </span>
+                              {formatVocalProfileSummary(member.vocalProfile)}
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1506,20 +1597,35 @@ export const MembersDirectory: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Vocal Roles */}
-                <div className="space-y-1">
+                {/* Vocal Roles & Tessitura */}
+                <div className="space-y-1.5">
                   <div className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                     <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                     <span>Voix &amp; Chant</span>
                   </div>
-                  <div className="text-slate-700 dark:text-gray-300">
-                    {inspectingMember.vocalRoles && inspectingMember.vocalRoles.length > 0 ? (
-                      inspectingMember.vocalRoles.join(' · ')
-                    ) : (
-                      <span className="text-slate-400 dark:text-gray-500">
-                        Non renseigné
-                      </span>
-                    )}
+                  <div className="text-slate-700 dark:text-gray-300 space-y-1">
+                    <div>
+                      <span className="text-slate-500 dark:text-gray-400">Rôles vocaux : </span>
+                      {inspectingMember.vocalRoles && inspectingMember.vocalRoles.length > 0 ? (
+                        inspectingMember.vocalRoles.join(' · ')
+                      ) : (
+                        <span className="text-slate-400 dark:text-gray-500">
+                          Non renseigné
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <span className="text-slate-500 dark:text-gray-400">Tessiture : </span>
+                      {inspectingMember.vocalProfile ? (
+                        <span className="font-mono tabular-nums">
+                          {formatVocalProfileSummary(inspectingMember.vocalProfile)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 dark:text-gray-500">
+                          Non renseignée
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1781,19 +1887,25 @@ export const MembersDirectory: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Vocal Roles cumulative selection */}
-                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-[#222224]">
+                {/* Vocal Roles (multi) & Tessitura (single) */}
+                <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-[#222224]">
                   <div className="flex items-center justify-between gap-2">
                     <label className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                       <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                      <span>Voix &amp; Chant (cumulables)</span>
+                      <span>Rôles vocaux (cumulables)</span>
                     </label>
                     <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                      {draftVocalRoles.length} sélectionnée{draftVocalRoles.length > 1 ? 's' : ''}
+                      {draftVocalRoles.length} sélectionné{draftVocalRoles.length > 1 ? 's' : ''}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {Array.from(new Set([...defaultVocalRoles, ...draftVocalRoles])).map(voc => {
+                    {Array.from(
+                      new Set(
+                        [...defaultVocalRoles, ...draftVocalRoles].filter(
+                          v => !isStandardTessitura(v)
+                        )
+                      )
+                    ).map(voc => {
                       const active = draftVocalRoles.some(
                         v => v.toLowerCase() === voc.toLowerCase()
                       );
@@ -1825,7 +1937,7 @@ export const MembersDirectory: React.FC = () => {
                           handleAddCustomVocal();
                         }
                       }}
-                      placeholder="Autre rôle vocal..."
+                      placeholder="Autre rôle vocal (ex: 2e voix, Harmonies)..."
                       maxLength={80}
                       className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                     />
@@ -1837,6 +1949,85 @@ export const MembersDirectory: React.FC = () => {
                       <Plus className="w-3.5 h-3.5" />
                       <span>Ajouter</span>
                     </button>
+                  </div>
+
+                  {/* Single-select Tessiture + Vocal Range Finder */}
+                  <div className="pt-2.5 mt-1 border-t border-slate-200/80 dark:border-[#222224] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-700 dark:text-gray-300">
+                        Tessiture (choix unique)
+                      </span>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                        {draftVocalProfile?.voiceType || 'Non définie'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {Array.from(
+                        new Set([
+                          ...STANDARD_TESSITURAS,
+                          ...(draftVocalProfile?.voiceType ? [draftVocalProfile.voiceType] : [])
+                        ])
+                      ).map(tess => {
+                        const active =
+                          draftVocalProfile?.voiceType?.toLowerCase() === tess.toLowerCase();
+                        return (
+                          <button
+                            key={tess}
+                            type="button"
+                            onClick={() =>
+                              setDraftVocalProfile(prev =>
+                                active ? null : buildManualVocalProfile(tess, prev)
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-md border font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                              active
+                                ? 'bg-indigo-600 text-white border-indigo-500'
+                                : 'bg-[#F4F6F9] dark:bg-[#17171C] border-slate-200 dark:border-[#2A2A32] text-slate-700 dark:text-gray-300 hover:border-slate-400'
+                            }`}
+                          >
+                            {active && <Check className="w-3 h-3 shrink-0" />}
+                            <span>{tess}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        {draftVocalProfile ? (
+                          <div className="text-[11px] text-slate-600 dark:text-gray-400 font-mono tabular-nums">
+                            {formatVocalProfileSummary(draftVocalProfile)}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-500 dark:text-gray-400">
+                            Sélectionnez une tessiture ou testez votre voix au piano / micro
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {draftVocalProfile && (
+                          <button
+                            type="button"
+                            onClick={() => setDraftVocalProfile(null)}
+                            className="p-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-rose-500/15 border border-slate-300 dark:border-[#333] text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                            title="Effacer la tessiture"
+                            aria-label="Effacer la tessiture"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setIsTessituraModalOpen(true)}
+                          className="px-2.5 py-1.5 rounded-md bg-purple-600 hover:bg-purple-500 text-white font-semibold cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Mic2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{draftVocalProfile ? 'Tester / Modifier' : 'Trouver sa tessiture'}</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -2113,7 +2304,8 @@ export const MembersDirectory: React.FC = () => {
                           const checked = teamDraftMemberIds.includes(user.uid);
                           const skillsPreview = [
                             ...(user.instruments || []),
-                            ...(user.vocalRoles || [])
+                            ...(user.vocalRoles || []),
+                            ...(user.vocalProfile?.voiceType ? [user.vocalProfile.voiceType] : [])
                           ].join(' · ');
                           return (
                             <label
@@ -2189,6 +2381,18 @@ export const MembersDirectory: React.FC = () => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* ==================== MODAL: VOCAL TESSITURA FINDER ==================== */}
+      <VocalTessituraModal
+        isOpen={Boolean(editingMember && isTessituraModalOpen)}
+        memberName={editingMember ? formatMemberDisplayName(editingMember, 'Membre') : 'Membre'}
+        initialProfile={draftVocalProfile}
+        onClose={() => setIsTessituraModalOpen(false)}
+        onApply={(profile) => {
+          setDraftVocalProfile(profile);
+          setIsTessituraModalOpen(false);
+        }}
+      />
     </div>
   );
 };

@@ -67,6 +67,7 @@
         "accesses": { "type": "array" },
         "instruments": { "type": "array" },
         "vocalRoles": { "type": "array" },
+        "vocalProfile": { "type": "object" },
         "joinedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

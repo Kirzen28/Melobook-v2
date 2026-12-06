@@ -55,9 +55,8 @@ export const PLANNING_POLE_META: Record<PlanningPole, PlanningPoleMeta> = {
       'Direction / Lead',
       'Chant Lead',
       'Chœur',
-      'Soprano',
-      'Alto',
-      'Ténor'
+      '2e voix',
+      '3e voix'
     ],
     accentText: 'text-purple-600 dark:text-purple-400',
     surfaceTint: 'bg-purple-500/10 border-purple-500/25'
@@ -488,6 +487,7 @@ export function filterPlanningMembersByQuery(
       user.email || '',
       ...(user.instruments || []),
       ...(user.vocalRoles || []),
+      user.vocalProfile?.voiceType || '',
       availMeta ? `${availMeta.label} ${availMeta.shortLabel}` : ''
     ].join(' ');
     return includesAllTokensIgnoreAccents(searchable, trimmed);
@@ -534,6 +534,10 @@ export function buildPoleRoleSuggestions(params: {
     pushUnique(role, false);
   }
 
+  if (pole === 'chant' && selectedMember?.vocalProfile?.voiceType) {
+    pushUnique(selectedMember.vocalProfile.voiceType, true);
+  }
+
   const trimmed = query.trim();
   if (!trimmed) return ordered;
   return ordered.filter(item => includesAllTokensIgnoreAccents(item.label, trimmed));
@@ -551,7 +555,10 @@ export function memberMatchesPole(
     return (user.instruments || []).some(s => s.trim().length > 0);
   }
   if (pole === 'chant') {
-    return (user.vocalRoles || []).some(s => s.trim().length > 0);
+    return (
+      (user.vocalRoles || []).some(s => s.trim().length > 0) ||
+      Boolean(user.vocalProfile?.voiceType?.trim())
+    );
   }
   const accesses = user.accesses || [];
   return accesses.includes('regie') && !accesses.includes('admin');
@@ -606,6 +613,19 @@ export function extractPoleSkillOptions(
   return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
+export function extractPoleTessituraOptions(
+  members: Array<{ user: UserProfile; availability?: PlanningAvailability }>
+): string[] {
+  const seen = new Map<string, string>();
+  for (const { user } of members) {
+    const clean = user.vocalProfile?.voiceType?.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) seen.set(key, clean);
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'fr'));
+}
+
 export function filterPlanningMembersAdvanced(params: {
   members: Array<{ user: UserProfile; availability?: PlanningAvailability }>;
   pole: PlanningPole;
@@ -629,7 +649,10 @@ export function filterPlanningMembersAdvanced(params: {
             return memberMatchesPole(user, 'regie', availability);
           }
           const target = skillFilter.trim().toLowerCase();
-          const list = pole === 'musique' ? user.instruments || [] : user.vocalRoles || [];
+          const list =
+            pole === 'musique'
+              ? user.instruments || []
+              : [...(user.vocalRoles || []), ...(user.vocalProfile?.voiceType ? [user.vocalProfile.voiceType] : [])];
           return list.some(s => s.trim().toLowerCase() === target);
         });
 
@@ -716,7 +739,7 @@ export function memberHasSkillMatch(
     pole === 'musique'
       ? user.instruments || []
       : pole === 'chant'
-        ? user.vocalRoles || []
+        ? [...(user.vocalRoles || []), ...(user.vocalProfile?.voiceType ? [user.vocalProfile.voiceType] : [])]
         : [];
 
   return profileSkills.some(skill => isSkillLabelMatch(skill, cleanTarget));
@@ -809,6 +832,7 @@ export function suggestRoleLabelForMemberInPole(
   } else if (pole === 'chant') {
     const firstVocal = (user.vocalRoles || []).find(s => s.trim().length > 0);
     if (firstVocal) return firstVocal.trim().slice(0, 80);
+    if (user.vocalProfile?.voiceType?.trim()) return user.vocalProfile.voiceType.trim().slice(0, 80);
   }
   return suggestedRoles[0] || (pole === 'regie' ? 'Sonorisation (Façade)' : 'Autre');
 }

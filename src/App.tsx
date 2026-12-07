@@ -27,6 +27,7 @@ const ChangelogView = lazy(() => import('./components/ChangelogView').then(m => 
 const PlanningManager = lazy(() => import('./components/PlanningManager').then(m => ({ default: m.PlanningManager })));
 const MembersDirectory = lazy(() => import('./components/MembersDirectory').then(m => ({ default: m.MembersDirectory })));
 const SuperAdminView = lazy(() => import('./components/SuperAdminView').then(m => ({ default: m.SuperAdminView })));
+const MemberDashboard = lazy(() => import('./components/MemberDashboard').then(m => ({ default: m.MemberDashboard })));
 
 const viewVariants = VIEW_VARIANTS;
 
@@ -92,10 +93,12 @@ const AppContent: React.FC = () => {
     if (activeTab === 'changelog') return <ChangelogView />;
     if (!isGuest && activeTab === 'superadmin' && isSuperAdmin) return <SuperAdminView />;
     if (!isGuest && isRegieOnly) {
+      if (activeTab === 'dashboard') return <MemberDashboard />;
       if (activeTab === 'planning') return <PlanningManager />;
       if (activeTab === 'members') return <MembersDirectory />;
       return <PresentationManager />;
     }
+    if (!isGuest && activeTab === 'dashboard') return <MemberDashboard />;
     if (activeTab === 'repertoire' && canAccessRepertoire) return <SongList />;
     if (activeTab === 'planning' && canAccessPlanning) return <PlanningManager />;
     if (activeTab === 'members' && canAccessMembers) return <MembersDirectory />;
@@ -104,6 +107,7 @@ const AppContent: React.FC = () => {
     if (!isGuest && activeTab === 'editor' && canManageSongs) return <SongEditor />;
     if (!isGuest && activeTab === 'groups' && canAccessGroupsView) return <GroupManager />;
     if (!isGuest && activeTab === 'settings' && canAccessSettings) return <SettingsView />;
+    if (!isGuest) return <MemberDashboard />;
     if (canAccessRepertoire) return <SongList />;
     if (canAccessPlanning) return <PlanningManager />;
     return <PresentationManager />;
@@ -121,7 +125,7 @@ const AppContent: React.FC = () => {
           <Suspense fallback={<ViewLoadingFallback />}>
             <AnimatePresence mode="wait">
               <motion.div
-                key={activeTab === 'roadmap' ? 'roadmap' : activeTab === 'changelog' ? 'changelog' : (!isGuest && isRegieOnly ? (activeTab === 'planning' ? 'planning' : 'presentation') : activeTab)}
+                key={activeTab === 'roadmap' ? 'roadmap' : activeTab === 'changelog' ? 'changelog' : (!isGuest && isRegieOnly ? (activeTab === 'dashboard' ? 'dashboard' : activeTab === 'planning' ? 'planning' : activeTab === 'members' ? 'members' : 'presentation') : activeTab)}
                 variants={viewVariants}
                 initial="initial"
                 animate="animate"

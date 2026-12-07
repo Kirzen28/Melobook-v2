@@ -97,8 +97,12 @@ import {
   ExternalLink,
   Pencil,
   Disc,
-  Share2
+  Share2,
+  User,
+  Users,
+  RotateCcw
 } from 'lucide-react';
+import { getPersonalSongStorageKey } from '../utils/personalMusicSettings';
 import { 
   buildPresentationSlides, 
   broadcastPresentationState, 
@@ -197,7 +201,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
     unlinkSongs,
     createLanguageVersion,
     personalCapos,
-    setPersonalCapo
+    setPersonalCapo,
+    personalKeys,
+    setPersonalKey,
+    isGuest
   } = useApp();
 
   const metaVis = displaySettings.metadataVisibility || DEFAULT_SONG_METADATA_VISIBILITY;
@@ -489,21 +496,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
     const raw = (song?.key || catalogBaseKey || 'C').trim();
     return raw.endsWith('m') || raw.toLowerCase().includes('min');
   }, [song?.key, catalogBaseKey]);
-  const capoStorageKey = isSetlistMode && currentSetlist && song
-    ? `setlist:${currentSetlist.id}:${song.id}`
-    : (song ? `song:${song.id}` : '');
-
-  const [personalKeys, setPersonalKeys] = useState<Record<string, string>>(() => {
-    try {
-      const raw = localStorage.getItem('melobook_personal_keys');
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
-  });
+  const capoStorageKey = getPersonalSongStorageKey(
+    song?.id || '',
+    isSetlistMode && currentSetlist ? currentSetlist.id : null
+  );
 
   const defaultBaseKey = (isSetlistMode && setlistOverride?.key) ? setlistOverride.key : catalogBaseKey;
   const personalKey = capoStorageKey ? personalKeys[capoStorageKey] : undefined;
+  const hasPersonalKey = Boolean(personalKey && personalKey !== defaultBaseKey);
   const effectiveBaseKey = personalKey || defaultBaseKey;
   const effectiveTempo = setlistOverride?.bpm || setlistOverride?.tempo || song?.bpm || song?.tempo || parsedData?.tempo || 120;
   const rawDuration = setlistOverride?.duration
@@ -563,14 +563,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
       await setPersonalCapo(capoStorageKey, 0);
     }
     if (personalKeys[capoStorageKey] !== undefined) {
-      updatePersonalKeys(prev => {
-        const copy = { ...prev };
-        delete copy[capoStorageKey];
-        return copy;
-      });
+      await setPersonalKey(capoStorageKey, null);
     }
-    showFeedbackToast('Modulations réinitialisées');
-  }, [capoStorageKey, personalCapos, personalKeys, setPersonalCapo, showFeedbackToast]);
+    showFeedbackToast('Modulations personnelles réinitialisées');
+  }, [capoStorageKey, personalCapos, personalKeys, setPersonalCapo, setPersonalKey, showFeedbackToast]);
 
   // Semitone difference for song base key
   const baseKeySemitones = useMemo(() => {
@@ -619,6 +615,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const [inlineDurationValue, setInlineDurationValue] = useState<string>('03:30');
   const [inlineTempoValue, setInlineTempoValue] = useState<string>('120');
   const [showKeyMenu, setShowKeyMenu] = useState(false);
+  const canEditSharedKey = Boolean(song && (isSetlistMode ? (currentSetlist && canManageSetlists) : canManageSongs));
+  const [keyEditScope, setKeyEditScope] = useState<'personal' | 'shared'>(() =>
+    (isSetlistMode && canManageSetlists) ? 'shared' : 'personal'
+  );
+  useEffect(() => {
+    setKeyEditScope((isSetlistMode && canManageSetlists && !isGuest) ? 'shared' : 'personal');
+  }, [isSetlistMode, canManageSetlists, isGuest, song?.id]);
   const [showCapoMenu, setShowCapoMenu] = useState(false);
   const [showTempoMenu, setShowTempoMenu] = useState(false);
   const [showZoomMenu, setShowZoomMenu] = useState(false);
@@ -840,7 +843,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   useEffect(() => {
     if (showKeyMenu) {
-      const update = () => setKeyPopoverStyle(calculatePopoverPos(keyButtonRef.current));
+      const update = () => setKeyPopoverStyle(calculatePopoverPos(keyButtonRef.current, 325));
       update();
       window.addEventListener('resize', update);
       window.addEventListener('scroll', update, true);
@@ -966,30 +969,32 @@ export const SongReader: React.FC<SongReaderProps> = ({
   };
 
 
-  const updatePersonalKeys = (updater: (prev: Record<string, string>) => Record<string, string>) => {
-    setPersonalKeys(prev => {
-      const next = updater(prev);
-      try {
-        localStorage.setItem('melobook_personal_keys', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  };
-
   // Key & Capo Handlers
-  const handleSetBaseKey = async (targetKey: string) => {
+  const handleSetBaseKey = async (targetKey: string, scopeOverride?: 'personal' | 'shared') => {
     if (!song) return;
+    const targetScope: 'personal' | 'shared' = canEditSharedKey
+      ? (scopeOverride || keyEditScope)
+      : 'personal';
+
+    if (targetScope === 'personal') {
+      if (!capoStorageKey) return;
+      if (targetKey === defaultBaseKey) {
+        await setPersonalKey(capoStorageKey, null);
+        showFeedbackToast(`Tonalité rétablie sur ${defaultBaseKeyDisplay}`);
+      } else {
+        await setPersonalKey(capoStorageKey, targetKey);
+        showFeedbackToast(
+          isGuest
+            ? `Tonalité personnelle : ${targetKey} (cet appareil)`
+            : `Tonalité personnelle : ${targetKey} (votre compte)`
+        );
+      }
+      return;
+    }
 
     if (isSetlistMode && currentSetlist && canManageSetlists) {
       await updateSetlistSongOverride(currentSetlist.id, song.id, { key: targetKey });
-      if (capoStorageKey && personalKeys[capoStorageKey] !== undefined) {
-        updatePersonalKeys(prev => {
-          const copy = { ...prev };
-          delete copy[capoStorageKey];
-          return copy;
-        });
-      }
-      showFeedbackToast(`Tonalité par défaut de la setlist définie sur ${targetKey}`);
+      showFeedbackToast(`Tonalité de la setlist définie sur ${targetKey} pour tous (capo réinitialisé)`);
     } else if (canManageSongs && !isSetlistMode) {
       const currentBaseKey = (parsedData?.hasExplicitKey && parsedData.key)
         ? parsedData.key
@@ -1000,34 +1005,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
       await updateSong(song.id, { key: targetKey, contentChordPro: updatedContent });
       if (capoStorageKey && personalKeys[capoStorageKey] !== undefined) {
-        updatePersonalKeys(prev => {
-          const copy = { ...prev };
-          delete copy[capoStorageKey];
-          return copy;
-        });
+        await setPersonalKey(capoStorageKey, null);
       }
       if (selectedSong && selectedSong.id === song.id) {
         setSelectedSong({ ...selectedSong, key: targetKey, contentChordPro: updatedContent });
       }
       showFeedbackToast(`Tonalité enregistrée dans le répertoire : ${targetKey}`);
-    } else if (capoStorageKey) {
-      if (targetKey === defaultBaseKey) {
-        updatePersonalKeys(prev => {
-          const copy = { ...prev };
-          delete copy[capoStorageKey];
-          return copy;
-        });
-      } else {
-        updatePersonalKeys(prev => ({ ...prev, [capoStorageKey]: targetKey }));
-      }
-      showFeedbackToast(`Tonalité ${targetKey} appliquée (votre affichage personnel)`);
     }
   };
 
   const handleSetCapo = async (fret: number) => {
     if (!song || !capoStorageKey) return;
     await setPersonalCapo(capoStorageKey, fret);
-    showFeedbackToast(fret > 0 ? `Capo ${fret} enregistré (votre compte)` : 'Capo retiré (0)');
+    showFeedbackToast(
+      fret > 0
+        ? (isGuest ? `Capo ${fret} appliqué (cet appareil)` : `Capo ${fret} enregistré (votre compte)`)
+        : 'Capo retiré (0)'
+    );
     setShowCapoMenu(false);
   };
 
@@ -1281,6 +1275,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
     }
     return baseKey;
   }, [baseKey, stageSettings.notation]);
+
+  const defaultBaseKeyDisplay = useMemo(() => {
+    if (stageSettings.notation === 'latin') {
+      return LATIN_NOTES[defaultBaseKey] || defaultBaseKey;
+    }
+    return defaultBaseKey;
+  }, [defaultBaseKey, stageSettings.notation]);
 
   // Played chord key shape when Capo > 0 (e.g. Song in E with Capo 2 -> played shapes in D)
   const capoPlayedKey = useMemo(() => {
@@ -2972,10 +2973,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
                           setIsHeaderCollapsed(false);
                           setShowKeyMenu(true);
                         }}
-                        className="px-2 py-0.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2E2E36] font-mono font-bold text-blue-600 dark:text-blue-400 hover:border-blue-500/50 cursor-pointer text-xs"
-                        title="Tonalité (cliquer pour modifier)"
+                        className={`px-2 py-0.5 rounded border font-mono font-bold cursor-pointer text-xs ${
+                          hasPersonalKey
+                            ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-500/50 text-amber-700 dark:text-amber-300'
+                            : 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E36] text-blue-600 dark:text-blue-400 hover:border-blue-500/50'
+                        }`}
+                        title={
+                          hasPersonalKey
+                            ? `Tonalité personnelle : ${baseKeyDisplay} (Groupe : ${defaultBaseKeyDisplay})`
+                            : 'Tonalité (cliquer pour modifier)'
+                        }
                       >
                         {baseKeyDisplay}
+                        {hasPersonalKey && (
+                          <span className="ml-1 text-[10px] font-sans font-semibold opacity-90">
+                            (Perso)
+                          </span>
+                        )}
                         {effectiveCapo > 0 && (
                           <span className="text-purple-600 dark:text-purple-400 ml-1 text-[10px]">
                             (Capo {effectiveCapo})
@@ -3318,21 +3332,32 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     setShowTempoMenu(false);
                     setShowZoomMenu(false);
                     if (next) {
-                      setKeyPopoverStyle(calculatePopoverPos(keyButtonRef.current));
+                      setKeyPopoverStyle(calculatePopoverPos(keyButtonRef.current, 325));
                     }
                   }}
                   className={`min-h-[32px] py-1 inline-flex items-center gap-1.5 px-2.5 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
                     showKeyMenu
                       ? 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-blue-500 text-slate-900 dark:text-white ring-1 ring-blue-500/40'
-                      : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-200 dark:border-[#242428] hover:border-blue-500/40 text-slate-700 dark:text-gray-300'
+                      : hasPersonalKey
+                        ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-500/50 text-amber-800 dark:text-amber-300'
+                        : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-200 dark:border-[#242428] hover:border-blue-500/40 text-slate-700 dark:text-gray-300'
                   }`}
                   style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
-                  title="Cliquer pour choisir la tonalité - liste déroulante"
+                  title={
+                    hasPersonalKey
+                      ? `Tonalité personnelle : ${baseKeyDisplay} (Groupe : ${defaultBaseKeyDisplay})`
+                      : 'Cliquer pour choisir la tonalité - liste déroulante'
+                  }
                 >
-                  <Music className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" style={{ width: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px`, height: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px` }} />
+                  <Music className={`w-3.5 h-3.5 shrink-0 ${hasPersonalKey ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`} style={{ width: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px`, height: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px` }} />
                   <span className="text-slate-600 dark:text-gray-400 font-sans hidden sm:inline" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>Tonalité :</span>
-                  <span className="text-blue-600 dark:text-blue-400 font-bold font-mono" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>{baseKeyDisplay}</span>
-                  <ChevronDown className={`w-3 h-3 text-blue-600 dark:text-blue-400/80 transition-transform ${showKeyMenu ? 'rotate-180' : ''}`} style={{ width: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px`, height: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px` }} />
+                  <span className={`font-bold font-mono ${hasPersonalKey ? 'text-amber-700 dark:text-amber-300' : 'text-blue-600 dark:text-blue-400'}`} style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>{baseKeyDisplay}</span>
+                  {hasPersonalKey && (
+                    <span className="text-[10px] font-sans font-semibold text-amber-700 dark:text-amber-300/90 hidden sm:inline">
+                      (Perso)
+                    </span>
+                  )}
+                  <ChevronDown className={`w-3 h-3 transition-transform ${hasPersonalKey ? 'text-amber-600 dark:text-amber-400/80' : 'text-blue-600 dark:text-blue-400/80'} ${showKeyMenu ? 'rotate-180' : ''}`} style={{ width: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px`, height: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px` }} />
                 </button>
 
                 {showKeyMenu && (
@@ -3343,17 +3368,83 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     />
                     <div 
                       style={keyPopoverStyle}
-                      className="absolute top-full mt-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 box-border"
+                      className="absolute top-full mt-1.5 z-50 w-[295px] sm:w-[325px] max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2E] rounded-xl shadow-2xl p-2.5 animate-in fade-in zoom-in-95 duration-100 box-border"
                     >
+                      {canEditSharedKey ? (
+                        <div className="mb-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2A2A32]">
+                          <button
+                            type="button"
+                            onClick={() => setKeyEditScope('personal')}
+                            className={`py-1.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                              keyEditScope === 'personal'
+                                ? 'bg-white dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-xs'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            <User className="w-3 h-3 shrink-0" />
+                            <span>Pour moi</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setKeyEditScope('shared')}
+                            className={`py-1.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                              keyEditScope === 'shared'
+                                ? 'bg-white dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-xs'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            <Users className="w-3 h-3 shrink-0" />
+                            <span>{isSetlistMode ? 'Pour tous (Setlist)' : 'Pour tous (Répert.)'}</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="mb-2 px-1 flex items-center justify-between text-[11px] text-slate-600 dark:text-gray-400">
+                          <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                            <User className="w-3 h-3 shrink-0" />
+                            <span>Transposition personnelle</span>
+                          </span>
+                          <span>Groupe : <strong className="font-mono text-slate-800 dark:text-gray-200">{defaultBaseKeyDisplay}</strong></span>
+                        </div>
+                      )}
+
                       <KeySelectorKeypad
-                        currentKey={baseKey}
+                        currentKey={(canEditSharedKey && keyEditScope === 'shared') ? defaultBaseKey : baseKey}
                         onKeyChange={(targetKey) => {
-                          handleSetBaseKey(targetKey);
+                          void handleSetBaseKey(targetKey);
                         }}
                         onClose={() => setShowKeyMenu(false)}
                         modeLock={isSongOriginallyMinor ? 'minor' : 'major'}
-                        title="Tonalité :"
+                        title={(canEditSharedKey && keyEditScope === 'shared')
+                          ? (isSetlistMode ? 'Tonalité setlist :' : 'Tonalité répertoire :')
+                          : 'Ma tonalité :'}
+                        className="!w-full !bg-transparent !border-0 !shadow-none !p-0 !rounded-none"
                       />
+
+                      <div className="mt-2 pt-2 border-t border-slate-200 dark:border-white/10 space-y-1.5">
+                        <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
+                          {canEditSharedKey && keyEditScope === 'shared'
+                            ? (isSetlistMode
+                              ? 'Synchronise tous les musiciens en direct et réinitialise les capos.'
+                              : 'Modifie la tonalité de la fiche dans le répertoire partagé.')
+                            : (isGuest
+                              ? 'Affichage personnel sur cet appareil uniquement.'
+                              : 'Sauvegardé sur votre compte sans modifier la tonalité du groupe.')}
+                        </p>
+                        {hasPersonalKey && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!capoStorageKey) return;
+                              await setPersonalKey(capoStorageKey, null);
+                              showFeedbackToast(`Tonalité rétablie sur ${defaultBaseKeyDisplay}`);
+                            }}
+                            className="w-full py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3 shrink-0" />
+                            <span>Revenir à la tonalité du groupe ({defaultBaseKeyDisplay})</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </>
                 )}
@@ -3442,6 +3533,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
                           Capo {effectiveCapo} : accords affichés en <strong className="font-mono text-slate-900 dark:text-white">{capoPlayedKey}</strong> (sonne en <strong className="font-mono text-blue-700 dark:text-blue-300">{baseKeyDisplay}</strong>).
                         </div>
                       )}
+                      <p className="mt-2 pt-1.5 border-t border-slate-200 dark:border-[#282830] text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
+                        {isSetlistMode
+                          ? 'Réglage individuel sauvegardé • Réinitialisé si la tonalité de la setlist change.'
+                          : (isGuest ? 'Réglage individuel sur cet appareil.' : 'Réglage individuel sauvegardé sur votre compte.')}
+                      </p>
                     </div>
                   </>
                 )}

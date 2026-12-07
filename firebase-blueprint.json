@@ -14,6 +14,7 @@
         "role": { "type": "string", "enum": ["admin", "leader", "member", "editor", "viewer"] },
         "accesses": { "type": "array" },
         "personalCapos": { "type": "object" },
+        "personalKeys": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -439,6 +440,49 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AvailabilityRequest": {
+      "title": "AvailabilityRequest",
+      "description": "Targeted availability request campaign sent by library leaders/admins for specific dates and member scopes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 600 },
+        "dates": { "type": "array" },
+        "targetScope": { "type": "string", "enum": ["all", "teams", "members"] },
+        "targetTeamIds": { "type": "array" },
+        "targetUids": { "type": "array" },
+        "dueDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "groupId",
+        "title",
+        "dates",
+        "targetScope",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MemberNotificationState": {
+      "title": "MemberNotificationState",
+      "description": "Per-user persisted read state for derived member notifications",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "readIds": { "type": "array" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "readIds", "updatedAt"]
     }
   },
   "firestore": {
@@ -449,6 +493,10 @@
     "/users/{userId}": {
       "schema": "UserProfile",
       "description": "Private user profiles"
+    },
+    "/users/{userId}/notification_state/{stateId}": {
+      "schema": "MemberNotificationState",
+      "description": "Cross-device read state for member dashboard notifications"
     },
     "/library_invites/{inviteCode}": {
       "schema": "LibraryInvite",
@@ -497,6 +545,10 @@
     "/groups/{groupId}/member_groups/{memberGroupId}": {
       "schema": "MemberGroup",
       "description": "Organizational member subgroups isolated per library"
+    },
+    "/groups/{groupId}/availability_requests/{requestId}": {
+      "schema": "AvailabilityRequest",
+      "description": "Targeted availability request campaigns isolated per library"
     },
     "/roadmap_items/{itemId}": {
       "schema": "RoadmapItem",

@@ -5,9 +5,9 @@ import {
   Check,
   ChevronDown,
   Edit3,
+  GitBranch,
   Layers,
   Mail,
-  MapPin,
   Mic2,
   Music2,
   Plus,
@@ -15,11 +15,20 @@ import {
   Settings2,
   Shield,
   Trash2,
+  UserPlus,
   Users,
   X
 } from 'lucide-react';
-import { AccessPermission, MemberGroupColor, PlanningTeam, UserProfile, VocalProfile } from '../types';
+import {
+  AccessPermission,
+  MemberGroupColor,
+  PlanningPole,
+  PlanningTeam,
+  UserProfile,
+  VocalProfile
+} from '../types';
 import { useApp } from '../context/AppContext';
+import { MembersOrgChart } from './MembersOrgChart';
 import { VocalTessituraModal } from './VocalTessituraModal';
 import {
   STANDARD_TESSITURAS,
@@ -44,7 +53,7 @@ import {
   isValidIsoDate,
   resolvePlanningLocationAddress
 } from '../utils/planningUtils';
-import { PlanningDirectionsLink, PlanningLocationSelector } from './PlanningLogisticsControls';
+import { PlanningLocationSelector } from './PlanningLogisticsControls';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { UserAvatar } from '../utils/avatarPresets';
 import { includesAllTokensIgnoreAccents } from '../utils/songSearchUtils';
@@ -54,16 +63,17 @@ import {
   buildPlanningTeamMembersFromUids,
   buildPlanningTeamsByUid,
   countActiveMembersInTeam,
+  inferPrimaryMemberRoleForTeam,
   matchesAnyAccessFilter,
   matchesAnySkillFilter,
   matchesAnyTeamFilter,
   normalizeMemberGroupColor,
   toggleMultiFilterValue
 } from '../utils/memberGroupsUtils';
+import { updateMemberTeamRoleEntry } from '../utils/orgChartUtils';
 import {
   compareMembersByFirstName,
   formatMemberDisplayName,
-  resolveMemberDisplayNameByUid,
   splitMemberNameParts
 } from '../utils/memberNameUtils';
 
@@ -83,7 +93,6 @@ export const MembersDirectory: React.FC = () => {
     createPlanningTeam,
     updatePlanningTeam,
     deletePlanningTeam,
-    setPlanningTeamAssignmentsForMember,
     setActiveTab,
     setSelectedPlanningTargetId
   } = useApp();
@@ -91,14 +100,14 @@ export const MembersDirectory: React.FC = () => {
   const defaultInstruments = memberSkillsConfig?.instruments || [];
   const defaultVocalRoles = memberSkillsConfig?.vocalRoles || [];
 
-  const [membersSubTab, setMembersSubTab] = useState<'directory' | 'teams'>('directory');
+  const [membersSubTab, setMembersSubTab] = useState<'directory' | 'org'>('directory');
+  const [orgAddModalTrigger, setOrgAddModalTrigger] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [accessFilters, setAccessFilters] = useState<AccessPermission[]>([]);
   const [skillFilters, setSkillFilters] = useState<string[]>([]);
   const [teamFilters, setTeamFilters] = useState<string[]>([]);
   const [openFilterMenu, setOpenFilterMenu] = useState<'skills' | 'teams' | 'access' | null>(null);
   const filterMenusRef = useRef<HTMLDivElement | null>(null);
-  const [confirmDeleteCardTeamId, setConfirmDeleteCardTeamId] = useState<string | null>(null);
 
   // Detail & Edit modal state
   const [inspectingMember, setInspectingMember] = useState<UserProfile | null>(null);
@@ -110,6 +119,10 @@ export const MembersDirectory: React.FC = () => {
   const [draftVocalProfile, setDraftVocalProfile] = useState<VocalProfile | null>(null);
   const [isTessituraModalOpen, setIsTessituraModalOpen] = useState(false);
   const [draftTeamIds, setDraftTeamIds] = useState<string[]>([]);
+  const [draftTeamRoles, setDraftTeamRoles] = useState<
+    Record<string, { pole: PlanningPole; roleLabel: string }>
+  >({});
+  const [draftAccesses, setDraftAccesses] = useState<AccessPermission[]>([]);
   const [customInstrumentInput, setCustomInstrumentInput] = useState('');
   const [customVocalInput, setCustomVocalInput] = useState('');
   const [identityError, setIdentityError] = useState<string | null>(null);
@@ -343,6 +356,14 @@ export const MembersDirectory: React.FC = () => {
 
   const openEditModal = (member: UserProfile) => {
     const parts = splitMemberNameParts(member);
+    const fallbackRole = inferPrimaryMemberRoleForTeam(member, currentGroup);
+    const initialRoles: Record<string, { pole: PlanningPole; roleLabel: string }> = {};
+    for (const team of planningTeams) {
+      const existingEntry = (team.members || []).find(m => m.uid === member.uid);
+      initialRoles[team.id] = existingEntry
+        ? { pole: existingEntry.pole, roleLabel: existingEntry.roleLabel || fallbackRole.roleLabel }
+        : { pole: fallbackRole.pole, roleLabel: fallbackRole.roleLabel };
+    }
     setEditingMember(member);
     setDraftFirstName(parts.firstName);
     setDraftLastName(parts.lastName);
@@ -352,6 +373,10 @@ export const MembersDirectory: React.FC = () => {
     setDraftVocalProfile(member.vocalProfile ?? null);
     setIsTessituraModalOpen(false);
     setDraftTeamIds((planningTeamsByUid.get(member.uid) || []).map(t => t.id));
+    setDraftTeamRoles(initialRoles);
+    setDraftAccesses(
+      resolveMemberAccesses(currentGroup, member.uid, member.role, member.accesses)
+    );
     setCustomInstrumentInput('');
     setCustomVocalInput('');
   };
@@ -552,7 +577,71 @@ export const MembersDirectory: React.FC = () => {
           : {})
       });
       if (canManageTeams && planningTeams.length > 0) {
-        await setPlanningTeamAssignmentsForMember(editingMember.uid, draftTeamIds);
+        const resolvedName = canEditEditingMemberIdentity
+          ? [draftFirstName.trim(), draftLastName.trim()].filter(Boolean).join(' ')
+          : formatMemberDisplayName(editingMember, 'Membre');
+        const wantedSet = new Set(draftTeamIds);
+        const fallbackRole = inferPrimaryMemberRoleForTeam(
+          {
+            ...editingMember,
+            instruments: draftInstruments,
+            vocalRoles: draftVocalRoles,
+            vocalProfile: draftVocalProfile
+          },
+          currentGroup
+        );
+        const teamUpdates: Promise<void>[] = [];
+        for (const team of planningTeams) {
+          const currentMembers = team.members || [];
+          const existingEntry = currentMembers.find(m => m.uid === editingMember.uid);
+          const shouldBeInTeam = wantedSet.has(team.id);
+
+          if (existingEntry && !shouldBeInTeam) {
+            teamUpdates.push(
+              updatePlanningTeam(team.id, {
+                members: currentMembers.filter(m => m.uid !== editingMember.uid)
+              })
+            );
+          } else if (shouldBeInTeam) {
+            const roleDraft = draftTeamRoles[team.id] || fallbackRole;
+            const cleanRole = roleDraft.roleLabel.trim().slice(0, 80) || fallbackRole.roleLabel;
+            const changed =
+              !existingEntry ||
+              existingEntry.pole !== roleDraft.pole ||
+              (existingEntry.roleLabel || '') !== cleanRole ||
+              existingEntry.displayName !== resolvedName;
+            if (changed) {
+              teamUpdates.push(
+                updatePlanningTeam(team.id, {
+                  members: updateMemberTeamRoleEntry({
+                    existingMembers: currentMembers,
+                    uid: editingMember.uid,
+                    displayName: resolvedName || formatMemberDisplayName(editingMember, 'Membre'),
+                    nextPole: roleDraft.pole,
+                    nextRoleLabel: cleanRole
+                  })
+                })
+              );
+            }
+          }
+        }
+        if (teamUpdates.length > 0) {
+          await Promise.all(teamUpdates);
+        }
+      }
+      if (canManageGroups) {
+        const currentAccesses = resolveMemberAccesses(
+          currentGroup,
+          editingMember.uid,
+          editingMember.role,
+          editingMember.accesses
+        );
+        const accessesChanged =
+          currentAccesses.length !== draftAccesses.length ||
+          currentAccesses.some(a => !draftAccesses.includes(a));
+        if (accessesChanged) {
+          await updateUserAccesses(editingMember.uid, draftAccesses);
+        }
       }
       setEditingMember(null);
     } finally {
@@ -575,18 +664,17 @@ export const MembersDirectory: React.FC = () => {
                 ? hasActiveFilter
                   ? `${filteredMembers.length} / ${allUsers.length} affiché${filteredMembers.length > 1 ? 's' : ''}`
                   : `${allUsers.length} au total`
-                : `${planningTeams.length} équipe${planningTeams.length > 1 ? 's' : ''}`}
+                : `${allUsers.length} membre${allUsers.length > 1 ? 's' : ''} · ${planningTeams.length} équipe${planningTeams.length > 1 ? 's' : ''}`}
             </span>
           </div>
 
-          <div className="inline-flex items-center gap-1 bg-white dark:bg-[#111112] p-1 rounded-lg border border-slate-200 dark:border-[#222224]">
+          <div className="inline-flex items-center gap-1 bg-white dark:bg-[#111112] p-1 rounded-lg border border-slate-200 dark:border-[#222224] flex-wrap">
             <button
               type="button"
               onClick={() => {
                 setMembersSubTab('directory');
-                setConfirmDeleteCardTeamId(null);
               }}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 membersSubTab === 'directory'
                   ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333]'
                   : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
@@ -602,17 +690,17 @@ export const MembersDirectory: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setMembersSubTab('teams');
+                setMembersSubTab('org');
                 setOpenFilterMenu(null);
               }}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                membersSubTab === 'teams'
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                membersSubTab === 'org'
                   ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333]'
                   : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Équipes types</span>
+              <GitBranch className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>Organigrammes</span>
               <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
                 {planningTeams.length}
               </span>
@@ -621,14 +709,25 @@ export const MembersDirectory: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {membersSubTab === 'teams' && canManageTeams && (
+          {membersSubTab === 'org' && canManageTeams && (
             <button
               type="button"
               onClick={() => openTeamsModal('new')}
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C22] border border-slate-200 dark:border-[#222224] text-xs font-semibold text-slate-800 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>Nouvelle équipe</span>
+            </button>
+          )}
+
+          {membersSubTab === 'org' && (canManageTeams || canManageGroups || Boolean(currentGroup?.inviteCode)) && (
+            <button
+              type="button"
+              onClick={() => setOrgAddModalTrigger(n => n + 1)}
               className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Nouvelle équipe</span>
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{canManageTeams ? 'Ajouter / Inviter' : 'Inviter un membre'}</span>
             </button>
           )}
 
@@ -1351,157 +1450,23 @@ export const MembersDirectory: React.FC = () => {
       )}
         </>
       ) : (
-        /* ==================== ÉQUIPES TYPES TAB ==================== */
-        <div className="space-y-4">
-          {planningTeams.length === 0 ? (
-            <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-10 text-center space-y-3">
-              <Layers className="w-9 h-9 text-slate-400 mx-auto" />
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-slate-800 dark:text-gray-200">
-                  Aucune équipe type enregistrée
-                </p>
-                <p className="text-xs text-slate-500 dark:text-gray-400">
-                  Regroupez vos membres par équipe pour les réutiliser et filtrer les disponibilités dans le Planning.
-                </p>
-              </div>
-              {canManageTeams && (
-                <button
-                  type="button"
-                  onClick={() => openTeamsModal('new')}
-                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Créer une équipe</span>
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {planningTeams.map(team => {
-                const counts = { musique: 0, chant: 0, regie: 0 };
-                for (const m of team.members) counts[m.pole] += 1;
-                const activeCount = countActiveMembersInTeam(team, activeUserUids);
-                const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)];
-                const teamDefaultAddr = resolvePlanningLocationAddress(
-                  team.defaultLocation,
-                  team.defaultLocationAddress,
-                  planningLocations
-                );
-
-                return (
-                  <div
-                    key={team.id}
-                    className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-4 space-y-3 flex flex-col justify-between"
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 min-w-0">
-                            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${colorMeta.dotClass}`} />
-                            <span className="truncate">{team.name}</span>
-                          </h2>
-                          <div className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5 tabular-nums flex items-center gap-1.5 flex-wrap">
-                            <span>
-                              {activeCount} membre{activeCount > 1 ? 's' : ''}
-                            </span>
-                            <span>·</span>
-                            <span>
-                              {counts.musique}M · {counts.chant}C · {counts.regie}R
-                            </span>
-                            {team.description && (
-                              <>
-                                <span>·</span>
-                                <span className="text-slate-600 dark:text-gray-300">{team.description}</span>
-                              </>
-                            )}
-                            {team.defaultLocation && (
-                              <>
-                                <span>·</span>
-                                <span className="inline-flex items-center gap-1 text-slate-700 dark:text-gray-300 font-medium">
-                                  <MapPin className="w-3 h-3 shrink-0" />
-                                  {team.defaultLocation}
-                                </span>
-                                {teamDefaultAddr && <PlanningDirectionsLink destination={teamDefaultAddr} compact />}
-                              </>
-                            )}
-                          </div>
-                        </div>
-
-                        {canManageTeams && (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => openTeamsModal(team)}
-                              className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 cursor-pointer"
-                              title="Modifier l’équipe"
-                              aria-label={`Modifier l’équipe ${team.name}`}
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (confirmDeleteCardTeamId === team.id) {
-                                  await deletePlanningTeam(team.id);
-                                  setConfirmDeleteCardTeamId(null);
-                                } else {
-                                  setConfirmDeleteCardTeamId(team.id);
-                                }
-                              }}
-                              className={`p-1.5 rounded-lg border cursor-pointer ${
-                                confirmDeleteCardTeamId === team.id
-                                  ? 'bg-rose-600 text-white border-rose-500'
-                                  : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-rose-600 dark:text-rose-400 border-slate-300 dark:border-[#333] hover:bg-rose-500/15'
-                              }`}
-                              title={confirmDeleteCardTeamId === team.id ? 'Confirmer la suppression' : 'Supprimer l’équipe'}
-                              aria-label={confirmDeleteCardTeamId === team.id ? `Confirmer la suppression de ${team.name}` : `Supprimer l’équipe ${team.name}`}
-                            >
-                              {confirmDeleteCardTeamId === team.id ? (
-                                <Check className="w-3.5 h-3.5" />
-                              ) : (
-                                <Trash2 className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {team.members.length === 0 ? (
-                        <div className="text-xs text-slate-400 dark:text-gray-500">
-                          Aucun membre assigné à cette équipe.
-                        </div>
-                      ) : (
-                        <div className="space-y-1">
-                          {PLANNING_POLE_ORDER.map(pole => {
-                            const list = team.members.filter(m => m.pole === pole);
-                            if (list.length === 0) return null;
-                            return (
-                              <div key={pole} className="text-xs flex items-baseline gap-2">
-                                <span className={`font-semibold shrink-0 w-16 ${poleMetaMap[pole].accentText}`}>
-                                  {poleMetaMap[pole].shortLabel}
-                                </span>
-                                <span className="text-slate-700 dark:text-gray-300">
-                                  {list
-                                    .map(
-                                      m =>
-                                        `${resolveMemberDisplayNameByUid(m.uid, usersByUid, m.displayName)}${
-                                          m.roleLabel ? ` (${m.roleLabel})` : ''
-                                        }`
-                                    )
-                                    .join(', ')}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <MembersOrgChart
+          allUsers={allUsers}
+          currentUser={currentUser}
+          currentGroup={currentGroup}
+          planningTeams={planningTeams}
+          planningLocations={planningLocations}
+          memberSkillsConfig={memberSkillsConfig}
+          canManageTeams={canManageTeams}
+          canEditMember={canEditMember}
+          addModalTrigger={orgAddModalTrigger}
+          onInspectMember={(member) => setInspectingMember(member)}
+          onEditMember={(member) => openEditModal(member)}
+          onEditTeam={(team) => openTeamsModal(team)}
+          onDeleteTeam={deletePlanningTeam}
+          onUpdatePlanningTeam={updatePlanningTeam}
+          onCreatePlanningTeam={createPlanningTeam}
+        />
       )}
 
       {/* ==================== MODAL: MEMBER DETAIL (TROMBINOSCOPE CARD) ==================== */}
@@ -2031,13 +1996,13 @@ export const MembersDirectory: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Cumulative Teams Assignment (Managers & Admins) */}
+                {/* Cumulative Teams Assignment + Pole & Role (Managers & Admins) */}
                 {canManageTeams && planningTeams.length > 0 && (
-                  <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-[#222224]">
+                  <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-[#222224]">
                     <div className="flex items-center justify-between gap-2">
                       <label className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                         <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>Équipes (cumulables)</span>
+                        <span>Équipes &amp; pôles (cumulables)</span>
                       </label>
                       <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
                         {draftTeamIds.length} sélectionnée{draftTeamIds.length > 1 ? 's' : ''}
@@ -2066,6 +2031,110 @@ export const MembersDirectory: React.FC = () => {
                           >
                             {active && <Check className="w-3 h-3 shrink-0" />}
                             <span>{team.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {draftTeamIds.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {planningTeams
+                          .filter(team => draftTeamIds.includes(team.id))
+                          .map(team => {
+                            const entry = draftTeamRoles[team.id] || {
+                              pole: 'musique' as PlanningPole,
+                              roleLabel: ''
+                            };
+                            return (
+                              <div
+                                key={`role-${team.id}`}
+                                className="p-2 rounded-lg bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] flex flex-col sm:flex-row sm:items-center gap-2"
+                              >
+                                <span className="font-semibold text-slate-800 dark:text-gray-200 truncate sm:w-28 shrink-0">
+                                  {team.name}
+                                </span>
+                                <select
+                                  value={entry.pole}
+                                  aria-label={`Pôle dans ${team.name}`}
+                                  onChange={(e) => {
+                                    const nextPole = e.target.value as PlanningPole;
+                                    setDraftTeamRoles(prev => ({
+                                      ...prev,
+                                      [team.id]: {
+                                        ...entry,
+                                        pole: nextPole
+                                      }
+                                    }));
+                                  }}
+                                  className="bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                >
+                                  {PLANNING_POLE_ORDER.map(p => (
+                                    <option key={p} value={p}>
+                                      {poleMetaMap[p].shortLabel}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="text"
+                                  value={entry.roleLabel}
+                                  aria-label={`Rôle dans ${team.name}`}
+                                  onChange={(e) =>
+                                    setDraftTeamRoles(prev => ({
+                                      ...prev,
+                                      [team.id]: {
+                                        ...entry,
+                                        roleLabel: e.target.value
+                                      }
+                                    }))
+                                  }
+                                  placeholder="Poste / rôle dans l'équipe..."
+                                  maxLength={80}
+                                  className="flex-1 min-w-0 bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                />
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Library Accesses (Admins only) */}
+                {canManageGroups && (
+                  <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-[#222224]">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
+                        <Shield className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <span>Accès bibliothèque</span>
+                      </label>
+                      {currentGroup?.ownerId === editingMember.uid && (
+                        <span className="text-[11px] text-slate-500 dark:text-gray-400">
+                          Propriétaire (Admin fixe)
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {ACCESS_ORDER.map(acc => {
+                        const isOwner = Boolean(
+                          currentGroup?.ownerId && currentGroup.ownerId === editingMember.uid
+                        );
+                        const active = draftAccesses.includes(acc);
+                        return (
+                          <button
+                            key={acc}
+                            type="button"
+                            disabled={isOwner}
+                            onClick={() =>
+                              setDraftAccesses(prev => toggleAccessInList(prev, acc, isOwner))
+                            }
+                            className={`px-2.5 py-1 rounded-md border font-semibold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center gap-1.5 ${
+                              active
+                                ? 'bg-blue-600 text-white border-blue-500'
+                                : 'bg-[#F4F6F9] dark:bg-[#17171C] border-slate-200 dark:border-[#2A2A32] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {active && <Check className="w-3 h-3 shrink-0" />}
+                            <span>{ACCESS_DEFINITIONS[acc].shortLabel}</span>
                           </button>
                         );
                       })}

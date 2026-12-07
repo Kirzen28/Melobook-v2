@@ -28,7 +28,8 @@ import {
   Tv,
   Map as RoadmapIcon,
   CalendarCheck2,
-  Sparkles
+  Sparkles,
+  LayoutDashboard
 } from 'lucide-react';
 import { MelobookLogo } from './MelobookLogo';
 import { MetronomeIcon } from './MetronomeIcon';
@@ -74,7 +75,8 @@ export const Navbar: React.FC = () => {
     isCheckingUpdate,
     appBuildInfo,
     checkForManualUpdate,
-    applyAppUpdate
+    applyAppUpdate,
+    unreadNotificationsCount
   } = useApp();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -173,10 +175,10 @@ export const Navbar: React.FC = () => {
           <div className="flex items-center shrink-0 z-10">
             <button 
               type="button"
-              onClick={() => handleNavClick(isRegieOnly ? 'presentation' : 'repertoire')}
+              onClick={() => handleNavClick(isGuest ? 'repertoire' : 'dashboard')}
               className="flex items-center gap-2 cursor-pointer group p-1 rounded-lg hover:bg-slate-200/70 dark:hover:bg-[#1A1A1C] transition-colors focus:outline-none shrink-0"
-              title={isRegieOnly ? 'Mode Projection' : 'Répertoire'}
-              aria-label={isRegieOnly ? 'Accueil Projection' : 'Accueil Répertoire'}
+              title={isGuest ? 'Répertoire' : 'Mon espace'}
+              aria-label={isGuest ? 'Accueil Répertoire' : 'Accueil Mon espace'}
             >
               <MelobookLogo className="w-8 h-8 sm:w-11 sm:h-11 transition-transform group-hover:scale-105" />
             </button>
@@ -186,6 +188,32 @@ export const Navbar: React.FC = () => {
           <div className="absolute left-1/2 -translate-x-1/2 flex items-center justify-center pointer-events-auto z-10">
             {/* Version mobile (< md) */}
             <div className="flex md:hidden items-center gap-0.5 bg-[#F4F6F9] dark:bg-[#0A0A0B] p-0.5 rounded-lg border border-slate-200 dark:border-[#222224] shadow-xs">
+              {!isGuest && (
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('dashboard')}
+                  className={`relative z-10 flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    activeTab === 'dashboard'
+                      ? 'text-slate-900 dark:text-white'
+                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {activeTab === 'dashboard' && (
+                    <motion.span
+                      layoutId="active-mobile-nav-indicator"
+                      className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-xs"
+                      transition={NAV_SPRING}
+                    />
+                  )}
+                  <LayoutDashboard className={`w-3 h-3 ${activeTab === 'dashboard' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-gray-400'}`} />
+                  <span>Espace</span>
+                  {unreadNotificationsCount > 0 && (
+                    <span className="text-[10px] font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                      {unreadNotificationsCount}
+                    </span>
+                  )}
+                </button>
+              )}
               {canAccessRepertoire && (
                 <button
                   type="button"
@@ -255,6 +283,32 @@ export const Navbar: React.FC = () => {
 
             {/* Version Tablette / Laptop / Desktop (>= md) */}
             <nav className="hidden md:flex items-center gap-1 bg-[#F4F6F9] dark:bg-[#0A0A0B] p-1 rounded-lg border border-slate-200 dark:border-[#222224] relative shadow-xs">
+              {!isGuest && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('dashboard')}
+                  className={`relative z-10 flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    activeTab === 'dashboard'
+                      ? 'text-slate-900 dark:text-white'
+                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {activeTab === 'dashboard' && (
+                    <motion.span
+                      layoutId="active-nav-indicator"
+                      className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
+                      transition={NAV_SPRING}
+                    />
+                  )}
+                  <LayoutDashboard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>Mon espace</span>
+                  {unreadNotificationsCount > 0 && (
+                    <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                      {unreadNotificationsCount}
+                    </span>
+                  )}
+                </button>
+              )}
               {canAccessRepertoire && (
                 <button
                   onClick={() => setActiveTab('repertoire')}

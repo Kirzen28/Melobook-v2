@@ -152,7 +152,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'currentGroupId', 'role'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'personalKeys', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.email is string && data.email.size() <= 256
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
@@ -161,7 +161,8 @@ service cloud.firestore {
         && (data.currentGroupId == null || (data.currentGroupId is string && data.currentGroupId.size() <= 128))
         && data.role in ['admin', 'leader', 'member', 'editor', 'viewer']
         && (!('accesses' in data) || isValidAccessList(data.accesses))
-        && (!('personalCapos' in data) || (data.personalCapos is map && data.personalCapos.size() <= 1000));
+        && (!('personalCapos' in data) || (data.personalCapos is map && data.personalCapos.size() <= 1000))
+        && (!('personalKeys' in data) || (data.personalKeys is map && data.personalKeys.size() <= 1000));
     }
 
     function isValidGroup(data) {
@@ -430,6 +431,49 @@ service cloud.firestore {
         && (!('updatedByName' in data) || data.updatedByName == null || (data.updatedByName is string && data.updatedByName.size() <= 120));
     }
 
+    function isValidAvailabilityRequest(data, groupId) {
+      return data.keys().hasAll([
+          'id', 'groupId', 'title', 'dates', 'targetScope',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'groupId', 'title', 'message', 'dates', 'targetScope',
+          'targetTeamIds', 'targetUids', 'dueDate',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.groupId == groupId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('message' in data) || data.message == null || (data.message is string && data.message.size() <= 600))
+        && data.dates is list && data.dates.size() >= 1 && data.dates.size() <= 62
+        && data.dates[0] is string && data.dates[0].size() == 10 && data.dates[0].matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.targetScope in ['all', 'teams', 'members']
+        && (!('targetTeamIds' in data) || data.targetTeamIds == null || (
+          data.targetTeamIds is list && data.targetTeamIds.size() <= 50 &&
+          (data.targetTeamIds.size() == 0 || (data.targetTeamIds[0] is string && data.targetTeamIds[0].size() >= 1 && data.targetTeamIds[0].size() <= 128))
+        ))
+        && (!('targetUids' in data) || data.targetUids == null || (
+          data.targetUids is list && data.targetUids.size() <= 200 &&
+          (data.targetUids.size() == 0 || (data.targetUids[0] is string && data.targetUids[0].size() >= 1 && data.targetUids[0].size() <= 128))
+        ))
+        && (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() == 10 && data.dueDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemberNotificationState(data, userId) {
+      return data.keys().hasAll(['uid', 'readIds', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'readIds', 'lastSeenAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.readIds is list && data.readIds.size() <= 200
+        && (data.readIds.size() == 0 || (data.readIds[0] is string && data.readIds[0].size() >= 1 && data.readIds[0].size() <= 160))
+        && (!('lastSeenAt' in data) || data.lastSeenAt == null || data.lastSeenAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidRoadmapImages(images) {
       return images is list
         && images.size() <= 3
@@ -574,6 +618,24 @@ service cloud.firestore {
         && isValidUserProfile(incoming())
         && incoming().uid == existing().uid;
       allow delete: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
+
+      match /notification_state/{stateId} {
+        allow get: if isValidId(userId) && stateId == 'inbox' && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && stateId == 'inbox'
+          && isOwner(userId)
+          && isValidMemberNotificationState(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && stateId == 'inbox'
+          && isOwner(userId)
+          && isValidMemberNotificationState(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['readIds', 'lastSeenAt', 'updatedAt']);
+        allow delete: if isValidId(userId) && stateId == 'inbox' && isOwner(userId);
+      }
     }
 
     // Direct lookup table for joining a library or read-only visitor access by single inviteCode (get only, no list)
@@ -781,20 +843,31 @@ service cloud.firestore {
           && isValidId(assignmentId)
           && isValidPlanningAssignment(incoming(), groupId)
           && incoming().id == assignmentId;
-        allow update: if canEditLibrarySetlists(groupId)
-          && isValidId(assignmentId)
+        allow update: if isValidId(assignmentId)
           && isValidPlanningAssignment(incoming(), groupId)
           && incoming().id == existing().id
           && incoming().groupId == existing().groupId
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'eventType', 'parentAssignmentId',
-            'setlistId', 'setlistName', 'date', 'title', 'callTime', 'serviceTime',
-            'location', 'locationAddress', 'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
-            'teamPresetId', 'teamPresetName',
-            'recurrenceId', 'recurrenceFrequency', 'recurrenceUntil',
-            'slots', 'notes',
-            'updatedBy', 'updatedByName', 'updatedAt'
-          ]);
+          && (
+            (
+              canEditLibrarySetlists(groupId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'eventType', 'parentAssignmentId',
+                'setlistId', 'setlistName', 'date', 'title', 'callTime', 'serviceTime',
+                'location', 'locationAddress', 'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
+                'teamPresetId', 'teamPresetName',
+                'recurrenceId', 'recurrenceFrequency', 'recurrenceUntil',
+                'slots', 'notes',
+                'updatedBy', 'updatedByName', 'updatedAt'
+              ])
+            ) || (
+              isLibraryMember(groupId)
+              && incoming().slots.size() == existing().slots.size()
+              && (!('updatedBy' in incoming()) || incoming().updatedBy == request.auth.uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'slots', 'updatedBy', 'updatedByName', 'updatedAt'
+              ])
+            )
+          );
         allow delete: if canEditLibrarySetlists(groupId) && isValidId(assignmentId);
       }
 
@@ -843,6 +916,31 @@ service cloud.firestore {
             'name', 'description', 'color', 'memberIds', 'updatedAt'
           ]);
         allow delete: if (isLibraryAdmin(groupId) || canEditLibrarySetlists(groupId)) && isValidId(memberGroupId);
+      }
+
+      // Per-library targeted availability request campaigns (managed by Responsables / Admins)
+      match /availability_requests/{requestId} {
+        allow get: if isValidId(requestId) && isLibraryMember(groupId);
+        allow list: if isLibraryMember(groupId);
+        allow create: if canEditLibrarySetlists(groupId)
+          && isValidId(requestId)
+          && isValidAvailabilityRequest(incoming(), groupId)
+          && incoming().id == requestId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if canEditLibrarySetlists(groupId)
+          && isValidId(requestId)
+          && isValidAvailabilityRequest(incoming(), groupId)
+          && incoming().id == existing().id
+          && incoming().groupId == existing().groupId
+          && incoming().createdBy == existing().createdBy
+          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'message', 'dates', 'targetScope', 'targetTeamIds', 'targetUids', 'dueDate', 'updatedAt'
+          ]);
+        allow delete: if canEditLibrarySetlists(groupId) && isValidId(requestId);
       }
     }
 

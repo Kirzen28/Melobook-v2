@@ -32,6 +32,7 @@ export interface UserProfile {
   vocalRoles?: string[];
   vocalProfile?: VocalProfile | null;
   personalCapos?: Record<string, number>;
+  personalKeys?: Record<string, string>;
   createdAt?: any;
 }
 
@@ -94,6 +95,9 @@ export interface SetlistSongOverride {
   spotifyUrl?: string;
   leadUid?: string | null;
   leadName?: string | null;
+  keyUpdatedAt?: number;
+  keyUpdatedByUid?: string | null;
+  keyUpdatedByName?: string | null;
 }
 
 export interface Setlist {
@@ -468,3 +472,43 @@ export interface ChangelogEntry {
   isSeed?: boolean;
 }
 
+export type AvailabilityRequestScope = 'all' | 'teams' | 'members';
+
+export interface AvailabilityRequest {
+  id: string;
+  groupId: string;
+  title: string;
+  message?: string | null;
+  dates: string[]; // YYYY-MM-DD
+  targetScope: AvailabilityRequestScope;
+  targetTeamIds?: string[];
+  targetUids?: string[];
+  dueDate?: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export type MemberNotificationCategory =
+  | 'assignment'
+  | 'availability'
+  | 'setlist'
+  | 'rehearsal'
+  | 'changelog';
+
+export interface MemberNotificationItem {
+  id: string;
+  category: MemberNotificationCategory;
+  title: string;
+  description: string;
+  dateLabel?: string;
+  timestampMs: number;
+  unread: boolean;
+  priority: 'high' | 'normal';
+  actionLabel?: string;
+  targetTab?: 'dashboard' | 'planning' | 'stage' | 'members' | 'changelog';
+  targetSetlistId?: string;
+  targetSongId?: string;
+  targetPlanningId?: string;
+}

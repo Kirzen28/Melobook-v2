@@ -271,6 +271,7 @@ export const PlanningManager: React.FC = () => {
   const monthPickerRef = useRef<HTMLDivElement>(null);
   const [isCalendarMenuOpen, setIsCalendarMenuOpen] = useState(false);
   const calendarMenuRef = useRef<HTMLDivElement>(null);
+  const [eventPickerDate, setEventPickerDate] = useState<string | null>(null);
   const [showDayTeamList, setShowDayTeamList] = useState<boolean>(false);
 
   // Logistics & title editing
@@ -529,6 +530,7 @@ export const PlanningManager: React.FC = () => {
       isApplyModalOpen ||
       isSaveAsTeamOpen ||
       isMonthPickerOpen ||
+      Boolean(eventPickerDate) ||
       isAddSongModalOpen ||
       Boolean(pdfModalSetlist) ||
       isCreateSetlistOpen ||
@@ -556,6 +558,7 @@ export const PlanningManager: React.FC = () => {
     isApplyModalOpen,
     isSaveAsTeamOpen,
     isMonthPickerOpen,
+    eventPickerDate,
     isAddSongModalOpen,
     pdfModalSetlist,
     isCreateSetlistOpen,
@@ -568,6 +571,15 @@ export const PlanningManager: React.FC = () => {
     editingSlotId,
     editingNoteDate
   ]);
+
+  useEffect(() => {
+    if (!eventPickerDate) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEventPickerDate(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [eventPickerDate]);
 
   useEffect(() => {
     if (!isDayDrawerOpen) {
@@ -3534,11 +3546,19 @@ export const PlanningManager: React.FC = () => {
         ? 'Semaine suivante'
         : 'Jour suivant';
 
+    const viewModeLabel =
+      calendarViewMode === 'month'
+        ? 'Mois'
+        : calendarViewMode === 'week'
+        ? 'Semaine'
+        : 'Jour';
+
     return (
     <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-3 sm:p-5 space-y-3.5">
-      {/* Calendar Toolbar */}
-      <div className="flex items-center justify-between gap-2.5 flex-wrap pb-3 border-b border-slate-200 dark:border-[#202026]">
-        <div className="flex items-center gap-2 flex-wrap">
+      {/* Calendar Toolbar: max 2 rows + compact menu */}
+      <div className="space-y-2.5 pb-3 border-b border-slate-200 dark:border-[#202026]">
+        {/* Row 1: Period Navigation + Primary CTA */}
+        <div className="flex items-center justify-between gap-2">
           <div
             ref={monthPickerRef}
             onClick={() => {
@@ -3548,7 +3568,7 @@ export const PlanningManager: React.FC = () => {
                 return !v;
               });
             }}
-            className={`relative flex items-center bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-300 dark:border-[#2A2A30] rounded-lg p-0.5 ${
+            className={`relative flex items-center min-w-0 bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-300 dark:border-[#2A2A30] rounded-lg p-0.5 ${
               calendarViewMode === 'month' ? 'cursor-pointer' : ''
             }`}
           >
@@ -3558,19 +3578,19 @@ export const PlanningManager: React.FC = () => {
                 e.stopPropagation();
                 handlePrevPeriod();
               }}
-              className="p-1.5 rounded-md text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#23232A] cursor-pointer"
+              className="p-2 sm:p-1.5 rounded-md text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#23232A] cursor-pointer shrink-0"
               aria-label={prevAriaLabel}
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
 
-            <div className="px-2.5 py-1 min-w-[140px] sm:min-w-[160px] text-center flex items-center justify-center gap-1.5">
-              <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white capitalize tabular-nums whitespace-nowrap">
+            <div className="px-2 sm:px-2.5 py-1 min-w-[96px] sm:min-w-[155px] text-center flex items-center justify-center gap-1 overflow-hidden">
+              <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white capitalize tabular-nums whitespace-nowrap truncate">
                 {periodLabel}
               </span>
               {calendarViewMode === 'month' && (
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-slate-500 transition-transform ${
+                  className={`w-3.5 h-3.5 text-slate-500 transition-transform shrink-0 ${
                     isMonthPickerOpen ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
                   }`}
                 />
@@ -3583,7 +3603,7 @@ export const PlanningManager: React.FC = () => {
                 e.stopPropagation();
                 handleNextPeriod();
               }}
-              className="p-1.5 rounded-md text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#23232A] cursor-pointer"
+              className="p-2 sm:p-1.5 rounded-md text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#23232A] cursor-pointer shrink-0"
               aria-label={nextAriaLabel}
             >
               <ChevronRight className="w-4 h-4" />
@@ -3654,45 +3674,20 @@ export const PlanningManager: React.FC = () => {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleGoToday}
-            className="px-2.5 py-1.5 rounded-lg bg-[#F4F6F9] dark:bg-[#18181D] hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-slate-300 dark:border-[#2C2C34] text-xs font-semibold text-blue-600 dark:text-blue-400 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            Aujourd’hui
-          </button>
-
-          <div
-            role="group"
-            aria-label="Affichage du calendrier"
-            className="flex items-center gap-0.5 bg-slate-100 dark:bg-[#17171C] p-0.5 rounded-lg text-xs font-semibold shrink-0"
-          >
-            {(
-              [
-                { id: 'day', label: 'Jour' },
-                { id: 'week', label: 'Semaine' },
-                { id: 'month', label: 'Mois' }
-              ] as const
-            ).map(opt => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={calendarViewMode === opt.id}
-                onClick={() => handleChangeCalendarViewMode(opt.id)}
-                className={`px-2.5 py-1.5 rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                  calendarViewMode === opt.id
-                    ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          {mode === 'planning' && (canManagePlanning || canManageSetlists) && (
+            <button
+              type="button"
+              onClick={() => openCreateDateModal(selectedDate || todayIso)}
+              className="px-3.5 py-2 sm:py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Planifier</span>
+            </button>
+          )}
         </div>
 
-        {/* Right Toolbar */}
-        <div className="flex items-center gap-2 flex-wrap">
+        {/* Row 2: Scope Filter + Compact View/Options Menu */}
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-[#17171C] p-0.5 rounded-lg text-xs font-semibold">
             <button
               type="button"
@@ -3724,89 +3719,126 @@ export const PlanningManager: React.FC = () => {
             </button>
           </div>
 
-          {mode === 'planning' ? (
-            <>
-              <div ref={calendarMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsCalendarMenuOpen(v => !v)}
-                  aria-expanded={isCalendarMenuOpen}
-                  aria-haspopup="menu"
-                  aria-label="Plus d'options du planning"
-                  title="Plus d'options"
-                  className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                    isCalendarMenuOpen
-                      ? 'bg-slate-100 dark:bg-[#1C1C22] text-slate-900 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22]'
-                  }`}
+          <div ref={calendarMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsCalendarMenuOpen(v => !v)}
+              aria-expanded={isCalendarMenuOpen}
+              aria-haspopup="menu"
+              aria-label="Affichage et options du planning"
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                isCalendarMenuOpen
+                  ? 'bg-slate-100 dark:bg-[#1C1C22] border-slate-300 dark:border-[#34343D] text-slate-900 dark:text-white'
+                  : 'bg-[#F4F6F9] dark:bg-[#17171C] border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#22222A]'
+              }`}
+            >
+              <span>{viewModeLabel}</span>
+              <MoreHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+            </button>
+
+            {isCalendarMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Options du planning"
+                className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl p-2 z-30 space-y-1.5"
+              >
+                <div
+                  role="group"
+                  aria-label="Affichage du calendrier"
+                  className="grid grid-cols-3 gap-0.5 bg-slate-100 dark:bg-[#1E1E24] p-0.5 rounded-lg text-xs font-semibold"
                 >
-                  <MoreHorizontal className="w-4 h-4" />
-                </button>
-
-                {isCalendarMenuOpen && (
-                  <div
-                    role="menu"
-                    aria-label="Options du planning"
-                    className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1.5 z-30"
-                  >
+                  {(
+                    [
+                      { id: 'day', label: 'Jour' },
+                      { id: 'week', label: 'Semaine' },
+                      { id: 'month', label: 'Mois' }
+                    ] as const
+                  ).map(opt => (
                     <button
+                      key={opt.id}
                       type="button"
-                      role="menuitem"
+                      aria-pressed={calendarViewMode === opt.id}
                       onClick={() => {
+                        handleChangeCalendarViewMode(opt.id);
                         setIsCalendarMenuOpen(false);
-                        openExportModal();
                       }}
-                      className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                      className={`py-1.5 px-2 rounded-md cursor-pointer transition-colors whitespace-nowrap ${
+                        calendarViewMode === opt.id
+                          ? 'bg-white dark:bg-[#2A2A32] text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
                     >
-                      <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Exporter le Planning</span>
+                      {opt.label}
                     </button>
+                  ))}
+                </div>
 
-                    {canManagePlanning && (
+                <div className="border-t border-slate-200 dark:border-[#24242C] pt-1 space-y-0.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      handleGoToday();
+                      setIsCalendarMenuOpen(false);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                    <span>Aujourd’hui</span>
+                  </button>
+
+                  {mode === 'planning' && (
+                    <>
                       <button
                         type="button"
                         role="menuitem"
                         onClick={() => {
                           setIsCalendarMenuOpen(false);
-                          setIsLocationsModalOpen(true);
+                          openExportModal();
                         }}
-                        className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                        className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
                       >
-                        <MapPin className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                        <span>Gérer les lieux</span>
+                        <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                        <span>Exporter le Planning</span>
                       </button>
-                    )}
-                  </div>
-                )}
-              </div>
 
-              {(canManagePlanning || canManageSetlists) && (
-                <button
-                  type="button"
-                  onClick={() => openCreateDateModal(selectedDate || todayIso)}
-                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Planifier</span>
-                </button>
-              )}
-            </>
-          ) : (
-            <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-600 dark:text-gray-400">
-              <span>1 clic :</span>
-              <span className="font-semibold text-emerald-700 dark:text-emerald-400">Dispo</span>
-              <span>·</span>
-              <span className="font-semibold text-amber-700 dark:text-amber-400">Incertain</span>
-              <span>·</span>
-              <span className="font-semibold text-slate-600 dark:text-zinc-400">Absent</span>
-              <span>·</span>
-              <span className="inline-flex items-center gap-1 font-medium text-blue-700 dark:text-blue-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 dark:bg-blue-400" />
-                Événement
-              </span>
-            </div>
-          )}
+                      {canManagePlanning && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsCalendarMenuOpen(false);
+                            setIsLocationsModalOpen(true);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                          <span>Gérer les lieux</span>
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
+
+        {mode === 'availabilities' && (
+          <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-600 dark:text-gray-400 pt-0.5">
+            <span>1 clic :</span>
+            <span className="font-semibold text-emerald-700 dark:text-emerald-400">Dispo</span>
+            <span>·</span>
+            <span className="font-semibold text-amber-700 dark:text-amber-400">Incertain</span>
+            <span>·</span>
+            <span className="font-semibold text-slate-600 dark:text-zinc-400">Absent</span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1 font-medium text-blue-700 dark:text-blue-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-600 dark:bg-blue-400" />
+              Événement
+            </span>
+          </div>
+        )}
       </div>
 
       {calendarViewMode === 'day' ? (
@@ -3846,6 +3878,12 @@ export const PlanningManager: React.FC = () => {
           const myAssignedSlots = dayTargets.flatMap(t =>
             t.slots.filter(s => s.uid && currentUser?.uid && s.uid === currentUser.uid)
           );
+          const distinctDayEvents = [
+            ...dayTargets.map(target => ({ target, isLinkedRehearsal: false })),
+            ...dayRehearsals
+              .filter(r => !dayTargets.some(t => t.id === r.id))
+              .map(target => ({ target, isLinkedRehearsal: true }))
+          ];
 
           return (
             <div
@@ -3858,6 +3896,20 @@ export const PlanningManager: React.FC = () => {
                   setSelectedPlanningTargetId(dayTargets[0]?.id || null);
                   setEditingNoteDate(null);
                   void cycleMyAvailability(cell.dateStr);
+                  return;
+                }
+                if (distinctDayEvents.length > 1) {
+                  setSelectedDate(cell.dateStr);
+                  setEditingNoteDate(null);
+                  setEventPickerDate(cell.dateStr);
+                  return;
+                }
+                if (distinctDayEvents.length === 1) {
+                  const only = distinctDayEvents[0];
+                  setSelectedDate(only.target.hasValidDate ? only.target.date : cell.dateStr);
+                  setSelectedPlanningTargetId(only.target.id);
+                  setEditingNoteDate(null);
+                  setIsDayDrawerOpen(true);
                   return;
                 }
                 handleSelectDate(cell.dateStr, { openDrawer: !isCompactMobile });
@@ -5874,70 +5926,73 @@ export const PlanningManager: React.FC = () => {
                               (linkedRehearsals.length > 0 ||
                                 canManagePlanning ||
                                 Boolean(activeTarget.assignment?.rehearsalDate)) && (
-                              <div className="py-5 first:pt-0 space-y-2.5">
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums flex items-center gap-2">
-                                    <span>Répétitions</span>
-                                    <span className="font-mono text-slate-400 dark:text-gray-500">
-                                      {linkedRehearsals.length}
-                                    </span>
+                              <div className="py-4 first:pt-0">
+                                <div className="rounded-xl border border-amber-300/75 dark:border-amber-700/45 bg-amber-50/55 dark:bg-amber-950/15 p-3.5 sm:p-4 space-y-2.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="text-xs font-semibold text-amber-950 dark:text-amber-100 tabular-nums flex items-center gap-2">
+                                      <Repeat className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                      <span>Répétitions</span>
+                                      <span className="font-mono text-amber-700/80 dark:text-amber-300/80">
+                                        {linkedRehearsals.length}
+                                      </span>
+                                    </div>
+                                    {canManagePlanning && !isAddingRehearsalInline && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const rehLocPatch = resolveTeamDefaultLocationPatch(
+                                            activeTarget.assignment?.location,
+                                            activeTarget.assignment?.locationAddress,
+                                            assignedTeamForActiveTarget,
+                                            planningLocations
+                                          );
+                                          const rehDefaults = resolveLocationRehearsalDefaults(
+                                            rehLocPatch.location,
+                                            rehLocPatch.locationAddress,
+                                            planningLocations
+                                          );
+                                          setInlineRehDate(activeTarget.hasValidDate ? activeTarget.date : todayIso);
+                                          setInlineRehTime(rehDefaults.time || '19:30');
+                                          setInlineRehLocation(rehDefaults.location);
+                                          setInlineRehLocationAddress(rehDefaults.locationAddress);
+                                          setInlineRehNotes('');
+                                          setEditingRehearsalId(null);
+                                          setIsAddingRehearsalInline(true);
+                                        }}
+                                        aria-label="Ajouter une répétition"
+                                        title="Ajouter une répétition"
+                                        className="p-1.5 rounded-lg bg-white/90 dark:bg-[#1B1B22] border border-amber-300/80 dark:border-amber-700/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/40 inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
                                   </div>
-                                  {canManagePlanning && !isAddingRehearsalInline && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const rehLocPatch = resolveTeamDefaultLocationPatch(
-                                          activeTarget.assignment?.location,
-                                          activeTarget.assignment?.locationAddress,
-                                          assignedTeamForActiveTarget,
-                                          planningLocations
-                                        );
-                                        const rehDefaults = resolveLocationRehearsalDefaults(
-                                          rehLocPatch.location,
-                                          rehLocPatch.locationAddress,
-                                          planningLocations
-                                        );
-                                        setInlineRehDate(activeTarget.hasValidDate ? activeTarget.date : todayIso);
-                                        setInlineRehTime(rehDefaults.time || '19:30');
-                                        setInlineRehLocation(rehDefaults.location);
-                                        setInlineRehLocationAddress(rehDefaults.locationAddress);
-                                        setInlineRehNotes('');
-                                        setEditingRehearsalId(null);
-                                        setIsAddingRehearsalInline(true);
-                                      }}
-                                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                                    >
-                                      <Plus className="w-3.5 h-3.5" />
-                                      <span>Ajouter</span>
-                                    </button>
-                                  )}
-                                </div>
 
-                                {linkedRehearsals.length === 0 && !isAddingRehearsalInline ? (
-                                  activeTarget.assignment?.rehearsalDate ? (() => {
-                                    const legacyLoc = activeTarget.assignment.rehearsalLocation;
-                                    const legacyAddr = resolvePlanningLocationAddress(legacyLoc, null, planningLocations);
-                                    return (
-                                      <div className="text-xs text-slate-600 dark:text-gray-300 flex items-center justify-between gap-2 flex-wrap tabular-nums">
-                                        <span className="capitalize">
-                                          {[
-                                            formatPlanningDateFr(activeTarget.assignment.rehearsalDate),
-                                            activeTarget.assignment.rehearsalTime || null,
-                                            legacyLoc || null
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' · ')}
-                                        </span>
-                                        {legacyAddr && <PlanningDirectionsLink destination={legacyAddr} compact />}
-                                      </div>
-                                    );
-                                  })() : (
-                                    <p className="text-xs text-slate-500 dark:text-gray-400">
-                                      Aucune répétition planifiée.
-                                    </p>
-                                  )
-                                ) : (
-                                  <div className="divide-y divide-slate-100 dark:divide-[#1D1D23]">
+                                  {linkedRehearsals.length === 0 && !isAddingRehearsalInline ? (
+                                    activeTarget.assignment?.rehearsalDate ? (() => {
+                                      const legacyLoc = activeTarget.assignment.rehearsalLocation;
+                                      const legacyAddr = resolvePlanningLocationAddress(legacyLoc, null, planningLocations);
+                                      return (
+                                        <div className="text-xs text-slate-600 dark:text-gray-300 flex items-center justify-between gap-2 flex-wrap tabular-nums">
+                                          <span className="capitalize">
+                                            {[
+                                              formatPlanningDateFr(activeTarget.assignment.rehearsalDate),
+                                              activeTarget.assignment.rehearsalTime || null,
+                                              legacyLoc || null
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' · ')}
+                                          </span>
+                                          {legacyAddr && <PlanningDirectionsLink destination={legacyAddr} compact />}
+                                        </div>
+                                      );
+                                    })() : (
+                                      <p className="text-xs text-amber-900/65 dark:text-amber-200/70">
+                                        Aucune répétition planifiée.
+                                      </p>
+                                    )
+                                  ) : (
+                                    <div className="divide-y divide-amber-200/70 dark:divide-amber-800/35">
                                     {linkedRehearsals.map(rep => {
                                       const isEditingThisRep = editingRehearsalId === rep.id;
                                       const repTime = rep.assignment?.serviceTime || rep.assignment?.rehearsalTime;
@@ -6178,6 +6233,7 @@ export const PlanningManager: React.FC = () => {
                                     </div>
                                   </form>
                                 )}
+                                </div>
                               </div>
                             )}
 
@@ -8685,6 +8741,144 @@ export const PlanningManager: React.FC = () => {
             </motion.div>
           </motion.div>
         )}
+      </AnimatePresence>
+
+      {/* Day Multi-Event Chooser Modal / Mobile Bottom Sheet */}
+      <AnimatePresence>
+        {eventPickerDate && isValidIsoDate(eventPickerDate) && (() => {
+          const pickerDayTargets = targetsByDate.get(eventPickerDate) || [];
+          const pickerDayRehearsals = rehearsalsByDate.get(eventPickerDate) || [];
+          const pickerEvents = [
+            ...pickerDayTargets.map(target => ({ target, isLinkedRehearsal: false })),
+            ...pickerDayRehearsals
+              .filter(r => !pickerDayTargets.some(t => t.id === r.id))
+              .map(target => ({ target, isLinkedRehearsal: true }))
+          ];
+          if (pickerEvents.length === 0) return null;
+
+          return (
+            <motion.div
+              {...MODAL_BACKDROP_MOTION}
+              className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+              onClick={() => setEventPickerDate(null)}
+            >
+              <motion.div
+                {...MODAL_PANEL_MOTION}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Choisir un événement"
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-t-2xl sm:rounded-xl w-full sm:max-w-md max-h-[82vh] flex flex-col shadow-2xl overflow-hidden"
+              >
+                <div className="sm:hidden w-10 h-1 rounded-full bg-slate-300 dark:bg-[#2E2E36] mx-auto mt-2.5 shrink-0" />
+
+                <div className="px-4 sm:px-5 pt-3.5 sm:pt-4 pb-3 border-b border-slate-200 dark:border-[#222226] flex items-start justify-between gap-3 shrink-0">
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white capitalize truncate">
+                      {formatPlanningDateLongFr(eventPickerDate)}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5 tabular-nums">
+                      {pickerEvents.length} événements · Choisir une fiche
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEventPickerDate(null)}
+                    aria-label="Fermer"
+                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-3 sm:p-4 overflow-y-auto space-y-2">
+                  {pickerEvents.map(({ target, isLinkedRehearsal }) => {
+                    const counts = countSlotsByPole(target.slots);
+                    const hasAny = target.slots.length > 0;
+                    const iAmHere = Boolean(
+                      currentUser?.uid && target.slots.some(s => s.uid === currentUser.uid)
+                    );
+                    const isRep = isLinkedRehearsal || target.eventType === 'repetition';
+                    const timeBadge = isLinkedRehearsal
+                      ? target.assignment?.rehearsalTime
+                      : isRep
+                      ? target.assignment?.serviceTime || target.assignment?.rehearsalTime
+                      : target.assignment?.serviceTime;
+                    const locationText = isLinkedRehearsal
+                      ? target.assignment?.rehearsalLocation || target.assignment?.location
+                      : isRep
+                      ? target.assignment?.rehearsalLocation || target.assignment?.location
+                      : target.assignment?.location;
+                    const displayTitle = isLinkedRehearsal
+                      ? `Répét. · ${target.title}`
+                      : target.eventType === 'repetition'
+                      ? `Répét. · ${target.parentTitle || target.title}`
+                      : target.title;
+
+                    return (
+                      <button
+                        key={`${isLinkedRehearsal ? 'reh_' : ''}${target.id}`}
+                        type="button"
+                        onClick={() => {
+                          setEventPickerDate(null);
+                          setSelectedDate(target.hasValidDate ? target.date : eventPickerDate);
+                          setSelectedPlanningTargetId(target.id);
+                          setEditingNoteDate(null);
+                          setIsDayDrawerOpen(true);
+                        }}
+                        className={`w-full min-h-[52px] text-left p-3 rounded-lg border transition-colors cursor-pointer space-y-1 ${
+                          iAmHere
+                            ? 'bg-blue-50/75 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/60 text-slate-900 dark:text-white hover:border-blue-500'
+                            : isRep
+                            ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300/90 dark:border-amber-700/50 text-amber-950 dark:text-amber-100 hover:border-amber-500/70'
+                            : 'bg-[#F8FAFC] dark:bg-[#18181D] border-slate-200 dark:border-[#2A2A32] text-slate-900 dark:text-white hover:border-blue-500/60'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <span className="text-sm font-semibold truncate">{displayTitle}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {iAmHere && (
+                              <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                                Planifié
+                              </span>
+                            )}
+                            {timeBadge && (
+                              <span
+                                className={`text-xs font-mono font-semibold tabular-nums ${
+                                  isRep && !iAmHere
+                                    ? 'text-amber-800 dark:text-amber-300'
+                                    : 'text-slate-600 dark:text-gray-300'
+                                }`}
+                              >
+                                {timeBadge}
+                              </span>
+                            )}
+                            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                          </div>
+                        </div>
+
+                        <div
+                          className={`text-xs truncate tabular-nums ${
+                            isRep && !iAmHere
+                              ? 'text-amber-800/80 dark:text-amber-300/80'
+                              : 'text-slate-500 dark:text-gray-400'
+                          }`}
+                        >
+                          {[
+                            hasAny ? `${counts.musique}M · ${counts.chant}C · ${counts.regie}R` : 'À compléter',
+                            locationText || null
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
 
       <PlanningLocationsModal

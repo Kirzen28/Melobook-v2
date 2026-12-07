@@ -31,8 +31,15 @@ import {
   MemberSkillsConfig,
   MemberSkillsMutation,
   MemberGroup,
-  VocalProfile
+  VocalProfile,
+  AvailabilityRequest,
+  AvailabilityRequestScope,
+  ChangelogEntry,
+  MemberNotificationItem,
+  PlanningSlotStatus
 } from '../types';
+import { subscribeChangelogEntries } from '../services/changelogService';
+import { buildMemberNotifications } from '../utils/dashboardUtils';
 import { sanitizeVocalProfile, splitLegacyVocalRolesAndTessitura } from '../utils/vocalRangeUtils';
 import { isMainAppAdmin } from '../utils/roadmapUtils';
 import {
@@ -58,6 +65,15 @@ import {
   sanitizePlanningSlots,
   sanitizePlanningTeamMembers
 } from '../utils/planningUtils';
+import {
+  detectSetlistKeyChanges,
+  getPersonalKeysCacheKey,
+  getPersonalSongStorageKey,
+  getSeenSetlistKeyVersionsCacheKey,
+  normalizePersonalKeyValue,
+  sanitizePersonalKeys,
+  sanitizeSeenSetlistKeyVersions
+} from '../utils/personalMusicSettings';
 import {
   computeLegacyGroupToTeamMigrations,
   computePlanningTeamMembershipUpdates,
@@ -223,8 +239,8 @@ interface AppContextType {
   currentLibrary: Group | null;
   songs: Song[];
   setlists: Setlist[];
-  activeTab: 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin';
-  setActiveTab: (tab: 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => void;
+  activeTab: 'dashboard' | 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin';
+  setActiveTab: (tab: 'dashboard' | 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => void;
   editorSubTab: 'data' | 'chords';
   setEditorSubTab: (tab: 'data' | 'chords') => void;
   selectedSong: Song | null;
@@ -397,9 +413,11 @@ interface AppContextType {
   deleteCustomPad: (id: string) => Promise<void>;
   uploadPadAudio: (file: File) => Promise<string>;
 
-  // Per-account personal capo (defaults to 0)
+  // Per-account personal capo (defaults to 0) & personal key overrides
   personalCapos: Record<string, number>;
   setPersonalCapo: (capoKey: string, fret: number) => Promise<void>;
+  personalKeys: Record<string, string>;
+  setPersonalKey: (storageKey: string, keyValue: string | null) => Promise<void>;
 
   // Gestion de planning & Équipes unifiées
   planningTeams: PlanningTeam[];
@@ -448,22 +466,43 @@ interface AppContextType {
     options?: { silent?: boolean }
   ) => Promise<string>;
   deletePlanningAssignment: (id: string) => Promise<void>;
+
+  // Member Dashboard: targeted availability requests, slot confirmation, notifications & direct launchers
+  availabilityRequests: AvailabilityRequest[];
+  createAvailabilityRequest: (data: {
+    title: string;
+    message?: string;
+    dates: string[];
+    targetScope: AvailabilityRequestScope;
+    targetTeamIds?: string[];
+    targetUids?: string[];
+    dueDate?: string | null;
+  }) => Promise<string>;
+  deleteAvailabilityRequest: (id: string) => Promise<void>;
+  respondToPlanningSlot: (assignmentId: string, slotId: string, status: PlanningSlotStatus) => Promise<void>;
+  memberNotifications: MemberNotificationItem[];
+  unreadNotificationsCount: number;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  openDashboardRehearsal: (setlistId: string, songIndex?: number) => void;
+  openDashboardSongInStage: (songId: string, setlistId?: string | null) => void;
 }
 
 const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Navigation & Selection
-  const [activeTab, setActiveTabState] = useState<'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin'>(() => {
+  const [activeTab, setActiveTabState] = useState<'dashboard' | 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin'>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('songbook_active_tab');
       if (saved === 'setlists') return 'planning';
-      if (saved && ['repertoire', 'planning', 'members', 'stage', 'groups', 'editor', 'settings', 'tuner', 'presentation', 'roadmap', 'changelog', 'superadmin'].includes(saved)) {
+      if (saved && ['dashboard', 'repertoire', 'planning', 'members', 'stage', 'groups', 'editor', 'settings', 'tuner', 'presentation', 'roadmap', 'changelog', 'superadmin'].includes(saved)) {
         return saved as any;
       }
     }
-    return 'repertoire';
+    return 'dashboard';
   });
+  const wasSignedOutRef = useRef<boolean>(false);
 
   // Auth & Guest state - par défaut le visiteur arrive sur la page de connexion
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
@@ -493,23 +532,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     canAccessSettings: true
   });
 
-  const setActiveTab = useCallback((tab: 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => {
+  const setActiveTab = useCallback((tab: 'dashboard' | 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => {
     const p = permissionsRef.current;
     let resolvedTab = tab;
     if (tab === 'superadmin') {
-      resolvedTab = p.isSuperAdmin ? 'superadmin' : (p.canAccessRepertoire ? 'repertoire' : 'presentation');
+      resolvedTab = p.isSuperAdmin ? 'superadmin' : (p.canAccessRepertoire ? 'dashboard' : 'presentation');
     } else if (tab === 'roadmap') {
       resolvedTab = 'roadmap';
     } else if (tab === 'changelog') {
       resolvedTab = 'changelog';
     } else if (isGuest) {
-      if (tab === 'editor' || tab === 'groups' || tab === 'settings' || tab === 'members') {
+      if (tab === 'dashboard' || tab === 'editor' || tab === 'groups' || tab === 'settings' || tab === 'members') {
         resolvedTab = 'repertoire';
       }
     } else if (p.isRegieOnly) {
-      resolvedTab = tab === 'planning' ? 'planning' : tab === 'members' ? 'members' : 'presentation';
+      resolvedTab =
+        tab === 'dashboard'
+          ? 'dashboard'
+          : tab === 'planning'
+            ? 'planning'
+            : tab === 'members'
+              ? 'members'
+              : 'presentation';
     } else {
-      const fallback = p.canAccessRepertoire ? 'repertoire' : p.canAccessPlanning ? 'planning' : 'presentation';
+      const fallback = 'dashboard';
       if (tab === 'repertoire' && !p.canAccessRepertoire) resolvedTab = fallback;
       else if (tab === 'planning' && !p.canAccessPlanning) resolvedTab = fallback;
       else if (tab === 'members' && !p.canAccessMembers) resolvedTab = fallback;
@@ -531,7 +577,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [isGuest]);
 
   useEffect(() => {
-    if (isGuest && (activeTab === 'editor' || activeTab === 'groups' || activeTab === 'settings' || activeTab === 'superadmin')) {
+    if (isGuest && (activeTab === 'dashboard' || activeTab === 'editor' || activeTab === 'groups' || activeTab === 'settings' || activeTab === 'superadmin')) {
       setActiveTabState('repertoire');
     }
   }, [isGuest, activeTab]);
@@ -733,6 +779,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [planningLocations, setPlanningLocations] = useState<PlanningLocation[]>([]);
   const [planningAvailabilities, setPlanningAvailabilities] = useState<PlanningAvailability[]>([]);
   const [planningAssignments, setPlanningAssignments] = useState<PlanningAssignment[]>([]);
+  const [availabilityRequests, setAvailabilityRequests] = useState<AvailabilityRequest[]>([]);
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
+  const [hasNotificationStateDoc, setHasNotificationStateDoc] = useState<boolean>(false);
+  const [dashboardChangelogEntries, setDashboardChangelogEntries] = useState<ChangelogEntry[]>([]);
   // Legacy member_groups kept strictly internal for automatic migration -> planning_teams
   const [memberGroups, setMemberGroups] = useState<MemberGroup[]>([]);
   const [planningTeamsSyncedGroupId, setPlanningTeamsSyncedGroupId] = useState<string | null>(null);
@@ -744,6 +794,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const selectedSetlistRef = useRef<Setlist | null>(selectedSetlist);
   const songsServerReadyGroupRef = useRef<string | null>(null);
   const setlistsServerReadyGroupRef = useRef<string | null>(null);
+  const hasSetlistsBaselineGroupRef = useRef<string | null>(null);
   const cleanedOrphansGroupRef = useRef<string | null>(null);
   const migratingMemberGroupsRef = useRef<Set<string>>(new Set());
 
@@ -799,22 +850,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return DEFAULT_STAGE_SETTINGS;
   });
 
-  // Per-account personal capos (defaults to 0 when no entry exists)
+  // Per-account personal capos (defaults to 0) & personal keys
   const [personalCapos, setPersonalCapos] = useState<Record<string, number>>({});
   const personalCaposRef = useRef<Record<string, number>>({});
   useEffect(() => {
     personalCaposRef.current = personalCapos;
   }, [personalCapos]);
 
+  const [personalKeys, setPersonalKeys] = useState<Record<string, string>>({});
+  const personalKeysRef = useRef<Record<string, string>>({});
+  useEffect(() => {
+    personalKeysRef.current = personalKeys;
+  }, [personalKeys]);
+
+  const seenKeyVersionsRef = useRef<Record<string, number>>({});
+
+  const persistSeenKeyVersions = useCallback((nextSeen: Record<string, number>, uidOverride?: string | null) => {
+    seenKeyVersionsRef.current = nextSeen;
+    if (typeof window !== 'undefined') {
+      try {
+        const uid = !isGuest ? (uidOverride ?? currentUser?.uid ?? auth.currentUser?.uid) : null;
+        const seenCacheKey = getSeenSetlistKeyVersionsCacheKey(uid, isGuest, currentGroup?.id);
+        localStorage.setItem(seenCacheKey, JSON.stringify(nextSeen));
+      } catch {}
+    }
+  }, [isGuest, currentUser?.uid, currentGroup?.id]);
+
+  const recordSeenKeyVersion = useCallback((storageKey: string, timestamp: number) => {
+    if (!storageKey) return;
+    const prevTs = seenKeyVersionsRef.current[storageKey] || 0;
+    const nextTs = Math.max(prevTs, Math.trunc(timestamp));
+    if (nextTs === prevTs) return;
+    persistSeenKeyVersions({ ...seenKeyVersionsRef.current, [storageKey]: nextTs });
+  }, [persistSeenKeyVersions]);
+
   useEffect(() => {
     const uid = !isGuest ? currentUser?.uid : null;
     if (!uid && !isGuest) {
       personalCaposRef.current = {};
       setPersonalCapos({});
+      personalKeysRef.current = {};
+      setPersonalKeys({});
+      seenKeyVersionsRef.current = {};
       return;
     }
 
     const cacheKey = getPersonalCaposCacheKey(uid, isGuest, currentGroup?.id);
+    const keysCacheKey = getPersonalKeysCacheKey(uid, isGuest, currentGroup?.id);
+    const seenCacheKey = getSeenSetlistKeyVersionsCacheKey(uid, isGuest, currentGroup?.id);
     if (typeof window !== 'undefined') {
       try {
         const cachedRaw = localStorage.getItem(cacheKey);
@@ -828,6 +911,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         personalCaposRef.current = fallback;
         setPersonalCapos(fallback);
       }
+
+      try {
+        const cachedKeysRaw = localStorage.getItem(keysCacheKey);
+        const legacyKeysRaw = !cachedKeysRaw ? localStorage.getItem('melobook_personal_keys') : null;
+        const initialKeys = cachedKeysRaw
+          ? sanitizePersonalKeys(JSON.parse(cachedKeysRaw))
+          : (currentUser?.personalKeys && Object.keys(currentUser.personalKeys).length > 0)
+            ? sanitizePersonalKeys(currentUser.personalKeys)
+            : legacyKeysRaw
+              ? sanitizePersonalKeys(JSON.parse(legacyKeysRaw))
+              : {};
+        personalKeysRef.current = initialKeys;
+        setPersonalKeys(initialKeys);
+      } catch {
+        const fallbackKeys = sanitizePersonalKeys(currentUser?.personalKeys);
+        personalKeysRef.current = fallbackKeys;
+        setPersonalKeys(fallbackKeys);
+      }
+
+      try {
+        const cachedSeenRaw = localStorage.getItem(seenCacheKey);
+        seenKeyVersionsRef.current = cachedSeenRaw
+          ? sanitizeSeenSetlistKeyVersions(JSON.parse(cachedSeenRaw))
+          : {};
+      } catch {
+        seenKeyVersionsRef.current = {};
+      }
     }
 
     if (!uid || isGuest) return;
@@ -837,7 +947,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       userRef,
       (snap) => {
         if (!snap.exists()) return;
-        const remoteCapos = sanitizePersonalCapos(snap.data()?.personalCapos);
+        const data = snap.data();
+        const remoteCapos = sanitizePersonalCapos(data?.personalCapos);
         personalCaposRef.current = remoteCapos;
         setPersonalCapos(remoteCapos);
         if (typeof window !== 'undefined') {
@@ -845,9 +956,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             localStorage.setItem(cacheKey, JSON.stringify(remoteCapos));
           } catch {}
         }
+
+        if (data && 'personalKeys' in data) {
+          const remoteKeys = sanitizePersonalKeys(data.personalKeys);
+          personalKeysRef.current = remoteKeys;
+          setPersonalKeys(remoteKeys);
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.setItem(keysCacheKey, JSON.stringify(remoteKeys));
+            } catch {}
+          }
+        }
       },
       (err) => {
-        console.warn('Personal capo listener note:', err);
+        console.warn('Personal music settings listener note:', err);
       }
     );
 
@@ -862,6 +984,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       delete nextMap[capoKey];
     } else {
       nextMap[capoKey] = normalizedFret;
+      recordSeenKeyVersion(capoKey, Date.now());
     }
 
     personalCaposRef.current = nextMap;
@@ -894,7 +1017,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             displayName: currentUser?.displayName || auth.currentUser?.displayName || 'Musicien',
             currentGroupId: currentGroup?.id || currentUser?.currentGroupId || null,
             role: currentUser?.role || 'member',
-            personalCapos: nextMap
+            personalCapos: nextMap,
+            personalKeys: personalKeysRef.current
           });
           await setDoc(userRef, {
             ...baseUser,
@@ -913,7 +1037,136 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('Personal capo sync note:', err);
       }
     }
-  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id]);
+  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id, recordSeenKeyVersion]);
+
+  const setPersonalKey = useCallback(async (storageKey: string, keyValue: string | null): Promise<void> => {
+    if (!storageKey || storageKey.length > 260) return;
+    const normalizedKey = keyValue ? normalizePersonalKeyValue(keyValue) : null;
+    const nextMap = { ...personalKeysRef.current };
+    if (!normalizedKey) {
+      delete nextMap[storageKey];
+    } else {
+      nextMap[storageKey] = normalizedKey;
+      recordSeenKeyVersion(storageKey, Date.now());
+    }
+
+    personalKeysRef.current = nextMap;
+    setPersonalKeys(nextMap);
+
+    const uid = !isGuest ? (currentUser?.uid || auth.currentUser?.uid) : null;
+    const cacheKey = getPersonalKeysCacheKey(uid, isGuest, currentGroup?.id);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(nextMap));
+      } catch {}
+    }
+
+    if (!uid || isGuest) return;
+
+    setCurrentUser(prev => prev && prev.uid === uid ? { ...prev, personalKeys: nextMap } : prev);
+
+    const userRef = doc(db, 'users', uid);
+    try {
+      await updateDoc(userRef, {
+        personalKeys: nextMap,
+        updatedAt: serverTimestamp()
+      });
+    } catch (err: any) {
+      if (err?.code === 'not-found') {
+        try {
+          const baseUser = stripUndefined({
+            uid,
+            email: currentUser?.email || auth.currentUser?.email || '',
+            displayName: currentUser?.displayName || auth.currentUser?.displayName || 'Musicien',
+            currentGroupId: currentGroup?.id || currentUser?.currentGroupId || null,
+            role: currentUser?.role || 'member',
+            personalCapos: personalCaposRef.current,
+            personalKeys: nextMap
+          });
+          await setDoc(userRef, {
+            ...baseUser,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        } catch (setErr: any) {
+          if (setErr?.code === 'permission-denied') {
+            handleFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
+          }
+          console.warn('Personal key fallback save note:', setErr);
+        }
+      } else if (err?.code === 'permission-denied') {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+      } else {
+        console.warn('Personal key sync note:', err);
+      }
+    }
+  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id, recordSeenKeyVersion]);
+
+  const resetPersonalModulationsForKeys = useCallback(async (storageKeys: string[]): Promise<void> => {
+    if (!storageKeys || storageKeys.length === 0) return;
+    const nextCapos = { ...personalCaposRef.current };
+    const nextKeys = { ...personalKeysRef.current };
+    let caposChanged = false;
+    let keysChanged = false;
+
+    for (const k of storageKeys) {
+      if (!k) continue;
+      if (nextCapos[k] !== undefined) {
+        delete nextCapos[k];
+        caposChanged = true;
+      }
+      if (nextKeys[k] !== undefined) {
+        delete nextKeys[k];
+        keysChanged = true;
+      }
+    }
+
+    if (!caposChanged && !keysChanged) return;
+
+    const uid = !isGuest ? (currentUser?.uid || auth.currentUser?.uid) : null;
+    if (caposChanged) {
+      personalCaposRef.current = nextCapos;
+      setPersonalCapos(nextCapos);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(getPersonalCaposCacheKey(uid, isGuest, currentGroup?.id), JSON.stringify(nextCapos));
+        } catch {}
+      }
+    }
+    if (keysChanged) {
+      personalKeysRef.current = nextKeys;
+      setPersonalKeys(nextKeys);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(getPersonalKeysCacheKey(uid, isGuest, currentGroup?.id), JSON.stringify(nextKeys));
+        } catch {}
+      }
+    }
+
+    if (!uid || isGuest) return;
+
+    setCurrentUser(prev => prev && prev.uid === uid
+      ? {
+          ...prev,
+          ...(caposChanged ? { personalCapos: nextCapos } : {}),
+          ...(keysChanged ? { personalKeys: nextKeys } : {})
+        }
+      : prev);
+
+    const userRef = doc(db, 'users', uid);
+    try {
+      const updatePayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (caposChanged) updatePayload.personalCapos = nextCapos;
+      if (keysChanged) updatePayload.personalKeys = nextKeys;
+      await updateDoc(userRef, updatePayload);
+    } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+      } else {
+        console.warn('Reset personal modulations sync note:', err);
+      }
+    }
+  }, [isGuest, currentUser?.uid, currentGroup?.id]);
 
   // Display Typography, Section Colors & Section Borders (synced with localStorage)
   const [displaySettings, setDisplaySettings] = useState<DisplaySettings>(() => {
@@ -1535,7 +1788,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               currentGroupId: preferredGroup.id,
               role: roleInGroup,
               accesses: accessesInGroup,
-              personalCapos: sanitizePersonalCapos(data.personalCapos)
+              personalCapos: sanitizePersonalCapos(data.personalCapos),
+              personalKeys: sanitizePersonalKeys(data.personalKeys)
             });
             if (!snap || !snap.exists()) {
               setDoc(userRef, {
@@ -1553,6 +1807,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             setCurrentUser(mergedUser);
             setNeedsLibraryOnboarding(false);
+            if (wasSignedOutRef.current) {
+              wasSignedOutRef.current = false;
+              setActiveTabState('dashboard');
+              if (typeof window !== 'undefined') {
+                localStorage.setItem('songbook_active_tab', 'dashboard');
+              }
+            }
           } else if (completeSignupCreateLibraryRef.current) {
             // Compte déjà créé sans bibliothèque (ex. compte existant antérieur) : créer sa bibliothèque personnelle et entrer directement
             await completeSignupCreateLibraryRef.current('Ma bibliothèque', 'Bibliothèque personnelle');
@@ -1599,9 +1860,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setAuthLoading(false);
         }
       } else {
+        wasSignedOutRef.current = true;
         setCurrentUser(null);
         setPersonalCapos({});
         personalCaposRef.current = {};
+        setPersonalKeys({});
+        personalKeysRef.current = {};
+        seenKeyVersionsRef.current = {};
         setNeedsLibraryOnboarding(false);
         setAllGroups([]);
         setCurrentGroup(null);
@@ -1612,6 +1877,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPlanningTeams([]);
         setPlanningAvailabilities([]);
         setPlanningAssignments([]);
+        setAvailabilityRequests([]);
+        setReadNotificationIds([]);
+        setHasNotificationStateDoc(false);
         setMemberGroups([]);
         setSelectedPlanningTargetId(null);
         setAllUsers([]);
@@ -1739,7 +2007,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setCurrentUser(userProfile);
     setNeedsLibraryOnboarding(false);
-    setActiveTab('repertoire');
+    setActiveTab('dashboard');
 
     showNotification({
       title: 'Bibliothèque créée',
@@ -1886,7 +2154,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setCurrentUser(userProfile);
       setNeedsLibraryOnboarding(false);
-      setActiveTab(isRegieOnlyAccesses(accessesInLibrary) ? 'presentation' : 'repertoire');
+      setActiveTab('dashboard');
 
       showNotification({
         title: `Bibliothèque « ${matchedGroup.name} » rejointe`,
@@ -2426,6 +2694,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     // 2. Sync Setlists from /groups/{groupId}/setlists
+    hasSetlistsBaselineGroupRef.current = null;
     const unsubSetlists = onSnapshot(collection(db, 'groups', targetGroupId, 'setlists'), (snapshot) => {
       const deletedSetlistIds = isGuest ? new Set<string>() : getDeletedSetlistIds();
       const loadedSetlists: Setlist[] = [];
@@ -2434,8 +2703,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           loadedSetlists.push({ ...d.data(), id: d.id, groupId: targetGroupId } as Setlist);
         }
       });
+
+      const activeUid = !isGuest ? (currentUser?.uid || auth.currentUser?.uid || null) : null;
+      const hasBaseline = hasSetlistsBaselineGroupRef.current === targetGroupId;
+      const { changesToReset, nextSeenKeyVersions } = detectSetlistKeyChanges({
+        prevSetlists: setlistsRef.current,
+        nextSetlists: loadedSetlists,
+        songs: songsRef.current,
+        personalCapos: personalCaposRef.current,
+        personalKeys: personalKeysRef.current,
+        seenKeyVersions: seenKeyVersionsRef.current,
+        currentUid: activeUid,
+        hasBaseline
+      });
+      hasSetlistsBaselineGroupRef.current = targetGroupId;
+      persistSeenKeyVersions(nextSeenKeyVersions, activeUid);
+
       setlistsRef.current = loadedSetlists;
       setSetlists(loadedSetlists);
+
+      if (changesToReset.length > 0) {
+        void resetPersonalModulationsForKeys(changesToReset.map(c => c.storageKey));
+        changesToReset.slice(0, 3).forEach(change => {
+          const byLabel = change.updatedByName ? ` par ${change.updatedByName}` : '';
+          const keyLabel = change.newKey ? ` en ${change.newKey}` : '';
+          showNotification({
+            title: 'Tonalité modifiée en setlist',
+            message: `« ${change.songTitle} » passé${keyLabel}${byLabel} — capodastre et transposition personnelle réinitialisés.`,
+            type: 'info',
+            duration: 5500
+          });
+        });
+      }
 
       const pendingSetlistLink = pendingDeepLinkRef.current;
       const inviteMatchesForSetlist = !pendingSetlistLink?.inviteCode || currentGroup?.inviteCode?.toUpperCase() === pendingSetlistLink.inviteCode.toUpperCase();
@@ -2513,6 +2812,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let unsubPlanningLocations: (() => void) | null = null;
     let unsubPlanningAvail: (() => void) | null = null;
     let unsubPlanningAssign: (() => void) | null = null;
+    let unsubAvailabilityReqs: (() => void) | null = null;
     let unsubMemberGroups: (() => void) | null = null;
 
     if (!isGuest && currentUser?.uid) {
@@ -2567,6 +2867,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       });
 
+      unsubAvailabilityReqs = onSnapshot(
+        query(collection(db, 'groups', targetGroupId, 'availability_requests'), limit(50)),
+        (snapshot) => {
+          const list: AvailabilityRequest[] = [];
+          snapshot.forEach((d) => {
+            list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as AvailabilityRequest);
+          });
+          setAvailabilityRequests(
+            list.sort((a, b) => (b.dates?.[0] || '').localeCompare(a.dates?.[0] || ''))
+          );
+        },
+        (error) => {
+          if (error?.code !== 'unavailable') {
+            console.warn('Firestore availability requests snapshot notice:', error.message);
+          }
+        }
+      );
+
       unsubMemberGroups = onSnapshot(collection(db, 'groups', targetGroupId, 'member_groups'), (snapshot) => {
         const list: MemberGroup[] = [];
         snapshot.forEach((d) => {
@@ -2586,6 +2904,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPlanningLocations([]);
       setPlanningAvailabilities([]);
       setPlanningAssignments([]);
+      setAvailabilityRequests([]);
       setMemberGroups([]);
       setPlanningTeamsSyncedGroupId(null);
       setMemberGroupsSyncedGroupId(null);
@@ -2600,9 +2919,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (unsubPlanningLocations) unsubPlanningLocations();
       if (unsubPlanningAvail) unsubPlanningAvail();
       if (unsubPlanningAssign) unsubPlanningAssign();
+      if (unsubAvailabilityReqs) unsubAvailabilityReqs();
       if (unsubMemberGroups) unsubMemberGroups();
     };
   }, [currentGroup?.id, currentUser?.uid, isGuest]);
+
+  // Sync user notification read state & latest changelog entries for Member Dashboard
+  useEffect(() => {
+    if (isGuest || !currentUser?.uid) {
+      setReadNotificationIds([]);
+      setHasNotificationStateDoc(false);
+      setDashboardChangelogEntries([]);
+      return;
+    }
+    const uid = currentUser.uid;
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem(`melobook_read_notifs_${uid}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            setReadNotificationIds(parsed.filter((x): x is string => typeof x === 'string').slice(0, 200));
+          }
+        }
+      } catch {}
+    }
+
+    const stateRef = doc(db, 'users', uid, 'notification_state', 'inbox');
+    const unsubNotifState = onSnapshot(
+      stateRef,
+      (snap) => {
+        if (snap.exists()) {
+          setHasNotificationStateDoc(true);
+          const data = snap.data() as { readIds?: unknown };
+          const ids = Array.isArray(data?.readIds)
+            ? data.readIds.filter((x): x is string => typeof x === 'string').slice(0, 200)
+            : [];
+          setReadNotificationIds(ids);
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.setItem(`melobook_read_notifs_${uid}`, JSON.stringify(ids));
+            } catch {}
+          }
+        } else {
+          setHasNotificationStateDoc(false);
+        }
+      },
+      (error) => {
+        if (error?.code !== 'unavailable' && error?.code !== 'permission-denied') {
+          console.warn('Firestore notification state snapshot notice:', error.message);
+        }
+      }
+    );
+
+    const unsubChangelog = subscribeChangelogEntries((entries) => {
+      setDashboardChangelogEntries(entries);
+    });
+
+    return () => {
+      unsubNotifState();
+      unsubChangelog();
+    };
+  }, [currentUser?.uid, isGuest]);
 
   // Synchronisation en temps réel des bibliothèques (toutes pour l'Admin Suprême, sinon celles dont l'utilisateur est membre)
   useEffect(() => {
@@ -3464,6 +3842,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cleanOverride.leadName = cleanOverride.leadName ? String(cleanOverride.leadName).trim().slice(0, 120) : null;
     }
 
+    const storageKey = getPersonalSongStorageKey(songId, setlistId);
+    const isKeyOverrideChange = 'key' in cleanOverride;
+    if (isKeyOverrideChange && cleanOverride.key) {
+      const nowTs = Date.now();
+      cleanOverride.keyUpdatedAt = nowTs;
+      cleanOverride.keyUpdatedByUid = currentUser?.uid || auth.currentUser?.uid || null;
+      cleanOverride.keyUpdatedByName = currentUser?.displayName || null;
+      recordSeenKeyVersion(storageKey, nowTs);
+    }
+
     const buildMergedOverrides = (currentOverrides: Record<string, SetlistSongOverride> = {}) => {
       const nextEntry: SetlistSongOverride = { ...(currentOverrides[songId] || {}), ...cleanOverride };
       if (nextEntry.leadUid === null) delete nextEntry.leadUid;
@@ -3498,6 +3886,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
 
+    if (isKeyOverrideChange) {
+      void resetPersonalModulationsForKeys([storageKey]);
+    }
+
     showNotification('Enregistré');
 
     try {
@@ -3506,20 +3898,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       console.warn('Updated setlist song override locally:', e);
     }
-  }, [setlists, currentGroup?.id, selectedSetlist?.id, showNotification]);
+  }, [setlists, currentGroup?.id, selectedSetlist?.id, currentUser?.uid, currentUser?.displayName, showNotification, recordSeenKeyVersion, resetPersonalModulationsForKeys]);
 
   const removeSetlistSongOverride = useCallback(async (setlistId: string, songId: string) => {
     if (blockIfGuest()) return;
-    const groupId = setlists.find(st => st.id === setlistId)?.groupId || currentGroup?.id;
+    const latestSetlist = setlistsRef.current.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
+    const groupId = latestSetlist?.groupId || currentGroup?.id;
     if (!groupId) return;
 
-    let updatedOverrides: Record<string, SetlistSongOverride> = {};
+    const hadKeyOverride = Boolean(latestSetlist?.songOverrides?.[songId]?.key);
+    const storageKey = getPersonalSongStorageKey(songId, setlistId);
+    if (hadKeyOverride) {
+      recordSeenKeyVersion(storageKey, Date.now());
+    }
+
+    const updatedOverrides: Record<string, SetlistSongOverride> = { ...(latestSetlist?.songOverrides || {}) };
+    delete updatedOverrides[songId];
+
+    setlistsRef.current = setlistsRef.current.map(st =>
+      st.id === setlistId ? { ...st, songOverrides: updatedOverrides } : st
+    );
 
     setSetlists(prev => prev.map(st => {
       if (st.id !== setlistId) return st;
       const currentOverrides = { ...(st.songOverrides || {}) };
       delete currentOverrides[songId];
-      updatedOverrides = currentOverrides;
       return { ...st, songOverrides: currentOverrides };
     }));
 
@@ -3532,6 +3935,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
 
+    if (hadKeyOverride) {
+      void resetPersonalModulationsForKeys([storageKey]);
+    }
+
     showNotification({ title: 'Réinitialisé', type: 'info' });
 
     try {
@@ -3540,7 +3947,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {
       console.warn('Removed setlist song override locally:', e);
     }
-  }, [setlists, currentGroup?.id, selectedSetlist?.id, showNotification]);
+  }, [setlists, currentGroup?.id, selectedSetlist?.id, showNotification, recordSeenKeyVersion, resetPersonalModulationsForKeys]);
 
   // Setlist History Actions (scopées dans /groups/{groupId}/setlist_history)
   const recordSetlistHistory = useCallback(async (recordData: Omit<SetlistHistoryRecord, 'id' | 'groupId' | 'createdAt'>) => {
@@ -4134,6 +4541,267 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveTab('planning');
   }, [setActiveTab]);
 
+  const createAvailabilityRequest = useCallback(async (data: {
+    title: string;
+    message?: string;
+    dates: string[];
+    targetScope: AvailabilityRequestScope;
+    targetTeamIds?: string[];
+    targetUids?: string[];
+    dueDate?: string | null;
+  }): Promise<string> => {
+    if (blockIfGuest()) return '';
+    const groupId = currentGroup?.id;
+    const uid = currentUser?.uid;
+    if (!groupId || !uid) return '';
+
+    const cleanDates = Array.from(
+      new Set((data.dates || []).map(d => d.trim().slice(0, 10)).filter(isValidIsoDate))
+    ).sort().slice(0, 62);
+    const cleanTitle = (data.title || '').trim().slice(0, 140);
+    if (!cleanTitle || cleanDates.length === 0) return '';
+
+    const reqId = 'availreq_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
+    const cleanMessage = typeof data.message === 'string' ? (data.message.trim().slice(0, 600) || null) : null;
+    const cleanTeamIds = data.targetScope === 'teams'
+      ? Array.from(new Set((data.targetTeamIds || []).filter(Boolean))).slice(0, 50)
+      : [];
+    const cleanUids = data.targetScope === 'members'
+      ? Array.from(new Set((data.targetUids || []).filter(Boolean))).slice(0, 200)
+      : [];
+    const cleanDueDate = data.dueDate && isValidIsoDate(data.dueDate) ? data.dueDate.trim().slice(0, 10) : null;
+    const creatorName = formatMemberDisplayName(currentUser, 'Responsable').slice(0, 120);
+
+    const payload: AvailabilityRequest = {
+      id: reqId,
+      groupId,
+      title: cleanTitle,
+      message: cleanMessage,
+      dates: cleanDates,
+      targetScope: data.targetScope,
+      targetTeamIds: cleanTeamIds,
+      targetUids: cleanUids,
+      dueDate: cleanDueDate,
+      createdBy: uid,
+      createdByName: creatorName,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    setAvailabilityRequests(prev => [payload, ...prev]);
+    showNotification('Demande de disponibilités envoyée');
+
+    try {
+      await setDoc(doc(db, 'groups', groupId, 'availability_requests', reqId), {
+        id: reqId,
+        groupId,
+        title: cleanTitle,
+        ...(cleanMessage ? { message: cleanMessage } : {}),
+        dates: cleanDates,
+        targetScope: data.targetScope,
+        ...(cleanTeamIds.length > 0 ? { targetTeamIds: cleanTeamIds } : {}),
+        ...(cleanUids.length > 0 ? { targetUids: cleanUids } : {}),
+        ...(cleanDueDate ? { dueDate: cleanDueDate } : {}),
+        createdBy: uid,
+        createdByName: creatorName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    } catch (e: any) {
+      if (e?.code === 'permission-denied') {
+        handleFirestoreError(e, OperationType.WRITE, `groups/${groupId}/availability_requests/${reqId}`);
+      }
+      console.warn('Create availability request notice:', e);
+    }
+
+    return reqId;
+  }, [blockIfGuest, currentGroup?.id, currentUser, showNotification]);
+
+  const deleteAvailabilityRequest = useCallback(async (id: string): Promise<void> => {
+    if (blockIfGuest()) return;
+    const groupId = availabilityRequests.find(r => r.id === id)?.groupId || currentGroup?.id;
+    setAvailabilityRequests(prev => prev.filter(r => r.id !== id));
+    showNotification({ title: 'Demande supprimée', type: 'info' });
+    if (!groupId) return;
+
+    try {
+      await deleteDoc(doc(db, 'groups', groupId, 'availability_requests', id));
+    } catch (e: any) {
+      if (e?.code === 'permission-denied') {
+        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/availability_requests/${id}`);
+      }
+      console.warn('Delete availability request notice:', e);
+    }
+  }, [blockIfGuest, availabilityRequests, currentGroup?.id, showNotification]);
+
+  const respondToPlanningSlot = useCallback(async (
+    assignmentId: string,
+    slotId: string,
+    status: PlanningSlotStatus
+  ): Promise<void> => {
+    if (blockIfGuest()) return;
+    const uid = currentUser?.uid;
+    const target = planningAssignments.find(a => a.id === assignmentId);
+    const groupId = target?.groupId || currentGroup?.id;
+    if (!uid || !target || !groupId) return;
+
+    const mySlot = (target.slots || []).find(s => s.id === slotId && s.uid === uid);
+    if (!mySlot || mySlot.status === status) return;
+
+    const nextSlots = (target.slots || []).map(s =>
+      s.id === slotId && s.uid === uid ? { ...s, status } : s
+    );
+    const updatedByName = formatMemberDisplayName(currentUser, 'Membre').slice(0, 120);
+
+    setPlanningAssignments(prev =>
+      prev.map(a =>
+        a.id === assignmentId
+          ? { ...a, slots: nextSlots, updatedBy: uid, updatedByName, updatedAt: new Date().toISOString() }
+          : a
+      )
+    );
+    showNotification(status === 'confirmed' ? 'Présence confirmée' : status === 'declined' ? 'Indisponibilité signalée' : 'Statut réinitialisé');
+
+    try {
+      await updateDoc(doc(db, 'groups', groupId, 'planning_assignments', assignmentId), {
+        slots: nextSlots,
+        updatedBy: uid,
+        updatedByName,
+        updatedAt: serverTimestamp()
+      });
+    } catch (e: any) {
+      if (e?.code === 'permission-denied') {
+        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_assignments/${assignmentId}`);
+      }
+      console.warn('Respond to planning slot notice:', e);
+    }
+  }, [blockIfGuest, currentUser, currentGroup?.id, planningAssignments, showNotification]);
+
+  const memberNotifications = useMemo(() => {
+    if (isGuest || !currentUser?.uid) return [];
+    return buildMemberNotifications({
+      uid: currentUser.uid,
+      assignments: planningAssignments,
+      availabilities: planningAvailabilities,
+      availabilityRequests,
+      teams: planningTeams,
+      setlists,
+      songs,
+      changelogEntries: dashboardChangelogEntries,
+      readIds: readNotificationIds
+    });
+  }, [
+    isGuest,
+    currentUser?.uid,
+    planningAssignments,
+    planningAvailabilities,
+    availabilityRequests,
+    planningTeams,
+    setlists,
+    songs,
+    dashboardChangelogEntries,
+    readNotificationIds
+  ]);
+
+  const unreadNotificationsCount = useMemo(
+    () => memberNotifications.filter(n => n.unread).length,
+    [memberNotifications]
+  );
+
+  const persistReadNotificationIds = useCallback(async (nextIds: string[]) => {
+    const uid = currentUser?.uid;
+    if (!uid || isGuest) return;
+    const cleanIds = Array.from(new Set(nextIds.filter(Boolean))).slice(0, 200);
+    setReadNotificationIds(cleanIds);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`melobook_read_notifs_${uid}`, JSON.stringify(cleanIds));
+      } catch {}
+    }
+
+    const stateRef = doc(db, 'users', uid, 'notification_state', 'inbox');
+    try {
+      if (hasNotificationStateDoc) {
+        await updateDoc(stateRef, {
+          readIds: cleanIds,
+          lastSeenAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await setDoc(stateRef, {
+          uid,
+          readIds: cleanIds,
+          lastSeenAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+        setHasNotificationStateDoc(true);
+      }
+    } catch (e: any) {
+      if (e?.code === 'not-found') {
+        try {
+          await setDoc(stateRef, {
+            uid,
+            readIds: cleanIds,
+            lastSeenAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+          setHasNotificationStateDoc(true);
+        } catch (err: any) {
+          if (err?.code === 'permission-denied') {
+            handleFirestoreError(err, OperationType.WRITE, `users/${uid}/notification_state/inbox`);
+          }
+        }
+      } else if (e?.code === 'permission-denied') {
+        handleFirestoreError(e, OperationType.WRITE, `users/${uid}/notification_state/inbox`);
+      } else {
+        console.warn('Notification read state sync notice:', e);
+      }
+    }
+  }, [currentUser?.uid, isGuest, hasNotificationStateDoc]);
+
+  const markNotificationRead = useCallback(async (notificationId: string) => {
+    if (!notificationId || readNotificationIds.includes(notificationId)) return;
+    await persistReadNotificationIds([notificationId, ...readNotificationIds]);
+  }, [readNotificationIds, persistReadNotificationIds]);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    const unreadIds = memberNotifications.filter(n => n.unread).map(n => n.id);
+    if (unreadIds.length === 0) return;
+    await persistReadNotificationIds([...unreadIds, ...readNotificationIds]);
+  }, [memberNotifications, readNotificationIds, persistReadNotificationIds]);
+
+  const openDashboardRehearsal = useCallback((setlistId: string, songIndex = 0) => {
+    const target = setlists.find(s => s.id === setlistId);
+    if (!target) {
+      showNotification('Setlist introuvable dans cette bibliothèque', 'warning');
+      return;
+    }
+    setSelectedSetlist(target);
+    setActiveSetlistIndex(Math.max(0, Math.min(songIndex, Math.max(0, target.songIds.length - 1))));
+    setActiveTab('planning');
+    setIsLiveSetlistOpen(true);
+  }, [setlists, setActiveTab, showNotification]);
+
+  const openDashboardSongInStage = useCallback((songId: string, setlistId?: string | null) => {
+    const targetSong = songs.find(s => s.id === songId);
+    if (!targetSong) {
+      showNotification('Chant introuvable dans cette bibliothèque', 'warning');
+      return;
+    }
+    if (setlistId) {
+      const targetSetlist = setlists.find(s => s.id === setlistId) || null;
+      setSelectedSetlist(targetSetlist);
+      if (targetSetlist) {
+        const idx = targetSetlist.songIds.indexOf(songId);
+        setActiveSetlistIndex(idx >= 0 ? idx : 0);
+      }
+    } else {
+      setSelectedSetlist(null);
+    }
+    setSelectedSong(targetSong);
+    setActiveTab('stage');
+  }, [songs, setlists, setActiveTab, showNotification]);
+
   // Helper permission check pour la bibliothèque ciblée
   const isLibraryAdminForGroup = useCallback((group?: Group | null): boolean => {
     if (!group || !currentUser?.uid) return false;
@@ -4281,7 +4949,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       if (shouldDeleteData) {
-        const subcols = ['songs', 'setlists', 'setlist_history', 'custom_pads', 'planning_teams', 'planning_locations', 'planning_availabilities', 'planning_assignments', 'member_groups', 'members'];
+        const subcols = ['songs', 'setlists', 'setlist_history', 'custom_pads', 'planning_teams', 'planning_locations', 'planning_availabilities', 'planning_assignments', 'availability_requests', 'member_groups', 'members'];
         for (const sub of subcols) {
           try {
             const subSnap = await getDocs(collection(db, 'groups', groupId, sub));
@@ -5098,9 +5766,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAllUsers([]);
     setSelectedSong(null);
     setSelectedSetlist(null);
+    setAvailabilityRequests([]);
+    setReadNotificationIds([]);
+    setHasNotificationStateDoc(false);
+    setActiveTabState('dashboard');
     if (typeof window !== 'undefined') {
       localStorage.removeItem('songbook_user');
       localStorage.removeItem('songbook_current_group_id');
+      localStorage.removeItem('songbook_active_tab');
     }
     showNotification('Vous êtes déconnecté', 'info');
   }, [showNotification]);
@@ -5269,13 +5942,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isGuest || !currentUser) return;
     if (activeTab === 'superadmin') {
       if (!isSuperAdmin) {
-        setActiveTabState(canAccessRepertoire ? 'repertoire' : 'presentation');
+        setActiveTabState(canAccessRepertoire ? 'dashboard' : 'presentation');
       }
       return;
     }
     if (isRegieOnly) {
-      if (activeTab !== 'presentation' && activeTab !== 'planning' && activeTab !== 'members' && activeTab !== 'roadmap' && activeTab !== 'changelog') {
-        setActiveTabState('presentation');
+      if (activeTab !== 'dashboard' && activeTab !== 'presentation' && activeTab !== 'planning' && activeTab !== 'members' && activeTab !== 'roadmap' && activeTab !== 'changelog') {
+        setActiveTabState('dashboard');
       }
       setIsPianoOpen(false);
       setIsMetronomeOpen(false);
@@ -5283,7 +5956,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const fallback = canAccessRepertoire ? 'repertoire' : canAccessPlanning ? 'planning' : 'presentation';
+    const fallback = 'dashboard';
     if (
       (activeTab === 'repertoire' && !canAccessRepertoire) ||
       (activeTab === 'planning' && !canAccessPlanning) ||
@@ -5616,6 +6289,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       uploadPadAudio,
       personalCapos,
       setPersonalCapo,
+      personalKeys,
+      setPersonalKey,
       planningTeams,
       planningLocations,
       planningAvailabilities,
@@ -5633,7 +6308,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPlanningAvailability,
       deletePlanningAvailability,
       savePlanningAssignment,
-      deletePlanningAssignment
+      deletePlanningAssignment,
+      availabilityRequests,
+      createAvailabilityRequest,
+      deleteAvailabilityRequest,
+      respondToPlanningSlot,
+      memberNotifications,
+      unreadNotificationsCount,
+      markNotificationRead,
+      markAllNotificationsRead,
+      openDashboardRehearsal,
+      openDashboardSongInStage
     }}>
       {children}
     </AppContext.Provider>

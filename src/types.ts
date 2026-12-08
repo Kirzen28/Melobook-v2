@@ -391,6 +391,7 @@ export interface PlanningAssignment {
   id: string;
   groupId: string;
   eventType?: PlanningEventType;
+  eventCategory?: string | null;
   parentAssignmentId?: string | null;
   setlistId?: string | null;
   setlistName?: string | null;
@@ -451,6 +452,13 @@ export interface MemberSkillsConfig {
   id: 'member_skills';
   instruments: string[];
   vocalRoles: string[];
+  updatedBy?: string;
+  updatedAt?: any;
+}
+
+export interface PlanningEventTypesConfig {
+  id: 'event_types';
+  eventTypes: string[];
   updatedBy?: string;
   updatedAt?: any;
 }

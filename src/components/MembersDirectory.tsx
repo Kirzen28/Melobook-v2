@@ -30,6 +30,9 @@ import {
 import { useApp } from '../context/AppContext';
 import { MembersOrgChart } from './MembersOrgChart';
 import { VocalTessituraModal } from './VocalTessituraModal';
+import { MemberSkillsModal, MemberSkillsModalTab } from './MemberSkillsModal';
+import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
+import { applySkillsMutationToProfile } from '../utils/memberSkillsUtils';
 import {
   STANDARD_TESSITURAS,
   buildManualVocalProfile,
@@ -80,6 +83,7 @@ import {
 export const MembersDirectory: React.FC = () => {
   const {
     currentUser,
+    isSuperAdmin,
     currentGroup,
     allUsers,
     memberSkillsConfig,
@@ -118,6 +122,7 @@ export const MembersDirectory: React.FC = () => {
   const [draftVocalRoles, setDraftVocalRoles] = useState<string[]>([]);
   const [draftVocalProfile, setDraftVocalProfile] = useState<VocalProfile | null>(null);
   const [isTessituraModalOpen, setIsTessituraModalOpen] = useState(false);
+  const [skillsModalTab, setSkillsModalTab] = useState<MemberSkillsModalTab | null>(null);
   const [draftTeamIds, setDraftTeamIds] = useState<string[]>([]);
   const [draftTeamRoles, setDraftTeamRoles] = useState<
     Record<string, { pole: PlanningPole; roleLabel: string }>
@@ -1795,14 +1800,22 @@ export const MembersDirectory: React.FC = () => {
 
                 {/* Instruments multi-selection */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <label className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                       <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                       <span>Instruments joués (sélection multiple)</span>
                     </label>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                      {draftInstruments.length} sélectionné{draftInstruments.length > 1 ? 's' : ''}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                        {draftInstruments.length} sélectionné{draftInstruments.length > 1 ? 's' : ''}
+                      </span>
+                      <SuperAdminEditBadgeButton
+                        isSuperAdmin={isSuperAdmin}
+                        onClick={() => setSkillsModalTab('instruments')}
+                        label="Admin Suprême · Gérer"
+                        title="Modifier la liste globale des instruments (Admin Suprême)"
+                      />
+                    </div>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {Array.from(new Set([...defaultInstruments, ...draftInstruments])).map(inst => {
@@ -1854,14 +1867,22 @@ export const MembersDirectory: React.FC = () => {
 
                 {/* Vocal Roles (multi) & Tessitura (single) */}
                 <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-[#222224]">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <label className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                       <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                       <span>Rôles vocaux (cumulables)</span>
                     </label>
-                    <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                      {draftVocalRoles.length} sélectionné{draftVocalRoles.length > 1 ? 's' : ''}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                        {draftVocalRoles.length} sélectionné{draftVocalRoles.length > 1 ? 's' : ''}
+                      </span>
+                      <SuperAdminEditBadgeButton
+                        isSuperAdmin={isSuperAdmin}
+                        onClick={() => setSkillsModalTab('vocalRoles')}
+                        label="Admin Suprême · Gérer"
+                        title="Modifier la liste globale des voix (Admin Suprême)"
+                      />
+                    </div>
                   </div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {Array.from(
@@ -2460,6 +2481,19 @@ export const MembersDirectory: React.FC = () => {
         onApply={(profile) => {
           setDraftVocalProfile(profile);
           setIsTessituraModalOpen(false);
+        }}
+      />
+
+      <MemberSkillsModal
+        isOpen={Boolean(editingMember && skillsModalTab !== null)}
+        initialTab={skillsModalTab || 'instruments'}
+        onClose={() => setSkillsModalTab(null)}
+        onAfterSave={(mutation) => {
+          const synced = applySkillsMutationToProfile(draftInstruments, draftVocalRoles, mutation);
+          if (synced.changed) {
+            setDraftInstruments(synced.instruments);
+            setDraftVocalRoles(synced.vocalRoles);
+          }
         }}
       />
     </div>

@@ -27,6 +27,7 @@ import {
   PlanningAssignment,
   PlanningAvailabilityStatus,
   PlanningPole,
+  PlanningEventTypesConfig,
   AppBrandingConfig,
   MemberSkillsConfig,
   MemberSkillsMutation,
@@ -56,14 +57,18 @@ import {
   writeCachedMemberSkillsConfig
 } from '../utils/memberSkillsUtils';
 import {
+  DEFAULT_PLANNING_EVENT_TYPES_CONFIG,
   buildLinkedRehearsalSyncPatch,
   findLinkedRehearsalAssignments,
   getTodayIsoDate,
   isValidIsoDate,
   makeAvailabilityDocId,
   normalizePlanningEventType,
+  readCachedPlanningEventTypesConfig,
+  sanitizePlanningEventTypesConfig,
   sanitizePlanningSlots,
-  sanitizePlanningTeamMembers
+  sanitizePlanningTeamMembers,
+  writeCachedPlanningEventTypesConfig
 } from '../utils/planningUtils';
 import {
   detectSetlistKeyChanges,
@@ -383,6 +388,10 @@ interface AppContextType {
   memberSkillsConfig: MemberSkillsConfig;
   saveMemberSkillsConfig: (nextConfig: MemberSkillsConfig, mutation?: MemberSkillsMutation) => Promise<number>;
   resetMemberSkillsConfig: () => Promise<void>;
+  // Global Planning Event Types (Supreme Admin only writes, all users read)
+  planningEventTypesConfig: PlanningEventTypesConfig;
+  savePlanningEventTypesConfig: (nextEventTypes: string[]) => Promise<void>;
+  resetPlanningEventTypesConfig: () => Promise<void>;
   fetchLibraryMembersForSuperAdmin: (groupId: string) => Promise<UserProfile[]>;
   updateGroupMemberAccessesForSuperAdmin: (groupId: string, userId: string, newAccesses: AccessPermission[]) => Promise<void>;
   
@@ -3199,6 +3208,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await saveMemberSkillsConfig(DEFAULT_MEMBER_SKILLS_CONFIG);
   }, [saveMemberSkillsConfig]);
 
+  // Configuration globale des types d'événements du Planning (lecture universelle, écriture Admin Suprême)
+  const [planningEventTypesConfig, setPlanningEventTypesConfig] = useState<PlanningEventTypesConfig>(
+    () => readCachedPlanningEventTypesConfig()
+  );
+
+  useEffect(() => {
+    const eventTypesRef = doc(db, 'app_config', 'event_types');
+    const unsubEventTypes = onSnapshot(eventTypesRef, (snap) => {
+      if (snap.exists()) {
+        const clean = sanitizePlanningEventTypesConfig({ id: 'event_types', ...snap.data() });
+        setPlanningEventTypesConfig(clean);
+        writeCachedPlanningEventTypesConfig(clean);
+      } else {
+        setPlanningEventTypesConfig(DEFAULT_PLANNING_EVENT_TYPES_CONFIG);
+      }
+    }, (err) => {
+      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
+        console.warn('Planning event types sync note:', err.message);
+      }
+    });
+    return () => unsubEventTypes();
+  }, []);
+
+  const savePlanningEventTypesConfig = useCallback(async (nextEventTypes: string[]): Promise<void> => {
+    const authUid = auth.currentUser?.uid;
+    if (!isSuperAdmin || !authUid) {
+      showNotification("Seul l'Admin Suprême peut modifier les types d'événements", 'error');
+      throw new Error('Unauthorized');
+    }
+    const clean = sanitizePlanningEventTypesConfig({ id: 'event_types', eventTypes: nextEventTypes });
+    setPlanningEventTypesConfig(clean);
+    writeCachedPlanningEventTypesConfig(clean);
+
+    try {
+      await setDoc(doc(db, 'app_config', 'event_types'), {
+        id: 'event_types',
+        eventTypes: clean.eventTypes,
+        updatedBy: authUid,
+        updatedAt: serverTimestamp()
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'app_config/event_types');
+    }
+
+    showNotification({
+      title: "Types d'événements enregistrés",
+      message: "La liste des types d'événements a été mise à jour pour toute l'application.",
+      type: 'success'
+    });
+  }, [isSuperAdmin, showNotification]);
+
+  const resetPlanningEventTypesConfig = useCallback(async (): Promise<void> => {
+    await savePlanningEventTypesConfig(DEFAULT_PLANNING_EVENT_TYPES_CONFIG.eventTypes);
+  }, [savePlanningEventTypesConfig]);
+
   // Song Actions (scopées dans /groups/{groupId}/songs)
   const createSong = useCallback(async (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => {
     if (blockIfGuest()) return '';
@@ -4399,6 +4463,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: resolvedId,
       groupId,
       eventType: resolvedEventType,
+      eventCategory:
+        data.eventCategory !== undefined
+          ? (data.eventCategory ? data.eventCategory.trim().slice(0, 80) : null)
+          : (existing?.eventCategory ?? null),
       parentAssignmentId: resolvedParentId,
       setlistId: data.setlistId ?? null,
       setlistName: data.setlistName ? data.setlistName.trim().slice(0, 200) : null,
@@ -6180,6 +6248,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       memberSkillsConfig,
       saveMemberSkillsConfig,
       resetMemberSkillsConfig,
+      planningEventTypesConfig,
+      savePlanningEventTypesConfig,
+      resetPlanningEventTypesConfig,
       fetchLibraryMembersForSuperAdmin,
       updateGroupMemberAccessesForSuperAdmin,
       allUsers,

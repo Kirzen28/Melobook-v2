@@ -150,6 +150,16 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidEventTypesConfig(data) {
+      return data.keys().hasAll(['id', 'eventTypes', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'eventTypes', 'updatedBy', 'updatedAt'])
+        && data.id == 'event_types'
+        && isValidSkillStringList(data.eventTypes, 40)
+        && data.eventTypes.size() >= 1
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'currentGroupId', 'role'])
         && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'personalKeys', 'createdAt', 'updatedAt'])
@@ -396,7 +406,7 @@ service cloud.firestore {
     function isValidPlanningAssignment(data, groupId) {
       return data.keys().hasAll(['id', 'groupId', 'date', 'title', 'slots'])
         && data.keys().hasOnly([
-          'id', 'groupId', 'eventType', 'parentAssignmentId',
+          'id', 'groupId', 'eventType', 'eventCategory', 'parentAssignmentId',
           'setlistId', 'setlistName', 'date', 'title',
           'callTime', 'serviceTime', 'location', 'locationAddress',
           'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
@@ -407,6 +417,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.groupId == groupId
         && (!('eventType' in data) || data.eventType == null || data.eventType in ['louange', 'repetition'])
+        && (!('eventCategory' in data) || data.eventCategory == null || (data.eventCategory is string && data.eventCategory.size() <= 80))
         && (!('parentAssignmentId' in data) || data.parentAssignmentId == null || (data.parentAssignmentId is string && data.parentAssignmentId.size() <= 128 && data.parentAssignmentId != data.id))
         && (!('setlistId' in data) || data.setlistId == null || (data.setlistId is string && data.setlistId.size() <= 128))
         && (!('setlistName' in data) || data.setlistName == null || (data.setlistName is string && data.setlistName.size() <= 200))
@@ -579,7 +590,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Global App Configuration (branding & default member skills, writes strictly restricted to Supreme Admin)
+    // Global App Configuration (branding, default member skills & planning event types, writes strictly restricted to Supreme Admin)
     match /app_config/{configId} {
       allow get: if isValidId(configId);
       allow list: if false;
@@ -589,7 +600,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (configId == 'branding' && isValidAppBrandingConfig(incoming())) ||
-          (configId == 'member_skills' && isValidMemberSkillsConfig(incoming()))
+          (configId == 'member_skills' && isValidMemberSkillsConfig(incoming())) ||
+          (configId == 'event_types' && isValidEventTypesConfig(incoming()))
         );
       allow update: if isValidId(configId)
         && isBootstrappedAdmin()
@@ -598,10 +610,11 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (configId == 'branding' && isValidAppBrandingConfig(incoming())) ||
-          (configId == 'member_skills' && isValidMemberSkillsConfig(incoming()))
+          (configId == 'member_skills' && isValidMemberSkillsConfig(incoming())) ||
+          (configId == 'event_types' && isValidEventTypesConfig(incoming()))
         );
       allow delete: if isValidId(configId)
-        && configId in ['branding', 'member_skills']
+        && configId in ['branding', 'member_skills', 'event_types']
         && isBootstrappedAdmin();
     }
 
@@ -757,7 +770,16 @@ service cloud.firestore {
         allow create: if canEditLibrarySetlists(groupId)
           && isValidId(setlistId)
           && isValidSetlist(incoming(), groupId);
-        allow update: if canEditLibrarySetlists(groupId)
+        allow update: if (
+            canEditLibrarySetlists(groupId)
+            || (
+              isLibraryMember(groupId)
+              && 'directorUid' in existing()
+              && existing().directorUid is string
+              && existing().directorUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['songOverrides'])
+            )
+          )
           && isValidId(setlistId)
           && isValidSetlist(incoming(), groupId)
           && incoming().groupId == existing().groupId;
@@ -851,7 +873,7 @@ service cloud.firestore {
             (
               canEditLibrarySetlists(groupId)
               && incoming().diff(existing()).affectedKeys().hasOnly([
-                'eventType', 'parentAssignmentId',
+                'eventType', 'eventCategory', 'parentAssignmentId',
                 'setlistId', 'setlistName', 'date', 'title', 'callTime', 'serviceTime',
                 'location', 'locationAddress', 'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
                 'teamPresetId', 'teamPresetName',

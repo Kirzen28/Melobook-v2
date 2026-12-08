@@ -15,6 +15,7 @@ import {
   Download,
   Edit3,
   FileDown,
+  HelpCircle,
   Layers,
   List,
   ListMusic,
@@ -25,6 +26,7 @@ import {
   MoreHorizontal,
   Music2,
   Pencil,
+  Play,
   Plus,
   Repeat,
   Search,
@@ -64,6 +66,7 @@ import {
   PlanningRecurrenceDurationPreset,
   RECURRENCE_FREQUENCY_LABELS,
   buildAssignedRolesByUid,
+  buildDefaultPlanningEventTitle,
   buildLinkedRehearsalSyncPatch,
   buildPlanningPoleMetaMap,
   computeRecurrenceEndDate,
@@ -115,6 +118,8 @@ import { UserAvatar } from '../utils/avatarPresets';
 import { DarkDateInput } from './SetlistDatePickerModal';
 import {
   PlanningDirectionsLink,
+  PlanningEventTypeSelector,
+  PlanningEventTypesModal,
   PlanningLeadMemberSelect,
   PlanningLocationSelector,
   PlanningLocationsModal,
@@ -182,10 +187,14 @@ function formatIsoYmd(y: number, mZeroIndexed: number, d: number): string {
 export const PlanningManager: React.FC = () => {
   const {
     currentUser,
+    isSuperAdmin,
     isGuest,
     currentGroup,
     allUsers,
     memberSkillsConfig,
+    planningEventTypesConfig,
+    savePlanningEventTypesConfig,
+    resetPlanningEventTypesConfig,
     songs,
     setlists,
     selectedSetlist,
@@ -197,6 +206,7 @@ export const PlanningManager: React.FC = () => {
     setSelectedPlanningTargetId,
     canManagePlanning,
     canManageSetlists,
+    canAccessStage,
     setSelectedSetlist,
     setSelectedSong,
     setActiveSetlistIndex,
@@ -276,6 +286,7 @@ export const PlanningManager: React.FC = () => {
 
   // Logistics & title editing
   const [isEditingDetails, setIsEditingDetails] = useState(false);
+  const [detailEventCategory, setDetailEventCategory] = useState('');
   const [detailTitle, setDetailTitle] = useState('');
   const [detailCallTime, setDetailCallTime] = useState('');
   const [detailServiceTime, setDetailServiceTime] = useState('');
@@ -298,8 +309,9 @@ export const PlanningManager: React.FC = () => {
   const [editRehNotes, setEditRehNotes] = useState('');
   const [confirmDeleteRehearsalId, setConfirmDeleteRehearsalId] = useState<string | null>(null);
 
-  // Locations library management modal
+  // Locations library & Event Types quick-manage modals
   const [isLocationsModalOpen, setIsLocationsModalOpen] = useState(false);
+  const [isEventTypesModalOpen, setIsEventTypesModalOpen] = useState(false);
 
   // Inline slot add per pôle
   const [addingPole, setAddingPole] = useState<PlanningPole | null>(null);
@@ -325,6 +337,9 @@ export const PlanningManager: React.FC = () => {
   // Create planned date modal (Louange or Répétition)
   const [isCreatePlanOpen, setIsCreatePlanOpen] = useState(false);
   const [newPlanType, setNewPlanType] = useState<PlanningEventType>('louange');
+  const [newPlanEventCategory, setNewPlanEventCategory] = useState<string>(
+    () => planningEventTypesConfig.eventTypes[0] || 'Célébration'
+  );
   const [newPlanParentId, setNewPlanParentId] = useState<string>('');
   const [newPlanTitle, setNewPlanTitle] = useState('');
   const [newPlanDate, setNewPlanDate] = useState(todayIso);
@@ -538,6 +553,7 @@ export const PlanningManager: React.FC = () => {
       isLiveSetlistOpen ||
       isExportModalOpen ||
       isLocationsModalOpen ||
+      isEventTypesModalOpen ||
       Boolean(pendingRename) ||
       isSeriesEditScopeOpen ||
       Boolean(editingSlotId) ||
@@ -566,6 +582,7 @@ export const PlanningManager: React.FC = () => {
     isLiveSetlistOpen,
     isExportModalOpen,
     isLocationsModalOpen,
+    isEventTypesModalOpen,
     pendingRename,
     isSeriesEditScopeOpen,
     editingSlotId,
@@ -580,6 +597,24 @@ export const PlanningManager: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [eventPickerDate]);
+
+  const isDrawerVisible =
+    isDayDrawerOpen &&
+    !isLiveSetlistOpen &&
+    (isPlanningDrawer || (subTab === 'planning' && calendarFilter === 'availabilities'));
+
+  // Lock background page scroll while the off-canvas drawer is visible to prevent double scrollbars on mobile
+  useEffect(() => {
+    if (!isDrawerVisible) return;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+    };
+  }, [isDrawerVisible]);
 
   useEffect(() => {
     if (!isDayDrawerOpen) {
@@ -1175,6 +1210,7 @@ export const PlanningManager: React.FC = () => {
   }, [activeTarget, makeRecFreq, makeRecUntil, allTargets]);
 
   const syncDetailDraftsFromTarget = (target: PlanningTarget) => {
+    setDetailEventCategory(target.assignment?.eventCategory || '');
     setDetailTitle(target.title);
     setDetailCallTime(normalizePlanningTimeFromEight(target.assignment?.callTime));
     setDetailServiceTime(normalizePlanningTimeFromEight(target.assignment?.serviceTime));
@@ -1210,6 +1246,7 @@ export const PlanningManager: React.FC = () => {
   }, [
     activeTarget?.id,
     activeTarget?.title,
+    activeTarget?.assignment?.eventCategory,
     activeTarget?.assignment?.teamPresetId,
     activeTarget?.assignment?.callTime,
     activeTarget?.assignment?.serviceTime,
@@ -1816,6 +1853,7 @@ export const PlanningManager: React.FC = () => {
       Pick<
         PlanningAssignment,
         | 'title'
+        | 'eventCategory'
         | 'callTime'
         | 'serviceTime'
         | 'location'
@@ -1839,6 +1877,10 @@ export const PlanningManager: React.FC = () => {
       {
         id: target.assignment?.id || target.id,
         eventType: target.eventType,
+        eventCategory:
+          extra?.eventCategory !== undefined
+            ? extra.eventCategory
+            : (target.assignment?.eventCategory ?? null),
         parentAssignmentId: target.parentAssignmentId ?? target.assignment?.parentAssignmentId ?? null,
         setlistId: target.setlist?.id ?? target.assignment?.setlistId ?? null,
         setlistName: target.setlist
@@ -1918,6 +1960,7 @@ export const PlanningManager: React.FC = () => {
 
   const getLogisticsChanged = () => {
     if (!activeTarget) return false;
+    const curCategory = (activeTarget.assignment?.eventCategory || '').trim();
     const curCallTime = normalizePlanningTimeFromEight(activeTarget.assignment?.callTime);
     const curServiceTime = normalizePlanningTimeFromEight(activeTarget.assignment?.serviceTime);
     const curLocation = (activeTarget.assignment?.location || '').trim();
@@ -1928,6 +1971,7 @@ export const PlanningManager: React.FC = () => {
     ).trim();
     const curNotes = (activeTarget.assignment?.notes || '').trim();
     return (
+      (activeTarget.eventType !== 'repetition' && detailEventCategory.trim() !== curCategory) ||
       detailCallTime.trim() !== curCallTime ||
       detailServiceTime.trim() !== curServiceTime ||
       detailLocation.trim() !== curLocation ||
@@ -1936,15 +1980,28 @@ export const PlanningManager: React.FC = () => {
     );
   };
 
+  const resolveDetailDraftTitle = () => {
+    if (!activeTarget) return '';
+    const resolvedCategory =
+      activeTarget.eventType === 'repetition' ? null : detailEventCategory.trim() || null;
+    const fallbackTitle = buildDefaultPlanningEventTitle({
+      eventCategory: resolvedCategory,
+      eventType: activeTarget.eventType,
+      serviceTime: detailServiceTime,
+      callTime: detailCallTime
+    });
+    return (detailTitle.trim() || fallbackTitle).slice(0, 200);
+  };
+
   const applyDetailsToSeriesScope = async (scope: 'this_only' | 'this_and_following') => {
     if (!activeTarget || !canManagePlanning || activeTarget.isReadOnlyLinkedRehearsal || isSavingRecurrence) return;
-    const cleanTitle = detailTitle.trim().slice(0, 200);
-    if (!cleanTitle) {
-      showNotification('Le nom de l’événement ne peut pas être vide.', 'error');
-      return;
-    }
+    const cleanTitle = resolveDetailDraftTitle();
+    if (!cleanTitle) return;
+    const resolvedCategory =
+      activeTarget.eventType === 'repetition' ? null : detailEventCategory.trim() || null;
     const titleChanged = cleanTitle !== activeTarget.title.trim();
     const patch = {
+      ...(activeTarget.eventType !== 'repetition' ? { eventCategory: resolvedCategory } : {}),
       callTime: detailCallTime.trim(),
       serviceTime: detailServiceTime.trim(),
       location: detailLocation.trim(),
@@ -1966,7 +2023,7 @@ export const PlanningManager: React.FC = () => {
         );
         setIsSeriesEditScopeOpen(false);
         setIsEditingDetails(false);
-        showNotification(titleChanged ? 'Événement mis à jour.' : 'Horaires enregistrés.', 'success');
+        showNotification(titleChanged ? 'Événement mis à jour.' : 'Détails enregistrés.', 'success');
       } finally {
         setIsSavingRecurrence(false);
       }
@@ -2011,11 +2068,8 @@ export const PlanningManager: React.FC = () => {
   const handleSaveDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTarget || !canManagePlanning || activeTarget.isReadOnlyLinkedRehearsal) return;
-    const cleanTitle = detailTitle.trim().slice(0, 200);
-    if (!cleanTitle) {
-      showNotification('Le nom de l’événement ne peut pas être vide.', 'error');
-      return;
-    }
+    const cleanTitle = resolveDetailDraftTitle();
+    if (!cleanTitle) return;
     const titleChanged = cleanTitle !== activeTarget.title.trim();
     const logisticsChanged = getLogisticsChanged();
 
@@ -2088,6 +2142,7 @@ export const PlanningManager: React.FC = () => {
         await savePlanningAssignment(
           {
             eventType: 'louange',
+            eventCategory: activeTarget.assignment?.eventCategory ?? null,
             parentAssignmentId: null,
             setlistId: createdSetlistId || null,
             setlistName: createdSetlistId ? activeTarget.title : null,
@@ -2453,6 +2508,7 @@ export const PlanningManager: React.FC = () => {
   ) => {
     const customTime = options?.defaultServiceTime?.trim() || '';
     setNewPlanType(defaultType);
+    setNewPlanEventCategory(planningEventTypesConfig.eventTypes[0] || 'Célébration');
     setNewPlanParentId('');
     setNewPlanTitle('');
     setNewPlanDate(isValidIsoDate(dateStr) ? dateStr : todayIso);
@@ -2604,8 +2660,16 @@ export const PlanningManager: React.FC = () => {
       return;
     }
 
-    const title = newPlanTitle.trim();
-    if (!title || isSavingRecurrence) return;
+    if (isSavingRecurrence) return;
+    const resolvedCategory =
+      newPlanEventCategory.trim() || planningEventTypesConfig.eventTypes[0] || 'Célébration';
+    const autoDefaultTitle = buildDefaultPlanningEventTitle({
+      eventCategory: resolvedCategory,
+      eventType: 'louange',
+      serviceTime: newPlanServiceTime,
+      callTime: newPlanCallTime
+    });
+    const title = (newPlanTitle.trim() || autoDefaultTitle).slice(0, 200);
     const louangeLocPatch = resolveTeamDefaultLocationPatch(
       newPlanLocation,
       newPlanLocationAddress,
@@ -2640,6 +2704,7 @@ export const PlanningManager: React.FC = () => {
           const createdId = await savePlanningAssignment(
             {
               eventType: 'louange',
+              eventCategory: resolvedCategory,
               parentAssignmentId: null,
               setlistId: createdSetlistId || null,
               setlistName: createdSetlistId ? title : null,
@@ -2699,6 +2764,7 @@ export const PlanningManager: React.FC = () => {
     const createdId = await savePlanningAssignment(
       {
         eventType: 'louange',
+        eventCategory: resolvedCategory,
         parentAssignmentId: null,
         setlistId: linkedSetlistId,
         setlistName: linkedSetlistName,
@@ -2811,69 +2877,120 @@ export const PlanningManager: React.FC = () => {
     if (!currentUser || isGuest || !isValidIsoDate(dateStr)) return null;
     const av = myAvailByDate.get(dateStr);
     const currentStatus = av?.status;
+    const currentStatusMeta = currentStatus ? AVAILABILITY_STATUS_META[currentStatus] : null;
     const preferredPoles = av?.preferredPoles || [];
     const isEditingNote = editingNoteDate === dateStr;
 
-    return (
-      <div className="space-y-4">
-        <div className="text-xs font-semibold text-slate-900 dark:text-white">
-          Ma disponibilité
-        </div>
+    const cardThemeClass =
+      currentStatus === 'available'
+        ? 'border-emerald-300/80 dark:border-emerald-700/45 bg-emerald-50/55 dark:bg-emerald-950/15'
+        : currentStatus === 'maybe'
+        ? 'border-amber-300/80 dark:border-amber-700/45 bg-amber-50/55 dark:bg-amber-950/15'
+        : currentStatus === 'unavailable'
+        ? 'border-slate-300/90 dark:border-zinc-700/60 bg-slate-100/75 dark:bg-zinc-900/45'
+        : 'border-slate-200 dark:border-[#26262E] bg-[#F8FAFC] dark:bg-[#16161B]';
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
-            const meta = AVAILABILITY_STATUS_META[status];
-            const active = currentStatus === status;
-            return (
-              <button
-                key={status}
-                type="button"
-                aria-pressed={active}
-                onClick={() => void toggleMyAvailabilityStatus(dateStr, status)}
-                className={`flex-1 sm:flex-none min-h-[40px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  active
-                    ? meta.activeButtonClass
-                    : 'bg-transparent border-slate-200 dark:border-[#2E2E36] text-slate-700 dark:text-gray-300 hover:border-slate-400 dark:hover:border-[#444]'
-                }`}
-              >
-                {meta.shortLabel}
-              </button>
-            );
-          })}
+    const dividerThemeClass =
+      currentStatus === 'available'
+        ? 'border-emerald-200/70 dark:border-emerald-800/35'
+        : currentStatus === 'maybe'
+        ? 'border-amber-200/70 dark:border-amber-800/35'
+        : currentStatus === 'unavailable'
+        ? 'border-slate-200/90 dark:border-zinc-800'
+        : 'border-slate-200/80 dark:border-[#24242C]';
+
+    const headerIconClass =
+      currentStatus === 'available'
+        ? 'text-emerald-600 dark:text-emerald-400'
+        : currentStatus === 'maybe'
+        ? 'text-amber-600 dark:text-amber-400'
+        : currentStatus === 'unavailable'
+        ? 'text-slate-500 dark:text-zinc-400'
+        : 'text-slate-500 dark:text-gray-400';
+
+    return (
+      <div className={`rounded-xl border p-3.5 sm:p-4 space-y-3.5 transition-colors ${cardThemeClass}`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-1.5 text-xs flex-wrap">
+            <UserCheck className={`w-3.5 h-3.5 shrink-0 ${headerIconClass}`} />
+            <span className="font-semibold text-slate-900 dark:text-white">
+              Ma disponibilité
+            </span>
+            <span aria-hidden="true" className="text-slate-400 dark:text-gray-500">·</span>
+            <span
+              className={
+                currentStatusMeta
+                  ? `font-semibold ${currentStatusMeta.textClass}`
+                  : 'font-medium text-slate-500 dark:text-gray-400'
+              }
+            >
+              {currentStatusMeta ? currentStatusMeta.label : 'Non renseignée'}
+            </span>
+          </div>
+
           {av && (
             <button
               type="button"
               onClick={() => void deletePlanningAvailability(av.id)}
-              className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer ml-auto"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer shrink-0"
               aria-label="Effacer ma disponibilité"
-              title="Effacer"
+              title="Effacer ma réponse"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        <div className="space-y-2.5 text-xs">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-slate-500 dark:text-gray-400">Pôles :</span>
-            {PLANNING_POLE_ORDER.map(pole => {
-              const active = preferredPoles.includes(pole);
-              return (
-                <button
-                  key={pole}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => void handleTogglePreferredPole(dateStr, pole)}
-                  className={`px-2.5 py-1 rounded-md border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-blue-600/15 border-blue-500/50 text-blue-700 dark:text-blue-300 font-semibold'
-                      : 'bg-transparent border-slate-200 dark:border-[#2A2A30] text-slate-600 dark:text-gray-400'
-                  }`}
-                >
-                  {poleMetaMap[pole].shortLabel}
-                </button>
-              );
-            })}
+        <div className="grid grid-cols-3 gap-2">
+          {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
+            const meta = AVAILABILITY_STATUS_META[status];
+            const active = currentStatus === status;
+            const StatusIcon =
+              status === 'available' ? Check : status === 'maybe' ? HelpCircle : Ban;
+            return (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={active}
+                onClick={() => void toggleMyAvailabilityStatus(dateStr, status)}
+                className={`min-h-[44px] px-2 py-2 rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                  active
+                    ? meta.activeButtonClass
+                    : 'bg-white/85 dark:bg-[#1C1C22] border-slate-200/90 dark:border-[#2C2C36] text-slate-700 dark:text-gray-300 hover:border-slate-300 dark:hover:border-[#3E3E4A] hover:bg-white dark:hover:bg-[#22222A]'
+                }`}
+              >
+                <StatusIcon className="w-4 h-4 shrink-0" />
+                <span>{meta.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className={`pt-3 border-t space-y-2.5 text-xs ${dividerThemeClass}`}>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[11px] font-medium text-slate-600 dark:text-gray-400">
+              Pôles souhaités
+            </span>
+            <div className="flex items-center gap-1 flex-wrap">
+              {PLANNING_POLE_ORDER.map(pole => {
+                const active = preferredPoles.includes(pole);
+                return (
+                  <button
+                    key={pole}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => void handleTogglePreferredPole(dateStr, pole)}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-blue-600/15 border-blue-500/50 text-blue-700 dark:text-blue-300 font-semibold'
+                        : 'bg-white/75 dark:bg-[#1C1C22] border-slate-200/90 dark:border-[#2A2A32] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {poleMetaMap[pole].shortLabel}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {isEditingNote ? (
@@ -2888,7 +3005,7 @@ export const PlanningManager: React.FC = () => {
                 });
                 setEditingNoteDate(null);
               }}
-              className="flex items-center gap-1.5 pt-1"
+              className="flex items-center gap-1.5 pt-0.5"
             >
               <input
                 type="text"
@@ -2897,7 +3014,7 @@ export const PlanningManager: React.FC = () => {
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') setEditingNoteDate(null);
                 }}
-                placeholder="Précision..."
+                placeholder="Précision, horaire..."
                 maxLength={300}
                 autoFocus
                 className="flex-1 bg-white dark:bg-[#1C1C1E] border border-blue-500 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none"
@@ -2916,9 +3033,12 @@ export const PlanningManager: React.FC = () => {
                 setEditingNoteDate(dateStr);
                 setNoteDraft(av?.note || '');
               }}
-              className="text-left text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              className="w-full text-left px-2.5 py-1.5 rounded-lg bg-white/75 dark:bg-[#1C1C22]/80 border border-slate-200/80 dark:border-[#2A2A32] hover:border-blue-500/40 text-xs text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
             >
-              {av?.note ? `Note : « ${av.note} »` : '+ Ajouter une note'}
+              <Edit3 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="truncate">
+                {av?.note ? `Note : « ${av.note} »` : 'Ajouter une précision / horaire...'}
+              </span>
             </button>
           )}
         </div>
@@ -3451,11 +3571,7 @@ export const PlanningManager: React.FC = () => {
 
           {/* Side Column: My Availability + Team Responses */}
           <div className="lg:col-span-5 xl:col-span-4 space-y-3">
-            {currentUser && !isGuest && (
-              <div className="rounded-lg border border-slate-200 dark:border-[#222226] bg-slate-50/70 dark:bg-[#141417] p-3.5">
-                {renderPersonalAvailabilityEditor(dayDate)}
-              </div>
-            )}
+            {currentUser && !isGuest && renderPersonalAvailabilityEditor(dayDate)}
 
             {mode === 'planning' && (
               <div className="rounded-lg border border-slate-200 dark:border-[#222226] bg-slate-50/70 dark:bg-[#141417] p-3.5 space-y-2.5">
@@ -5181,9 +5297,7 @@ export const PlanningManager: React.FC = () => {
 
       {/* ==================== OFF-CANVAS DAY DETAIL DRAWER ==================== */}
       <AnimatePresence>
-        {isDayDrawerOpen &&
-          !isLiveSetlistOpen &&
-          (isPlanningDrawer || (subTab === 'planning' && calendarFilter === 'availabilities')) && (
+        {isDrawerVisible && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-[45] bg-black/50 backdrop-blur-[1px] flex justify-end"
@@ -5311,7 +5425,11 @@ export const PlanningManager: React.FC = () => {
                                   : 'text-blue-600 dark:text-blue-400'
                               }`}
                             >
-                              {activeTarget.eventType === 'repetition' ? 'Répétition' : 'Louange'}
+                              {activeTarget.eventType === 'repetition'
+                                ? 'Répétition'
+                                : activeTarget.assignment?.eventCategory
+                                  ? `Louange · ${activeTarget.assignment.eventCategory}`
+                                  : 'Louange'}
                             </span>
                             <span aria-hidden="true">·</span>
                             <span className="capitalize font-medium text-slate-700 dark:text-gray-200">
@@ -5599,7 +5717,7 @@ export const PlanningManager: React.FC = () => {
               </div>
 
               {/* Scrollable Drawer Body */}
-              <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-6">
+              <div className="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 py-5 space-y-6">
                 {isPlanningDrawer ? (
                   <>
                     {!activeTarget ? (
@@ -5621,7 +5739,7 @@ export const PlanningManager: React.FC = () => {
                         </div>
 
                         {currentUser && !isGuest && isValidIsoDate(selectedDate) && (
-                          <div className="pb-5 border-b border-slate-200/80 dark:border-[#222226]">
+                          <div>
                             {renderPersonalAvailabilityEditor(selectedDate)}
                           </div>
                         )}
@@ -5700,25 +5818,102 @@ export const PlanningManager: React.FC = () => {
                           </div>
                         )}
 
-                        {canEditActiveTarget && isEditingDetails && (
+                        {canEditActiveTarget && isEditingDetails && (() => {
+                          const currentAutoTitle = buildDefaultPlanningEventTitle({
+                            eventCategory:
+                              activeTarget.eventType === 'repetition'
+                                ? null
+                                : detailEventCategory.trim() || activeTarget.assignment?.eventCategory || null,
+                            eventType: activeTarget.eventType,
+                            serviceTime: detailServiceTime,
+                            callTime: detailCallTime
+                          });
+
+                          const syncAutoTitleOnMetaChange = (
+                            nextCategory: string,
+                            nextServiceTime: string,
+                            nextCallTime: string
+                          ) => {
+                            const prevAuto = buildDefaultPlanningEventTitle({
+                              eventCategory:
+                                activeTarget.eventType === 'repetition'
+                                  ? null
+                                  : detailEventCategory.trim() || activeTarget.assignment?.eventCategory || null,
+                              eventType: activeTarget.eventType,
+                              serviceTime: detailServiceTime,
+                              callTime: detailCallTime
+                            });
+                            if (detailTitle.trim() === prevAuto) {
+                              setDetailTitle(
+                                buildDefaultPlanningEventTitle({
+                                  eventCategory:
+                                    activeTarget.eventType === 'repetition' ? null : nextCategory.trim() || null,
+                                  eventType: activeTarget.eventType,
+                                  serviceTime: nextServiceTime,
+                                  callTime: nextCallTime
+                                })
+                              );
+                            }
+                          };
+
+                          return (
                           <form
                             onSubmit={handleSaveDetails}
                             className="pb-5 border-b border-slate-200/80 dark:border-[#222226] space-y-3"
                           >
-                            <div>
-                              <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                                Nom de l’événement
-                              </label>
-                              <input
-                                type="text"
-                                required
-                                maxLength={200}
-                                value={detailTitle}
-                                onChange={(e) => setDetailTitle(e.target.value)}
-                                placeholder="Ex : Culte du dimanche"
-                                className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                              />
-                            </div>
+                            {activeTarget.eventType !== 'repetition' ? (
+                              <div className="space-y-3">
+                                <div>
+                                  <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                    Type d’événement
+                                  </label>
+                                  <PlanningEventTypeSelector
+                                    value={detailEventCategory}
+                                    eventTypes={planningEventTypesConfig.eventTypes}
+                                    onChange={(nextCat) => {
+                                      syncAutoTitleOnMetaChange(nextCat, detailServiceTime, detailCallTime);
+                                      setDetailEventCategory(nextCat);
+                                    }}
+                                    isSuperAdmin={isSuperAdmin}
+                                    onOpenManageTypes={() => setIsEventTypesModalOpen(true)}
+                                    allowEmpty={true}
+                                    selectClassName="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                    Nom de l’événement <span className="text-slate-400 dark:text-gray-500 font-normal">(optionnel)</span>
+                                  </label>
+                                  <input
+                                    type="text"
+                                    maxLength={200}
+                                    value={detailTitle}
+                                    onChange={(e) => setDetailTitle(e.target.value)}
+                                    placeholder={currentAutoTitle}
+                                    className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                  />
+                                  {!detailTitle.trim() && (
+                                    <p className="mt-1 text-[11px] text-slate-500 dark:text-gray-400 truncate">
+                                      Par défaut : <span className="font-medium text-slate-700 dark:text-gray-200">{currentAutoTitle}</span>
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                  Nom de l’événement <span className="text-slate-400 dark:text-gray-500 font-normal">(optionnel)</span>
+                                </label>
+                                <input
+                                  type="text"
+                                  maxLength={200}
+                                  value={detailTitle}
+                                  onChange={(e) => setDetailTitle(e.target.value)}
+                                  placeholder={currentAutoTitle}
+                                  className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                />
+                              </div>
+                            )}
                             <div>
                               <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
                                 Lieu
@@ -5733,15 +5928,20 @@ export const PlanningManager: React.FC = () => {
                                   if (next.location) {
                                     if (activeTarget.eventType === 'repetition') {
                                       if (next.location.defaultRehearsalTime) {
-                                        setDetailServiceTime(normalizePlanningTimeFromEight(next.location.defaultRehearsalTime));
+                                        const nextTime = normalizePlanningTimeFromEight(next.location.defaultRehearsalTime);
+                                        syncAutoTitleOnMetaChange(detailEventCategory, nextTime, detailCallTime);
+                                        setDetailServiceTime(nextTime);
                                       }
                                     } else {
-                                      if (next.location.defaultCallTime) {
-                                        setDetailCallTime(normalizePlanningTimeFromEight(next.location.defaultCallTime));
-                                      }
-                                      if (next.location.defaultServiceTime) {
-                                        setDetailServiceTime(normalizePlanningTimeFromEight(next.location.defaultServiceTime));
-                                      }
+                                      const nextCall = next.location.defaultCallTime
+                                        ? normalizePlanningTimeFromEight(next.location.defaultCallTime)
+                                        : detailCallTime;
+                                      const nextSrv = next.location.defaultServiceTime
+                                        ? normalizePlanningTimeFromEight(next.location.defaultServiceTime)
+                                        : detailServiceTime;
+                                      syncAutoTitleOnMetaChange(detailEventCategory, nextSrv, nextCall);
+                                      if (next.location.defaultCallTime) setDetailCallTime(nextCall);
+                                      if (next.location.defaultServiceTime) setDetailServiceTime(nextSrv);
                                     }
                                   }
                                 }}
@@ -5759,7 +5959,10 @@ export const PlanningManager: React.FC = () => {
                                   </label>
                                   <PlanningTimeSelect
                                     value={detailCallTime}
-                                    onChange={setDetailCallTime}
+                                    onChange={(nextCall) => {
+                                      syncAutoTitleOnMetaChange(detailEventCategory, detailServiceTime, nextCall);
+                                      setDetailCallTime(nextCall);
+                                    }}
                                     ariaLabel="Horaire de balance"
                                     className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
                                   />
@@ -5771,7 +5974,10 @@ export const PlanningManager: React.FC = () => {
                                 </label>
                                 <PlanningTimeSelect
                                   value={detailServiceTime}
-                                  onChange={setDetailServiceTime}
+                                  onChange={(nextSrv) => {
+                                    syncAutoTitleOnMetaChange(detailEventCategory, nextSrv, detailCallTime);
+                                    setDetailServiceTime(nextSrv);
+                                  }}
                                   ariaLabel={activeTarget.eventType === 'repetition' ? 'Horaire' : 'Horaire du service'}
                                   className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
                                 />
@@ -5812,7 +6018,8 @@ export const PlanningManager: React.FC = () => {
                               </button>
                             </div>
                           </form>
-                        )}
+                          );
+                        })()}
 
                         {/* Drawer Tabs: Équipe & Planning vs Setlist */}
                         <div
@@ -5879,9 +6086,277 @@ export const PlanningManager: React.FC = () => {
                           hidden={drawerTab !== 'team'}
                         >
                           <div className="divide-y divide-slate-200/80 dark:divide-[#222226]">
+                            {/* Availability card: personal response + team summary */}
+                            {(() => {
+                              const myAvail =
+                                activeTarget.hasValidDate && currentUser && !isGuest
+                                  ? availByUidForDetailDate.get(currentUser.uid)
+                                  : undefined;
+                              const myStatus = myAvail?.status;
+                              const myStatusMeta = myStatus ? AVAILABILITY_STATUS_META[myStatus] : null;
+                              const canShowPersonalAvail = Boolean(
+                                activeTarget.hasValidDate && currentUser && !isGuest
+                              );
+
+                              return (
+                                <div className="pb-5">
+                                  <div className="rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-[#F8FAFC] dark:bg-[#16161B] divide-y divide-slate-200/80 dark:divide-[#24242C] overflow-hidden">
+                                    {canShowPersonalAvail && (
+                                      <div className="p-3.5 sm:p-4 space-y-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <div className="min-w-0 flex items-center gap-1.5 text-xs flex-wrap">
+                                            <UserCheck
+                                              className={`w-3.5 h-3.5 shrink-0 ${
+                                                myStatus === 'available'
+                                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                                  : myStatus === 'maybe'
+                                                  ? 'text-amber-600 dark:text-amber-400'
+                                                  : myStatus === 'unavailable'
+                                                  ? 'text-slate-500 dark:text-zinc-400'
+                                                  : 'text-slate-400 dark:text-gray-500'
+                                              }`}
+                                            />
+                                            <span className="font-semibold text-slate-900 dark:text-white">
+                                              Ma disponibilité
+                                            </span>
+                                            <span aria-hidden="true" className="text-slate-400 dark:text-gray-500">
+                                              ·
+                                            </span>
+                                            <span
+                                              className={
+                                                myStatusMeta
+                                                  ? `font-semibold ${myStatusMeta.textClass}`
+                                                  : 'font-medium text-slate-500 dark:text-gray-400'
+                                              }
+                                            >
+                                              {myStatusMeta ? myStatusMeta.label : 'Non renseignée'}
+                                            </span>
+                                          </div>
+
+                                          {myAvail && (
+                                            <button
+                                              type="button"
+                                              onClick={() => void deletePlanningAvailability(myAvail.id)}
+                                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                              aria-label="Effacer ma disponibilité"
+                                              title="Effacer ma réponse"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        <div className="grid grid-cols-3 gap-2">
+                                          {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
+                                            const meta = AVAILABILITY_STATUS_META[status];
+                                            const isActive = myStatus === status;
+                                            const StatusIcon =
+                                              status === 'available'
+                                                ? Check
+                                                : status === 'maybe'
+                                                ? HelpCircle
+                                                : Ban;
+                                            return (
+                                              <button
+                                                key={status}
+                                                type="button"
+                                                aria-pressed={isActive}
+                                                title={
+                                                  isActive
+                                                    ? `Retirer le statut ${meta.label}`
+                                                    : `Marquer ${meta.label}`
+                                                }
+                                                onClick={() =>
+                                                  void toggleMyAvailabilityStatus(activeTarget.date, status)
+                                                }
+                                                className={`min-h-[44px] px-2.5 py-2 rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                                  isActive
+                                                    ? meta.activeButtonClass
+                                                    : 'bg-white dark:bg-[#1C1C22] border-slate-200/90 dark:border-[#2C2C36] text-slate-700 dark:text-gray-300 hover:border-slate-300 dark:hover:border-[#3E3E4A] hover:bg-white/95 dark:hover:bg-[#22222A]'
+                                                }`}
+                                              >
+                                                <StatusIcon className="w-4 h-4 shrink-0" />
+                                                <span>{meta.label}</span>
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    <div className="p-3.5 sm:p-4 space-y-3">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="min-w-0 flex items-center gap-1.5 text-xs">
+                                          <Users className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 shrink-0" />
+                                          <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                            Disponibilités de l’équipe
+                                          </span>
+                                          <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
+                                            ({sortedMembersForDetailDate.length})
+                                          </span>
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          aria-expanded={showDateAvailPanel}
+                                          onClick={() => setShowDateAvailPanel(v => !v)}
+                                          className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1.5 py-0.5"
+                                        >
+                                          <span>{showDateAvailPanel ? 'Masquer' : 'Voir la liste'}</span>
+                                          <ChevronDown
+                                            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                                              showDateAvailPanel ? 'rotate-180' : ''
+                                            }`}
+                                          />
+                                        </button>
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => setShowDateAvailPanel(v => !v)}
+                                        aria-expanded={showDateAvailPanel}
+                                        aria-label={
+                                          showDateAvailPanel
+                                            ? 'Masquer le détail des disponibilités'
+                                            : 'Afficher le détail des disponibilités'
+                                        }
+                                        className="w-full grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-[#26262F] rounded-lg bg-white/85 dark:bg-[#1C1C22]/90 hover:bg-white dark:hover:bg-[#202028] transition-colors cursor-pointer text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                      >
+                                        <div className="px-2 py-2.5 space-y-0.5">
+                                          <div className="text-base font-bold font-mono tabular-nums leading-none text-emerald-700 dark:text-emerald-400">
+                                            {availCountsForDetailDate.available}
+                                          </div>
+                                          <div className="text-[11px] font-medium text-slate-600 dark:text-gray-400 whitespace-nowrap">
+                                            Disponibles
+                                          </div>
+                                        </div>
+                                        <div className="px-2 py-2.5 space-y-0.5">
+                                          <div className="text-base font-bold font-mono tabular-nums leading-none text-amber-700 dark:text-amber-400">
+                                            {availCountsForDetailDate.maybe}
+                                          </div>
+                                          <div className="text-[11px] font-medium text-slate-600 dark:text-gray-400 whitespace-nowrap">
+                                            Incertains
+                                          </div>
+                                        </div>
+                                        <div className="px-2 py-2.5 space-y-0.5">
+                                          <div className="text-base font-bold font-mono tabular-nums leading-none text-slate-600 dark:text-zinc-400">
+                                            {availCountsForDetailDate.unavailable}
+                                          </div>
+                                          <div className="text-[11px] font-medium text-slate-600 dark:text-gray-400 whitespace-nowrap">
+                                            Absents
+                                          </div>
+                                        </div>
+                                      </button>
+
+                                      <AnimatePresence initial={false}>
+                                        {showDateAvailPanel && (
+                                          <motion.div
+                                            initial={{ height: 0, opacity: 0 }}
+                                            animate={{ height: 'auto', opacity: 1 }}
+                                            exit={{ height: 0, opacity: 0 }}
+                                            transition={{ duration: 0.16, ease: STAGE_EASE }}
+                                            className="overflow-hidden"
+                                          >
+                                            <div className="pt-2 border-t border-slate-200/80 dark:border-[#24242C] divide-y divide-slate-200/60 dark:divide-[#22222A] max-h-72 overflow-y-auto pr-1">
+                                              {sortedMembersForDetailDate.length === 0 ? (
+                                                <div className="py-3 text-xs text-slate-500 dark:text-gray-400 text-center">
+                                                  Aucun membre disponible dans cette vue.
+                                                </div>
+                                              ) : (
+                                                sortedMembersForDetailDate.map(({ user, availability }) => {
+                                                  const statusMeta = availability
+                                                    ? AVAILABILITY_STATUS_META[availability.status]
+                                                    : null;
+                                                  const canEditMemberAvail =
+                                                    activeTarget.hasValidDate &&
+                                                    (canManagePlanning ||
+                                                      Boolean(currentUser?.uid && user.uid === currentUser.uid));
+                                                  return (
+                                                    <div
+                                                      key={user.uid}
+                                                      className="flex items-center justify-between gap-2 py-2 text-xs"
+                                                    >
+                                                      <div className="min-w-0">
+                                                        <div className="font-medium text-slate-900 dark:text-white truncate">
+                                                          {formatMemberDisplayName(user, user.email || 'Membre')}
+                                                        </div>
+                                                        {availability?.note && (
+                                                          <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
+                                                            {availability.note}
+                                                          </div>
+                                                        )}
+                                                      </div>
+                                                      {canEditMemberAvail ? (
+                                                        <div className="inline-flex items-center gap-1 shrink-0">
+                                                          {(
+                                                            ['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]
+                                                          ).map(status => {
+                                                            const meta = AVAILABILITY_STATUS_META[status];
+                                                            const isActive = availability?.status === status;
+                                                            return (
+                                                              <button
+                                                                key={status}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                  void handleToggleMemberAvailabilityStatus(
+                                                                    user,
+                                                                    status,
+                                                                    availability
+                                                                  )
+                                                                }
+                                                                aria-pressed={isActive}
+                                                                title={
+                                                                  isActive
+                                                                    ? `Retirer le statut ${meta.shortLabel}`
+                                                                    : `Marquer ${meta.shortLabel}`
+                                                                }
+                                                                className={`px-2 py-1 rounded-md text-[11px] font-semibold border inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                                                                  isActive
+                                                                    ? meta.activeButtonClass
+                                                                    : 'bg-white dark:bg-[#1C1C22] border-slate-200 dark:border-[#2A2A30] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                                                                }`}
+                                                              >
+                                                                {status === 'unavailable' && (
+                                                                  <Ban className="w-2.5 h-2.5 shrink-0" />
+                                                                )}
+                                                                <span>{meta.shortLabel}</span>
+                                                              </button>
+                                                            );
+                                                          })}
+                                                        </div>
+                                                      ) : availability?.status === 'unavailable' ? (
+                                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400 shrink-0">
+                                                          <Ban className="w-3 h-3" />
+                                                          <span>Absent</span>
+                                                        </span>
+                                                      ) : (
+                                                        <span
+                                                          className={`text-[11px] font-semibold shrink-0 ${
+                                                            statusMeta
+                                                              ? statusMeta.textClass
+                                                              : 'text-slate-400 dark:text-gray-500'
+                                                          }`}
+                                                        >
+                                                          {statusMeta ? statusMeta.shortLabel : '—'}
+                                                        </span>
+                                                      )}
+                                                    </div>
+                                                  );
+                                                })
+                                              )}
+                                            </div>
+                                          </motion.div>
+                                        )}
+                                      </AnimatePresence>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
                             {/* Notes & Setlist Direction */}
                             {(activeTarget.assignment?.notes || activeTarget.setlist) && (
-                              <div className="pb-5 space-y-4">
+                              <div className="py-5 space-y-4">
                                 {activeTarget.assignment?.notes && (
                                   <p className="text-xs text-slate-600 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
                                     {activeTarget.assignment.notes}
@@ -6236,127 +6711,6 @@ export const PlanningManager: React.FC = () => {
                                 </div>
                               </div>
                             )}
-
-                            {/* Availability summary & quick self-response */}
-                            <div className="py-5 first:pt-0 space-y-3">
-                              <div className="flex items-center justify-between gap-2 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() => setShowDateAvailPanel(v => !v)}
-                                  className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer tabular-nums"
-                                >
-                                  <span>
-                                    Dispos : <strong className="text-emerald-700 dark:text-emerald-400">{availCountsForDetailDate.available}</strong>
-                                    {' · '}
-                                    <strong className="text-amber-700 dark:text-amber-400">{availCountsForDetailDate.maybe}</strong> incert.
-                                    {' · '}
-                                    <strong className="text-slate-600 dark:text-zinc-400">{availCountsForDetailDate.unavailable}</strong> abs.
-                                  </span>
-                                  <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${showDateAvailPanel ? 'rotate-180' : ''}`} />
-                                </button>
-
-                                {activeTarget.hasValidDate && currentUser && !isGuest && (
-                                  <div className="inline-flex items-center gap-1">
-                                    {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
-                                      const meta = AVAILABILITY_STATUS_META[status];
-                                      const myStatus = availByUidForDetailDate.get(currentUser.uid)?.status;
-                                      const isActive = myStatus === status;
-                                      return (
-                                        <button
-                                          key={status}
-                                          type="button"
-                                          aria-pressed={isActive}
-                                          title={isActive ? `Retirer le statut ${meta.shortLabel}` : `Marquer ${meta.shortLabel}`}
-                                          onClick={() => void toggleMyAvailabilityStatus(activeTarget.date, status)}
-                                          className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                                            isActive
-                                              ? meta.activeButtonClass
-                                              : 'bg-transparent border-slate-200 dark:border-[#2A2A30] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                                          }`}
-                                        >
-                                          {meta.shortLabel}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-
-                              <AnimatePresence initial={false}>
-                                {showDateAvailPanel && (
-                                  <motion.div
-                                    initial={{ height: 0, opacity: 0 }}
-                                    animate={{ height: 'auto', opacity: 1 }}
-                                    exit={{ height: 0, opacity: 0 }}
-                                    className="overflow-hidden"
-                                  >
-                                    <div className="pt-1 divide-y divide-slate-100 dark:divide-[#1D1D23]">
-                                      {sortedMembersForDetailDate.map(({ user, availability }) => {
-                                        const statusMeta = availability ? AVAILABILITY_STATUS_META[availability.status] : null;
-                                        const canEditMemberAvail =
-                                          activeTarget.hasValidDate &&
-                                          (canManagePlanning || Boolean(currentUser?.uid && user.uid === currentUser.uid));
-                                        return (
-                                          <div
-                                            key={user.uid}
-                                            className="flex items-center justify-between gap-2 py-2 text-xs"
-                                          >
-                                            <div className="min-w-0">
-                                              <div className="font-medium text-slate-900 dark:text-white truncate">
-                                                {formatMemberDisplayName(user, user.email || 'Membre')}
-                                              </div>
-                                              {availability?.note && (
-                                                <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
-                                                  {availability.note}
-                                                </div>
-                                              )}
-                                            </div>
-                                            {canEditMemberAvail ? (
-                                              <div className="inline-flex items-center gap-1 shrink-0">
-                                                {(['available', 'maybe', 'unavailable'] as PlanningAvailabilityStatus[]).map(status => {
-                                                  const meta = AVAILABILITY_STATUS_META[status];
-                                                  const isActive = availability?.status === status;
-                                                  return (
-                                                    <button
-                                                      key={status}
-                                                      type="button"
-                                                      onClick={() => void handleToggleMemberAvailabilityStatus(user, status, availability)}
-                                                      aria-pressed={isActive}
-                                                      title={isActive ? `Retirer le statut ${meta.shortLabel}` : `Marquer ${meta.shortLabel}`}
-                                                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                                        isActive
-                                                          ? meta.activeButtonClass
-                                                          : 'bg-transparent border-slate-200 dark:border-[#2A2A30] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                                                      }`}
-                                                    >
-                                                      {status === 'unavailable' && <Ban className="w-2.5 h-2.5" />}
-                                                      <span>{meta.shortLabel}</span>
-                                                    </button>
-                                                  );
-                                                })}
-                                              </div>
-                                            ) : availability?.status === 'unavailable' ? (
-                                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400 shrink-0">
-                                                <Ban className="w-3 h-3" />
-                                                <span>Absent</span>
-                                              </span>
-                                            ) : (
-                                              <span
-                                                className={`text-[11px] font-semibold shrink-0 ${
-                                                  statusMeta ? statusMeta.textClass : 'text-slate-400 dark:text-gray-500'
-                                                }`}
-                                              >
-                                                {statusMeta ? statusMeta.shortLabel : '—'}
-                                              </span>
-                                            )}
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  </motion.div>
-                                )}
-                              </AnimatePresence>
-                            </div>
 
                             {/* 3 Pôles Open Sections inside Drawer */}
                             {PLANNING_POLE_ORDER.map(pole => {
@@ -6956,170 +7310,210 @@ export const PlanningManager: React.FC = () => {
                           <div className="space-y-4">
                             {activeTarget.setlist ? (
                               <>
-                                <div className="flex items-center justify-between gap-3 flex-wrap pb-1">
-                                  {(() => {
-                                    const validCount = activeTarget.setlist!.songIds.filter(id =>
-                                      existingSongIdsSet.has(id)
-                                    ).length;
-                                    const totalSecs = activeTarget.setlist!.songIds.reduce((total, id) => {
-                                      const s = songsById.get(id);
-                                      return total + parseDurationToSeconds(s);
-                                    }, 0);
-                                    return (
-                                      <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-gray-400 tabular-nums">
-                                        <span className="font-semibold text-slate-800 dark:text-gray-200">
-                                          {validCount} {validCount > 1 ? 'chants' : 'chant'}
-                                        </span>
-                                        {totalSecs > 0 && (
-                                          <>
-                                            <span aria-hidden="true">·</span>
-                                            <span className="inline-flex items-center gap-1 font-mono">
-                                              <Clock className="w-3.5 h-3.5 shrink-0" />
-                                              <span>{formatSetlistDuration(totalSecs)}</span>
+                                {(() => {
+                                  const st = activeTarget.setlist!;
+                                  const validCount = st.songIds.filter(id =>
+                                    existingSongIdsSet.has(id)
+                                  ).length;
+                                  const totalSecs = st.songIds.reduce((total, id) => {
+                                    const s = songsById.get(id);
+                                    return total + parseDurationToSeconds(s);
+                                  }, 0);
+                                  const showLiveButton = validCount > 0 && canAccessStage;
+
+                                  return (
+                                    <div className="rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-[#F8FAFC] dark:bg-[#16161B] divide-y divide-slate-200/80 dark:divide-[#24242C]">
+                                      {/* Overview & Overflow Menu */}
+                                      <div className="p-3.5 sm:p-4 flex items-center justify-between gap-3">
+                                        <div className="min-w-0 space-y-0.5">
+                                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                            <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                            <span className="truncate">
+                                              {st.name?.trim() || 'Setlist'}
                                             </span>
-                                          </>
-                                        )}
-                                      </div>
-                                    );
-                                  })()}
+                                          </div>
+                                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-gray-400 tabular-nums flex-wrap">
+                                            <span className="font-medium text-slate-700 dark:text-gray-300">
+                                              {validCount} {validCount > 1 ? 'chants' : 'chant'}
+                                            </span>
+                                            {totalSecs > 0 && (
+                                              <>
+                                                <span aria-hidden="true">·</span>
+                                                <span className="inline-flex items-center gap-1 font-mono">
+                                                  <Clock className="w-3 h-3 shrink-0" />
+                                                  <span>{formatSetlistDuration(totalSecs)}</span>
+                                                </span>
+                                              </>
+                                            )}
+                                            {st.targetDuration && st.targetDuration > 0 && (
+                                              <>
+                                                <span aria-hidden="true">·</span>
+                                                <span>Objectif {st.targetDuration} min</span>
+                                              </>
+                                            )}
+                                          </div>
+                                        </div>
 
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    {canEditActiveSetlist ? (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setIsSetlistMenuOpen(false);
-                                            setSelectedSetlist(activeTarget.setlist!);
-                                            setIsAddSongModalOpen(true);
-                                          }}
-                                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                                        >
-                                          <Plus className="w-3.5 h-3.5" />
-                                          <span>Ajouter chant</span>
-                                        </button>
-
-                                        <div ref={setlistMenuRef} className="relative">
+                                        <div className="flex items-center gap-1 shrink-0">
                                           <button
                                             type="button"
-                                            onClick={() => setIsSetlistMenuOpen(v => !v)}
-                                            aria-expanded={isSetlistMenuOpen}
-                                            aria-haspopup="menu"
-                                            aria-label="Plus d'actions sur la setlist"
-                                            title="Plus d'actions"
-                                            className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                                              isSetlistMenuOpen
-                                                ? 'bg-slate-100 dark:bg-[#1C1C22] text-slate-900 dark:text-white'
-                                                : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22]'
-                                            }`}
+                                            onClick={() => setPdfModalSetlist(st)}
+                                            className="p-2 rounded-lg text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-white dark:hover:bg-[#1F1F27] transition-colors cursor-pointer"
+                                            title="Partager (QR code, lien ou PDF)"
+                                            aria-label="Partager la setlist"
                                           >
-                                            <MoreHorizontal className="w-4 h-4" />
+                                            <Share2 className="w-3.5 h-3.5" />
                                           </button>
 
-                                          {isSetlistMenuOpen && (
-                                            <div
-                                              role="menu"
-                                              aria-label="Actions sur la setlist"
-                                              className="absolute right-0 top-full mt-1.5 w-56 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1.5 z-30"
-                                            >
+                                          {canEditActiveSetlist && (
+                                            <div ref={setlistMenuRef} className="relative">
                                               <button
                                                 type="button"
-                                                role="menuitem"
-                                                onClick={() => {
-                                                  setIsSetlistMenuOpen(false);
-                                                  handleOpenEditSetlistModal(activeTarget.setlist!);
-                                                }}
-                                                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                                                onClick={() => setIsSetlistMenuOpen(v => !v)}
+                                                aria-expanded={isSetlistMenuOpen}
+                                                aria-haspopup="menu"
+                                                aria-label="Plus d'actions sur la setlist"
+                                                title="Plus d'actions"
+                                                className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                                                  isSetlistMenuOpen
+                                                    ? 'bg-white dark:bg-[#22222A] text-slate-900 dark:text-white'
+                                                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#1F1F27]'
+                                                }`}
                                               >
-                                                <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                                                <span>Modifier les infos</span>
+                                                <MoreHorizontal className="w-4 h-4" />
                                               </button>
 
-                                              <button
-                                                type="button"
-                                                role="menuitem"
-                                                onClick={() => {
-                                                  setIsSetlistMenuOpen(false);
-                                                  handleDuplicateSetlist(activeTarget.setlist!);
-                                                }}
-                                                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                                              >
-                                                <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                                                <span>Dupliquer la setlist</span>
-                                              </button>
-
-                                              <button
-                                                type="button"
-                                                role="menuitem"
-                                                onClick={() => {
-                                                  setIsSetlistMenuOpen(false);
-                                                  setPdfModalSetlist(activeTarget.setlist!);
-                                                }}
-                                                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                                              >
-                                                <Share2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                                                <span>Partager (QR, lien, PDF)</span>
-                                              </button>
-
-                                              <div className="mt-1 pt-1 border-t border-slate-200/80 dark:border-[#24242C]">
-                                                <button
-                                                  type="button"
-                                                  role="menuitem"
-                                                  onClick={async () => {
-                                                    const st = activeTarget.setlist!;
-                                                    if (confirmDeleteSetlistId === st.id) {
-                                                      await deleteSetlist(st.id);
-                                                      setConfirmDeleteSetlistId(null);
-                                                      setIsSetlistMenuOpen(false);
-                                                      if (selectedSetlist?.id === st.id) {
-                                                        setSelectedSetlist(null);
-                                                      }
-                                                      setSelectedPlanningTargetId(null);
-                                                    } else {
-                                                      setConfirmDeleteSetlistId(st.id);
-                                                    }
-                                                  }}
-                                                  className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                                    confirmDeleteSetlistId === activeTarget.setlist.id
-                                                      ? 'bg-rose-600 text-white font-semibold'
-                                                      : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
-                                                  }`}
+                                              {isSetlistMenuOpen && (
+                                                <div
+                                                  role="menu"
+                                                  aria-label="Actions sur la setlist"
+                                                  className="absolute right-0 top-full mt-1.5 w-56 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1.5 z-30"
                                                 >
-                                                  {confirmDeleteSetlistId === activeTarget.setlist.id ? (
-                                                    <>
-                                                      <Check className="w-3.5 h-3.5 shrink-0" />
-                                                      <span>Confirmer la suppression</span>
-                                                    </>
-                                                  ) : (
-                                                    <>
-                                                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                                      <span>Supprimer la setlist</span>
-                                                    </>
-                                                  )}
-                                                </button>
-                                              </div>
+                                                  <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    onClick={() => {
+                                                      setIsSetlistMenuOpen(false);
+                                                      handleOpenEditSetlistModal(st);
+                                                    }}
+                                                    className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                                                  >
+                                                    <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                                                    <span>Modifier les infos</span>
+                                                  </button>
+
+                                                  <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    onClick={() => {
+                                                      setIsSetlistMenuOpen(false);
+                                                      handleDuplicateSetlist(st);
+                                                    }}
+                                                    className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                                                  >
+                                                    <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                                                    <span>Dupliquer la setlist</span>
+                                                  </button>
+
+                                                  <button
+                                                    type="button"
+                                                    role="menuitem"
+                                                    onClick={() => {
+                                                      setIsSetlistMenuOpen(false);
+                                                      setPdfModalSetlist(st);
+                                                    }}
+                                                    className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                                                  >
+                                                    <Share2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                                    <span>Partager (QR, lien, PDF)</span>
+                                                  </button>
+
+                                                  <div className="mt-1 pt-1 border-t border-slate-200/80 dark:border-[#24242C]">
+                                                    <button
+                                                      type="button"
+                                                      role="menuitem"
+                                                      onClick={async () => {
+                                                        if (confirmDeleteSetlistId === st.id) {
+                                                          await deleteSetlist(st.id);
+                                                          setConfirmDeleteSetlistId(null);
+                                                          setIsSetlistMenuOpen(false);
+                                                          if (selectedSetlist?.id === st.id) {
+                                                            setSelectedSetlist(null);
+                                                          }
+                                                          setSelectedPlanningTargetId(null);
+                                                        } else {
+                                                          setConfirmDeleteSetlistId(st.id);
+                                                        }
+                                                      }}
+                                                      className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                                        confirmDeleteSetlistId === st.id
+                                                          ? 'bg-rose-600 text-white font-semibold'
+                                                          : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                                                      }`}
+                                                    >
+                                                      {confirmDeleteSetlistId === st.id ? (
+                                                        <>
+                                                          <Check className="w-3.5 h-3.5 shrink-0" />
+                                                          <span>Confirmer la suppression</span>
+                                                        </>
+                                                      ) : (
+                                                        <>
+                                                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                                          <span>Supprimer la setlist</span>
+                                                        </>
+                                                      )}
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              )}
                                             </div>
                                           )}
                                         </div>
-                                      </>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => setPdfModalSetlist(activeTarget.setlist!)}
-                                        className="p-2 rounded-lg text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer"
-                                        title="Partager (QR code, lien ou PDF)"
-                                        aria-label="Partager"
-                                      >
-                                        <Share2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
+                                      </div>
+
+                                      {/* Primary Navigation Actions */}
+                                      {(showLiveButton || canEditActiveSetlist) && (
+                                        <div className="p-3 sm:px-4 flex flex-wrap items-center gap-2">
+                                          {showLiveButton && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleLaunchLive(st, 0)}
+                                              className="flex-1 min-w-[160px] min-h-[38px] px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+                                            >
+                                              <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                                              <span>Mode Live ({validCount})</span>
+                                            </button>
+                                          )}
+
+                                          {canEditActiveSetlist && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setIsSetlistMenuOpen(false);
+                                                setSelectedSetlist(st);
+                                                setIsAddSongModalOpen(true);
+                                              }}
+                                              className={`min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                                                showLiveButton
+                                                  ? 'bg-white dark:bg-[#1C1C22] border border-slate-200/90 dark:border-[#2E2E38] text-slate-800 dark:text-gray-100 hover:border-blue-500/50 hover:text-blue-600 dark:hover:text-blue-400'
+                                                  : 'flex-1 bg-blue-600 hover:bg-blue-500 text-white'
+                                              }`}
+                                            >
+                                              <Plus className="w-3.5 h-3.5 shrink-0" />
+                                              <span>Ajouter chant</span>
+                                            </button>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
 
                                 <SetlistSongsPanel
                                   setlist={activeTarget.setlist}
                                   onLaunchLive={handleLaunchLive}
                                   readOnly={isReadOnlyRehearsal}
+                                  hideLaunchLive
                                   onOpenAddSongs={
                                     canEditActiveSetlist
                                       ? (st) => {
@@ -7131,7 +7525,10 @@ export const PlanningManager: React.FC = () => {
                                 />
                               </>
                             ) : (
-                              <div className="py-4 space-y-3">
+                              <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#2A2A32] bg-[#F8FAFC]/60 dark:bg-[#16161B]/60 py-8 px-4 text-center space-y-3">
+                                <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-[#22222A] flex items-center justify-center mx-auto">
+                                  <ListMusic className="w-5 h-5 text-slate-400 dark:text-gray-500" />
+                                </div>
                                 <p className="text-xs text-slate-500 dark:text-gray-400">
                                   {isReadOnlyRehearsal
                                     ? 'Aucune setlist liée à la Louange parente.'
@@ -7451,22 +7848,44 @@ export const PlanningManager: React.FC = () => {
                       />
                     </div>
                   </>
-                ) : (
+                ) : (() => {
+                  const autoLouangeTitlePreview = buildDefaultPlanningEventTitle({
+                    eventCategory: newPlanEventCategory || planningEventTypesConfig.eventTypes[0] || 'Célébration',
+                    eventType: 'louange',
+                    serviceTime: newPlanServiceTime,
+                    callTime: newPlanCallTime
+                  });
+                  return (
                   <>
                     <div>
                       <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Événement Louange *
+                        Type d’événement
+                      </label>
+                      <PlanningEventTypeSelector
+                        value={newPlanEventCategory}
+                        eventTypes={planningEventTypesConfig.eventTypes}
+                        onChange={setNewPlanEventCategory}
+                        isSuperAdmin={isSuperAdmin}
+                        onOpenManageTypes={() => setIsEventTypesModalOpen(true)}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
+                        Nom de l’événement <span className="text-slate-400 dark:text-gray-500 font-normal">(optionnel)</span>
                       </label>
                       <input
                         type="text"
                         value={newPlanTitle}
                         onChange={(e) => setNewPlanTitle(e.target.value)}
-                        placeholder="ex: Culte Dimanche Matin"
+                        placeholder={autoLouangeTitlePreview}
                         maxLength={200}
-                        required
-                        autoFocus
                         className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                       />
+                      {!newPlanTitle.trim() && (
+                        <p className="mt-1 text-[11px] text-slate-500 dark:text-gray-400 truncate">
+                          Par défaut : <span className="font-medium text-slate-700 dark:text-gray-200">{autoLouangeTitlePreview}</span>
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
@@ -7775,7 +8194,8 @@ export const PlanningManager: React.FC = () => {
                     </div>
                     )}
                   </>
-                )}
+                  );
+                })()}
 
                 <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-[#222224]">
                   <button
@@ -7790,7 +8210,6 @@ export const PlanningManager: React.FC = () => {
                     disabled={
                       isSavingRecurrence ||
                       !isValidIsoDate(newPlanDate) ||
-                      (newPlanType === 'louange' && !newPlanTitle.trim()) ||
                       (newPlanType === 'louange' && newPlanIsRecurring && newPlanRecurrenceDates.length === 0) ||
                       (newPlanType === 'repetition' && !newPlanParentId && !newPlanTitle.trim())
                     }
@@ -8889,6 +9308,15 @@ export const PlanningManager: React.FC = () => {
         onCreateLocation={createPlanningLocation}
         onUpdateLocation={updatePlanningLocation}
         onDeleteLocation={deletePlanningLocation}
+      />
+
+      <PlanningEventTypesModal
+        isOpen={isEventTypesModalOpen}
+        onClose={() => setIsEventTypesModalOpen(false)}
+        eventTypes={planningEventTypesConfig.eventTypes}
+        isSuperAdmin={isSuperAdmin}
+        onSaveEventTypes={savePlanningEventTypesConfig}
+        onResetEventTypes={resetPlanningEventTypesConfig}
       />
     </div>
   );

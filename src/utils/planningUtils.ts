@@ -4,6 +4,7 @@ import {
   PlanningAvailability,
   PlanningAvailabilityStatus,
   PlanningEventType,
+  PlanningEventTypesConfig,
   PlanningLocation,
   PlanningPole,
   PlanningSlot,
@@ -1340,4 +1341,99 @@ export function buildDayTimelineLayout<T extends DayTimelineTargetLike>(
 
   return { timedEntries, timelessTargets, timelessRehearsals };
 }
+
+export const PLANNING_EVENT_TYPES_CACHE_KEY = 'melobook_planning_event_types_config';
+export const MAX_PLANNING_EVENT_TYPES = 40;
+export const DEFAULT_PLANNING_EVENT_TYPES: string[] = [
+  'Célébration',
+  'Conférence',
+  'Retraite'
+];
+
+export const DEFAULT_PLANNING_EVENT_TYPES_CONFIG: PlanningEventTypesConfig = {
+  id: 'event_types',
+  eventTypes: [...DEFAULT_PLANNING_EVENT_TYPES]
+};
+
+export function sanitizePlanningEventTypeList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_PLANNING_EVENT_TYPES];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim().slice(0, 80);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+    if (result.length >= MAX_PLANNING_EVENT_TYPES) break;
+  }
+  return result.length > 0 ? result : [...DEFAULT_PLANNING_EVENT_TYPES];
+}
+
+export function sanitizePlanningEventTypesConfig(raw: unknown): PlanningEventTypesConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    id: 'event_types',
+    eventTypes: sanitizePlanningEventTypeList(obj.eventTypes),
+    updatedBy: typeof obj.updatedBy === 'string' ? obj.updatedBy : undefined,
+    updatedAt: obj.updatedAt
+  };
+}
+
+export function readCachedPlanningEventTypesConfig(): PlanningEventTypesConfig {
+  if (typeof window === 'undefined') return DEFAULT_PLANNING_EVENT_TYPES_CONFIG;
+  try {
+    const raw = localStorage.getItem(PLANNING_EVENT_TYPES_CACHE_KEY);
+    if (!raw) return DEFAULT_PLANNING_EVENT_TYPES_CONFIG;
+    return sanitizePlanningEventTypesConfig(JSON.parse(raw));
+  } catch {
+    return DEFAULT_PLANNING_EVENT_TYPES_CONFIG;
+  }
+}
+
+export function writeCachedPlanningEventTypesConfig(config: PlanningEventTypesConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(
+      PLANNING_EVENT_TYPES_CACHE_KEY,
+      JSON.stringify({
+        id: 'event_types',
+        eventTypes: config.eventTypes
+      })
+    );
+  } catch {}
+}
+
+export function getPlanningTimeOfDayLabel(
+  serviceTime?: string | null,
+  callTime?: string | null
+): 'Matin' | 'Après-midi' | 'Soir' | null {
+  const primary = (serviceTime || '').trim() || (callTime || '').trim();
+  if (!primary) return null;
+  const normalized = primary.toLowerCase().replace('h', ':');
+  const match = normalized.match(/^(\d{1,2})(?::(\d{1,2}))?/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  if (!Number.isFinite(hours) || hours < 0 || hours > 23) return null;
+  if (hours < 12) return 'Matin';
+  if (hours < 18) return 'Après-midi';
+  return 'Soir';
+}
+
+export function buildDefaultPlanningEventTitle(params: {
+  eventCategory?: string | null;
+  eventType?: PlanningEventType;
+  serviceTime?: string | null;
+  callTime?: string | null;
+}): string {
+  const baseLabel =
+    (params.eventCategory || '').trim() ||
+    (params.eventType === 'repetition' ? 'Répétition' : 'Célébration');
+  const period = getPlanningTimeOfDayLabel(params.serviceTime, params.callTime);
+  const full = period ? `${baseLabel} · ${period}` : baseLabel;
+  return full.slice(0, 200);
+}
+
 

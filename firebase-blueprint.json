@@ -303,6 +303,7 @@
         "id": { "type": "string", "maxLength": 128 },
         "groupId": { "type": "string", "maxLength": 128 },
         "eventType": { "type": "string", "enum": ["louange", "repetition"] },
+        "eventCategory": { "type": "string", "maxLength": 80 },
         "parentAssignmentId": { "type": "string", "maxLength": 128 },
         "setlistId": { "type": "string", "maxLength": 128 },
         "setlistName": { "type": "string", "maxLength": 200 },
@@ -410,6 +411,18 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "PlanningEventTypesConfig": {
+      "title": "PlanningEventTypesConfig",
+      "description": "Global planning event categories selectable in the Planning view, managed exclusively by the Supreme Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "eventTypes": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "eventTypes", "updatedBy", "updatedAt"]
     },
     "ChangelogEntry": {
       "title": "ChangelogEntry",

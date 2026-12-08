@@ -409,3 +409,147 @@ export function getPoleLabelFr(pole: PlanningPole): string {
   if (pole === 'chant') return 'Chant';
   return 'Régie';
 }
+
+export type DashboardBlockId =
+  | 'services'
+  | 'availabilities'
+  | 'songs'
+  | 'notifications'
+  | 'team'
+  | 'profile';
+
+export type DashboardBlockWidth = 'sm' | 'md' | 'lg' | 'full';
+export type DashboardBlockHeight = 'compact' | 'normal' | 'tall';
+
+export interface DashboardBlockConfig {
+  id: DashboardBlockId;
+  width: DashboardBlockWidth;
+  height: DashboardBlockHeight;
+}
+
+export const DEFAULT_DASHBOARD_LAYOUT: DashboardBlockConfig[] = [
+  { id: 'services', width: 'md', height: 'normal' },
+  { id: 'availabilities', width: 'md', height: 'normal' },
+  { id: 'songs', width: 'md', height: 'normal' },
+  { id: 'notifications', width: 'md', height: 'normal' },
+  { id: 'team', width: 'md', height: 'normal' },
+  { id: 'profile', width: 'md', height: 'normal' }
+];
+
+const VALID_BLOCK_IDS = new Set<DashboardBlockId>(DEFAULT_DASHBOARD_LAYOUT.map((b) => b.id));
+const VALID_WIDTHS = new Set<DashboardBlockWidth>(['sm', 'md', 'lg', 'full']);
+const VALID_HEIGHTS = new Set<DashboardBlockHeight>(['compact', 'normal', 'tall']);
+
+export function sanitizeDashboardLayout(raw: unknown): DashboardBlockConfig[] {
+  const defaultById = new Map(DEFAULT_DASHBOARD_LAYOUT.map((b) => [b.id, b]));
+  if (!Array.isArray(raw)) return DEFAULT_DASHBOARD_LAYOUT.map((b) => ({ ...b }));
+
+  const seen = new Set<DashboardBlockId>();
+  const result: DashboardBlockConfig[] = [];
+
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = obj.id as DashboardBlockId;
+    if (!VALID_BLOCK_IDS.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    const def = defaultById.get(id)!;
+    const width = VALID_WIDTHS.has(obj.width as DashboardBlockWidth)
+      ? (obj.width as DashboardBlockWidth)
+      : def.width;
+    const height = VALID_HEIGHTS.has(obj.height as DashboardBlockHeight)
+      ? (obj.height as DashboardBlockHeight)
+      : def.height;
+    result.push({ id, width, height });
+  }
+
+  for (const def of DEFAULT_DASHBOARD_LAYOUT) {
+    if (!seen.has(def.id)) {
+      result.push({ ...def });
+    }
+  }
+  return result;
+}
+
+export function reorderDashboardBlocks(
+  layout: DashboardBlockConfig[],
+  fromId: DashboardBlockId,
+  toId: DashboardBlockId
+): DashboardBlockConfig[] {
+  if (fromId === toId) return layout;
+  const fromIdx = layout.findIndex((b) => b.id === fromId);
+  const toIdx = layout.findIndex((b) => b.id === toId);
+  if (fromIdx === -1 || toIdx === -1) return layout;
+  const next = [...layout];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
+
+export function moveDashboardBlockByDelta(
+  layout: DashboardBlockConfig[],
+  id: DashboardBlockId,
+  delta: -1 | 1
+): DashboardBlockConfig[] {
+  const idx = layout.findIndex((b) => b.id === id);
+  const targetIdx = idx + delta;
+  if (idx === -1 || targetIdx < 0 || targetIdx >= layout.length) return layout;
+  const next = [...layout];
+  const [moved] = next.splice(idx, 1);
+  next.splice(targetIdx, 0, moved);
+  return next;
+}
+
+export function updateDashboardBlockSize(
+  layout: DashboardBlockConfig[],
+  id: DashboardBlockId,
+  patch: Partial<Pick<DashboardBlockConfig, 'width' | 'height'>>
+): DashboardBlockConfig[] {
+  return layout.map((b) =>
+    b.id === id
+      ? {
+          ...b,
+          ...(patch.width && VALID_WIDTHS.has(patch.width) ? { width: patch.width } : {}),
+          ...(patch.height && VALID_HEIGHTS.has(patch.height) ? { height: patch.height } : {})
+        }
+      : b
+  );
+}
+
+export function getIsoYearMonth(dateStr: string): string {
+  return isValidIsoDate(dateStr) ? dateStr.slice(0, 7) : '';
+}
+
+export function formatYearMonthFr(ym: string): string {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return ym;
+  const [y, m] = ym.split('-').map(Number);
+  const label = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('fr-FR', {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+export function getDateBadgePartsFr(dateStr: string): {
+  day: string;
+  monthShort: string;
+  weekdayShort: string;
+} {
+  if (!isValidIsoDate(dateStr)) {
+    return { day: '—', monthShort: '', weekdayShort: '' };
+  }
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const monthRaw = dt
+    .toLocaleDateString('fr-FR', { month: 'short', timeZone: 'UTC' })
+    .replace('.', '')
+    .toUpperCase();
+  const weekdayRaw = dt.toLocaleDateString('fr-FR', { weekday: 'short', timeZone: 'UTC' });
+  return {
+    day: String(d),
+    monthShort: monthRaw.slice(0, 4),
+    weekdayShort: weekdayRaw
+  };
+}
+

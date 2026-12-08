@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Edit3, MapPin, Navigation, Plus, Trash2, X } from 'lucide-react';
+import { Check, Edit3, MapPin, Navigation, Plus, RotateCcw, ShieldCheck, Trash2, X } from 'lucide-react';
 import { PlanningAvailability, PlanningLocation, UserProfile } from '../types';
 import {
+  MAX_PLANNING_EVENT_TYPES,
   buildGoogleMapsDirectionsUrl,
   buildTimeSelectOptions,
   formatMemberLeadOptionLabel,
@@ -12,6 +13,7 @@ import {
 } from '../utils/planningUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
+import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
 
 interface PlanningTimeSelectProps {
   value: string;
@@ -855,5 +857,368 @@ export const PlanningLeadMemberSelect: React.FC<PlanningLeadMemberSelectProps> =
         </optgroup>
       )}
     </select>
+  );
+};
+
+interface PlanningEventTypeSelectorProps {
+  value: string;
+  eventTypes: string[];
+  onChange: (value: string) => void;
+  isSuperAdmin?: boolean;
+  onOpenManageTypes?: () => void;
+  selectClassName?: string;
+  ariaLabel?: string;
+  allowEmpty?: boolean;
+}
+
+export const PlanningEventTypeSelector: React.FC<PlanningEventTypeSelectorProps> = ({
+  value,
+  eventTypes,
+  onChange,
+  isSuperAdmin = false,
+  onOpenManageTypes,
+  selectClassName,
+  ariaLabel = "Type d'événement",
+  allowEmpty = false
+}) => {
+  const trimmed = value.trim();
+  const hasUnknownValue = Boolean(
+    trimmed && !eventTypes.some(t => t.toLowerCase() === trimmed.toLowerCase())
+  );
+  const baseSelectCls =
+    selectClassName ||
+    'w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer';
+
+  return (
+    <div className="space-y-1">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={ariaLabel}
+        className={baseSelectCls}
+      >
+        {(allowEmpty || !value) && (
+          <option value="">— Choisir un type —</option>
+        )}
+        {hasUnknownValue && (
+          <option value={value}>{value}</option>
+        )}
+        {eventTypes.map(typeLabel => (
+          <option key={typeLabel} value={typeLabel}>
+            {typeLabel}
+          </option>
+        ))}
+      </select>
+
+      {isSuperAdmin && onOpenManageTypes && (
+        <div className="flex items-center justify-end pt-0.5">
+          <SuperAdminEditBadgeButton
+            isSuperAdmin={isSuperAdmin}
+            onClick={onOpenManageTypes}
+            label="Admin Suprême · Gérer les types"
+            title="Modifier la liste globale des types d’événements (Admin Suprême)"
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface PlanningEventTypesModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  eventTypes: string[];
+  isSuperAdmin: boolean;
+  onSaveEventTypes: (nextTypes: string[]) => Promise<void>;
+  onResetEventTypes: () => Promise<void>;
+}
+
+export const PlanningEventTypesModal: React.FC<PlanningEventTypesModalProps> = ({
+  isOpen,
+  onClose,
+  eventTypes,
+  isSuperAdmin,
+  onSaveEventTypes,
+  onResetEventTypes
+}) => {
+  const [newLabel, setNewLabel] = useState('');
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editingValue, setEditingValue] = useState('');
+  const [confirmDeleteIndex, setConfirmDeleteIndex] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setNewLabel('');
+      setEditingIndex(null);
+      setEditingValue('');
+      setConfirmDeleteIndex(null);
+      setError(null);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin || isSaving) return;
+    const trimmed = newLabel.trim().slice(0, 80);
+    if (!trimmed) return;
+    if (eventTypes.length >= MAX_PLANNING_EVENT_TYPES) {
+      setError(`Maximum ${MAX_PLANNING_EVENT_TYPES} types d’événements.`);
+      return;
+    }
+    if (eventTypes.some(t => t.toLowerCase() === trimmed.toLowerCase())) {
+      setError(`« ${trimmed} » existe déjà.`);
+      return;
+    }
+    setError(null);
+    setIsSaving(true);
+    try {
+      await onSaveEventTypes([...eventTypes, trimmed]);
+      setNewLabel('');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveRename = async (idx: number) => {
+    if (!isSuperAdmin || isSaving) return;
+    const trimmed = editingValue.trim().slice(0, 80);
+    if (!trimmed) return;
+    if (eventTypes.some((t, i) => i !== idx && t.toLowerCase() === trimmed.toLowerCase())) {
+      setError(`« ${trimmed} » existe déjà.`);
+      return;
+    }
+    setError(null);
+    setIsSaving(true);
+    try {
+      await onSaveEventTypes(eventTypes.map((t, i) => (i === idx ? trimmed : t)));
+      setEditingIndex(null);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDelete = async (idx: number) => {
+    if (!isSuperAdmin || isSaving) return;
+    if (eventTypes.length <= 1) {
+      setError('Au moins un type d’événement doit être conservé.');
+      return;
+    }
+    setError(null);
+    setIsSaving(true);
+    try {
+      await onSaveEventTypes(eventTypes.filter((_, i) => i !== idx));
+      setConfirmDeleteIndex(null);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (!isSuperAdmin || isSaving) return;
+    setError(null);
+    setIsSaving(true);
+    try {
+      await onResetEventTypes();
+      setEditingIndex(null);
+      setConfirmDeleteIndex(null);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {isOpen && isSuperAdmin && (
+        <motion.div
+          {...MODAL_BACKDROP_MOTION}
+          className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={onClose}
+        >
+          <motion.div
+            {...MODAL_PANEL_MOTION}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-md max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"
+          >
+            <div className="p-4 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>Types d’événements ({eventTypes.length})</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
+                  Liste globale gérée par l’Admin Suprême
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fermer"
+                className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {error && (
+                <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+                  <span>{error}</span>
+                  <button type="button" onClick={() => setError(null)} className="cursor-pointer">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <form onSubmit={handleAdd} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                  placeholder="Nouveau type (ex: Soirée de prière...)"
+                  maxLength={80}
+                  className={`flex-1 ${MODAL_INPUT_CLS}`}
+                />
+                <button
+                  type="submit"
+                  disabled={!newLabel.trim() || isSaving}
+                  className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Ajouter</span>
+                </button>
+              </form>
+
+              <div className="divide-y divide-slate-200 dark:divide-[#222226] border border-slate-200 dark:border-[#242429] rounded-xl overflow-hidden bg-white dark:bg-[#141417]">
+                {eventTypes.map((typeLabel, idx) => {
+                  const isEditing = editingIndex === idx;
+                  return (
+                    <div key={`${idx}_${typeLabel}`} className="px-3 py-2 flex items-center justify-between gap-2">
+                      {isEditing ? (
+                        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                          <input
+                            type="text"
+                            autoFocus
+                            maxLength={80}
+                            value={editingValue}
+                            onChange={(e) => setEditingValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                setEditingIndex(null);
+                                return;
+                              }
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSaveRename(idx);
+                              }
+                            }}
+                            className={`flex-1 ${MODAL_INPUT_CLS}`}
+                          />
+                          <button
+                            type="button"
+                            disabled={isSaving || !editingValue.trim()}
+                            onClick={() => void handleSaveRename(idx)}
+                            className="p-1.5 rounded-md bg-blue-600 text-white cursor-pointer disabled:opacity-50"
+                            aria-label="Valider"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingIndex(null)}
+                            className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                            aria-label="Annuler"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <span className="text-xs font-medium text-slate-900 dark:text-white truncate">
+                            {typeLabel}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingIndex(idx);
+                                setEditingValue(typeLabel);
+                                setConfirmDeleteIndex(null);
+                              }}
+                              title="Renommer"
+                              className="p-1.5 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F26] cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={eventTypes.length <= 1 || isSaving}
+                              onClick={() => {
+                                if (confirmDeleteIndex === idx) {
+                                  void handleDelete(idx);
+                                } else {
+                                  setConfirmDeleteIndex(idx);
+                                }
+                              }}
+                              title={
+                                eventTypes.length <= 1
+                                  ? 'Au moins un type requis'
+                                  : confirmDeleteIndex === idx
+                                    ? 'Confirmer la suppression'
+                                    : 'Supprimer'
+                              }
+                              className={`p-1.5 rounded-md cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                confirmDeleteIndex === idx
+                                  ? 'bg-rose-600 text-white'
+                                  : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-[#1F1F26]'
+                              }`}
+                            >
+                              {confirmDeleteIndex === idx ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-[#222224] flex items-center justify-between gap-2 bg-[#F8FAFC] dark:bg-[#141417]">
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => void handleReset()}
+                className="text-xs font-medium text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Valeurs par défaut</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-1.5 rounded-md text-xs font-semibold bg-slate-200 dark:bg-[#242429] text-slate-800 dark:text-gray-200 hover:bg-slate-300 dark:hover:bg-[#2E2E36] cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

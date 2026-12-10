@@ -55,6 +55,8 @@ import {
   moveDashboardBlockByDelta,
   reorderDashboardBlocks,
   sanitizeDashboardLayout,
+  snapDashboardHeightFromPx,
+  snapDashboardWidthFromRatio,
   updateDashboardBlockSize
 } from '../utils/dashboardUtils';
 import {
@@ -106,18 +108,38 @@ const WIDTH_CLASS_MAP: Record<DashboardBlockWidth, string> = {
   full: 'lg:col-span-12'
 };
 
-const WIDTH_OPTIONS: Array<{ value: DashboardBlockWidth; label: string }> = [
-  { value: 'sm', label: '1/3' },
-  { value: 'md', label: '1/2' },
-  { value: 'lg', label: '2/3' },
-  { value: 'full', label: '100%' }
-];
+const WIDTH_LABELS: Record<DashboardBlockWidth, string> = {
+  sm: '1/3',
+  md: '1/2',
+  lg: '2/3',
+  full: '100%'
+};
 
-const HEIGHT_OPTIONS: Array<{ value: DashboardBlockHeight; short: string; label: string }> = [
-  { value: 'compact', short: 'S', label: 'Compact' },
-  { value: 'normal', short: 'M', label: 'Normal' },
-  { value: 'tall', short: 'L', label: 'Grand' }
-];
+const HEIGHT_CLASS_MAP: Record<DashboardBlockHeight, string> = {
+  compact: 'lg:h-[280px] lg:overflow-y-auto',
+  normal: 'lg:h-[420px] lg:overflow-y-auto',
+  tall: 'lg:h-[600px] lg:overflow-y-auto'
+};
+
+const HEIGHT_LABELS: Record<DashboardBlockHeight, string> = {
+  compact: 'Compact',
+  normal: 'Normal',
+  tall: 'Grand'
+};
+
+type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';
+
+interface ActiveResizeState {
+  blockId: DashboardBlockId;
+  corner: ResizeCorner;
+  startX: number;
+  startY: number;
+  startWidthPx: number;
+  startHeightPx: number;
+  containerWidthPx: number;
+  previewWidth: DashboardBlockWidth;
+  previewHeight: DashboardBlockHeight;
+}
 
 function readSavedDashboardLayout(storageKey: string): DashboardBlockConfig[] {
   try {
@@ -178,13 +200,24 @@ export const MemberDashboard: React.FC = () => {
     readSavedDashboardLayout(layoutStorageKey)
   );
   const [isCustomizing, setIsCustomizing] = useState(false);
-  const [dragHandleArmed, setDragHandleArmed] = useState<DashboardBlockId | null>(null);
   const [draggedBlockId, setDraggedBlockId] = useState<DashboardBlockId | null>(null);
   const [dragOverBlockId, setDragOverBlockId] = useState<DashboardBlockId | null>(null);
+  const [activeResize, setActiveResize] = useState<ActiveResizeState | null>(null);
+  const activeResizeRef = useRef<ActiveResizeState | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setBlockLayout(readSavedDashboardLayout(layoutStorageKey));
   }, [layoutStorageKey]);
+
+  useEffect(() => {
+    if (!isCustomizing) {
+      setDraggedBlockId(null);
+      setDragOverBlockId(null);
+      activeResizeRef.current = null;
+      setActiveResize(null);
+    }
+  }, [isCustomizing]);
 
   const updateLayout = (updater: (prev: DashboardBlockConfig[]) => DashboardBlockConfig[]) => {
     setBlockLayout((prev) => {
@@ -196,6 +229,79 @@ export const MemberDashboard: React.FC = () => {
       }
       return next;
     });
+  };
+
+  useEffect(() => {
+    if (!activeResize) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const current = activeResizeRef.current;
+      if (!current) return;
+      const dx = e.clientX - current.startX;
+      const dy = e.clientY - current.startY;
+      const xSign = current.corner === 'ne' || current.corner === 'se' ? 1 : -1;
+      const ySign = current.corner === 'sw' || current.corner === 'se' ? 1 : -1;
+      const targetWidthPx = Math.max(180, current.startWidthPx + dx * xSign);
+      const nextWidth = snapDashboardWidthFromRatio(targetWidthPx, current.containerWidthPx);
+      const nextHeight = snapDashboardHeightFromPx(current.startHeightPx + dy * ySign);
+      const nextState: ActiveResizeState = {
+        ...current,
+        previewWidth: nextWidth,
+        previewHeight: nextHeight
+      };
+      activeResizeRef.current = nextState;
+      setActiveResize(nextState);
+    };
+
+    const finishResize = () => {
+      const final = activeResizeRef.current;
+      activeResizeRef.current = null;
+      setActiveResize(null);
+      if (!final) return;
+      updateLayout((prev) =>
+        updateDashboardBlockSize(prev, final.blockId, {
+          width: final.previewWidth,
+          height: final.previewHeight
+        })
+      );
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', finishResize);
+    window.addEventListener('pointercancel', finishResize);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', finishResize);
+      window.removeEventListener('pointercancel', finishResize);
+    };
+  }, [Boolean(activeResize)]);
+
+  const startCornerResize = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    cfg: DashboardBlockConfig,
+    corner: ResizeCorner
+  ) => {
+    if (!isCustomizing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const blockEl = blockRefs.current[cfg.id];
+    const gridEl = gridRef.current;
+    if (!blockEl || !gridEl) return;
+    const rect = blockEl.getBoundingClientRect();
+    const gridRect = gridEl.getBoundingClientRect();
+    const nextState: ActiveResizeState = {
+      blockId: cfg.id,
+      corner,
+      startX: e.clientX,
+      startY: e.clientY,
+      startWidthPx: rect.width,
+      startHeightPx: rect.height,
+      containerWidthPx: gridRect.width,
+      previewWidth: cfg.width,
+      previewHeight: cfg.height
+    };
+    activeResizeRef.current = nextState;
+    setActiveResize(nextState);
   };
 
   // Filters & interactive UI states
@@ -614,127 +720,58 @@ export const MemberDashboard: React.FC = () => {
     return <X className="w-3 h-3 shrink-0" />;
   };
 
-  const renderBlockCustomizeBar = (cfg: DashboardBlockConfig, index: number) => {
+  const renderBlockCustomizeBar = (
+    index: number,
+    effectiveWidth: DashboardBlockWidth,
+    effectiveHeight: DashboardBlockHeight
+  ) => {
     if (!isCustomizing) return null;
-    const isFirst = index === 0;
-    const isLast = index === blockLayout.length - 1;
 
     return (
-      <div className="mb-3 pb-2.5 border-b border-dashed border-blue-500/30 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
+      <div className="hidden lg:flex mb-3 pb-2.5 border-b border-dashed border-blue-500/30 items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
           <span
-            className="hidden lg:inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[11px] font-semibold cursor-grab active:cursor-grabbing"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[11px] font-semibold cursor-grab active:cursor-grabbing"
             title="Glisser pour déplacer"
           >
             <GripVertical className="w-3.5 h-3.5" />
-            <span>#{index + 1}</span>
+            <span className="tabular-nums">#{index + 1}</span>
           </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={isFirst}
-              onClick={() => updateLayout((prev) => moveDashboardBlockByDelta(prev, cfg.id, -1))}
-              className="p-1.5 rounded-md bg-[#F4F6F9] dark:bg-[#18181B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed hover:border-blue-500/50 transition-colors"
-              title="Monter ce bloc"
-              aria-label={`Monter ${BLOCK_LABELS[cfg.id]}`}
-            >
-              <ArrowUp className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={isLast}
-              onClick={() => updateLayout((prev) => moveDashboardBlockByDelta(prev, cfg.id, 1))}
-              className="p-1.5 rounded-md bg-[#F4F6F9] dark:bg-[#18181B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed hover:border-blue-500/50 transition-colors"
-              title="Descendre ce bloc"
-              aria-label={`Descendre ${BLOCK_LABELS[cfg.id]}`}
-            >
-              <ArrowDown className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <span className="text-[11px] text-slate-500 dark:text-gray-400">
+            Glisser pour déplacer · Étirer un coin pour redimensionner
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Largeur (desktop uniquement) */}
-          <div className="hidden lg:flex items-center gap-0.5 p-0.5 rounded-lg bg-[#F4F6F9] dark:bg-[#18181B] border border-slate-200 dark:border-[#2A2A2D]">
-            {WIDTH_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() =>
-                  updateLayout((prev) =>
-                    updateDashboardBlockSize(prev, cfg.id, { width: opt.value })
-                  )
-                }
-                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
-                  cfg.width === opt.value
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-                title={`Largeur ${opt.label}`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Hauteur / Grandeur (mobile & desktop) */}
-          <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[#F4F6F9] dark:bg-[#18181B] border border-slate-200 dark:border-[#2A2A2D]">
-            {HEIGHT_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() =>
-                  updateLayout((prev) =>
-                    updateDashboardBlockSize(prev, cfg.id, { height: opt.value })
-                  )
-                }
-                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
-                  cfg.height === opt.value
-                    ? 'bg-white dark:bg-[#27272A] text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-                title={`Taille ${opt.label}`}
-              >
-                <span className="sm:hidden">{opt.label}</span>
-                <span className="hidden sm:inline">{opt.short}</span>
-              </button>
-            ))}
-          </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400">
+            {WIDTH_LABELS[effectiveWidth]} · {HEIGHT_LABELS[effectiveHeight]}
+          </span>
         </div>
       </div>
     );
   };
 
-  const renderDesktopGrip = (blockId: DashboardBlockId) => {
-    if (isCustomizing) return null;
-    return (
-      <span
-        onMouseEnter={() => setDragHandleArmed(blockId)}
-        onMouseLeave={() => setDragHandleArmed((prev) => (prev === blockId ? null : prev))}
-        className="hidden lg:inline-flex p-1 -ml-1 rounded text-slate-400 dark:text-gray-500 opacity-0 group-hover/card:opacity-100 hover:text-slate-700 dark:hover:text-gray-200 cursor-grab active:cursor-grabbing transition-opacity"
-        title="Glisser pour réorganiser"
-      >
-        <GripVertical className="w-3.5 h-3.5" />
-      </span>
-    );
-  };
-
   const renderBlockContent = (cfg: DashboardBlockConfig, index: number) => {
+    const isResizingThis = activeResize?.blockId === cfg.id;
+    const effectiveWidth = isResizingThis ? activeResize.previewWidth : cfg.width;
+    const effectiveHeight = isResizingThis ? activeResize.previewHeight : cfg.height;
     const padClass =
-      cfg.height === 'compact'
+      effectiveHeight === 'compact'
         ? 'p-3.5 sm:p-4'
-        : cfg.height === 'tall'
+        : effectiveHeight === 'tall'
           ? 'p-5 sm:p-6'
           : 'p-4 sm:p-5';
+    const sectionHeightClass = HEIGHT_CLASS_MAP[effectiveHeight];
 
     if (cfg.id === 'services') {
-      const secondaryLimit = cfg.height === 'compact' ? 2 : cfg.height === 'tall' ? 8 : 4;
+      const secondaryLimit = effectiveHeight === 'compact' ? 2 : effectiveHeight === 'tall' ? 8 : 4;
       return (
-        <section className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4`}>
-          {renderBlockCustomizeBar(cfg, index)}
+        <section
+          className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4 ${sectionHeightClass}`}
+        >
+          {renderBlockCustomizeBar(index, effectiveWidth, effectiveHeight)}
           <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              {renderDesktopGrip('services')}
               <span className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                 <CalendarCheck2 className="w-4 h-4" />
               </span>
@@ -1046,16 +1083,17 @@ export const MemberDashboard: React.FC = () => {
     }
 
     if (cfg.id === 'songs') {
-      const songCap = cfg.height === 'compact' ? 4 : cfg.height === 'tall' ? 20 : 7;
+      const songCap = effectiveHeight === 'compact' ? 4 : effectiveHeight === 'tall' ? 20 : 7;
       const visibleSongs = showAllSongsToRehearse ? songsToRehearse : songsToRehearse.slice(0, songCap);
       const hiddenSongsCount = Math.max(0, songsToRehearse.length - visibleSongs.length);
 
       return (
-        <section className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4`}>
-          {renderBlockCustomizeBar(cfg, index)}
+        <section
+          className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4 ${sectionHeightClass}`}
+        >
+          {renderBlockCustomizeBar(index, effectiveWidth, effectiveHeight)}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              {renderDesktopGrip('songs')}
               <span className="w-8 h-8 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
                 <Music2 className="w-4 h-4" />
               </span>
@@ -1240,8 +1278,8 @@ export const MemberDashboard: React.FC = () => {
     }
 
     if (cfg.id === 'availabilities') {
-      const pendingLimit = cfg.height === 'compact' ? 4 : cfg.height === 'tall' ? 14 : 6;
-      const answeredLimit = cfg.height === 'compact' ? 4 : cfg.height === 'tall' ? 16 : 8;
+      const pendingLimit = effectiveHeight === 'compact' ? 4 : effectiveHeight === 'tall' ? 14 : 6;
+      const answeredLimit = effectiveHeight === 'compact' ? 4 : effectiveHeight === 'tall' ? 16 : 8;
       const visibleUnanswered = showAllUnanswered
         ? filteredUnansweredDates
         : filteredUnansweredDates.slice(0, pendingLimit);
@@ -1251,20 +1289,21 @@ export const MemberDashboard: React.FC = () => {
         : filteredAnsweredDates.slice(0, answeredLimit);
       const hiddenAnsweredCount = Math.max(0, filteredAnsweredDates.length - visibleAnswered.length);
       const listScrollClass =
-        cfg.height === 'compact'
+        effectiveHeight === 'compact'
           ? 'max-h-[260px] overflow-y-auto pr-0.5'
-          : cfg.height === 'normal'
+          : effectiveHeight === 'normal'
             ? 'max-h-[420px] overflow-y-auto pr-0.5'
             : 'max-h-[680px] overflow-y-auto pr-0.5';
 
       return (
-        <section className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4`}>
-          {renderBlockCustomizeBar(cfg, index)}
+        <section
+          className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4 ${sectionHeightClass}`}
+        >
+          {renderBlockCustomizeBar(index, effectiveWidth, effectiveHeight)}
 
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              {renderDesktopGrip('availabilities')}
               <span className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                 <CalendarClock className="w-4 h-4" />
               </span>
@@ -1844,18 +1883,19 @@ export const MemberDashboard: React.FC = () => {
 
     if (cfg.id === 'notifications') {
       const notifScrollClass =
-        cfg.height === 'compact'
+        effectiveHeight === 'compact'
           ? 'max-h-[210px]'
-          : cfg.height === 'tall'
+          : effectiveHeight === 'tall'
             ? 'max-h-[540px]'
             : 'max-h-[340px]';
 
       return (
-        <section className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4`}>
-          {renderBlockCustomizeBar(cfg, index)}
+        <section
+          className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4 ${sectionHeightClass}`}
+        >
+          {renderBlockCustomizeBar(index, effectiveWidth, effectiveHeight)}
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2.5">
-              {renderDesktopGrip('notifications')}
               <span className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <Bell className="w-4 h-4" />
               </span>
@@ -1971,11 +2011,12 @@ export const MemberDashboard: React.FC = () => {
 
     if (cfg.id === 'team') {
       return (
-        <section className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4`}>
-          {renderBlockCustomizeBar(cfg, index)}
+        <section
+          className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4 ${sectionHeightClass}`}
+        >
+          {renderBlockCustomizeBar(index, effectiveWidth, effectiveHeight)}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              {renderDesktopGrip('team')}
               <span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <Users className="w-4 h-4" />
               </span>
@@ -2084,11 +2125,12 @@ export const MemberDashboard: React.FC = () => {
 
     // cfg.id === 'profile'
     return (
-      <section className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4`}>
-        {renderBlockCustomizeBar(cfg, index)}
+      <section
+        className={`bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl ${padClass} space-y-4 ${sectionHeightClass}`}
+      >
+        {renderBlockCustomizeBar(index, effectiveWidth, effectiveHeight)}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
-            {renderDesktopGrip('profile')}
             <UserAvatar
               displayName={currentMemberRecord ? formatMemberDisplayName(currentMemberRecord) : undefined}
               sizeClass="w-10 h-10 text-sm"
@@ -2417,7 +2459,7 @@ export const MemberDashboard: React.FC = () => {
             <div className="text-xs font-semibold text-slate-900 dark:text-white">
               Personnaliser votre tableau de bord
               <span className="hidden lg:inline font-normal text-slate-600 dark:text-gray-400">
-                {' '}— Glissez les blocs ou ajustez leur largeur et hauteur ci-dessous.
+                {' '}— Glissez les blocs pour réorganiser ou étirez leurs coins pour ajuster la taille.
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -2455,26 +2497,6 @@ export const MemberDashboard: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[#F4F6F9] dark:bg-[#18181B] border border-slate-200 dark:border-[#2A2A2D]">
-                    {HEIGHT_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() =>
-                          updateLayout((prev) =>
-                            updateDashboardBlockSize(prev, cfg.id, { height: opt.value })
-                          )
-                        }
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
-                          cfg.height === opt.value
-                            ? 'bg-blue-600 text-white'
-                            : 'text-slate-500 dark:text-gray-400'
-                        }`}
-                      >
-                        {opt.short}
-                      </button>
-                    ))}
-                  </div>
                   <button
                     type="button"
                     disabled={idx === 0}
@@ -2500,11 +2522,16 @@ export const MemberDashboard: React.FC = () => {
         </section>
       )}
 
-
-
-      {/* Grille personnalisable (drag & drop sur desktop + ordre/grandeur libre) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 grid-flow-row-dense gap-4 sm:gap-5 items-start">
+      {/* Grille personnalisable (drag & drop et étirement des coins en mode Organiser) */}
+      <div
+        ref={gridRef}
+        className={`grid grid-cols-1 lg:grid-cols-12 grid-flow-row-dense gap-4 sm:gap-5 items-start ${
+          activeResize ? 'select-none' : ''
+        }`}
+      >
         {blockLayout.map((cfg, index) => {
+          const isResizingThis = activeResize?.blockId === cfg.id;
+          const effectiveWidth = isResizingThis ? activeResize.previewWidth : cfg.width;
           const isDragging = draggedBlockId === cfg.id;
           const isDragOver = dragOverBlockId === cfg.id && draggedBlockId !== cfg.id;
 
@@ -2514,14 +2541,18 @@ export const MemberDashboard: React.FC = () => {
               ref={(el) => {
                 blockRefs.current[cfg.id] = el;
               }}
-              draggable={isCustomizing || dragHandleArmed === cfg.id}
+              draggable={isCustomizing && !activeResize}
               onDragStart={(e) => {
+                if (!isCustomizing || activeResize) {
+                  e.preventDefault();
+                  return;
+                }
                 setDraggedBlockId(cfg.id);
                 e.dataTransfer.effectAllowed = 'move';
                 e.dataTransfer.setData('text/plain', cfg.id);
               }}
               onDragOver={(e) => {
-                if (!draggedBlockId || draggedBlockId === cfg.id) return;
+                if (!isCustomizing || !draggedBlockId || draggedBlockId === cfg.id) return;
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
                 if (dragOverBlockId !== cfg.id) {
@@ -2534,6 +2565,7 @@ export const MemberDashboard: React.FC = () => {
                 }
               }}
               onDrop={(e) => {
+                if (!isCustomizing) return;
                 e.preventDefault();
                 const sourceId =
                   (e.dataTransfer.getData('text/plain') as DashboardBlockId) || draggedBlockId;
@@ -2547,17 +2579,60 @@ export const MemberDashboard: React.FC = () => {
                 setDraggedBlockId(null);
                 setDragOverBlockId(null);
               }}
-              className={`${WIDTH_CLASS_MAP[cfg.width]} min-w-0 group/card rounded-xl transition-all ${
+              className={`relative ${WIDTH_CLASS_MAP[effectiveWidth]} min-w-0 group/card rounded-xl transition-all ${
                 isDragging ? 'opacity-50 scale-[0.99]' : ''
               } ${
-                isDragOver
-                  ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-transparent'
-                  : isCustomizing
-                    ? 'ring-1 ring-blue-500/35'
-                    : ''
+                isResizingThis
+                  ? 'ring-2 ring-blue-500 shadow-lg z-20'
+                  : isDragOver
+                    ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-transparent'
+                    : isCustomizing
+                      ? 'ring-1 ring-blue-500/35'
+                      : ''
               }`}
             >
               {renderBlockContent(cfg, index)}
+
+              {isCustomizing && (
+                <>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => startCornerResize(e, cfg, 'nw')}
+                    aria-label={`Redimensionner ${BLOCK_LABELS[cfg.id]} depuis le coin haut-gauche`}
+                    title="Étirer pour redimensionner"
+                    className="hidden lg:flex items-start justify-start p-1.5 absolute top-0 left-0 w-6 h-6 cursor-nwse-resize touch-none z-10 group/corner focus-visible:outline-none"
+                  >
+                    <span className="w-2.5 h-2.5 border-t-2 border-l-2 border-blue-500/70 group-hover/corner:border-blue-500 rounded-tl-sm transition-colors" />
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => startCornerResize(e, cfg, 'ne')}
+                    aria-label={`Redimensionner ${BLOCK_LABELS[cfg.id]} depuis le coin haut-droite`}
+                    title="Étirer pour redimensionner"
+                    className="hidden lg:flex items-start justify-end p-1.5 absolute top-0 right-0 w-6 h-6 cursor-nesw-resize touch-none z-10 group/corner focus-visible:outline-none"
+                  >
+                    <span className="w-2.5 h-2.5 border-t-2 border-r-2 border-blue-500/70 group-hover/corner:border-blue-500 rounded-tr-sm transition-colors" />
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => startCornerResize(e, cfg, 'sw')}
+                    aria-label={`Redimensionner ${BLOCK_LABELS[cfg.id]} depuis le coin bas-gauche`}
+                    title="Étirer pour redimensionner"
+                    className="hidden lg:flex items-end justify-start p-1.5 absolute bottom-0 left-0 w-6 h-6 cursor-nesw-resize touch-none z-10 group/corner focus-visible:outline-none"
+                  >
+                    <span className="w-2.5 h-2.5 border-b-2 border-l-2 border-blue-500/70 group-hover/corner:border-blue-500 rounded-bl-sm transition-colors" />
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => startCornerResize(e, cfg, 'se')}
+                    aria-label={`Redimensionner ${BLOCK_LABELS[cfg.id]} depuis le coin bas-droite`}
+                    title="Étirer pour redimensionner"
+                    className="hidden lg:flex items-end justify-end p-1.5 absolute bottom-0 right-0 w-6 h-6 cursor-nwse-resize touch-none z-10 group/corner focus-visible:outline-none"
+                  >
+                    <span className="w-2.5 h-2.5 border-b-2 border-r-2 border-blue-500/70 group-hover/corner:border-blue-500 rounded-br-sm transition-colors" />
+                  </button>
+                </>
+              )}
             </div>
           );
         })}

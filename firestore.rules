@@ -150,12 +150,28 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSessionTypeItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'label', 'baseMode'])
+        && item.keys().hasOnly(['id', 'label', 'baseMode'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 40
+        && item.label is string && item.label.size() >= 1 && item.label.size() <= 60
+        && item.baseMode in ['louange', 'repetition'];
+    }
+
     function isValidEventTypesConfig(data) {
       return data.keys().hasAll(['id', 'eventTypes', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'eventTypes', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'eventTypes', 'sessionTypes', 'updatedBy', 'updatedAt'])
         && data.id == 'event_types'
         && isValidSkillStringList(data.eventTypes, 40)
         && data.eventTypes.size() >= 1
+        && (!('sessionTypes' in data) || (
+          data.sessionTypes is list
+          && data.sessionTypes.size() >= 2
+          && data.sessionTypes.size() <= 12
+          && isValidSessionTypeItem(data.sessionTypes[0])
+          && isValidSessionTypeItem(data.sessionTypes[1])
+        ))
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
         && data.updatedAt is timestamp;
     }
@@ -410,9 +426,9 @@ service cloud.firestore {
           'setlistId', 'setlistName', 'date', 'title',
           'callTime', 'serviceTime', 'location', 'locationAddress',
           'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
-          'teamPresetId', 'teamPresetName',
+          'teamPresetId', 'teamPresetName', 'teamPresetIds', 'teamPresetNames',
           'recurrenceId', 'recurrenceFrequency', 'recurrenceUntil',
-          'slots', 'notes', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+          'slots', 'moments', 'notes', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.groupId == groupId
@@ -432,11 +448,18 @@ service cloud.firestore {
         && (!('rehearsalLocation' in data) || data.rehearsalLocation == null || (data.rehearsalLocation is string && data.rehearsalLocation.size() <= 200))
         && (!('teamPresetId' in data) || data.teamPresetId == null || (data.teamPresetId is string && data.teamPresetId.size() <= 128))
         && (!('teamPresetName' in data) || data.teamPresetName == null || (data.teamPresetName is string && data.teamPresetName.size() <= 120))
+        && (!('teamPresetIds' in data) || data.teamPresetIds == null || (
+          data.teamPresetIds is list && data.teamPresetIds.size() <= 20 && (data.teamPresetIds.size() == 0 || (data.teamPresetIds[0] is string && data.teamPresetIds[0].size() >= 1 && data.teamPresetIds[0].size() <= 128))
+        ))
+        && (!('teamPresetNames' in data) || data.teamPresetNames == null || (
+          data.teamPresetNames is list && data.teamPresetNames.size() <= 20 && (data.teamPresetNames.size() == 0 || (data.teamPresetNames[0] is string && data.teamPresetNames[0].size() >= 1 && data.teamPresetNames[0].size() <= 120))
+        ))
         && (!('recurrenceId' in data) || data.recurrenceId == null || (data.recurrenceId is string && data.recurrenceId.size() <= 128 && data.recurrenceId.matches('^[a-zA-Z0-9_-]+$')))
         && (!('recurrenceFrequency' in data) || data.recurrenceFrequency == null || data.recurrenceFrequency in ['weekly', 'biweekly', 'monthly'])
         && (!('recurrenceUntil' in data) || data.recurrenceUntil == null || (data.recurrenceUntil is string && data.recurrenceUntil.size() == 10 && data.recurrenceUntil.matches('^\\d{4}-\\d{2}-\\d{2}$')))
         && data.slots is list && data.slots.size() <= 100
         && (data.slots.size() == 0 || data.slots[0] is map)
+        && (!('moments' in data) || data.moments == null || (data.moments is list && data.moments.size() <= 50 && (data.moments.size() == 0 || data.moments[0] is map)))
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 5000))
         && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 128))
         && (!('updatedByName' in data) || data.updatedByName == null || (data.updatedByName is string && data.updatedByName.size() <= 120));
@@ -876,9 +899,9 @@ service cloud.firestore {
                 'eventType', 'eventCategory', 'parentAssignmentId',
                 'setlistId', 'setlistName', 'date', 'title', 'callTime', 'serviceTime',
                 'location', 'locationAddress', 'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
-                'teamPresetId', 'teamPresetName',
+                'teamPresetId', 'teamPresetName', 'teamPresetIds', 'teamPresetNames',
                 'recurrenceId', 'recurrenceFrequency', 'recurrenceUntil',
-                'slots', 'notes',
+                'slots', 'moments', 'notes',
                 'updatedBy', 'updatedByName', 'updatedAt'
               ])
             ) || (

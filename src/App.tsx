@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AppProvider, useApp } from './context/AppContext';
 import { VIEW_VARIANTS } from './utils/motionPresets';
@@ -10,24 +10,25 @@ import { LoginPage } from './components/LoginPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MelobookLogo } from './components/MelobookLogo';
 import { UpdateBanner } from './components/UpdateBanner';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const SongList = lazy(() => import('./components/SongList').then(m => ({ default: m.SongList })));
-const SongReader = lazy(() => import('./components/SongReader').then(m => ({ default: m.SongReader })));
-const SongEditor = lazy(() => import('./components/SongEditor').then(m => ({ default: m.SongEditor })));
-const GroupManager = lazy(() => import('./components/GroupManager').then(m => ({ default: m.GroupManager })));
-const SettingsView = lazy(() => import('./components/SettingsView').then(m => ({ default: m.SettingsView })));
-const Tuner = lazy(() => import('./components/Tuner').then(m => ({ default: m.Tuner })));
-const AuthModal = lazy(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal })));
-const MiniPianoPopup = lazy(() => import('./components/MiniPianoPopup').then(m => ({ default: m.MiniPianoPopup })));
-const MetronomePopup = lazy(() => import('./components/MetronomePopup').then(m => ({ default: m.MetronomePopup })));
-const PresentationDisplay = lazy(() => import('./components/PresentationDisplay').then(m => ({ default: m.PresentationDisplay })));
-const PresentationManager = lazy(() => import('./components/PresentationManager').then(m => ({ default: m.PresentationManager })));
-const RoadmapView = lazy(() => import('./components/RoadmapView').then(m => ({ default: m.RoadmapView })));
-const ChangelogView = lazy(() => import('./components/ChangelogView').then(m => ({ default: m.ChangelogView })));
-const PlanningManager = lazy(() => import('./components/PlanningManager').then(m => ({ default: m.PlanningManager })));
-const MembersDirectory = lazy(() => import('./components/MembersDirectory').then(m => ({ default: m.MembersDirectory })));
-const SuperAdminView = lazy(() => import('./components/SuperAdminView').then(m => ({ default: m.SuperAdminView })));
-const MemberDashboard = lazy(() => import('./components/MemberDashboard').then(m => ({ default: m.MemberDashboard })));
+const SongList = lazyWithRetry(() => import('./components/SongList').then(m => ({ default: m.SongList })));
+const SongReader = lazyWithRetry(() => import('./components/SongReader').then(m => ({ default: m.SongReader })));
+const SongEditor = lazyWithRetry(() => import('./components/SongEditor').then(m => ({ default: m.SongEditor })));
+const GroupManager = lazyWithRetry(() => import('./components/GroupManager').then(m => ({ default: m.GroupManager })));
+const SettingsView = lazyWithRetry(() => import('./components/SettingsView').then(m => ({ default: m.SettingsView })));
+const Tuner = lazyWithRetry(() => import('./components/Tuner').then(m => ({ default: m.Tuner })));
+const AuthModal = lazyWithRetry(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal })));
+const MiniPianoPopup = lazyWithRetry(() => import('./components/MiniPianoPopup').then(m => ({ default: m.MiniPianoPopup })));
+const MetronomePopup = lazyWithRetry(() => import('./components/MetronomePopup').then(m => ({ default: m.MetronomePopup })));
+const PresentationDisplay = lazyWithRetry(() => import('./components/PresentationDisplay').then(m => ({ default: m.PresentationDisplay })));
+const PresentationManager = lazyWithRetry(() => import('./components/PresentationManager').then(m => ({ default: m.PresentationManager })));
+const RoadmapView = lazyWithRetry(() => import('./components/RoadmapView').then(m => ({ default: m.RoadmapView })));
+const ChangelogView = lazyWithRetry(() => import('./components/ChangelogView').then(m => ({ default: m.ChangelogView })));
+const PlanningManager = lazyWithRetry(() => import('./components/PlanningManager').then(m => ({ default: m.PlanningManager })));
+const MembersDirectory = lazyWithRetry(() => import('./components/MembersDirectory').then(m => ({ default: m.MembersDirectory })));
+const SuperAdminView = lazyWithRetry(() => import('./components/SuperAdminView').then(m => ({ default: m.SuperAdminView })));
+const MemberDashboard = lazyWithRetry(() => import('./components/MemberDashboard').then(m => ({ default: m.MemberDashboard })));
 
 const viewVariants = VIEW_VARIANTS;
 

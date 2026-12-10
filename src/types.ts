@@ -387,6 +387,30 @@ export interface PlanningLocation {
 
 export type PlanningRecurrenceFrequency = 'weekly' | 'biweekly' | 'monthly';
 
+export type PlanningMomentType =
+  | 'accueil'
+  | 'louange'
+  | 'predication'
+  | 'sainte_cene'
+  | 'priere'
+  | 'temoignage'
+  | 'bapteme'
+  | 'autre';
+
+export interface PlanningMoment {
+  id: string;
+  order: number;
+  label: string;
+  momentType?: PlanningMomentType;
+  startTime?: string | null;
+  durationMinutes?: number | null;
+  speakerUid?: string | null;
+  speakerName?: string | null;
+  techNotes?: string | null;
+  setlistId?: string | null;
+  setlistName?: string | null;
+}
+
 export interface PlanningAssignment {
   id: string;
   groupId: string;
@@ -406,10 +430,13 @@ export interface PlanningAssignment {
   rehearsalLocation?: string;
   teamPresetId?: string | null;
   teamPresetName?: string | null;
+  teamPresetIds?: string[] | null;
+  teamPresetNames?: string[] | null;
   recurrenceId?: string | null;
   recurrenceFrequency?: PlanningRecurrenceFrequency | null;
   recurrenceUntil?: string | null;
   slots: PlanningSlot[];
+  moments?: PlanningMoment[];
   notes?: string;
   updatedBy?: string;
   updatedByName?: string;

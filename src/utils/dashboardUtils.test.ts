@@ -7,15 +7,17 @@ import {
   moveDashboardBlockByDelta,
   reorderDashboardBlocks,
   sanitizeDashboardLayout,
+  snapDashboardHeightFromPx,
+  snapDashboardWidthFromRatio,
   updateDashboardBlockSize
 } from './dashboardUtils';
 
-// 1. Sanitize invalid / partial / duplicate layouts
+// 1. Sanitize invalid / partial / duplicate / legacy customHeightPx layouts
 const sanitized = sanitizeDashboardLayout([
-  { id: 'availabilities', width: 'full', height: 'tall' },
+  { id: 'availabilities', width: 'full', height: 'tall', customHeightPx: 700 },
   { id: 'availabilities', width: 'sm', height: 'compact' }, // duplicate ignored
   { id: 'unknown_block', width: 'sm', height: 'compact' }, // invalid ignored
-  { id: 'songs', width: 'invalid', height: 'compact' } // invalid width falls back
+  { id: 'songs', width: 'invalid', height: 'normal', customHeightPx: 220 } // invalid width & legacy px migrated to compact
 ]);
 assert.equal(sanitized.length, DEFAULT_DASHBOARD_LAYOUT.length);
 assert.deepEqual(sanitized[0], { id: 'availabilities', width: 'full', height: 'tall' });
@@ -33,13 +35,23 @@ assert.equal(movedDown[1].id, 'services');
 // Out-of-bounds move is a no-op
 assert.deepEqual(moveDashboardBlockByDelta(DEFAULT_DASHBOARD_LAYOUT, 'services', -1), DEFAULT_DASHBOARD_LAYOUT);
 
-// 4. Resize width & height
+// 4. Resize width & height tiers
 const resized = updateDashboardBlockSize(DEFAULT_DASHBOARD_LAYOUT, 'availabilities', {
   width: 'lg',
   height: 'tall'
 });
 const availCfg = resized.find((b) => b.id === 'availabilities');
 assert.deepEqual(availCfg, { id: 'availabilities', width: 'lg', height: 'tall' });
+
+// 4b. Grid width & 3-tier height snapping
+assert.equal(snapDashboardWidthFromRatio(320, 1000), 'sm');
+assert.equal(snapDashboardWidthFromRatio(500, 1000), 'md');
+assert.equal(snapDashboardWidthFromRatio(680, 1000), 'lg');
+assert.equal(snapDashboardWidthFromRatio(960, 1000), 'full');
+assert.equal(snapDashboardHeightFromPx(240), 'compact');
+assert.equal(snapDashboardHeightFromPx(420), 'normal');
+assert.equal(snapDashboardHeightFromPx(620), 'tall');
+assert.equal(snapDashboardHeightFromPx(9999), 'tall');
 
 // 5. Date helpers
 assert.equal(getIsoYearMonth('2026-12-20'), '2026-12');

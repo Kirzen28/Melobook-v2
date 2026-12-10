@@ -421,6 +421,12 @@ export type DashboardBlockId =
 export type DashboardBlockWidth = 'sm' | 'md' | 'lg' | 'full';
 export type DashboardBlockHeight = 'compact' | 'normal' | 'tall';
 
+export const DASHBOARD_HEIGHT_PX_MAP: Record<DashboardBlockHeight, number> = {
+  compact: 280,
+  normal: 420,
+  tall: 600
+};
+
 export interface DashboardBlockConfig {
   id: DashboardBlockId;
   width: DashboardBlockWidth;
@@ -440,6 +446,13 @@ const VALID_BLOCK_IDS = new Set<DashboardBlockId>(DEFAULT_DASHBOARD_LAYOUT.map((
 const VALID_WIDTHS = new Set<DashboardBlockWidth>(['sm', 'md', 'lg', 'full']);
 const VALID_HEIGHTS = new Set<DashboardBlockHeight>(['compact', 'normal', 'tall']);
 
+export function snapDashboardHeightFromPx(heightPx: number): DashboardBlockHeight {
+  if (!Number.isFinite(heightPx)) return 'normal';
+  if (heightPx <= 350) return 'compact';
+  if (heightPx <= 510) return 'normal';
+  return 'tall';
+}
+
 export function sanitizeDashboardLayout(raw: unknown): DashboardBlockConfig[] {
   const defaultById = new Map(DEFAULT_DASHBOARD_LAYOUT.map((b) => [b.id, b]));
   if (!Array.isArray(raw)) return DEFAULT_DASHBOARD_LAYOUT.map((b) => ({ ...b }));
@@ -457,9 +470,15 @@ export function sanitizeDashboardLayout(raw: unknown): DashboardBlockConfig[] {
     const width = VALID_WIDTHS.has(obj.width as DashboardBlockWidth)
       ? (obj.width as DashboardBlockWidth)
       : def.width;
-    const height = VALID_HEIGHTS.has(obj.height as DashboardBlockHeight)
-      ? (obj.height as DashboardBlockHeight)
-      : def.height;
+    const hasLegacyPx =
+      typeof obj.customHeightPx === 'number' &&
+      Number.isFinite(obj.customHeightPx) &&
+      obj.customHeightPx > 0;
+    const height = hasLegacyPx
+      ? snapDashboardHeightFromPx(obj.customHeightPx as number)
+      : VALID_HEIGHTS.has(obj.height as DashboardBlockHeight)
+        ? (obj.height as DashboardBlockHeight)
+        : def.height;
     result.push({ id, width, height });
   }
 
@@ -514,6 +533,20 @@ export function updateDashboardBlockSize(
         }
       : b
   );
+}
+
+export function snapDashboardWidthFromRatio(
+  widthPx: number,
+  containerWidthPx: number
+): DashboardBlockWidth {
+  if (!Number.isFinite(containerWidthPx) || containerWidthPx <= 0 || !Number.isFinite(widthPx)) {
+    return 'md';
+  }
+  const ratio = widthPx / containerWidthPx;
+  if (ratio <= 0.42) return 'sm';
+  if (ratio <= 0.58) return 'md';
+  if (ratio <= 0.83) return 'lg';
+  return 'full';
 }
 
 export function getIsoYearMonth(dateStr: string): string {

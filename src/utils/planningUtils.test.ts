@@ -4,14 +4,19 @@ import {
   DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS,
   PLANNING_HALF_HOUR_SLOTS,
   type DayTimelineTargetLike,
+  applyPlanningMomentsOrder,
+  bindSetlistToLouangeMoments,
+  hasPlanningMomentsOrderChanged,
   buildAssignedRolesByUid,
   buildDayTimelineLayout,
   buildGoogleMapsDirectionsUrl,
   buildLinkedRehearsalSyncPatch,
   buildPoleRoleSuggestions,
+  buildPresetMomentsForEvent,
   buildSongLeadOverridePatch,
   buildTimeSelectOptions,
   computeRecurrenceEndDate,
+  computeTotalMomentsDuration,
   countAvailableMembers,
   countAvailableMembersForSkill,
   countSlotsByPole,
@@ -31,24 +36,34 @@ import {
   getNextAvailabilityStatus,
   getWeekDatesForDate,
   groupRehearsalsByDate,
+  inferPlanningMomentTypeFromLabel,
   isValidIsoDate,
   makeAvailabilityDocId,
   memberHasSkillMatch,
   normalizePlanningTimeFromEight,
   mergeTeamMembersIntoSlots,
   normalizePlanningEventType,
+  normalizePreferredPlanningPoles,
   parseTimeToMinutes,
+  reorderPlanningMoments,
+  resolveAssignmentTeamIds,
+  resolveAssignmentTeams,
   resolveMembersForTeamScope,
   findPlanningLocationByName,
   resolveLocationRehearsalDefaults,
   resolvePlanningLocationAddress,
   resolveSetlistSongLead,
   resolveTeamDefaultLocationPatch,
+  sanitizePlanningEventTypesConfig,
+  sanitizePlanningMoments,
   sanitizePlanningSlots,
+  sanitizePlanningTeamIds,
   sanitizePlanningTeamMembers,
+  sanitizePlanningTeamNames,
   shiftIsoDate,
   sortMembersByAvailability,
-  sortMembersForPoleSelection
+  sortMembersForPoleSelection,
+  togglePreferredPlanningPole
 } from './planningUtils';
 import {
   PlanningAssignment,
@@ -254,8 +269,21 @@ assert.equal(syncPatch.title, 'Répétition · Culte Matin');
 assert.equal(syncPatch.setlistId, 'set1');
 assert.equal(syncPatch.teamPresetId, 'team_a');
 assert.equal(syncPatch.teamPresetName, 'Équipe A');
+assert.deepEqual(syncPatch.teamPresetIds, ['team_a']);
+assert.deepEqual(syncPatch.teamPresetNames, ['Équipe A']);
 assert.equal(syncPatch.slots.length, 2);
 assert.notEqual(syncPatch.slots, parentSlots);
+
+const multiTeamSyncPatch = buildLinkedRehearsalSyncPatch({
+  title: 'Culte Soir',
+  teamPresetIds: ['team_a', 'team_b'],
+  teamPresetNames: ['Équipe A', 'Régie B'],
+  slots: parentSlots
+});
+assert.equal(multiTeamSyncPatch.teamPresetId, 'team_a');
+assert.equal(multiTeamSyncPatch.teamPresetName, 'Équipe A');
+assert.deepEqual(multiTeamSyncPatch.teamPresetIds, ['team_a', 'team_b']);
+assert.deepEqual(multiTeamSyncPatch.teamPresetNames, ['Équipe A', 'Régie B']);
 
 const parentLouange: PlanningAssignment = {
   id: 'set1',
@@ -386,6 +414,40 @@ assert.equal(scopedAllTeams.length, 4);
 
 const scopedNoAssignedTeam = resolveMembersForTeamScope(sorted, null, false);
 assert.equal(scopedNoAssignedTeam.length, 4);
+
+const teamBeta: PlanningTeam = {
+  id: 'team_b',
+  groupId: 'g1',
+  name: 'Équipe Beta',
+  members: [
+    { uid: 'u1', displayName: 'Alice', pole: 'chant', roleLabel: 'Chant' },
+    { uid: 'u2', displayName: 'Bob', pole: 'regie', roleLabel: 'Son' }
+  ]
+};
+const scopedMultiTeams = resolveMembersForTeamScope(sorted, [teamAlpha, teamBeta], false);
+assert.deepEqual(scopedMultiTeams.map(x => x.user.uid), ['u2', 'u4', 'u1']);
+
+assert.deepEqual(sanitizePlanningTeamIds([' team_a ', 'team_a', '', 'team_b']), ['team_a', 'team_b']);
+assert.deepEqual(sanitizePlanningTeamNames([' Équipe A ', 'équipe a', 'Régie']), ['Équipe A', 'Régie']);
+assert.deepEqual(resolveAssignmentTeamIds({ teamPresetId: 'team_a', teamPresetIds: null }), ['team_a']);
+assert.deepEqual(resolveAssignmentTeamIds({ teamPresetId: 'team_a', teamPresetIds: ['team_b', 'team_a'] }), ['team_b', 'team_a']);
+const resolvedMulti = resolveAssignmentTeams(
+  {
+    teamPresetId: 'team_a',
+    teamPresetName: 'Ancien nom',
+    teamPresetIds: ['team_a', 'team_missing'],
+    teamPresetNames: ['Ancien nom', 'Équipe Archivée']
+  },
+  [teamAlpha, teamBeta]
+);
+assert.deepEqual(resolvedMulti.ids, ['team_a', 'team_missing']);
+assert.deepEqual(resolvedMulti.teams.map(t => t.id), ['team_a']);
+assert.deepEqual(resolvedMulti.names, ['Équipe Alpha', 'Équipe Archivée']);
+assert.equal(resolvedMulti.label, 'Équipe Alpha · Équipe Archivée');
+
+assert.deepEqual(normalizePreferredPlanningPoles(['regie', 'musique', 'regie', 'invalid']), ['musique', 'regie']);
+assert.deepEqual(togglePreferredPlanningPole(['regie'], 'musique'), ['musique', 'regie']);
+assert.deepEqual(togglePreferredPlanningPole(['musique', 'regie'], 'regie'), ['musique']);
 
 // Team default location resolution (only fills when empty, resolves address from library)
 const teamWithVenue: PlanningTeam = {
@@ -734,5 +796,84 @@ assert.equal(dayLayout.timedEntries[1].columnCount, 2);
 assert.equal(dayLayout.timedEntries[2].columnCount, 2);
 assert.equal(dayLayout.timedEntries[3].kind, 'linked_rehearsal');
 assert.equal(dayLayout.timedEntries[3].columnCount, 1);
+
+// Two-level Planning: Event presets & ordered Moments
+assert.equal(inferPlanningMomentTypeFromLabel('Sainte Cène'), 'sainte_cene');
+assert.equal(inferPlanningMomentTypeFromLabel('Louange & Adoration'), 'louange');
+assert.equal(inferPlanningMomentTypeFromLabel('Prédication du dimanche'), 'predication');
+
+const culteMoments = buildPresetMomentsForEvent('Culte', { id: 'st_main', name: 'Culte Matin' });
+assert.deepEqual(
+  culteMoments.map(m => `${m.order}:${m.label}:${m.momentType}`),
+  [
+    '0:Accueil:accueil',
+    '1:Louange:louange',
+    '2:Prédication:predication',
+    '3:Sainte Cène:sainte_cene',
+    '4:Prière:priere'
+  ]
+);
+assert.equal(culteMoments[1].setlistId, 'st_main');
+assert.equal(culteMoments[1].setlistName, 'Culte Matin');
+assert.equal(culteMoments[0].setlistId, undefined);
+assert.equal(computeTotalMomentsDuration(culteMoments), 85);
+
+const baptemeMoments = buildPresetMomentsForEvent('Baptême');
+assert.ok(baptemeMoments.some(m => m.momentType === 'bapteme'));
+
+const retraiteMoments = buildPresetMomentsForEvent('Retraite');
+assert.equal(retraiteMoments[0].label, 'Accueil');
+
+const customEventMoments = buildPresetMomentsForEvent('Soirée Jeunesse');
+assert.deepEqual(customEventMoments.map(m => m.momentType), ['accueil', 'louange', 'autre', 'priere']);
+
+const reordered = reorderPlanningMoments(culteMoments, 1, 'down');
+assert.equal(reordered[1].label, 'Prédication');
+assert.equal(reordered[2].label, 'Louange');
+assert.deepEqual(reordered.map(m => m.order), [0, 1, 2, 3, 4]);
+
+// Drag-reordered array still carries stale `order` properties until applyPlanningMomentsOrder reindexes
+const draggedOrder = [culteMoments[2], culteMoments[0], culteMoments[1], culteMoments[3], culteMoments[4]];
+assert.equal(hasPlanningMomentsOrderChanged(culteMoments, culteMoments), false);
+assert.equal(hasPlanningMomentsOrderChanged(culteMoments, draggedOrder), true);
+const appliedDragOrder = applyPlanningMomentsOrder(draggedOrder);
+assert.deepEqual(appliedDragOrder.map(m => `${m.order}:${m.label}`), [
+  '0:Prédication',
+  '1:Accueil',
+  '2:Louange',
+  '3:Sainte Cène',
+  '4:Prière'
+]);
+
+const sanitizedMoments = sanitizePlanningMoments([
+  { id: 'm2', order: 5, label: '  Prédication  ', durationMinutes: 35, startTime: '10:40' },
+  { id: 'm1', order: 1, label: 'Louange', momentType: 'louange' },
+  { id: 'm_empty', order: 2, label: '   ' }
+]);
+assert.equal(sanitizedMoments.length, 2);
+assert.deepEqual(sanitizedMoments.map(m => `${m.order}:${m.label}:${m.momentType}`), [
+  '0:Louange:louange',
+  '1:Prédication:predication'
+]);
+assert.equal(sanitizedMoments[1].durationMinutes, 35);
+
+const reboundMoments = bindSetlistToLouangeMoments(
+  [
+    { id: 'a', order: 0, label: 'Accueil', momentType: 'accueil' },
+    { id: 'b', order: 1, label: 'Louange', momentType: 'louange' },
+    { id: 'c', order: 2, label: 'Louange 2', momentType: 'louange', setlistId: 'already', setlistName: 'Keep Me' }
+  ],
+  { id: 'new_st', name: 'Setlist Dimanche' }
+);
+assert.equal(reboundMoments[0].setlistId, undefined);
+assert.equal(reboundMoments[1].setlistId, 'new_st');
+assert.equal(reboundMoments[1].setlistName, 'Setlist Dimanche');
+assert.equal(reboundMoments[2].setlistId, 'already');
+
+// Event types config sanitization
+const sanitizedCfg = sanitizePlanningEventTypesConfig({
+  eventTypes: ['Culte', 'culte', 'Soirée']
+});
+assert.deepEqual(sanitizedCfg.eventTypes, ['Culte', 'Soirée']);
 
 console.log('planningUtils self-check passed');

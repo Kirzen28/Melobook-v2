@@ -65,9 +65,13 @@ import {
   makeAvailabilityDocId,
   normalizePlanningEventType,
   readCachedPlanningEventTypesConfig,
+  resolveAssignmentTeamIds,
   sanitizePlanningEventTypesConfig,
+  sanitizePlanningMoments,
   sanitizePlanningSlots,
+  sanitizePlanningTeamIds,
   sanitizePlanningTeamMembers,
+  sanitizePlanningTeamNames,
   writeCachedPlanningEventTypesConfig
 } from '../utils/planningUtils';
 import {
@@ -3253,8 +3257,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     showNotification({
-      title: "Types d'événements enregistrés",
-      message: "La liste des types d'événements a été mise à jour pour toute l'application.",
+      title: 'Types d’événements enregistrés',
+      message: 'La liste globale des types d’événements a été mise à jour.',
       type: 'success'
     });
   }, [isSuperAdmin, showNotification]);
@@ -4459,6 +4463,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? rawParentId.trim().slice(0, 128)
         : null;
 
+    const resolvedTeamIds =
+      data.teamPresetIds !== undefined
+        ? sanitizePlanningTeamIds(data.teamPresetIds)
+        : data.teamPresetId !== undefined
+          ? (typeof data.teamPresetId === 'string' && data.teamPresetId.trim() ? [data.teamPresetId.trim().slice(0, 128)] : [])
+          : resolveAssignmentTeamIds(existing);
+    const resolvedTeamNames =
+      data.teamPresetNames !== undefined
+        ? sanitizePlanningTeamNames(data.teamPresetNames)
+        : data.teamPresetName !== undefined
+          ? (typeof data.teamPresetName === 'string' && data.teamPresetName.trim() ? [data.teamPresetName.trim().slice(0, 120)] : [])
+          : Array.isArray(existing?.teamPresetNames) && existing.teamPresetNames.length > 0
+            ? sanitizePlanningTeamNames(existing.teamPresetNames)
+            : (typeof existing?.teamPresetName === 'string' && existing.teamPresetName.trim() ? [existing.teamPresetName.trim().slice(0, 120)] : []);
+
     const payload: PlanningAssignment = stripUndefined({
       id: resolvedId,
       groupId,
@@ -4479,12 +4498,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rehearsalDate: data.rehearsalDate !== undefined ? (data.rehearsalDate && isValidIsoDate(data.rehearsalDate) ? data.rehearsalDate.trim().slice(0, 10) : null) : (existing?.rehearsalDate && isValidIsoDate(existing.rehearsalDate) ? existing.rehearsalDate : null),
       rehearsalTime: data.rehearsalTime !== undefined ? (data.rehearsalTime ? data.rehearsalTime.trim().slice(0, 20) : null) : (existing?.rehearsalTime ?? null),
       rehearsalLocation: data.rehearsalLocation !== undefined ? (data.rehearsalLocation ? data.rehearsalLocation.trim().slice(0, 200) : null) : (existing?.rehearsalLocation ?? null),
-      teamPresetId: data.teamPresetId !== undefined ? data.teamPresetId : (existing?.teamPresetId ?? null),
-      teamPresetName: data.teamPresetName !== undefined ? (data.teamPresetName ? data.teamPresetName.trim().slice(0, 120) : null) : (existing?.teamPresetName ?? null),
+      teamPresetId: resolvedTeamIds[0] ?? null,
+      teamPresetName: resolvedTeamNames[0] ?? null,
+      teamPresetIds: resolvedTeamIds.length > 0 ? resolvedTeamIds : null,
+      teamPresetNames: resolvedTeamNames.length > 0 ? resolvedTeamNames : null,
       recurrenceId: data.recurrenceId !== undefined ? (data.recurrenceId ? data.recurrenceId.trim().slice(0, 128) : null) : (existing?.recurrenceId ?? null),
       recurrenceFrequency: data.recurrenceFrequency !== undefined ? (data.recurrenceFrequency || null) : (existing?.recurrenceFrequency ?? null),
       recurrenceUntil: data.recurrenceUntil !== undefined ? (data.recurrenceUntil && isValidIsoDate(data.recurrenceUntil) ? data.recurrenceUntil.trim().slice(0, 10) : null) : (existing?.recurrenceUntil && isValidIsoDate(existing.recurrenceUntil) ? existing.recurrenceUntil : null),
       slots: cleanSlots,
+      ...(data.moments !== undefined
+        ? { moments: sanitizePlanningMoments(data.moments) }
+        : existing?.moments !== undefined
+          ? { moments: sanitizePlanningMoments(existing.moments) }
+          : {}),
       notes: data.notes !== undefined ? (data.notes ? data.notes.trim().slice(0, 5000) : null) : (existing?.notes ?? null),
       updatedBy: currentUser?.uid || null,
       updatedByName: currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null,

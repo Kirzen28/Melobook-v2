@@ -6,6 +6,8 @@ import {
   PlanningEventType,
   PlanningEventTypesConfig,
   PlanningLocation,
+  PlanningMoment,
+  PlanningMomentType,
   PlanningPole,
   PlanningSlot,
   PlanningTeam,
@@ -259,6 +261,28 @@ export function normalizePlanningPole(pole: unknown): PlanningPole {
   return 'musique';
 }
 
+export function normalizePreferredPlanningPoles(poles: unknown): PlanningPole[] {
+  if (!Array.isArray(poles)) return [];
+  const selected = new Set<PlanningPole>();
+  for (const raw of poles) {
+    if (raw === 'musique' || raw === 'chant' || raw === 'regie') {
+      selected.add(raw);
+    }
+  }
+  return PLANNING_POLE_ORDER.filter(pole => selected.has(pole));
+}
+
+export function togglePreferredPlanningPole(
+  currentPoles: unknown,
+  pole: PlanningPole
+): PlanningPole[] {
+  const normalized = normalizePreferredPlanningPoles(currentPoles);
+  const next = normalized.includes(pole)
+    ? normalized.filter(p => p !== pole)
+    : [...normalized, pole];
+  return normalizePreferredPlanningPoles(next);
+}
+
 export function sanitizePlanningTeamMembers(members: PlanningTeamMember[]): PlanningTeamMember[] {
   if (!Array.isArray(members)) return [];
   const seen = new Set<string>();
@@ -280,6 +304,77 @@ export function sanitizePlanningTeamMembers(members: PlanningTeamMember[]): Plan
     if (clean.length >= 100) break;
   }
   return clean;
+}
+
+export const MAX_PLANNING_ASSIGNED_TEAMS = 20;
+
+export function sanitizePlanningTeamIds(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return [];
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const raw of ids) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim().slice(0, 128);
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    clean.push(trimmed);
+    if (clean.length >= MAX_PLANNING_ASSIGNED_TEAMS) break;
+  }
+  return clean;
+}
+
+export function sanitizePlanningTeamNames(names: unknown): string[] {
+  if (!Array.isArray(names)) return [];
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const raw of names) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim().slice(0, 120);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(trimmed);
+    if (clean.length >= MAX_PLANNING_ASSIGNED_TEAMS) break;
+  }
+  return clean;
+}
+
+export function resolveAssignmentTeamIds(
+  assignment?: Pick<PlanningAssignment, 'teamPresetId' | 'teamPresetIds'> | null
+): string[] {
+  if (!assignment) return [];
+  if (Array.isArray(assignment.teamPresetIds) && assignment.teamPresetIds.length > 0) {
+    return sanitizePlanningTeamIds(assignment.teamPresetIds);
+  }
+  return typeof assignment.teamPresetId === 'string' && assignment.teamPresetId.trim()
+    ? [assignment.teamPresetId.trim().slice(0, 128)]
+    : [];
+}
+
+export function resolveAssignmentTeams(
+  assignment: Pick<PlanningAssignment, 'teamPresetId' | 'teamPresetName' | 'teamPresetIds' | 'teamPresetNames'> | null | undefined,
+  planningTeams: PlanningTeam[]
+): { ids: string[]; teams: PlanningTeam[]; names: string[]; label: string } {
+  const ids = resolveAssignmentTeamIds(assignment);
+  const teamsById = new Map(planningTeams.map(t => [t.id, t]));
+  const teams = ids.map(id => teamsById.get(id)).filter((t): t is PlanningTeam => Boolean(t));
+  const storedNames =
+    Array.isArray(assignment?.teamPresetNames) && assignment.teamPresetNames.length > 0
+      ? sanitizePlanningTeamNames(assignment.teamPresetNames)
+      : typeof assignment?.teamPresetName === 'string' && assignment.teamPresetName.trim()
+        ? [assignment.teamPresetName.trim().slice(0, 120)]
+        : [];
+  const names =
+    ids.length > 0
+      ? ids.map((id, idx) => teamsById.get(id)?.name || storedNames[idx] || '').filter(Boolean)
+      : storedNames;
+  return {
+    ids,
+    teams,
+    names,
+    label: names.join(' · ')
+  };
 }
 
 export function sanitizePlanningSlots(slots: PlanningSlot[]): PlanningSlot[] {
@@ -394,17 +489,26 @@ export function cloneSlotsForSyncedRehearsal(slots: PlanningSlot[]): PlanningSlo
 
 export function buildLinkedRehearsalSyncPatch(
   parent: Pick<PlanningAssignment, 'title' | 'setlistId' | 'setlistName' | 'slots'> &
-    Partial<Pick<PlanningAssignment, 'teamPresetId' | 'teamPresetName'>>
+    Partial<Pick<PlanningAssignment, 'teamPresetId' | 'teamPresetName' | 'teamPresetIds' | 'teamPresetNames'>>
 ): Pick<
   PlanningAssignment,
-  'title' | 'setlistId' | 'setlistName' | 'teamPresetId' | 'teamPresetName' | 'slots'
+  'title' | 'setlistId' | 'setlistName' | 'teamPresetId' | 'teamPresetName' | 'teamPresetIds' | 'teamPresetNames' | 'slots'
 > {
+  const teamIds = resolveAssignmentTeamIds(parent);
+  const teamNames =
+    Array.isArray(parent.teamPresetNames) && parent.teamPresetNames.length > 0
+      ? sanitizePlanningTeamNames(parent.teamPresetNames)
+      : typeof parent.teamPresetName === 'string' && parent.teamPresetName.trim()
+        ? [parent.teamPresetName.trim().slice(0, 120)]
+        : [];
   return {
     title: formatLinkedRehearsalTitle(parent.title),
     setlistId: parent.setlistId ?? null,
     setlistName: parent.setlistName ?? null,
-    teamPresetId: parent.teamPresetId ?? null,
-    teamPresetName: parent.teamPresetName ?? null,
+    teamPresetId: teamIds[0] ?? null,
+    teamPresetName: teamNames[0] ?? null,
+    teamPresetIds: teamIds.length > 0 ? teamIds : null,
+    teamPresetNames: teamNames.length > 0 ? teamNames : null,
     slots: cloneSlotsForSyncedRehearsal(parent.slots || [])
   };
 }
@@ -903,15 +1007,22 @@ export function resolvePlanningLocationAddress(
 
 export function resolveMembersForTeamScope<T extends { user: UserProfile }>(
   members: T[],
-  assignedTeam: PlanningTeam | null | undefined,
+  assignedTeam: PlanningTeam | PlanningTeam[] | null | undefined,
   showAllTeams: boolean
 ): T[] {
-  if (!assignedTeam || showAllTeams) return members;
-  const teamUids = new Set(
-    (assignedTeam.members || [])
-      .map(m => (typeof m.uid === 'string' ? m.uid.trim() : ''))
-      .filter(Boolean)
-  );
+  const teams = Array.isArray(assignedTeam)
+    ? assignedTeam.filter(Boolean)
+    : assignedTeam
+      ? [assignedTeam]
+      : [];
+  if (teams.length === 0 || showAllTeams) return members;
+  const teamUids = new Set<string>();
+  for (const team of teams) {
+    for (const m of team.members || []) {
+      const uid = typeof m.uid === 'string' ? m.uid.trim() : '';
+      if (uid) teamUids.add(uid);
+    }
+  }
   return members.filter(item => teamUids.has(item.user.uid));
 }
 
@@ -1345,9 +1456,11 @@ export function buildDayTimelineLayout<T extends DayTimelineTargetLike>(
 export const PLANNING_EVENT_TYPES_CACHE_KEY = 'melobook_planning_event_types_config';
 export const MAX_PLANNING_EVENT_TYPES = 40;
 export const DEFAULT_PLANNING_EVENT_TYPES: string[] = [
+  'Culte',
   'Célébration',
-  'Conférence',
-  'Retraite'
+  'Retraite',
+  'Baptême',
+  'Conférence'
 ];
 
 export const DEFAULT_PLANNING_EVENT_TYPES_CONFIG: PlanningEventTypesConfig = {
@@ -1430,10 +1543,261 @@ export function buildDefaultPlanningEventTitle(params: {
 }): string {
   const baseLabel =
     (params.eventCategory || '').trim() ||
-    (params.eventType === 'repetition' ? 'Répétition' : 'Célébration');
+    (params.eventType === 'repetition' ? 'Répétition' : 'Culte');
   const period = getPlanningTimeOfDayLabel(params.serviceTime, params.callTime);
   const full = period ? `${baseLabel} · ${period}` : baseLabel;
   return full.slice(0, 200);
 }
 
+export const MAX_PLANNING_MOMENTS = 50;
 
+export const PLANNING_MOMENT_TYPE_OPTIONS: Array<{
+  value: PlanningMomentType;
+  label: string;
+}> = [
+  { value: 'accueil', label: 'Accueil' },
+  { value: 'louange', label: 'Louange' },
+  { value: 'predication', label: 'Prédication' },
+  { value: 'sainte_cene', label: 'Sainte Cène' },
+  { value: 'priere', label: 'Prière' },
+  { value: 'temoignage', label: 'Témoignage' },
+  { value: 'bapteme', label: 'Baptême' },
+  { value: 'autre', label: 'Autre' }
+];
+
+const VALID_PLANNING_MOMENT_TYPES = new Set<PlanningMomentType>(
+  PLANNING_MOMENT_TYPE_OPTIONS.map(o => o.value)
+);
+
+export function inferPlanningMomentTypeFromLabel(label?: string | null): PlanningMomentType {
+  const words = extractNormalizedWords(label || '').join(' ');
+  if (!words) return 'autre';
+  if (words.includes('louange') || words.includes('adoration') || words.includes('chant')) return 'louange';
+  if (words.includes('predic') || words.includes('message') || words.includes('enseignement') || words.includes('conference')) return 'predication';
+  if (words.includes('cene') || words.includes('communion')) return 'sainte_cene';
+  if (words.includes('bapteme')) return 'bapteme';
+  if (words.includes('accueil') || words.includes('annonce')) return 'accueil';
+  if (words.includes('priere') || words.includes('intercession')) return 'priere';
+  if (words.includes('temoignage')) return 'temoignage';
+  return 'autre';
+}
+
+export function normalizePlanningMomentType(
+  raw: unknown,
+  fallbackLabel?: string | null
+): PlanningMomentType {
+  if (typeof raw === 'string' && VALID_PLANNING_MOMENT_TYPES.has(raw as PlanningMomentType)) {
+    return raw as PlanningMomentType;
+  }
+  return inferPlanningMomentTypeFromLabel(fallbackLabel);
+}
+
+export function getPlanningMomentTypeLabel(type?: PlanningMomentType | null): string {
+  const found = PLANNING_MOMENT_TYPE_OPTIONS.find(o => o.value === type);
+  return found ? found.label : 'Autre';
+}
+
+export function sanitizePlanningMoments(raw: unknown): PlanningMoment[] {
+  if (!Array.isArray(raw)) return [];
+  const indexed = raw
+    .map((item, idx) => ({ item, idx }))
+    .filter(entry => entry.item && typeof entry.item === 'object')
+    .sort((a, b) => {
+      const ao = typeof (a.item as PlanningMoment).order === 'number' && Number.isFinite((a.item as PlanningMoment).order)
+        ? (a.item as PlanningMoment).order
+        : a.idx;
+      const bo = typeof (b.item as PlanningMoment).order === 'number' && Number.isFinite((b.item as PlanningMoment).order)
+        ? (b.item as PlanningMoment).order
+        : b.idx;
+      return ao - bo || a.idx - b.idx;
+    });
+
+  const clean: PlanningMoment[] = [];
+  for (let i = 0; i < indexed.length && clean.length < MAX_PLANNING_MOMENTS; i++) {
+    const m = indexed[i].item as Record<string, unknown>;
+    const label = (typeof m.label === 'string' ? m.label.trim() : '').slice(0, 120);
+    if (!label) continue;
+    const rawId = typeof m.id === 'string' ? m.id.trim() : '';
+    const id = (rawId || `mom_${Date.now().toString(36)}_${i}`).slice(0, 128);
+    const momentType = normalizePlanningMomentType(m.momentType, label);
+    const startTime =
+      typeof m.startTime === 'string' && m.startTime.trim()
+        ? m.startTime.trim().slice(0, 20)
+        : null;
+    const rawDuration = m.durationMinutes;
+    const durationMinutes =
+      typeof rawDuration === 'number' && Number.isFinite(rawDuration) && rawDuration >= 0
+        ? Math.min(1440, Math.round(rawDuration))
+        : null;
+    const speakerUid =
+      typeof m.speakerUid === 'string' && m.speakerUid.trim()
+        ? m.speakerUid.trim().slice(0, 128)
+        : null;
+    const speakerName =
+      typeof m.speakerName === 'string' && m.speakerName.trim()
+        ? m.speakerName.trim().slice(0, 120)
+        : null;
+    const techNotes =
+      typeof m.techNotes === 'string' && m.techNotes.trim()
+        ? m.techNotes.trim().slice(0, 1000)
+        : null;
+    const setlistId =
+      typeof m.setlistId === 'string' && m.setlistId.trim()
+        ? m.setlistId.trim().slice(0, 128)
+        : null;
+    const setlistName =
+      typeof m.setlistName === 'string' && m.setlistName.trim()
+        ? m.setlistName.trim().slice(0, 200)
+        : null;
+
+    clean.push({
+      id,
+      order: clean.length,
+      label,
+      momentType,
+      ...(startTime ? { startTime } : {}),
+      ...(durationMinutes !== null ? { durationMinutes } : {}),
+      ...(speakerUid ? { speakerUid } : {}),
+      ...(speakerName ? { speakerName } : {}),
+      ...(techNotes ? { techNotes } : {}),
+      ...(setlistId ? { setlistId } : {}),
+      ...(setlistName ? { setlistName } : {})
+    });
+  }
+
+  return clean;
+}
+
+export function reorderPlanningMoments(
+  moments: PlanningMoment[],
+  index: number,
+  direction: 'up' | 'down'
+): PlanningMoment[] {
+  const list = sanitizePlanningMoments(moments);
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  if (index < 0 || index >= list.length || targetIndex < 0 || targetIndex >= list.length) {
+    return list;
+  }
+  const next = [...list];
+  const [moved] = next.splice(index, 1);
+  next.splice(targetIndex, 0, moved);
+  return next.map((m, idx) => ({ ...m, order: idx }));
+}
+
+export function applyPlanningMomentsOrder(moments: PlanningMoment[]): PlanningMoment[] {
+  return sanitizePlanningMoments(moments.map((m, idx) => ({ ...m, order: idx })));
+}
+
+export function hasPlanningMomentsOrderChanged(
+  prev: PlanningMoment[],
+  next: PlanningMoment[]
+): boolean {
+  if (prev.length !== next.length) return true;
+  return prev.some((m, idx) => m.id !== next[idx]?.id);
+}
+
+export function computeTotalMomentsDuration(moments?: PlanningMoment[] | null): number {
+  if (!Array.isArray(moments) || moments.length === 0) return 0;
+  return moments.reduce((acc, m) => {
+    const mins = typeof m?.durationMinutes === 'number' && Number.isFinite(m.durationMinutes) && m.durationMinutes > 0
+      ? m.durationMinutes
+      : 0;
+    return acc + mins;
+  }, 0);
+}
+
+interface PresetMomentSeed {
+  label: string;
+  momentType: PlanningMomentType;
+  durationMinutes: number;
+}
+
+export function buildPresetMomentsForEvent(
+  eventCategory?: string | null,
+  defaultSetlist?: { id?: string | null; name?: string | null } | null
+): PlanningMoment[] {
+  const norm = extractNormalizedWords(eventCategory || '').join(' ');
+  let seeds: PresetMomentSeed[];
+
+  if (norm.includes('bapteme')) {
+    seeds = [
+      { label: 'Accueil', momentType: 'accueil', durationMinutes: 5 },
+      { label: 'Louange', momentType: 'louange', durationMinutes: 25 },
+      { label: 'Témoignages & Baptême', momentType: 'bapteme', durationMinutes: 30 },
+      { label: 'Prédication', momentType: 'predication', durationMinutes: 20 },
+      { label: 'Prière', momentType: 'priere', durationMinutes: 10 }
+    ];
+  } else if (norm.includes('retraite')) {
+    seeds = [
+      { label: 'Accueil', momentType: 'accueil', durationMinutes: 15 },
+      { label: 'Louange', momentType: 'louange', durationMinutes: 30 },
+      { label: 'Prédication / Session', momentType: 'predication', durationMinutes: 45 },
+      { label: 'Prière', momentType: 'priere', durationMinutes: 20 }
+    ];
+  } else if (norm.includes('conference')) {
+    seeds = [
+      { label: 'Accueil', momentType: 'accueil', durationMinutes: 10 },
+      { label: 'Louange', momentType: 'louange', durationMinutes: 20 },
+      { label: 'Conférence / Prédication', momentType: 'predication', durationMinutes: 50 },
+      { label: 'Prière & Échanges', momentType: 'priere', durationMinutes: 15 }
+    ];
+  } else if (norm.includes('celebration')) {
+    seeds = [
+      { label: 'Accueil', momentType: 'accueil', durationMinutes: 5 },
+      { label: 'Louange', momentType: 'louange', durationMinutes: 30 },
+      { label: 'Témoignage', momentType: 'temoignage', durationMinutes: 10 },
+      { label: 'Prédication', momentType: 'predication', durationMinutes: 30 },
+      { label: 'Prière', momentType: 'priere', durationMinutes: 10 }
+    ];
+  } else if (norm.includes('culte')) {
+    seeds = [
+      { label: 'Accueil', momentType: 'accueil', durationMinutes: 5 },
+      { label: 'Louange', momentType: 'louange', durationMinutes: 25 },
+      { label: 'Prédication', momentType: 'predication', durationMinutes: 35 },
+      { label: 'Sainte Cène', momentType: 'sainte_cene', durationMinutes: 10 },
+      { label: 'Prière', momentType: 'priere', durationMinutes: 10 }
+    ];
+  } else {
+    seeds = [
+      { label: 'Accueil', momentType: 'accueil', durationMinutes: 5 },
+      { label: 'Louange', momentType: 'louange', durationMinutes: 25 },
+      { label: 'Intervention', momentType: 'autre', durationMinutes: 30 },
+      { label: 'Prière', momentType: 'priere', durationMinutes: 10 }
+    ];
+  }
+
+  const linkedId = defaultSetlist?.id?.trim() || null;
+  const linkedName = defaultSetlist?.name?.trim() || null;
+  const stamp = Date.now().toString(36);
+
+  return seeds.map((seed, idx) => ({
+    id: `mom_${stamp}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+    order: idx,
+    label: seed.label,
+    momentType: seed.momentType,
+    durationMinutes: seed.durationMinutes,
+    ...(seed.momentType === 'louange' && linkedId
+      ? { setlistId: linkedId, ...(linkedName ? { setlistName: linkedName } : {}) }
+      : {})
+  }));
+}
+
+export function bindSetlistToLouangeMoments(
+  moments: PlanningMoment[],
+  setlist: { id?: string | null; name?: string | null }
+): PlanningMoment[] {
+  const sid = setlist.id?.trim() || null;
+  const sname = setlist.name?.trim() || null;
+  if (!sid) return sanitizePlanningMoments(moments);
+  return sanitizePlanningMoments(moments).map(m => {
+    const resolvedType = normalizePlanningMomentType(m.momentType, m.label);
+    if (resolvedType === 'louange' && !m.setlistId) {
+      return {
+        ...m,
+        setlistId: sid,
+        ...(sname ? { setlistName: sname } : {})
+      };
+    }
+    return m;
+  });
+}

@@ -175,65 +175,65 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   const trimmedNotes = setlist.notes?.trim() || '';
 
   return (
-    <div className="space-y-4">
-      {/* Direction & Setlist Notes Card */}
-      {(allowReorderAndRemove || hasDirector || trimmedNotes) && (
-        <div className="rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-[#F8FAFC] dark:bg-[#16161B] divide-y divide-slate-200/80 dark:divide-[#24242C]">
-          <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap">
-            <span className="text-xs font-medium text-slate-600 dark:text-gray-400 inline-flex items-center gap-1.5 shrink-0">
-              <UserCheck className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500" />
-              <span>Direction</span>
-            </span>
-            {allowReorderAndRemove ? (
-              <div className="flex-1 min-w-[180px] max-w-[260px]">
-                <PlanningLeadMemberSelect
-                  valueUid={setlist.directorUid}
-                  valueName={setlist.directorName}
-                  users={allUsers}
-                  availabilitiesForDate={availabilitiesForDate}
-                  emptyLabel={directorEmptyLabel}
-                  ariaLabel="Direction de la setlist"
-                  onChange={(next) =>
-                    void updateSetlist(setlist.id, {
-                      directorUid: next.uid,
-                      directorName: next.name
-                    })
-                  }
-                />
-              </div>
-            ) : (
-              <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                {setlist.directorName?.trim() || 'Non définie'}
-              </span>
-            )}
-          </div>
-
-          {trimmedNotes && (
-            <div className="px-3.5 py-2.5 flex items-start gap-2">
-              <FileText className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 shrink-0 mt-0.5" />
-              <p className="text-xs text-slate-600 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
-                {trimmedNotes}
-              </p>
+    <>
+      {/* Direction & Setlist Notes Rows */}
+      {(allowReorderAndRemove || hasDirector) && (
+        <div className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+          <span className="text-xs font-medium text-slate-600 dark:text-gray-400 inline-flex items-center gap-1.5 shrink-0">
+            <UserCheck className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500" />
+            <span>Direction</span>
+          </span>
+          {allowReorderAndRemove ? (
+            <div className="flex-1 min-w-[180px] max-w-[260px]">
+              <PlanningLeadMemberSelect
+                valueUid={setlist.directorUid}
+                valueName={setlist.directorName}
+                users={allUsers}
+                availabilitiesForDate={availabilitiesForDate}
+                emptyLabel={directorEmptyLabel}
+                ariaLabel="Direction de la setlist"
+                onChange={(next) =>
+                  void updateSetlist(setlist.id, {
+                    directorUid: next.uid,
+                    directorName: next.name
+                  })
+                }
+              />
             </div>
+          ) : (
+            <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+              {setlist.directorName?.trim() || 'Non définie'}
+            </span>
           )}
+        </div>
+      )}
+
+      {trimmedNotes && (
+        <div className="px-3.5 sm:px-4 py-2.5 flex items-start gap-2">
+          <FileText className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 shrink-0 mt-0.5" />
+          <p className="text-xs text-slate-600 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
+            {trimmedNotes}
+          </p>
         </div>
       )}
 
       {/* Optional standalone Live button when rendered outside the drawer summary card */}
       {!hideLaunchLive && resolvedSongs.length > 0 && canAccessStage && (
-        <button
-          type="button"
-          onClick={() => onLaunchLive(setlist, 0)}
-          className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-        >
-          <Play className="w-3.5 h-3.5 fill-current" />
-          <span>Lancer le mode Live ({resolvedSongs.length})</span>
-        </button>
+        <div className="p-3 sm:px-4">
+          <button
+            type="button"
+            onClick={() => onLaunchLive(setlist, 0)}
+            className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" />
+            <span>Lancer le mode Live</span>
+          </button>
+        </div>
       )}
 
       {/* Tracklist Section */}
       {resolvedSongs.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#2A2A32] bg-[#F8FAFC]/60 dark:bg-[#16161B]/60 py-8 px-4 text-center space-y-3">
+        <div className="rounded-b-xl bg-white/70 dark:bg-[#121216]/60 py-8 px-4 text-center space-y-3">
           <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-[#22222A] flex items-center justify-center mx-auto">
             <ListMusic className="w-5 h-5 text-slate-400 dark:text-gray-500" />
           </div>
@@ -257,49 +257,44 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
           )}
         </div>
       ) : (
-        <div className="space-y-2.5">
-          {/* Tracklist Header */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-semibold text-slate-900 dark:text-white">
-                Programme
-              </span>
-              <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-gray-400">
-                {isFiltering
-                  ? `${filteredEntries.length}/${resolvedSongs.length}`
-                  : resolvedSongs.length}
-              </span>
-            </div>
-          </div>
-
+        <>
           {/* Quick filter input when setlist has 5+ songs */}
           {resolvedSongs.length >= 5 && (
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={songQuery}
-                onChange={(e) => setSongQuery(e.target.value)}
-                placeholder="Rechercher un chant ou artiste dans la setlist…"
-                aria-label="Rechercher dans la setlist"
-                className="w-full bg-white dark:bg-[#16161B] border border-slate-200 dark:border-[#25252E] rounded-lg pl-8 pr-8 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-blue-500"
-              />
-              {songQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSongQuery('')}
-                  aria-label="Effacer la recherche"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-gray-200 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+            <div className="px-3.5 sm:px-4 py-2.5">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={songQuery}
+                  onChange={(e) => setSongQuery(e.target.value)}
+                  placeholder="Rechercher un chant ou artiste dans la setlist…"
+                  aria-label="Rechercher dans la setlist"
+                  className={`w-full bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#25252E] rounded-lg pl-8 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-blue-500 ${
+                    isFiltering ? 'pr-16' : 'pr-3'
+                  }`}
+                />
+                {isFiltering && (
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                    <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-gray-500">
+                      {filteredEntries.length}/{resolvedSongs.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSongQuery('')}
+                      aria-label="Effacer la recherche"
+                      className="p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-gray-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           {/* Songs Container */}
           {filteredEntries.length === 0 ? (
-            <div className="rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-white dark:bg-[#16161B] py-6 px-4 text-center space-y-2">
+            <div className="rounded-b-xl bg-white dark:bg-[#16161B] py-6 px-4 text-center space-y-2">
               <p className="text-xs text-slate-500 dark:text-gray-400">
                 Aucun chant ne correspond à « {songQuery.trim()} ».
               </p>
@@ -317,7 +312,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               as="div"
               values={orderedEntries}
               onReorder={handleReorder}
-              className={`rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A] ${
+              className={`rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A] ${
                 draggingKey ? 'overflow-visible' : 'overflow-hidden'
               }`}
             >
@@ -352,7 +347,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               ))}
             </Reorder.Group>
           ) : (
-            <div className="rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A] overflow-hidden">
+            <div className="rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A] overflow-hidden">
               {filteredEntries.map(({ entryKey, song, idx }) => (
                 <div key={entryKey} className="transition-colors">
                   <SetlistRowContent
@@ -382,9 +377,9 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               ))}
             </div>
           )}
-        </div>
+        </>
       )}
-    </div>
+    </>
   );
 };
 

@@ -44,6 +44,7 @@ import {
   PlanningAvailability,
   PlanningAvailabilityStatus,
   PlanningEventType,
+  PlanningMoment,
   PlanningPole,
   PlanningRecurrenceFrequency,
   PlanningSlot,
@@ -61,14 +62,15 @@ import { LiveSetlistPlayer } from './LiveSetlistPlayer';
 import {
   AVAILABILITY_STATUS_META,
   DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS,
-  MAX_RECURRENCE_OCCURRENCES,
   PLANNING_POLE_ORDER,
   PlanningRecurrenceDurationPreset,
   RECURRENCE_FREQUENCY_LABELS,
+  bindSetlistToLouangeMoments,
   buildAssignedRolesByUid,
   buildDefaultPlanningEventTitle,
   buildLinkedRehearsalSyncPatch,
   buildPlanningPoleMetaMap,
+  buildPresetMomentsForEvent,
   computeRecurrenceEndDate,
   countAvailableMembers,
   countAvailableMembersForSkill,
@@ -97,10 +99,13 @@ import {
   mergeTeamMembersIntoSlots,
   normalizePlanningEventType,
   normalizePlanningTimeFromEight,
+  normalizePreferredPlanningPoles,
+  resolveAssignmentTeams,
   resolveLocationRehearsalDefaults,
   resolveMembersForTeamScope,
   resolvePlanningLocationAddress,
   resolveTeamDefaultLocationPatch,
+  sanitizePlanningMoments,
   shiftIsoDate,
   sortMembersByAvailability,
   suggestRoleLabelForMemberInPole
@@ -123,8 +128,12 @@ import {
   PlanningLeadMemberSelect,
   PlanningLocationSelector,
   PlanningLocationsModal,
+  PlanningMomentsEditor,
+  PlanningPreferredPolesSelect,
+  PlanningTeamsMultiSelect,
   PlanningTimeSelect
 } from './PlanningLogisticsControls';
+import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
 import {
   compareMembersByFirstName,
   formatMemberDisplayName,
@@ -253,7 +262,7 @@ export const PlanningManager: React.FC = () => {
   const [calMonth, setCalMonth] = useState<number>(todayM);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [isDayDrawerOpen, setIsDayDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'team' | 'setlist'>('team');
+  const [drawerTab, setDrawerTab] = useState<'team' | 'deroule' | 'setlist'>('team');
   const [isAddSongModalOpen, setIsAddSongModalOpen] = useState(false);
   const [pdfModalSetlist, setPdfModalSetlist] = useState<Setlist | null>(null);
   const [confirmDeleteSetlistId, setConfirmDeleteSetlistId] = useState<string | null>(null);
@@ -269,6 +278,7 @@ export const PlanningManager: React.FC = () => {
   const [editSetNotes, setEditSetNotes] = useState('');
   const [createSetlistTargetAssignmentId, setCreateSetlistTargetAssignmentId] = useState<string | null>(null);
   const drawerTeamTabRef = useRef<HTMLButtonElement>(null);
+  const drawerDerouleTabRef = useRef<HTMLButtonElement>(null);
   const drawerSetlistTabRef = useRef<HTMLButtonElement>(null);
   const [isDrawerMenuOpen, setIsDrawerMenuOpen] = useState(false);
   const drawerMenuRef = useRef<HTMLDivElement>(null);
@@ -334,20 +344,23 @@ export const PlanningManager: React.FC = () => {
   const [isSaveAsTeamOpen, setIsSaveAsTeamOpen] = useState(false);
   const [saveAsTeamName, setSaveAsTeamName] = useState('');
 
-  // Create planned date modal (Louange or Répétition)
+  // Create planned date modal
   const [isCreatePlanOpen, setIsCreatePlanOpen] = useState(false);
-  const [newPlanType, setNewPlanType] = useState<PlanningEventType>('louange');
   const [newPlanEventCategory, setNewPlanEventCategory] = useState<string>(
-    () => planningEventTypesConfig.eventTypes[0] || 'Célébration'
+    () => planningEventTypesConfig.eventTypes[0] || 'Culte'
   );
-  const [newPlanParentId, setNewPlanParentId] = useState<string>('');
+  const [newPlanMoments, setNewPlanMoments] = useState<PlanningMoment[]>(() =>
+    buildPresetMomentsForEvent(planningEventTypesConfig.eventTypes[0] || 'Culte')
+  );
+  const [newPlanMomentsCustomized, setNewPlanMomentsCustomized] = useState(false);
   const [newPlanTitle, setNewPlanTitle] = useState('');
+  const [showCustomTitleInput, setShowCustomTitleInput] = useState(false);
   const [newPlanDate, setNewPlanDate] = useState(todayIso);
   const [newPlanCallTime, setNewPlanCallTime] = useState('08:30');
   const [newPlanServiceTime, setNewPlanServiceTime] = useState('10:00');
   const [newPlanLocation, setNewPlanLocation] = useState('');
   const [newPlanLocationAddress, setNewPlanLocationAddress] = useState('');
-  const [newPlanTeamId, setNewPlanTeamId] = useState<string>('');
+  const [newPlanTeamIds, setNewPlanTeamIds] = useState<string[]>([]);
   const [newPlanNotes, setNewPlanNotes] = useState('');
   const [newPlanCreateSetlist, setNewPlanCreateSetlist] = useState(true);
   const [newPlanRehearsalDrafts, setNewPlanRehearsalDrafts] = useState<
@@ -357,6 +370,9 @@ export const PlanningManager: React.FC = () => {
   const [newPlanRecurrenceFreq, setNewPlanRecurrenceFreq] = useState<PlanningRecurrenceFrequency>('weekly');
   const [newPlanRecurrenceDuration, setNewPlanRecurrenceDuration] = useState<PlanningRecurrenceDurationPreset>('3m');
   const [newPlanRecurrenceCustomUntil, setNewPlanRecurrenceCustomUntil] = useState('');
+  const [showNewPlanMomentsSection, setShowNewPlanMomentsSection] = useState(false);
+  const [showNewPlanRecurrenceSection, setShowNewPlanRecurrenceSection] = useState(false);
+  const [showNewPlanRehearsalsSection, setShowNewPlanRehearsalsSection] = useState(false);
 
   // Existing-event recurrence conversion & series edit/delete scope modals
   const [isMakeRecurringOpen, setIsMakeRecurringOpen] = useState(false);
@@ -757,12 +773,16 @@ export const PlanningManager: React.FC = () => {
       if (createSetlistTargetAssignmentId) {
         const parentAssignment = planningAssignments.find(a => a.id === createSetlistTargetAssignmentId);
         if (parentAssignment) {
+          const updatedMoments = Array.isArray(parentAssignment.moments)
+            ? bindSetlistToLouangeMoments(parentAssignment.moments, { id: newId, name: trimmedName })
+            : undefined;
           await savePlanningAssignment(
             {
               ...parentAssignment,
               id: parentAssignment.id,
               setlistId: newId,
-              setlistName: trimmedName
+              setlistName: trimmedName,
+              ...(updatedMoments ? { moments: updatedMoments } : {})
             },
             { silent: true }
           );
@@ -803,7 +823,7 @@ export const PlanningManager: React.FC = () => {
   };
 
   // Unified targets: Louange (setlists + louange planningAssignments) & Répétitions (linked or standalone)
-  const { allTargets, louangeTargets, targetsById, rehearsalsByParentId } = useMemo(() => {
+  const { allTargets, targetsById, rehearsalsByParentId } = useMemo(() => {
     const setlistIds = new Set(setlists.map(s => s.id));
     const setlistsById = new Map<string, Setlist>(setlists.map(s => [s.id, s]));
     const louanges: PlanningTarget[] = [];
@@ -1165,20 +1185,20 @@ export const PlanningManager: React.FC = () => {
 
   const newPlanRecurrenceUntil = useMemo(
     () =>
-      newPlanIsRecurring && newPlanType === 'louange'
+      newPlanIsRecurring
         ? computeRecurrenceEndDate(newPlanDate, newPlanRecurrenceDuration, newPlanRecurrenceCustomUntil)
         : '',
-    [newPlanIsRecurring, newPlanType, newPlanDate, newPlanRecurrenceDuration, newPlanRecurrenceCustomUntil]
+    [newPlanIsRecurring, newPlanDate, newPlanRecurrenceDuration, newPlanRecurrenceCustomUntil]
   );
 
   const newPlanRecurrenceDates = useMemo(
     () =>
-      newPlanIsRecurring && newPlanType === 'louange' && newPlanRecurrenceUntil
+      newPlanIsRecurring && newPlanRecurrenceUntil
         ? generateRecurringDates(newPlanDate, newPlanRecurrenceFreq, newPlanRecurrenceUntil, {
             includeStart: true
           })
         : [],
-    [newPlanIsRecurring, newPlanType, newPlanDate, newPlanRecurrenceFreq, newPlanRecurrenceUntil]
+    [newPlanIsRecurring, newPlanDate, newPlanRecurrenceFreq, newPlanRecurrenceUntil]
   );
 
   const makeRecUntil = useMemo(
@@ -1248,6 +1268,7 @@ export const PlanningManager: React.FC = () => {
     activeTarget?.title,
     activeTarget?.assignment?.eventCategory,
     activeTarget?.assignment?.teamPresetId,
+    activeTarget?.assignment?.teamPresetIds?.join(','),
     activeTarget?.assignment?.callTime,
     activeTarget?.assignment?.serviceTime,
     activeTarget?.assignment?.location,
@@ -1429,25 +1450,28 @@ export const PlanningManager: React.FC = () => {
     [allUsers, availabilitiesForDetailDate]
   );
 
-  const assignedTeamForActiveTarget = useMemo(() => {
-    const teamId = activeTarget?.assignment?.teamPresetId;
-    if (!teamId) return null;
-    return planningTeams.find(t => t.id === teamId) || null;
-  }, [activeTarget?.assignment?.teamPresetId, planningTeams]);
+  const assignedTeamInfoForActiveTarget = useMemo(
+    () => resolveAssignmentTeams(activeTarget?.assignment, planningTeams),
+    [activeTarget?.assignment, planningTeams]
+  );
+
+  const assignedTeamsForActiveTarget = assignedTeamInfoForActiveTarget.teams;
+  const assignedTeamForActiveTarget = assignedTeamsForActiveTarget[0] || null;
+  const assignedTeamLabelForActiveTarget = assignedTeamInfoForActiveTarget.label;
 
   const assignedTeamMembersForDetailDate = useMemo(
-    () => resolveMembersForTeamScope(sortedMembersForDetailDate, assignedTeamForActiveTarget, false),
-    [sortedMembersForDetailDate, assignedTeamForActiveTarget]
+    () => resolveMembersForTeamScope(sortedMembersForDetailDate, assignedTeamsForActiveTarget, false),
+    [sortedMembersForDetailDate, assignedTeamsForActiveTarget]
   );
 
   const filteredMembersForSlotAdd = useMemo(
     () =>
       resolveMembersForTeamScope(
         sortedMembersForDetailDate,
-        assignedTeamForActiveTarget,
+        assignedTeamsForActiveTarget,
         showOtherTeamsMembers
       ),
-    [sortedMembersForDetailDate, assignedTeamForActiveTarget, showOtherTeamsMembers]
+    [sortedMembersForDetailDate, assignedTeamsForActiveTarget, showOtherTeamsMembers]
   );
 
   const slotSkillChoiceGroups = useMemo(() => {
@@ -1864,15 +1888,22 @@ export const PlanningManager: React.FC = () => {
         | 'notes'
         | 'teamPresetId'
         | 'teamPresetName'
+        | 'teamPresetIds'
+        | 'teamPresetNames'
         | 'recurrenceId'
         | 'recurrenceFrequency'
         | 'recurrenceUntil'
+        | 'moments'
       >
     >,
     options?: { silent?: boolean }
   ) => {
     const validDate = target.hasValidDate ? target.date : todayIso;
     const resolvedTitle = extra?.title !== undefined ? extra.title : target.title;
+    const resolvedMoments =
+      extra?.moments !== undefined
+        ? sanitizePlanningMoments(extra.moments)
+        : target.assignment?.moments;
     await savePlanningAssignment(
       {
         id: target.assignment?.id || target.id,
@@ -1900,6 +1931,8 @@ export const PlanningManager: React.FC = () => {
         rehearsalLocation: extra?.rehearsalLocation !== undefined ? extra.rehearsalLocation : target.assignment?.rehearsalLocation,
         teamPresetId: extra?.teamPresetId !== undefined ? extra.teamPresetId : target.assignment?.teamPresetId ?? null,
         teamPresetName: extra?.teamPresetName !== undefined ? extra.teamPresetName : target.assignment?.teamPresetName ?? null,
+        teamPresetIds: extra?.teamPresetIds !== undefined ? extra.teamPresetIds : target.assignment?.teamPresetIds ?? null,
+        teamPresetNames: extra?.teamPresetNames !== undefined ? extra.teamPresetNames : target.assignment?.teamPresetNames ?? null,
         recurrenceId: extra?.recurrenceId !== undefined ? extra.recurrenceId : target.assignment?.recurrenceId ?? null,
         recurrenceFrequency:
           extra?.recurrenceFrequency !== undefined
@@ -1910,9 +1943,20 @@ export const PlanningManager: React.FC = () => {
             ? extra.recurrenceUntil
             : target.assignment?.recurrenceUntil ?? null,
         notes: extra?.notes !== undefined ? extra.notes : target.assignment?.notes,
+        ...(resolvedMoments !== undefined ? { moments: resolvedMoments } : {}),
         slots: nextSlots
       },
       options
+    );
+  };
+
+  const handleSaveMomentsForActiveTarget = async (nextMoments: PlanningMoment[]) => {
+    if (!activeTarget || !canManagePlanning || activeTarget.isReadOnlyLinkedRehearsal) return;
+    await persistSlotsForTarget(
+      activeTarget,
+      activeTarget.slots,
+      { moments: sanitizePlanningMoments(nextMoments) },
+      { silent: true }
     );
   };
 
@@ -2139,6 +2183,14 @@ export const PlanningManager: React.FC = () => {
               targetDuration: 25
             })
           : '';
+        const occMoments = Array.isArray(activeTarget.assignment?.moments)
+          ? (createdSetlistId
+              ? bindSetlistToLouangeMoments(activeTarget.assignment!.moments!, {
+                  id: createdSetlistId,
+                  name: activeTarget.title
+                })
+              : sanitizePlanningMoments(activeTarget.assignment!.moments))
+          : undefined;
         await savePlanningAssignment(
           {
             eventType: 'louange',
@@ -2154,10 +2206,13 @@ export const PlanningManager: React.FC = () => {
             locationAddress: activeTarget.assignment?.locationAddress || undefined,
             teamPresetId: null,
             teamPresetName: null,
+            teamPresetIds: null,
+            teamPresetNames: null,
             recurrenceId,
             recurrenceFrequency: makeRecFreq,
             recurrenceUntil: until,
             notes: sourceNotes || undefined,
+            ...(occMoments ? { moments: occMoments } : {}),
             slots: []
           },
           { silent: true }
@@ -2247,6 +2302,8 @@ export const PlanningManager: React.FC = () => {
       setlistName: activeTarget.setlist?.name ?? activeTarget.assignment?.setlistName ?? null,
       teamPresetId: activeTarget.assignment?.teamPresetId ?? null,
       teamPresetName: activeTarget.assignment?.teamPresetName ?? null,
+      teamPresetIds: activeTarget.assignment?.teamPresetIds ?? null,
+      teamPresetNames: activeTarget.assignment?.teamPresetNames ?? null,
       slots: activeTarget.slots
     });
 
@@ -2439,9 +2496,24 @@ export const PlanningManager: React.FC = () => {
       team,
       planningLocations
     );
+    const currentTeamInfo = resolveAssignmentTeams(target.assignment, planningTeams);
+    const nextIds =
+      mode === 'replace'
+        ? [team.id]
+        : currentTeamInfo.ids.includes(team.id)
+          ? currentTeamInfo.ids
+          : [...currentTeamInfo.ids, team.id];
+    const nextNames =
+      mode === 'replace'
+        ? [team.name]
+        : nextIds
+            .map((id, idx) => planningTeams.find(t => t.id === id)?.name || (id === team.id ? team.name : currentTeamInfo.names[idx] || ''))
+            .filter(Boolean);
     await persistSlotsForTarget(target, merged, {
-      teamPresetId: team.id,
-      teamPresetName: team.name,
+      teamPresetId: nextIds[0] ?? team.id,
+      teamPresetName: nextNames[0] ?? team.name,
+      teamPresetIds: nextIds,
+      teamPresetNames: nextNames,
       ...(locPatch.applied
         ? { location: locPatch.location, locationAddress: locPatch.locationAddress || null }
         : {})
@@ -2451,26 +2523,36 @@ export const PlanningManager: React.FC = () => {
     showNotification(`Équipe « ${team.name} » appliquée.`, 'success');
   };
 
-  const handleAssignTeamToActiveTarget = async (teamId: string) => {
+  const handleAssignTeamsToActiveTarget = async (teamIds: string[]) => {
     if (!activeTarget || !canManagePlanning || activeTarget.isReadOnlyLinkedRehearsal) return;
-    const team = teamId ? planningTeams.find(t => t.id === teamId) || null : null;
+    const teamsById = new Map(planningTeams.map(t => [t.id, t]));
+    const selectedTeams = teamIds
+      .map(id => teamsById.get(id))
+      .filter((t): t is PlanningTeam => Boolean(t));
+    const primaryTeam = selectedTeams[0] || null;
     const locPatch = resolveTeamDefaultLocationPatch(
       activeTarget.assignment?.location,
       activeTarget.assignment?.locationAddress,
-      team,
+      primaryTeam,
       planningLocations
     );
     await persistSlotsForTarget(activeTarget, activeTarget.slots, {
-      teamPresetId: team ? team.id : null,
-      teamPresetName: team ? team.name : null,
+      teamPresetId: primaryTeam ? primaryTeam.id : null,
+      teamPresetName: primaryTeam ? primaryTeam.name : null,
+      teamPresetIds: selectedTeams.length > 0 ? selectedTeams.map(t => t.id) : null,
+      teamPresetNames: selectedTeams.length > 0 ? selectedTeams.map(t => t.name) : null,
       ...(locPatch.applied
         ? { location: locPatch.location, locationAddress: locPatch.locationAddress || null }
         : {})
     });
-    await fillEmptyLocationOnLinkedRehearsals(activeTarget, team);
+    await fillEmptyLocationOnLinkedRehearsals(activeTarget, primaryTeam);
     setShowOtherTeamsMembers(false);
     showNotification(
-      team ? `Équipe « ${team.name} » assignée.` : 'Équipe retirée de l’événement.',
+      selectedTeams.length === 0
+        ? 'Équipes retirées de l’événement.'
+        : selectedTeams.length === 1
+          ? `Équipe « ${selectedTeams[0].name} » assignée.`
+          : `${selectedTeams.length} équipes assignées.`,
       'success'
     );
   };
@@ -2501,22 +2583,35 @@ export const PlanningManager: React.FC = () => {
     setSaveAsTeamName('');
   };
 
+  const openEventTypesModal = () => {
+    if (!isSuperAdmin) return;
+    setIsEventTypesModalOpen(true);
+  };
+
+  const handleQuickCreateEventType = async (newType: string) => {
+    const trimmed = newType.trim().slice(0, 80);
+    if (!isSuperAdmin || !trimmed) return;
+    if (planningEventTypesConfig.eventTypes.some(t => t.toLowerCase() === trimmed.toLowerCase())) return;
+    await savePlanningEventTypesConfig([...planningEventTypesConfig.eventTypes, trimmed]);
+  };
+
   const openCreateDateModal = (
     dateStr: string,
-    defaultType: PlanningEventType = 'louange',
     options?: { defaultServiceTime?: string }
   ) => {
     const customTime = options?.defaultServiceTime?.trim() || '';
-    setNewPlanType(defaultType);
-    setNewPlanEventCategory(planningEventTypesConfig.eventTypes[0] || 'Célébration');
-    setNewPlanParentId('');
+    const initialCategory = planningEventTypesConfig.eventTypes[0] || 'Culte';
+    setNewPlanEventCategory(initialCategory);
+    setNewPlanMoments(buildPresetMomentsForEvent(initialCategory));
+    setNewPlanMomentsCustomized(false);
     setNewPlanTitle('');
+    setShowCustomTitleInput(false);
     setNewPlanDate(isValidIsoDate(dateStr) ? dateStr : todayIso);
-    setNewPlanCallTime(customTime ? '' : defaultType === 'louange' ? '08:30' : '');
-    setNewPlanServiceTime(customTime || (defaultType === 'louange' ? '10:00' : '19:30'));
+    setNewPlanCallTime(customTime ? '' : '08:30');
+    setNewPlanServiceTime(customTime || '10:00');
     setNewPlanLocation('');
     setNewPlanLocationAddress('');
-    setNewPlanTeamId('');
+    setNewPlanTeamIds([]);
     setNewPlanNotes('');
     setNewPlanCreateSetlist(true);
     setNewPlanRehearsalDrafts([]);
@@ -2524,16 +2619,19 @@ export const PlanningManager: React.FC = () => {
     setNewPlanRecurrenceFreq('weekly');
     setNewPlanRecurrenceDuration('3m');
     setNewPlanRecurrenceCustomUntil('');
+    setShowNewPlanMomentsSection(false);
+    setShowNewPlanRecurrenceSection(false);
+    setShowNewPlanRehearsalsSection(false);
     setIsCreatePlanOpen(true);
   };
 
-  const handleNewPlanTeamChange = (teamId: string) => {
-    setNewPlanTeamId(teamId);
-    const team = teamId ? planningTeams.find(t => t.id === teamId) || null : null;
+  const handleNewPlanTeamsChange = (teamIds: string[]) => {
+    setNewPlanTeamIds(teamIds);
+    const primaryTeam = teamIds[0] ? planningTeams.find(t => t.id === teamIds[0]) || null : null;
     const locPatch = resolveTeamDefaultLocationPatch(
       newPlanLocation,
       newPlanLocationAddress,
-      team,
+      primaryTeam,
       planningLocations
     );
     if (locPatch.applied) {
@@ -2541,19 +2639,15 @@ export const PlanningManager: React.FC = () => {
       setNewPlanLocationAddress(locPatch.locationAddress);
       const matchedLoc = findPlanningLocationByName(locPatch.location, planningLocations);
       if (matchedLoc) {
-        if (newPlanType === 'louange') {
-          if (matchedLoc.defaultCallTime) setNewPlanCallTime(normalizePlanningTimeFromEight(matchedLoc.defaultCallTime));
-          if (matchedLoc.defaultServiceTime) setNewPlanServiceTime(normalizePlanningTimeFromEight(matchedLoc.defaultServiceTime));
-        } else if (matchedLoc.defaultRehearsalTime) {
-          setNewPlanServiceTime(normalizePlanningTimeFromEight(matchedLoc.defaultRehearsalTime));
-        }
+        if (matchedLoc.defaultCallTime) setNewPlanCallTime(normalizePlanningTimeFromEight(matchedLoc.defaultCallTime));
+        if (matchedLoc.defaultServiceTime) setNewPlanServiceTime(normalizePlanningTimeFromEight(matchedLoc.defaultServiceTime));
       }
       setNewPlanRehearsalDrafts(prev =>
         prev.map(draft => {
           const draftPatch = resolveTeamDefaultLocationPatch(
             draft.location,
             draft.locationAddress,
-            team,
+            primaryTeam,
             planningLocations
           );
           if (!draftPatch.applied) return draft;
@@ -2577,92 +2671,15 @@ export const PlanningManager: React.FC = () => {
     e.preventDefault();
     if (!canManagePlanning || !isValidIsoDate(newPlanDate)) return;
 
-    const selectedNewTeam = newPlanTeamId
-      ? planningTeams.find(t => t.id === newPlanTeamId) || null
-      : null;
-
-    if (newPlanType === 'repetition') {
-      const parentTarget = newPlanParentId ? targetsById.get(newPlanParentId) : undefined;
-      if (parentTarget && parentTarget.eventType === 'louange') {
-        const parentId = await ensureParentLouangeAssignmentId(parentTarget);
-        const parentTeam = parentTarget.assignment?.teamPresetId
-          ? planningTeams.find(t => t.id === parentTarget.assignment?.teamPresetId) || null
-          : null;
-        const parentLocPatch = resolveTeamDefaultLocationPatch(
-          newPlanLocation || parentTarget.assignment?.location,
-          newPlanLocationAddress || parentTarget.assignment?.locationAddress,
-          parentTeam,
-          planningLocations
-        );
-        const syncPatch = buildLinkedRehearsalSyncPatch({
-          title: parentTarget.title,
-          setlistId: parentTarget.setlist?.id ?? parentTarget.assignment?.setlistId ?? null,
-          setlistName: parentTarget.setlist?.name ?? parentTarget.assignment?.setlistName ?? null,
-          teamPresetId: parentTarget.assignment?.teamPresetId ?? null,
-          teamPresetName: parentTarget.assignment?.teamPresetName ?? null,
-          slots: parentTarget.slots
-        });
-        const createdId = await savePlanningAssignment(
-          {
-            eventType: 'repetition',
-            parentAssignmentId: parentId,
-            date: newPlanDate,
-            serviceTime: newPlanServiceTime.trim() || undefined,
-            location: parentLocPatch.location || undefined,
-            locationAddress: parentLocPatch.locationAddress || undefined,
-            notes: newPlanNotes.trim() || undefined,
-            ...syncPatch
-          },
-          { silent: true }
-        );
-        const [y, m] = newPlanDate.split('-').map(Number);
-        setCalYear(y);
-        setCalMonth(m - 1);
-        setSelectedDate(newPlanDate);
-        setSelectedPlanningTargetId(createdId);
-        setIsCreatePlanOpen(false);
-        setIsDayDrawerOpen(true);
-        showNotification(`Répétition synchronisée avec « ${parentTarget.title} ».`, 'success');
-        return;
-      }
-
-      const standaloneLocPatch = resolveTeamDefaultLocationPatch(
-        newPlanLocation,
-        newPlanLocationAddress,
-        selectedNewTeam,
-        planningLocations
-      );
-      const standaloneTitle = newPlanTitle.trim() || 'Répétition';
-      const createdId = await savePlanningAssignment(
-        {
-          eventType: 'repetition',
-          parentAssignmentId: null,
-          date: newPlanDate,
-          title: standaloneTitle,
-          serviceTime: newPlanServiceTime.trim() || undefined,
-          location: standaloneLocPatch.location || undefined,
-          locationAddress: standaloneLocPatch.locationAddress || undefined,
-          teamPresetId: selectedNewTeam?.id ?? null,
-          teamPresetName: selectedNewTeam?.name ?? null,
-          notes: newPlanNotes.trim() || undefined,
-          slots: []
-        },
-        { silent: true }
-      );
-      const [y, m] = newPlanDate.split('-').map(Number);
-      setCalYear(y);
-      setCalMonth(m - 1);
-      setSelectedDate(newPlanDate);
-      setSelectedPlanningTargetId(createdId);
-      setIsCreatePlanOpen(false);
-      setIsDayDrawerOpen(true);
-      showNotification(`Répétition « ${standaloneTitle} » créée.`, 'success');
-      return;
-    }
+    const teamsById = new Map(planningTeams.map(t => [t.id, t]));
+    const selectedNewTeams = newPlanTeamIds
+      .map(id => teamsById.get(id))
+      .filter((t): t is PlanningTeam => Boolean(t));
+    const primaryNewTeam = selectedNewTeams[0] || null;
 
     if (isSavingRecurrence) return;
     const resolvedCategory =
-      newPlanEventCategory.trim() || planningEventTypesConfig.eventTypes[0] || 'Célébration';
+      newPlanEventCategory.trim() || planningEventTypesConfig.eventTypes[0] || 'Culte';
     const autoDefaultTitle = buildDefaultPlanningEventTitle({
       eventCategory: resolvedCategory,
       eventType: 'louange',
@@ -2673,7 +2690,7 @@ export const PlanningManager: React.FC = () => {
     const louangeLocPatch = resolveTeamDefaultLocationPatch(
       newPlanLocation,
       newPlanLocationAddress,
-      selectedNewTeam,
+      primaryNewTeam,
       planningLocations
     );
     const shouldCreateSetlist = newPlanCreateSetlist && canManageSetlists;
@@ -2701,6 +2718,9 @@ export const PlanningManager: React.FC = () => {
                 targetDuration: 25
               })
             : '';
+          const occMoments = createdSetlistId
+            ? bindSetlistToLouangeMoments(newPlanMoments, { id: createdSetlistId, name: title })
+            : sanitizePlanningMoments(newPlanMoments);
           const createdId = await savePlanningAssignment(
             {
               eventType: 'louange',
@@ -2716,10 +2736,13 @@ export const PlanningManager: React.FC = () => {
               locationAddress: louangeLocPatch.locationAddress || undefined,
               teamPresetId: null,
               teamPresetName: null,
+              teamPresetIds: null,
+              teamPresetNames: null,
               recurrenceId,
               recurrenceFrequency: newPlanRecurrenceFreq,
               recurrenceUntil: until,
               notes: newPlanNotes.trim() || undefined,
+              moments: occMoments,
               slots: []
             },
             { silent: true }
@@ -2740,7 +2763,7 @@ export const PlanningManager: React.FC = () => {
         setNewPlanRehearsalDrafts([]);
         setNewPlanIsRecurring(false);
         showNotification(
-          `${dates.length} événement(s) Louange récurrent(s) créé(s)${shouldCreateSetlist ? ' avec setlists' : ''}.`,
+          `${dates.length} événement(s) récurrent(s) créé(s)${shouldCreateSetlist ? ' avec setlists' : ''}.`,
           'success'
         );
       } finally {
@@ -2760,6 +2783,9 @@ export const PlanningManager: React.FC = () => {
       : '';
     const linkedSetlistId = createdSetlistId || null;
     const linkedSetlistName = createdSetlistId ? title : null;
+    const preparedMoments = linkedSetlistId
+      ? bindSetlistToLouangeMoments(newPlanMoments, { id: linkedSetlistId, name: title })
+      : sanitizePlanningMoments(newPlanMoments);
 
     const createdId = await savePlanningAssignment(
       {
@@ -2774,9 +2800,12 @@ export const PlanningManager: React.FC = () => {
         serviceTime: newPlanServiceTime.trim() || undefined,
         location: louangeLocPatch.location || undefined,
         locationAddress: louangeLocPatch.locationAddress || undefined,
-        teamPresetId: selectedNewTeam?.id ?? null,
-        teamPresetName: selectedNewTeam?.name ?? null,
+        teamPresetId: primaryNewTeam?.id ?? null,
+        teamPresetName: primaryNewTeam?.name ?? null,
+        teamPresetIds: selectedNewTeams.length > 0 ? selectedNewTeams.map(t => t.id) : null,
+        teamPresetNames: selectedNewTeams.length > 0 ? selectedNewTeams.map(t => t.name) : null,
         notes: newPlanNotes.trim() || undefined,
+        moments: preparedMoments,
         slots: []
       },
       { silent: true }
@@ -2787,7 +2816,7 @@ export const PlanningManager: React.FC = () => {
       const draftLocPatch = resolveTeamDefaultLocationPatch(
         draft.location || louangeLocPatch.location,
         draft.locationAddress || louangeLocPatch.locationAddress,
-        selectedNewTeam,
+        primaryNewTeam,
         planningLocations
       );
       await savePlanningAssignment(
@@ -2801,8 +2830,10 @@ export const PlanningManager: React.FC = () => {
           serviceTime: draft.time.trim() || undefined,
           location: draftLocPatch.location || undefined,
           locationAddress: draftLocPatch.locationAddress || undefined,
-          teamPresetId: selectedNewTeam?.id ?? null,
-          teamPresetName: selectedNewTeam?.name ?? null,
+          teamPresetId: primaryNewTeam?.id ?? null,
+          teamPresetName: primaryNewTeam?.name ?? null,
+          teamPresetIds: selectedNewTeams.length > 0 ? selectedNewTeams.map(t => t.id) : null,
+          teamPresetNames: selectedNewTeams.length > 0 ? selectedNewTeams.map(t => t.name) : null,
           slots: []
         },
         { silent: true }
@@ -2827,17 +2858,13 @@ export const PlanningManager: React.FC = () => {
     );
   };
 
-  const handleTogglePreferredPole = async (date: string, pole: PlanningPole) => {
+  const handleChangePreferredPoles = async (date: string, nextPoles: PlanningPole[]) => {
     const existing = myAvailByDate.get(date);
     const currentStatus: PlanningAvailabilityStatus = existing?.status || 'available';
-    const currentPoles = existing?.preferredPoles || [];
-    const nextPoles = currentPoles.includes(pole)
-      ? currentPoles.filter(p => p !== pole)
-      : [...currentPoles, pole];
     await setPlanningAvailability({
       date,
       status: currentStatus,
-      preferredPoles: nextPoles,
+      preferredPoles: normalizePreferredPlanningPoles(nextPoles),
       note: existing?.note
     });
   };
@@ -2971,26 +2998,10 @@ export const PlanningManager: React.FC = () => {
             <span className="text-[11px] font-medium text-slate-600 dark:text-gray-400">
               Pôles souhaités
             </span>
-            <div className="flex items-center gap-1 flex-wrap">
-              {PLANNING_POLE_ORDER.map(pole => {
-                const active = preferredPoles.includes(pole);
-                return (
-                  <button
-                    key={pole}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => void handleTogglePreferredPole(dateStr, pole)}
-                    className={`px-2.5 py-1 rounded-md border text-[11px] cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-blue-600/15 border-blue-500/50 text-blue-700 dark:text-blue-300 font-semibold'
-                        : 'bg-white/75 dark:bg-[#1C1C22] border-slate-200/90 dark:border-[#2A2A32] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {poleMetaMap[pole].shortLabel}
-                  </button>
-                );
-              })}
-            </div>
+            <PlanningPreferredPolesSelect
+              selectedPoles={preferredPoles}
+              onChange={(nextPoles) => void handleChangePreferredPoles(dateStr, nextPoles)}
+            />
           </div>
 
           {isEditingNote ? (
@@ -3176,6 +3187,10 @@ export const PlanningManager: React.FC = () => {
                       </div>
                       <div className="pl-4 text-xs text-slate-500 dark:text-gray-400 truncate tabular-nums">
                         {[
+                          !isRep && target.assignment?.eventCategory ? target.assignment.eventCategory : null,
+                          !isRep && Array.isArray(target.assignment?.moments) && target.assignment.moments.length > 0
+                            ? `${target.assignment.moments.length} moments`
+                            : null,
                           timeBadge || null,
                           hasAny ? `${counts.musique}M · ${counts.chant}C · ${counts.regie}R` : 'À compléter',
                           target.assignment?.location || null
@@ -3315,27 +3330,21 @@ export const PlanningManager: React.FC = () => {
             </div>
           </div>
 
-          {canQuickToggleAvail && (
+          {canQuickToggleAvail && myAvailMeta && (
             <button
               type="button"
               onClick={() => void cycleMyAvailability(dayDate)}
               aria-pressed={Boolean(myAvailMeta)}
-              title={
-                myAvailMeta
-                  ? `${myAvailMeta.label} — cliquer pour changer`
-                  : 'Cliquer pour indiquer ma disponibilité'
-              }
+              title={`${myAvailMeta.label} — cliquer pour changer`}
               className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                myAvailMeta
-                  ? myAvail?.status === 'available'
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
-                    : myAvail?.status === 'maybe'
-                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
-                    : 'bg-slate-200/80 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-300/80 dark:hover:bg-zinc-700'
-                  : 'bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-emerald-700 dark:hover:text-emerald-300 hover:border-emerald-500/40'
+                myAvail?.status === 'available'
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
+                  : myAvail?.status === 'maybe'
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
+                  : 'bg-slate-200/80 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-300/80 dark:hover:bg-zinc-700'
               }`}
             >
-              {myAvailMeta ? myAvailMeta.shortLabel : '+ Dispo'}
+              {myAvailMeta.shortLabel}
             </button>
           )}
         </div>
@@ -4069,7 +4078,7 @@ export const PlanningManager: React.FC = () => {
                 </div>
 
                 <div className="hidden sm:flex items-center gap-0.5 min-w-0 max-w-full overflow-hidden">
-                  {mode === 'planning' && canQuickToggleAvail && (
+                  {mode === 'planning' && canQuickToggleAvail && myAvailMeta && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -4077,27 +4086,17 @@ export const PlanningManager: React.FC = () => {
                         void cycleMyAvailability(cell.dateStr);
                       }}
                       aria-pressed={Boolean(myAvailMeta)}
-                      aria-label={
-                        myAvailMeta
-                          ? `Ma disponibilité le ${cell.dayNumber} : ${myAvailMeta.label} (cliquer pour changer)`
-                          : `Indiquer ma disponibilité le ${cell.dayNumber}`
-                      }
-                      title={
-                        myAvailMeta
-                          ? `${myAvailMeta.label} — cliquer pour changer`
-                          : 'Cliquer pour indiquer ma disponibilité'
-                      }
+                      aria-label={`Ma disponibilité le ${cell.dayNumber} : ${myAvailMeta.label} (cliquer pour changer)`}
+                      title={`${myAvailMeta.label} — cliquer pour changer`}
                       className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer whitespace-nowrap truncate max-w-full ${
-                        myAvailMeta
-                          ? myAvail?.status === 'available'
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
-                            : myAvail?.status === 'maybe'
-                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
-                            : 'bg-slate-200/80 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-300/80 dark:hover:bg-zinc-700'
-                          : 'opacity-0 group-hover:opacity-100 focus:opacity-100 text-slate-500 dark:text-gray-400 hover:text-emerald-700 dark:hover:text-emerald-300 hover:bg-emerald-500/10'
+                        myAvail?.status === 'available'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
+                          : myAvail?.status === 'maybe'
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
+                          : 'bg-slate-200/80 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-300/80 dark:hover:bg-zinc-700'
                       }`}
                     >
-                      {myAvailMeta ? myAvailMeta.shortLabel : '+ Dispo'}
+                      {myAvailMeta.shortLabel}
                     </button>
                   )}
 
@@ -5411,12 +5410,16 @@ export const PlanningManager: React.FC = () => {
                       const headerAddr = headerLoc
                         ? resolvePlanningLocationAddress(headerLoc, activeTarget.assignment?.locationAddress, planningLocations)
                         : null;
-                      const teamLabel = assignedTeamForActiveTarget?.name || activeTarget.assignment?.teamPresetName;
+                      const teamLabel = assignedTeamLabelForActiveTarget;
                       const isRecurring = activeTarget.eventType === 'louange' && Boolean(activeTarget.assignment?.recurrenceId);
+                      const headerMomentsCount =
+                        activeTarget.eventType === 'repetition' && activeTarget.parentTargetId
+                          ? (targetsById.get(activeTarget.parentTargetId)?.assignment?.moments?.length || 0)
+                          : (activeTarget.assignment?.moments?.length || 0);
 
                       return (
                         <div className="text-xs text-slate-500 dark:text-gray-400 space-y-1 tabular-nums leading-relaxed">
-                          {/* Ligne 1 : Type et date */}
+                          {/* Ligne 1 : Événement, moments et date */}
                           <div className="flex items-center gap-x-2 flex-wrap">
                             <span
                               className={`font-semibold ${
@@ -5427,10 +5430,16 @@ export const PlanningManager: React.FC = () => {
                             >
                               {activeTarget.eventType === 'repetition'
                                 ? 'Répétition'
-                                : activeTarget.assignment?.eventCategory
-                                  ? `Louange · ${activeTarget.assignment.eventCategory}`
-                                  : 'Louange'}
+                                : activeTarget.assignment?.eventCategory || 'Culte'}
                             </span>
+                            {headerMomentsCount > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-medium text-slate-600 dark:text-gray-300">
+                                  {headerMomentsCount} {headerMomentsCount > 1 ? 'moments' : 'moment'}
+                                </span>
+                              </>
+                            )}
                             <span aria-hidden="true">·</span>
                             <span className="capitalize font-medium text-slate-700 dark:text-gray-200">
                               {activeTarget.hasValidDate
@@ -5475,7 +5484,9 @@ export const PlanningManager: React.FC = () => {
                               {teamLabel && (
                                 <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-gray-300">
                                   <Users className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-gray-500" />
-                                  <span>Équipe {teamLabel}</span>
+                                  <span>
+                                    {assignedTeamInfoForActiveTarget.names.length > 1 ? 'Équipes' : 'Équipe'} {teamLabel}
+                                  </span>
                                 </span>
                               )}
                               {teamLabel && isRecurring && <span aria-hidden="true">·</span>}
@@ -5506,6 +5517,41 @@ export const PlanningManager: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {isPlanningDrawer &&
+                    activeTarget &&
+                    canManagePlanning &&
+                    !activeTarget.isReadOnlyLinkedRehearsal && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (confirmDeletePlanId === activeTarget.id) {
+                            if (activeTarget.assignment?.id) {
+                              await deletePlanningAssignment(activeTarget.assignment.id);
+                            }
+                            if (activeTarget.setlist?.id && canManageSetlists) {
+                              await deleteSetlist(activeTarget.setlist.id);
+                            }
+                            setConfirmDeletePlanId(null);
+                            setIsDrawerMenuOpen(false);
+                            setIsDayDrawerOpen(false);
+                            setSelectedPlanningTargetId(null);
+                            showNotification('Événement supprimé.', 'success');
+                          } else {
+                            setConfirmDeletePlanId(activeTarget.id);
+                          }
+                        }}
+                        title={confirmDeletePlanId === activeTarget.id ? 'Cliquez à nouveau pour confirmer la suppression' : 'Supprimer cet événement'}
+                        aria-label="Supprimer cet événement"
+                        className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                          confirmDeletePlanId === activeTarget.id
+                            ? 'bg-rose-600 text-white animate-pulse'
+                            : 'text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                        }`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+
                   {isPlanningDrawer &&
                     activeTarget &&
                     canManagePlanning &&
@@ -5566,31 +5612,23 @@ export const PlanningManager: React.FC = () => {
                                 </button>
 
                                 {canShowTeamActions && (
-                                    <div className="px-3 py-2 space-y-1.5">
-                                      <label
-                                        htmlFor="drawer-menu-team-select"
-                                        className="block text-[11px] font-medium text-slate-500 dark:text-gray-400"
-                                      >
-                                        Équipe assignée
-                                      </label>
-                                      <select
-                                        id="drawer-menu-team-select"
-                                        value={assignedTeamForActiveTarget?.id || ''}
-                                        onChange={(e) => {
-                                          void handleAssignTeamToActiveTarget(e.target.value);
-                                          setIsDrawerMenuOpen(false);
-                                        }}
-                                        className="w-full px-2.5 py-1.5 rounded-lg bg-[#F4F6F9] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2E2E38] text-xs font-medium text-slate-800 dark:text-gray-200 cursor-pointer focus:outline-none focus:border-blue-500"
-                                      >
-                                        <option value="">Toutes les équipes</option>
-                                        {planningTeams.map(team => (
-                                          <option key={team.id} value={team.id}>
-                                            {team.name}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                  )}
+                                  <div className="px-3 py-2 space-y-1.5">
+                                    <span className="block text-[11px] font-medium text-slate-500 dark:text-gray-400">
+                                      Équipe assignée
+                                    </span>
+                                    <PlanningTeamsMultiSelect
+                                      selectedIds={assignedTeamInfoForActiveTarget.ids}
+                                      teams={planningTeams}
+                                      emptyLabel="Toutes les équipes"
+                                      ariaLabel="Équipe assignée"
+                                      dropdownAlign="right"
+                                      triggerClassName="w-full px-2.5 py-1.5 rounded-lg bg-[#F4F6F9] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2E2E38] text-xs font-medium text-slate-800 dark:text-gray-200 cursor-pointer focus:outline-none focus:border-blue-500"
+                                      onChange={(nextIds) => {
+                                        void handleAssignTeamsToActiveTarget(nextIds);
+                                      }}
+                                    />
+                                  </div>
+                                )}
 
                                   {canShowTeamActions && (
                                     <button
@@ -5789,6 +5827,9 @@ export const PlanningManager: React.FC = () => {
                         activeTarget.eventType === 'louange'
                           ? rehearsalsByParentId.get(activeTarget.id) || []
                           : [];
+                      const activeTargetMoments = isReadOnlyRehearsal
+                        ? (parentLouangeTarget?.assignment?.moments || [])
+                        : (activeTarget.assignment?.moments || []);
 
                       return (
                       <>
@@ -5865,7 +5906,7 @@ export const PlanningManager: React.FC = () => {
                               <div className="space-y-3">
                                 <div>
                                   <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                                    Type d’événement
+                                    Événement
                                   </label>
                                   <PlanningEventTypeSelector
                                     value={detailEventCategory}
@@ -5874,10 +5915,10 @@ export const PlanningManager: React.FC = () => {
                                       syncAutoTitleOnMetaChange(nextCat, detailServiceTime, detailCallTime);
                                       setDetailEventCategory(nextCat);
                                     }}
+                                    onQuickCreateType={isSuperAdmin ? handleQuickCreateEventType : undefined}
                                     isSuperAdmin={isSuperAdmin}
-                                    onOpenManageTypes={() => setIsEventTypesModalOpen(true)}
+                                    onOpenManageTypes={openEventTypesModal}
                                     allowEmpty={true}
-                                    selectClassName="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
                                   />
                                 </div>
                                 <div>
@@ -6021,22 +6062,35 @@ export const PlanningManager: React.FC = () => {
                           );
                         })()}
 
-                        {/* Drawer Tabs: Équipe & Planning vs Setlist */}
+                        {/* Drawer Tabs: Équipe & Planning vs Déroulé vs Setlist */}
                         <div
                           role="tablist"
                           aria-label="Vues de l'événement"
                           onKeyDown={(e) => {
-                            if (e.key === 'ArrowRight' || e.key === 'End') {
+                            const order: Array<'team' | 'deroule' | 'setlist'> = ['team', 'deroule', 'setlist'];
+                            const refs = {
+                              team: drawerTeamTabRef,
+                              deroule: drawerDerouleTabRef,
+                              setlist: drawerSetlistTabRef
+                            };
+                            const curIdx = order.indexOf(drawerTab);
+                            let nextTab: 'team' | 'deroule' | 'setlist' | null = null;
+                            if (e.key === 'ArrowRight') {
+                              nextTab = order[(curIdx + 1) % order.length];
+                            } else if (e.key === 'ArrowLeft') {
+                              nextTab = order[(curIdx - 1 + order.length) % order.length];
+                            } else if (e.key === 'Home') {
+                              nextTab = order[0];
+                            } else if (e.key === 'End') {
+                              nextTab = order[order.length - 1];
+                            }
+                            if (nextTab) {
                               e.preventDefault();
-                              setDrawerTab('setlist');
-                              drawerSetlistTabRef.current?.focus();
-                            } else if (e.key === 'ArrowLeft' || e.key === 'Home') {
-                              e.preventDefault();
-                              setDrawerTab('team');
-                              drawerTeamTabRef.current?.focus();
+                              setDrawerTab(nextTab);
+                              refs[nextTab].current?.focus();
                             }
                           }}
-                          className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100/90 dark:bg-[#17171B]"
+                          className="grid grid-cols-3 gap-1.5 p-1.5 rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-slate-100/90 dark:bg-[#131318]"
                         >
                           <button
                             ref={drawerTeamTabRef}
@@ -6046,14 +6100,55 @@ export const PlanningManager: React.FC = () => {
                             aria-selected={drawerTab === 'team'}
                             tabIndex={drawerTab === 'team' ? 0 : -1}
                             onClick={() => setDrawerTab('team')}
-                            className={`w-full min-h-[38px] px-3 py-1.5 rounded-md text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                            className={`group w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                               drawerTab === 'team'
-                                ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
-                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                                ? 'bg-blue-50/90 dark:bg-blue-500/15 border-blue-200 dark:border-blue-500/40 text-blue-900 dark:text-blue-100 shadow-xs'
+                                : 'border-transparent text-slate-600 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-[#1C1C23] hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
-                            <Users className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Équipe &amp; Planning</span>
+                            <Users
+                              className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+                                drawerTab === 'team'
+                                  ? 'text-blue-600 dark:text-blue-400'
+                                  : 'text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400'
+                              }`}
+                            />
+                            <span className="truncate">Équipe</span>
+                          </button>
+
+                          <button
+                            ref={drawerDerouleTabRef}
+                            type="button"
+                            role="tab"
+                            id="planning-drawer-tab-deroule"
+                            aria-selected={drawerTab === 'deroule'}
+                            tabIndex={drawerTab === 'deroule' ? 0 : -1}
+                            onClick={() => setDrawerTab('deroule')}
+                            className={`group w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                              drawerTab === 'deroule'
+                                ? 'bg-indigo-50/90 dark:bg-indigo-500/15 border-indigo-200 dark:border-indigo-500/40 text-indigo-950 dark:text-indigo-100 shadow-xs'
+                                : 'border-transparent text-slate-600 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-[#1C1C23] hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            <List
+                              className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+                                drawerTab === 'deroule'
+                                  ? 'text-indigo-600 dark:text-indigo-400'
+                                  : 'text-slate-400 dark:text-gray-500 group-hover:text-indigo-600 dark:group-hover:text-indigo-400'
+                              }`}
+                            />
+                            <span>Déroulé</span>
+                            {activeTargetMoments.length > 0 && (
+                              <span
+                                className={`text-[11px] font-mono tabular-nums transition-colors ${
+                                  drawerTab === 'deroule'
+                                    ? 'text-indigo-700 dark:text-indigo-300'
+                                    : 'text-slate-500 dark:text-gray-400'
+                                }`}
+                              >
+                                {activeTargetMoments.length}
+                              </span>
+                            )}
                           </button>
 
                           <button
@@ -6064,16 +6159,28 @@ export const PlanningManager: React.FC = () => {
                             aria-selected={drawerTab === 'setlist'}
                             tabIndex={drawerTab === 'setlist' ? 0 : -1}
                             onClick={() => setDrawerTab('setlist')}
-                            className={`w-full min-h-[38px] px-3 py-1.5 rounded-md text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                            className={`group w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                               drawerTab === 'setlist'
-                                ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-xs'
-                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                                ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/40 text-emerald-950 dark:text-emerald-100 shadow-xs'
+                                : 'border-transparent text-slate-600 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-[#1C1C23] hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
-                            <ListMusic className="w-3.5 h-3.5 shrink-0" />
+                            <ListMusic
+                              className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+                                drawerTab === 'setlist'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-400 dark:text-gray-500 group-hover:text-emerald-600 dark:group-hover:text-emerald-400'
+                              }`}
+                            />
                             <span>Setlist</span>
                             {activeTarget.setlist && (
-                              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                              <span
+                                className={`text-[11px] font-mono tabular-nums transition-colors ${
+                                  drawerTab === 'setlist'
+                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                    : 'text-slate-500 dark:text-gray-400'
+                                }`}
+                              >
                                 {activeTarget.setlist.songIds.filter(id => existingSongIdsSet.has(id)).length}
                               </span>
                             )}
@@ -6808,12 +6915,12 @@ export const PlanningManager: React.FC = () => {
                                           </>
                                         ) : (
                                           <div className="overflow-hidden">
-                                            {assignedTeamForActiveTarget && (
+                                            {assignedTeamsForActiveTarget.length > 0 && (
                                               <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200/80 dark:border-[#23232B] flex-wrap">
                                                 <span className="text-[11px] text-slate-600 dark:text-gray-400 truncate">
-                                                  Équipe :{' '}
+                                                  {assignedTeamsForActiveTarget.length > 1 ? 'Équipes : ' : 'Équipe : '}
                                                   <strong className="font-semibold text-slate-900 dark:text-white">
-                                                    {assignedTeamForActiveTarget.name}
+                                                    {assignedTeamLabelForActiveTarget}
                                                   </strong>
                                                 </span>
                                                 <div
@@ -6831,7 +6938,7 @@ export const PlanningManager: React.FC = () => {
                                                         : 'text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
                                                     }`}
                                                   >
-                                                    Équipe assignée ({assignedTeamMembersForDetailDate.length})
+                                                    {assignedTeamsForActiveTarget.length > 1 ? 'Équipes assignées' : 'Équipe assignée'} ({assignedTeamMembersForDetailDate.length})
                                                   </button>
                                                   <button
                                                     type="button"
@@ -6953,8 +7060,8 @@ export const PlanningManager: React.FC = () => {
                                                         onClick={handleShowAllMembersWithoutSkill}
                                                         className="text-[11px] font-medium text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:underline cursor-pointer tabular-nums"
                                                       >
-                                                        {assignedTeamForActiveTarget && !showOtherTeamsMembers
-                                                          ? `Voir l’équipe (${filteredMembersForSlotAdd.length})`
+                                                        {assignedTeamsForActiveTarget.length > 0 && !showOtherTeamsMembers
+                                                          ? `Voir ${assignedTeamsForActiveTarget.length > 1 ? 'les équipes' : 'l’équipe'} (${filteredMembersForSlotAdd.length})`
                                                           : `Voir toute l’équipe (${filteredMembersForSlotAdd.length})`}
                                                       </button>
                                                     </div>
@@ -6992,8 +7099,8 @@ export const PlanningManager: React.FC = () => {
                                                       </button>
                                                       <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
                                                         {selectedSlotInstrument ||
-                                                          (assignedTeamForActiveTarget && !showOtherTeamsMembers
-                                                            ? assignedTeamForActiveTarget.name
+                                                          (assignedTeamsForActiveTarget.length > 0 && !showOtherTeamsMembers
+                                                            ? assignedTeamLabelForActiveTarget
                                                             : 'Toutes les équipes')}
                                                       </span>
                                                       <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
@@ -7025,12 +7132,12 @@ export const PlanningManager: React.FC = () => {
                                                       <div className="px-3 py-5 text-center space-y-2.5">
                                                         <p className="text-xs text-slate-500 dark:text-gray-400">
                                                           {filteredMembersForSlotAdd.length === 0
-                                                            ? assignedTeamForActiveTarget && !showOtherTeamsMembers
-                                                              ? `Aucun membre dans l’équipe « ${assignedTeamForActiveTarget.name} ».`
+                                                            ? assignedTeamsForActiveTarget.length > 0 && !showOtherTeamsMembers
+                                                              ? `Aucun membre dans « ${assignedTeamLabelForActiveTarget} ».`
                                                               : 'Aucun membre dans ce groupe.'
                                                             : selectedSlotInstrument
-                                                              ? assignedTeamForActiveTarget && !showOtherTeamsMembers
-                                                                ? `Aucun membre disponible dans « ${assignedTeamForActiveTarget.name} » pour « ${selectedSlotInstrument} ».`
+                                                              ? assignedTeamsForActiveTarget.length > 0 && !showOtherTeamsMembers
+                                                                ? `Aucun membre disponible dans « ${assignedTeamLabelForActiveTarget} » pour « ${selectedSlotInstrument} ».`
                                                                 : `Aucun membre disponible pour « ${selectedSlotInstrument} ».`
                                                               : 'Aucun membre disponible.'}
                                                         </p>
@@ -7044,7 +7151,7 @@ export const PlanningManager: React.FC = () => {
                                                               Voir tous ({filteredMembersForSlotAdd.length})
                                                             </button>
                                                           )}
-                                                          {assignedTeamForActiveTarget && !showOtherTeamsMembers && (
+                                                          {assignedTeamsForActiveTarget.length > 0 && !showOtherTeamsMembers && (
                                                             <button
                                                               type="button"
                                                               onClick={() => setShowOtherTeamsMembers(true)}
@@ -7304,6 +7411,42 @@ export const PlanningManager: React.FC = () => {
 
                         <div
                           role="tabpanel"
+                          aria-labelledby="planning-drawer-tab-deroule"
+                          hidden={drawerTab !== 'deroule'}
+                        >
+                          <PlanningMomentsEditor
+                            moments={activeTargetMoments}
+                            eventCategory={
+                              activeTarget.assignment?.eventCategory ||
+                              parentLouangeTarget?.assignment?.eventCategory ||
+                              'Culte'
+                            }
+                            canEdit={canEditActiveTarget}
+                            canEditSetlists={canEditActiveSetlist}
+                            users={allUsers}
+                            availabilitiesForDate={availabilitiesForDetailDate}
+                            setlists={setlists}
+                            songsById={songsById}
+                            defaultSetlist={
+                              activeTarget.setlist
+                                ? { id: activeTarget.setlist.id, name: activeTarget.setlist.name }
+                                : null
+                            }
+                            onChange={(nextMoments) => void handleSaveMomentsForActiveTarget(nextMoments)}
+                            onOpenSetlist={(st) => {
+                              if (activeTarget.setlist?.id !== st.id && targetsById.has(st.id)) {
+                                setSelectedPlanningTargetId(st.id);
+                              }
+                              setDrawerTab('setlist');
+                            }}
+                            onUpdateSetlistDirector={(setlistId, next) =>
+                              updateSetlist(setlistId, { directorUid: next.uid, directorName: next.name })
+                            }
+                          />
+                        </div>
+
+                        <div
+                          role="tabpanel"
                           aria-labelledby="planning-drawer-tab-setlist"
                           hidden={drawerTab !== 'setlist'}
                         >
@@ -7320,19 +7463,30 @@ export const PlanningManager: React.FC = () => {
                                     return total + parseDurationToSeconds(s);
                                   }, 0);
                                   const showLiveButton = validCount > 0 && canAccessStage;
+                                  const trimmedSetlistName = st.name?.trim() || '';
+                                  const showDistinctSetlistName = Boolean(
+                                    trimmedSetlistName &&
+                                      trimmedSetlistName.toLowerCase() !==
+                                        activeTarget.title.trim().toLowerCase()
+                                  );
 
                                   return (
                                     <div className="rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-[#F8FAFC] dark:bg-[#16161B] divide-y divide-slate-200/80 dark:divide-[#24242C]">
                                       {/* Overview & Overflow Menu */}
                                       <div className="p-3.5 sm:p-4 flex items-center justify-between gap-3">
                                         <div className="min-w-0 space-y-0.5">
-                                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white truncate">
-                                            <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                                            <span className="truncate">
-                                              {st.name?.trim() || 'Setlist'}
-                                            </span>
-                                          </div>
+                                          {showDistinctSetlistName && (
+                                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                              <ListMusic className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                              <span className="truncate">
+                                                {trimmedSetlistName}
+                                              </span>
+                                            </div>
+                                          )}
                                           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-gray-400 tabular-nums flex-wrap">
+                                            {!showDistinctSetlistName && (
+                                              <ListMusic className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                            )}
                                             <span className="font-medium text-slate-700 dark:text-gray-300">
                                               {validCount} {validCount > 1 ? 'chants' : 'chant'}
                                             </span>
@@ -7343,12 +7497,6 @@ export const PlanningManager: React.FC = () => {
                                                   <Clock className="w-3 h-3 shrink-0" />
                                                   <span>{formatSetlistDuration(totalSecs)}</span>
                                                 </span>
-                                              </>
-                                            )}
-                                            {st.targetDuration && st.targetDuration > 0 && (
-                                              <>
-                                                <span aria-hidden="true">·</span>
-                                                <span>Objectif {st.targetDuration} min</span>
                                               </>
                                             )}
                                           </div>
@@ -7472,7 +7620,7 @@ export const PlanningManager: React.FC = () => {
                                       </div>
 
                                       {/* Primary Navigation Actions */}
-                                      {(showLiveButton || canEditActiveSetlist) && (
+                                      {(showLiveButton || (canEditActiveSetlist && validCount > 0)) && (
                                         <div className="p-3 sm:px-4 flex flex-wrap items-center gap-2">
                                           {showLiveButton && (
                                             <button
@@ -7481,11 +7629,11 @@ export const PlanningManager: React.FC = () => {
                                               className="flex-1 min-w-[160px] min-h-[38px] px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
                                             >
                                               <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                                              <span>Mode Live ({validCount})</span>
+                                              <span>Mode Live</span>
                                             </button>
                                           )}
 
-                                          {canEditActiveSetlist && (
+                                          {canEditActiveSetlist && validCount > 0 && (
                                             <button
                                               type="button"
                                               onClick={() => {
@@ -7505,24 +7653,24 @@ export const PlanningManager: React.FC = () => {
                                           )}
                                         </div>
                                       )}
+
+                                      <SetlistSongsPanel
+                                        setlist={st}
+                                        onLaunchLive={handleLaunchLive}
+                                        readOnly={isReadOnlyRehearsal}
+                                        hideLaunchLive
+                                        onOpenAddSongs={
+                                          canEditActiveSetlist
+                                            ? (targetSt) => {
+                                                setSelectedSetlist(targetSt);
+                                                setIsAddSongModalOpen(true);
+                                              }
+                                            : undefined
+                                        }
+                                      />
                                     </div>
                                   );
                                 })()}
-
-                                <SetlistSongsPanel
-                                  setlist={activeTarget.setlist}
-                                  onLaunchLive={handleLaunchLive}
-                                  readOnly={isReadOnlyRehearsal}
-                                  hideLaunchLive
-                                  onOpenAddSongs={
-                                    canEditActiveSetlist
-                                      ? (st) => {
-                                          setSelectedSetlist(st);
-                                          setIsAddSongModalOpen(true);
-                                        }
-                                      : undefined
-                                  }
-                                />
                               </>
                             ) : (
                               <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#2A2A32] bg-[#F8FAFC]/60 dark:bg-[#16161B]/60 py-8 px-4 text-center space-y-3">
@@ -7577,8 +7725,15 @@ export const PlanningManager: React.FC = () => {
 
                     return (
                       <div className="divide-y divide-slate-200/80 dark:divide-[#222226]">
+                        {/* Availability Status Selector */}
+                        {currentUser && !isGuest && isValidIsoDate(selectedDate) && (
+                          <div className="pb-5">
+                            {renderPersonalAvailabilityEditor(selectedDate)}
+                          </div>
+                        )}
+
                         {/* Events scheduled on this date */}
-                        <div className="pb-5 space-y-2.5">
+                        <div className="pt-5 first:pt-0 space-y-2.5">
                           <div className="text-xs font-semibold text-slate-900 dark:text-white">
                             Services prévus
                           </div>
@@ -7618,11 +7773,6 @@ export const PlanningManager: React.FC = () => {
                             </div>
                           )}
                         </div>
-
-                        {/* Availability Status Selector */}
-                        <div className="pt-5">
-                          {renderPersonalAvailabilityEditor(selectedDate)}
-                        </div>
                       </div>
                     );
                   })()
@@ -7646,585 +7796,580 @@ export const PlanningManager: React.FC = () => {
             <motion.div
               {...MODAL_PANEL_MOTION}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+              className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222226] rounded-xl w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
             >
-              <div className="p-5 pb-3 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  <span>Planifier</span>
-                </h3>
+              <div className="px-6 py-4 border-b border-slate-200/80 dark:border-[#222226] flex items-center justify-between gap-4 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                    <Calendar className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
+                      Planifier
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-gray-400 truncate">
+                      Définir l’événement, la date et les options d’équipe
+                    </p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => setIsCreatePlanOpen(false)}
-                  className="text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  aria-label="Fermer"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleCreateStandalonePlan} className="flex-1 overflow-y-auto p-5 pt-4 space-y-3.5">
-                {/* Event Type Segmented Selector */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
-                    Type d’événement
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5 bg-[#EDF1F5] dark:bg-[#17171C] p-1 rounded-lg border border-slate-200 dark:border-[#2A2A32]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewPlanType('louange');
-                        setNewPlanParentId('');
-                        setNewPlanCallTime('08:30');
-                        setNewPlanServiceTime('10:00');
-                      }}
-                      className={`py-1.5 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                        newPlanType === 'louange'
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      Louange
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewPlanType('repetition');
-                        setNewPlanServiceTime('19:30');
-                      }}
-                      className={`py-1.5 px-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                        newPlanType === 'repetition'
-                          ? 'bg-amber-600 text-white'
-                          : 'text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      Répétition
-                    </button>
-                  </div>
-                </div>
-
-                {newPlanType === 'repetition' ? (
-                  <>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Louange associée (synchronisation auto)
-                      </label>
-                      <select
-                        value={newPlanParentId}
-                        onChange={(e) => {
-                          const pid = e.target.value;
-                          setNewPlanParentId(pid);
-                          const p = pid ? targetsById.get(pid) : undefined;
-                          if (p) {
-                            const pTeam = p.assignment?.teamPresetId
-                              ? planningTeams.find(t => t.id === p.assignment?.teamPresetId) || null
-                              : null;
-                            const locPatch = resolveTeamDefaultLocationPatch(
-                              p.assignment?.location,
-                              p.assignment?.locationAddress,
-                              pTeam,
-                              planningLocations
-                            );
-                            const rehDefaults = resolveLocationRehearsalDefaults(
-                              locPatch.location,
-                              locPatch.locationAddress,
-                              planningLocations
-                            );
-                            if (rehDefaults.location) {
-                              setNewPlanLocation(rehDefaults.location);
-                              setNewPlanLocationAddress(rehDefaults.locationAddress);
-                            }
-                            if (rehDefaults.time) {
-                              setNewPlanServiceTime(rehDefaults.time);
-                            }
-                          }
-                        }}
-                        className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-3 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
-                      >
-                        <option value="">Aucune (répétition autonome)</option>
-                        {louangeTargets.map(lt => (
-                          <option key={lt.id} value={lt.id}>
-                            {lt.title}
-                            {lt.hasValidDate ? ` (${formatPlanningDateFr(lt.date)})` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      {newPlanParentId && (
-                        <p className="mt-1 text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-1">
-                          <Lock className="w-3 h-3 shrink-0" />
-                          <span>
-                            Équipe et chants synchronisés depuis cette Louange (fiche verrouillée).
-                          </span>
-                        </p>
-                      )}
-                    </div>
-
-                    {!newPlanParentId && (
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                          Titre *
-                        </label>
-                        <input
-                          type="text"
-                          value={newPlanTitle}
-                          onChange={(e) => setNewPlanTitle(e.target.value)}
-                          placeholder="ex: Répétition générale"
-                          maxLength={200}
-                          required
-                          autoFocus
-                          className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                        />
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Date *
-                      </label>
-                      <DarkDateInput value={newPlanDate} onChange={setNewPlanDate} />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Lieu
-                      </label>
-                      <PlanningLocationSelector
-                        locationName={newPlanLocation}
-                        locationAddress={newPlanLocationAddress}
-                        locations={planningLocations}
-                        onChange={(next) => {
-                          setNewPlanLocation(next.name);
-                          setNewPlanLocationAddress(next.address);
-                          if (next.location?.defaultRehearsalTime) {
-                            setNewPlanServiceTime(normalizePlanningTimeFromEight(next.location.defaultRehearsalTime));
-                          }
-                        }}
-                        canManageLocations={canManagePlanning}
-                        onOpenManageLocations={() => setIsLocationsModalOpen(true)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Horaire
-                      </label>
-                      <PlanningTimeSelect
-                        value={newPlanServiceTime}
-                        onChange={setNewPlanServiceTime}
-                        ariaLabel="Horaire de répétition"
-                      />
-                    </div>
-
-                    {!newPlanParentId && planningTeams.length > 0 && (
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                          Équipe assignée (optionnel)
-                        </label>
-                        <select
-                          value={newPlanTeamId}
-                          onChange={(e) => handleNewPlanTeamChange(e.target.value)}
-                          className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-3 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
-                        >
-                          <option value="">Aucune équipe</option>
-                          {planningTeams.map(team => (
-                            <option key={team.id} value={team.id}>
-                              {team.name} ({team.members.length})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Consignes
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={newPlanNotes}
-                        onChange={(e) => setNewPlanNotes(e.target.value)}
-                        placeholder="Infos pratiques pour la répétition..."
-                        maxLength={1000}
-                        className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                      />
-                    </div>
-                  </>
-                ) : (() => {
-                  const autoLouangeTitlePreview = buildDefaultPlanningEventTitle({
-                    eventCategory: newPlanEventCategory || planningEventTypesConfig.eventTypes[0] || 'Célébration',
-                    eventType: 'louange',
-                    serviceTime: newPlanServiceTime,
-                    callTime: newPlanCallTime
-                  });
-                  return (
-                  <>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Type d’événement
-                      </label>
-                      <PlanningEventTypeSelector
-                        value={newPlanEventCategory}
-                        eventTypes={planningEventTypesConfig.eventTypes}
-                        onChange={setNewPlanEventCategory}
-                        isSuperAdmin={isSuperAdmin}
-                        onOpenManageTypes={() => setIsEventTypesModalOpen(true)}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Nom de l’événement <span className="text-slate-400 dark:text-gray-500 font-normal">(optionnel)</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={newPlanTitle}
-                        onChange={(e) => setNewPlanTitle(e.target.value)}
-                        placeholder={autoLouangeTitlePreview}
-                        maxLength={200}
-                        className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                      />
-                      {!newPlanTitle.trim() && (
-                        <p className="mt-1 text-[11px] text-slate-500 dark:text-gray-400 truncate">
-                          Par défaut : <span className="font-medium text-slate-700 dark:text-gray-200">{autoLouangeTitlePreview}</span>
-                        </p>
-                      )}
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Date *
-                      </label>
-                      <DarkDateInput value={newPlanDate} onChange={setNewPlanDate} />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                        Lieu
-                      </label>
-                      <PlanningLocationSelector
-                        locationName={newPlanLocation}
-                        locationAddress={newPlanLocationAddress}
-                        locations={planningLocations}
-                        onChange={(next) => {
-                          setNewPlanLocation(next.name);
-                          setNewPlanLocationAddress(next.address);
-                          if (next.location) {
-                            if (next.location.defaultCallTime) {
-                              setNewPlanCallTime(normalizePlanningTimeFromEight(next.location.defaultCallTime));
-                            }
-                            if (next.location.defaultServiceTime) {
-                              setNewPlanServiceTime(normalizePlanningTimeFromEight(next.location.defaultServiceTime));
-                            }
-                          }
-                        }}
-                        canManageLocations={canManagePlanning}
-                        onOpenManageLocations={() => setIsLocationsModalOpen(true)}
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                          Balance
-                        </label>
-                        <PlanningTimeSelect
-                          value={newPlanCallTime}
-                          onChange={setNewPlanCallTime}
-                          ariaLabel="Horaire de balance"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                          Service
-                        </label>
-                        <PlanningTimeSelect
-                          value={newPlanServiceTime}
-                          onChange={setNewPlanServiceTime}
-                          ariaLabel="Horaire du service"
-                        />
-                      </div>
-                    </div>
-
-                    {planningTeams.length > 0 && !newPlanIsRecurring && (
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
-                          Équipe assignée (optionnel)
-                        </label>
-                        <select
-                          value={newPlanTeamId}
-                          onChange={(e) => handleNewPlanTeamChange(e.target.value)}
-                          className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-3 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
-                        >
-                          <option value="">Aucune équipe</option>
-                          {planningTeams.map(team => (
-                            <option key={team.id} value={team.id}>
-                              {team.name} ({team.members.length})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    {canManageSetlists && (
-                      <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#16161A] border border-slate-200 dark:border-[#25252B] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newPlanCreateSetlist}
-                          onChange={(e) => setNewPlanCreateSetlist(e.target.checked)}
-                          className="mt-0.5 rounded border-slate-300 dark:border-[#444] text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-semibold text-slate-900 dark:text-white">
-                            Créer une setlist de chants associée
-                          </span>
-                          <span className="block text-[11px] text-slate-500 dark:text-gray-400">
-                            Génère automatiquement la setlist liée pour y ajouter vos chants.
-                          </span>
-                        </span>
-                      </label>
-                    )}
-
-                    {/* Recurrence configuration (Louange only) */}
-                    <div className="p-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#16161A] border border-slate-200 dark:border-[#25252B] space-y-2.5">
-                      <label className="flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={newPlanIsRecurring}
-                          onChange={(e) => setNewPlanIsRecurring(e.target.checked)}
-                          className="mt-0.5 rounded border-slate-300 dark:border-[#444] text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
-                            <Repeat className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                            <span>Répéter cet événement (récurrence)</span>
-                          </span>
-                          <span className="block text-[11px] text-slate-500 dark:text-gray-400">
-                            Duplique le lieu, les horaires et les consignes sans les intégrants.
-                          </span>
-                        </span>
-                      </label>
-
-                      {newPlanIsRecurring && (
-                        <div className="pt-2 border-t border-slate-200 dark:border-[#242429] space-y-2">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <form onSubmit={handleCreateStandalonePlan} className="flex-1 min-h-0 flex flex-col">
+                <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+                  {(() => {
+                    const autoLouangeTitlePreview = buildDefaultPlanningEventTitle({
+                      eventCategory: newPlanEventCategory || planningEventTypesConfig.eventTypes[0] || 'Culte',
+                      eventType: 'louange',
+                      serviceTime: newPlanServiceTime,
+                      callTime: newPlanCallTime
+                    });
+                    const addRehearsalDraft = () => {
+                      const draftTeam = newPlanTeamIds[0]
+                        ? planningTeams.find(t => t.id === newPlanTeamIds[0]) || null
+                        : null;
+                      const draftLocPatch = resolveTeamDefaultLocationPatch(
+                        newPlanLocation,
+                        newPlanLocationAddress,
+                        draftTeam,
+                        planningLocations
+                      );
+                      const rehDefaults = resolveLocationRehearsalDefaults(
+                        draftLocPatch.location,
+                        draftLocPatch.locationAddress,
+                        planningLocations
+                      );
+                      setNewPlanRehearsalDrafts(prev => [
+                        ...prev,
+                        {
+                          id: `draft_${Date.now()}_${prev.length}`,
+                          date: newPlanDate || todayIso,
+                          time: rehDefaults.time || '19:30',
+                          location: rehDefaults.location,
+                          locationAddress: rehDefaults.locationAddress
+                        }
+                      ]);
+                    };
+                    return (
+                      <>
+                        {/* Section 1 : Identité de l’événement */}
+                        <div className="space-y-4">
+                          <div
+                            className={`grid gap-4 ${
+                              planningTeams.length > 0 && !newPlanIsRecurring
+                                ? 'grid-cols-1 sm:grid-cols-2'
+                                : 'grid-cols-1'
+                            }`}
+                          >
                             <div>
-                              <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                                Fréquence
-                              </label>
-                              <select
-                                value={newPlanRecurrenceFreq}
-                                onChange={(e) =>
-                                  setNewPlanRecurrenceFreq(e.target.value as PlanningRecurrenceFrequency)
-                                }
-                                className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
-                              >
-                                {(Object.keys(RECURRENCE_FREQUENCY_LABELS) as PlanningRecurrenceFrequency[]).map(
-                                  freq => (
-                                    <option key={freq} value={freq}>
-                                      {RECURRENCE_FREQUENCY_LABELS[freq]}
-                                    </option>
-                                  )
+                              <div className="flex items-center justify-between gap-2 min-h-[20px] mb-1.5">
+                                <label className="block text-xs font-medium text-slate-700 dark:text-gray-300">
+                                  Type d’événement
+                                </label>
+                                {isSuperAdmin && (
+                                  <SuperAdminEditBadgeButton
+                                    isSuperAdmin={isSuperAdmin}
+                                    onClick={openEventTypesModal}
+                                    label="Admin Suprême · Gérer"
+                                    title="Créer, modifier ou supprimer les types d’événements (Admin Suprême)"
+                                  />
                                 )}
-                              </select>
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                                Durée
-                              </label>
-                              <select
-                                value={newPlanRecurrenceDuration}
-                                onChange={(e) =>
-                                  setNewPlanRecurrenceDuration(e.target.value as PlanningRecurrenceDurationPreset)
-                                }
-                                className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
-                              >
-                                <option value="1m">Pendant 1 mois</option>
-                                <option value="3m">Pendant 3 mois</option>
-                                <option value="6m">Pendant 6 mois</option>
-                                <option value="1y">Pendant 1 an</option>
-                                <option value="custom">Jusqu’à une date précise</option>
-                              </select>
-                            </div>
-                          </div>
-
-                          {newPlanRecurrenceDuration === 'custom' && (
-                            <div>
-                              <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                                Date de fin *
-                              </label>
-                              <DarkDateInput
-                                value={newPlanRecurrenceCustomUntil}
-                                onChange={setNewPlanRecurrenceCustomUntil}
+                              </div>
+                              <PlanningEventTypeSelector
+                                value={newPlanEventCategory}
+                                eventTypes={planningEventTypesConfig.eventTypes}
+                                onChange={(nextCat) => {
+                                  setNewPlanEventCategory(nextCat);
+                                  if (!newPlanMomentsCustomized) {
+                                    setNewPlanMoments(buildPresetMomentsForEvent(nextCat));
+                                  }
+                                }}
+                                onQuickCreateType={isSuperAdmin ? handleQuickCreateEventType : undefined}
+                                isSuperAdmin={isSuperAdmin}
+                                onOpenManageTypes={openEventTypesModal}
                               />
                             </div>
-                          )}
 
-                          <div className="text-[11px] text-slate-600 dark:text-gray-300 tabular-nums">
-                            {newPlanRecurrenceDates.length > 0 ? (
-                              <span>
-                                <strong className="text-slate-900 dark:text-white">
-                                  {newPlanRecurrenceDates.length} date{newPlanRecurrenceDates.length > 1 ? 's' : ''}
-                                </strong>
-                                {' · '}
-                                du {formatPlanningDateFr(newPlanRecurrenceDates[0])} au{' '}
-                                {formatPlanningDateFr(newPlanRecurrenceDates[newPlanRecurrenceDates.length - 1])}
-                                {newPlanRecurrenceDates.length >= MAX_RECURRENCE_OCCURRENCES
-                                  ? ` (plafonné à ${MAX_RECURRENCE_OCCURRENCES})`
-                                  : ''}
+                            {planningTeams.length > 0 && !newPlanIsRecurring && (
+                              <div>
+                                <div className="flex items-center justify-between gap-2 min-h-[20px] mb-1.5">
+                                  <label className="block text-xs font-medium text-slate-700 dark:text-gray-300">
+                                    Équipe assignée
+                                  </label>
+                                </div>
+                                <PlanningTeamsMultiSelect
+                                  selectedIds={newPlanTeamIds}
+                                  teams={planningTeams}
+                                  emptyLabel="Aucune équipe"
+                                  ariaLabel="Équipe assignée"
+                                  onChange={handleNewPlanTeamsChange}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                              <span className="text-xs font-medium text-slate-700 dark:text-gray-300">
+                                Nom de l’événement
                               </span>
+                              {!showCustomTitleInput && !newPlanTitle.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={() => setShowCustomTitleInput(true)}
+                                  className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>Personnaliser</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {showCustomTitleInput || Boolean(newPlanTitle.trim()) ? (
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={newPlanTitle}
+                                  onChange={(e) => setNewPlanTitle(e.target.value)}
+                                  placeholder={autoLouangeTitlePreview}
+                                  maxLength={200}
+                                  autoFocus
+                                  className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNewPlanTitle('');
+                                    setShowCustomTitleInput(false);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-[#333] bg-slate-100 dark:bg-[#1C1C22] text-xs font-medium text-slate-600 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#25252D] cursor-pointer whitespace-nowrap shrink-0"
+                                  title="Réinitialiser"
+                                >
+                                  Réinitialiser
+                                </button>
+                              </div>
                             ) : (
-                              <span className="text-amber-700 dark:text-amber-400">
-                                Indiquez une date de fin postérieure à la date de départ.
-                              </span>
+                              <div className="px-3 py-2 rounded-md bg-slate-50 dark:bg-[#16161A] border border-slate-200/75 dark:border-[#242429] text-xs font-medium text-slate-700 dark:text-gray-200 truncate">
+                                {autoLouangeTitlePreview}
+                              </div>
                             )}
                           </div>
                         </div>
-                      )}
-                    </div>
 
-                    {/* Optional Multiple Linked Rehearsals (non-recurring only) */}
-                    {newPlanIsRecurring ? (
-                      <div className="pt-2.5 border-t border-slate-200 dark:border-[#222224] text-[11px] text-slate-500 dark:text-gray-400">
-                        Les répétitions ne sont pas pré-créées sur une série récurrente : ajoutez-les au fil de l’eau sur chaque date.
-                      </div>
-                    ) : (
-                    <div className="pt-2.5 border-t border-slate-200 dark:border-[#222224] space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-amber-800 dark:text-amber-300 tabular-nums">
-                          Répétitions liées ({newPlanRehearsalDrafts.length})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const draftTeam = newPlanTeamId
-                              ? planningTeams.find(t => t.id === newPlanTeamId) || null
-                              : null;
-                            const draftLocPatch = resolveTeamDefaultLocationPatch(
-                              newPlanLocation,
-                              newPlanLocationAddress,
-                              draftTeam,
-                              planningLocations
-                            );
-                            const rehDefaults = resolveLocationRehearsalDefaults(
-                              draftLocPatch.location,
-                              draftLocPatch.locationAddress,
-                              planningLocations
-                            );
-                            setNewPlanRehearsalDrafts(prev => [
-                              ...prev,
-                              {
-                                id: `draft_${Date.now()}_${prev.length}`,
-                                date: newPlanDate || todayIso,
-                                time: rehDefaults.time || '19:30',
-                                location: rehDefaults.location,
-                                locationAddress: rehDefaults.locationAddress
-                              }
-                            ]);
-                          }}
-                          className="px-2 py-1 rounded-md bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 border border-amber-300/80 dark:border-amber-700/50 text-[11px] font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>Ajouter</span>
-                        </button>
-                      </div>
+                        {/* Section 2 : Date, lieu & horaires */}
+                        <div className="pt-5 border-t border-slate-200/80 dark:border-[#222226] space-y-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                                Date *
+                              </label>
+                              <DarkDateInput value={newPlanDate} onChange={setNewPlanDate} />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                                Lieu
+                              </label>
+                              <PlanningLocationSelector
+                                locationName={newPlanLocation}
+                                locationAddress={newPlanLocationAddress}
+                                locations={planningLocations}
+                                onChange={(next) => {
+                                  setNewPlanLocation(next.name);
+                                  setNewPlanLocationAddress(next.address);
+                                  if (next.location) {
+                                    if (next.location.defaultCallTime) {
+                                      setNewPlanCallTime(normalizePlanningTimeFromEight(next.location.defaultCallTime));
+                                    }
+                                    if (next.location.defaultServiceTime) {
+                                      setNewPlanServiceTime(normalizePlanningTimeFromEight(next.location.defaultServiceTime));
+                                    }
+                                  }
+                                }}
+                                canManageLocations={canManagePlanning}
+                                onOpenManageLocations={() => setIsLocationsModalOpen(true)}
+                              />
+                            </div>
+                          </div>
 
-                      {newPlanRehearsalDrafts.map((draft, idx) => (
-                        <div
-                          key={draft.id}
-                          className="p-2.5 rounded-lg bg-[#F8FAFC] dark:bg-[#16161A] border border-slate-200 dark:border-[#25252B] space-y-2"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300 tabular-nums">
-                              Répétition #{idx + 1}
-                            </span>
+                          <div className="grid grid-cols-2 gap-4">
+                            <div>
+                              <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                                Balance
+                              </label>
+                              <PlanningTimeSelect
+                                value={newPlanCallTime}
+                                onChange={setNewPlanCallTime}
+                                ariaLabel="Horaire de balance"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                                Service
+                              </label>
+                              <PlanningTimeSelect
+                                value={newPlanServiceTime}
+                                onChange={setNewPlanServiceTime}
+                                ariaLabel="Horaire du service"
+                              />
+                            </div>
+                          </div>
+
+                          {canManageSetlists && (
+                            <label className="pt-1 flex items-center gap-2.5 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={newPlanCreateSetlist}
+                                onChange={(e) => setNewPlanCreateSetlist(e.target.checked)}
+                                className="rounded border-slate-300 dark:border-[#444] text-blue-600 focus:ring-blue-500 cursor-pointer"
+                              />
+                              <span className="text-xs font-medium text-slate-800 dark:text-gray-200">
+                                Créer une setlist de chants associée
+                              </span>
+                            </label>
+                          )}
+                        </div>
+
+                        {/* Section 3 : Options avancées (repliées par défaut) */}
+                        <div className="pt-2 border-t border-slate-200/80 dark:border-[#222226] divide-y divide-slate-200/75 dark:divide-[#222226]">
+                          {/* Accordéon 1 : Moments */}
+                          <div>
                             <button
                               type="button"
-                              onClick={() =>
-                                setNewPlanRehearsalDrafts(prev => prev.filter(d => d.id !== draft.id))
-                              }
-                              className="p-0.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-                              title="Retirer"
+                              onClick={() => setShowNewPlanMomentsSection(v => !v)}
+                              aria-expanded={showNewPlanMomentsSection}
+                              className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
                             >
-                              <X className="w-3.5 h-3.5" />
+                              <span className="flex items-center gap-2 min-w-0">
+                                <ChevronRight
+                                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0 ${
+                                    showNewPlanMomentsSection ? 'rotate-90 text-slate-700 dark:text-gray-200' : ''
+                                  }`}
+                                />
+                                <ListMusic className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                                <span className="text-xs font-semibold text-slate-800 dark:text-gray-200 truncate">
+                                  Moments de l’événement
+                                </span>
+                              </span>
+                              <span className="text-xs text-slate-500 dark:text-gray-400 tabular-nums whitespace-nowrap shrink-0">
+                                {newPlanMoments.length} moment{newPlanMoments.length > 1 ? 's' : ''}
+                                {newPlanMomentsCustomized ? ' · Personnalisé' : ''}
+                              </span>
                             </button>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <DarkDateInput
-                              value={draft.date}
-                              onChange={(val) =>
-                                setNewPlanRehearsalDrafts(prev =>
-                                  prev.map(d => (d.id === draft.id ? { ...d, date: val } : d))
-                                )
-                              }
-                            />
-                            <PlanningLocationSelector
-                              compact
-                              locationName={draft.location}
-                              locationAddress={draft.locationAddress}
-                              locations={planningLocations}
-                              onChange={(next) =>
-                                setNewPlanRehearsalDrafts(prev =>
-                                  prev.map(d =>
-                                    d.id === draft.id
-                                      ? {
-                                          ...d,
-                                          location: next.name,
-                                          locationAddress: next.address,
-                                          time: next.location?.defaultRehearsalTime
-                                            ? normalizePlanningTimeFromEight(next.location.defaultRehearsalTime)
-                                            : d.time
-                                        }
-                                      : d
-                                  )
-                                )
-                              }
-                              canManageLocations={canManagePlanning}
-                              onOpenManageLocations={() => setIsLocationsModalOpen(true)}
-                              selectClassName="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
-                              inputClassName="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                            />
-                            <PlanningTimeSelect
-                              value={draft.time}
-                              onChange={(val) =>
-                                setNewPlanRehearsalDrafts(prev =>
-                                  prev.map(d => (d.id === draft.id ? { ...d, time: val } : d))
-                                )
-                              }
-                              ariaLabel={`Horaire répétition ${idx + 1}`}
-                              className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    )}
-                  </>
-                  );
-                })()}
 
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-[#222224]">
-                  <button
-                    type="button"
-                    onClick={() => setIsCreatePlanOpen(false)}
-                    className="px-3 py-1.5 rounded-md text-xs font-medium text-slate-600 dark:text-gray-400 cursor-pointer"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={
-                      isSavingRecurrence ||
-                      !isValidIsoDate(newPlanDate) ||
-                      (newPlanType === 'louange' && newPlanIsRecurring && newPlanRecurrenceDates.length === 0) ||
-                      (newPlanType === 'repetition' && !newPlanParentId && !newPlanTitle.trim())
-                    }
-                    className={`px-3.5 py-1.5 rounded-md text-xs font-semibold text-white disabled:opacity-50 cursor-pointer ${
-                      newPlanType === 'repetition'
-                        ? 'bg-amber-600 hover:bg-amber-500'
-                        : 'bg-blue-600 hover:bg-blue-500'
-                    }`}
-                  >
-                    {isSavingRecurrence
-                      ? 'Création...'
-                      : newPlanType === 'louange' && newPlanIsRecurring && newPlanRecurrenceDates.length > 0
-                        ? `Créer (${newPlanRecurrenceDates.length})`
-                        : 'Créer'}
-                  </button>
+                            {showNewPlanMomentsSection && (
+                              <div className="pb-4 pt-1">
+                                <PlanningMomentsEditor
+                                  compact={true}
+                                  moments={newPlanMoments}
+                                  eventCategory={newPlanEventCategory || planningEventTypesConfig.eventTypes[0] || 'Culte'}
+                                  canEdit={true}
+                                  users={allUsers}
+                                  availabilitiesForDate={[]}
+                                  onChange={(next) => {
+                                    setNewPlanMoments(next);
+                                    setNewPlanMomentsCustomized(true);
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Accordéon 2 : Récurrence */}
+                          <div>
+                            <div className="py-3 flex items-center justify-between gap-3">
+                              <button
+                                type="button"
+                                onClick={() => setShowNewPlanRecurrenceSection(v => !v)}
+                                aria-expanded={showNewPlanRecurrenceSection}
+                                className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                              >
+                                <ChevronRight
+                                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0 ${
+                                    showNewPlanRecurrenceSection ? 'rotate-90 text-slate-700 dark:text-gray-200' : ''
+                                  }`}
+                                />
+                                <Repeat
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    newPlanIsRecurring
+                                      ? 'text-blue-600 dark:text-blue-400'
+                                      : 'text-slate-500 dark:text-gray-400'
+                                  }`}
+                                />
+                                <span className="text-xs font-semibold text-slate-800 dark:text-gray-200 truncate">
+                                  Répéter cet événement
+                                </span>
+                              </button>
+
+                              <div className="flex items-center gap-3 shrink-0">
+                                <span className="text-xs text-slate-500 dark:text-gray-400 tabular-nums whitespace-nowrap">
+                                  {newPlanIsRecurring
+                                    ? `${RECURRENCE_FREQUENCY_LABELS[newPlanRecurrenceFreq]} · ${newPlanRecurrenceDates.length} date${newPlanRecurrenceDates.length > 1 ? 's' : ''}`
+                                    : 'Non'}
+                                </span>
+                                <input
+                                  type="checkbox"
+                                  aria-label="Activer la récurrence"
+                                  checked={newPlanIsRecurring}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setNewPlanIsRecurring(checked);
+                                    if (checked) setShowNewPlanRecurrenceSection(true);
+                                  }}
+                                  className="rounded border-slate-300 dark:border-[#444] text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                />
+                              </div>
+                            </div>
+
+                            {showNewPlanRecurrenceSection && (
+                              <div className="pb-4 pt-1 space-y-3">
+                                {!newPlanIsRecurring ? (
+                                  <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-lg bg-slate-50 dark:bg-[#16161A] border border-slate-200/75 dark:border-[#242429]">
+                                    <span className="text-xs text-slate-600 dark:text-gray-300">
+                                      Planifier plusieurs occurrences automatiquement
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setNewPlanIsRecurring(true)}
+                                      className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                                    >
+                                      Activer
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                      <div>
+                                        <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                          Fréquence
+                                        </label>
+                                        <select
+                                          value={newPlanRecurrenceFreq}
+                                          onChange={(e) =>
+                                            setNewPlanRecurrenceFreq(e.target.value as PlanningRecurrenceFrequency)
+                                          }
+                                          className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
+                                        >
+                                          {(Object.keys(RECURRENCE_FREQUENCY_LABELS) as PlanningRecurrenceFrequency[]).map(
+                                            freq => (
+                                              <option key={freq} value={freq}>
+                                                {RECURRENCE_FREQUENCY_LABELS[freq]}
+                                              </option>
+                                            )
+                                          )}
+                                        </select>
+                                      </div>
+                                      <div>
+                                        <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                          Durée
+                                        </label>
+                                        <select
+                                          value={newPlanRecurrenceDuration}
+                                          onChange={(e) =>
+                                            setNewPlanRecurrenceDuration(e.target.value as PlanningRecurrenceDurationPreset)
+                                          }
+                                          className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
+                                        >
+                                          <option value="1m">Pendant 1 mois</option>
+                                          <option value="3m">Pendant 3 mois</option>
+                                          <option value="6m">Pendant 6 mois</option>
+                                          <option value="1y">Pendant 1 an</option>
+                                          <option value="custom">Jusqu’à une date précise</option>
+                                        </select>
+                                      </div>
+                                    </div>
+
+                                    {newPlanRecurrenceDuration === 'custom' && (
+                                      <div>
+                                        <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                                          Date de fin *
+                                        </label>
+                                        <DarkDateInput
+                                          value={newPlanRecurrenceCustomUntil}
+                                          onChange={setNewPlanRecurrenceCustomUntil}
+                                        />
+                                      </div>
+                                    )}
+
+                                    <div className="text-xs text-slate-600 dark:text-gray-300 tabular-nums">
+                                      {newPlanRecurrenceDates.length > 0 ? (
+                                        <span>
+                                          <strong className="text-slate-900 dark:text-white">
+                                            {newPlanRecurrenceDates.length} date{newPlanRecurrenceDates.length > 1 ? 's' : ''}
+                                          </strong>
+                                          {' · '}
+                                          du {formatPlanningDateFr(newPlanRecurrenceDates[0])} au{' '}
+                                          {formatPlanningDateFr(newPlanRecurrenceDates[newPlanRecurrenceDates.length - 1])}
+                                        </span>
+                                      ) : (
+                                        <span className="text-amber-700 dark:text-amber-400">
+                                          Indiquez une date de fin postérieure à la date de départ.
+                                        </span>
+                                      )}
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Accordéon 3 : Répétitions liées */}
+                          {!newPlanIsRecurring && (
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => setShowNewPlanRehearsalsSection(v => !v)}
+                                aria-expanded={showNewPlanRehearsalsSection}
+                                className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <ChevronRight
+                                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0 ${
+                                      showNewPlanRehearsalsSection ? 'rotate-90 text-slate-700 dark:text-gray-200' : ''
+                                    }`}
+                                  />
+                                  <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                                  <span className="text-xs font-semibold text-slate-800 dark:text-gray-200 truncate">
+                                    Répétitions liées
+                                  </span>
+                                </span>
+                                <span className="text-xs text-slate-500 dark:text-gray-400 tabular-nums whitespace-nowrap shrink-0">
+                                  {newPlanRehearsalDrafts.length === 0
+                                    ? 'Aucune'
+                                    : `${newPlanRehearsalDrafts.length} répétition${newPlanRehearsalDrafts.length > 1 ? 's' : ''}`}
+                                </span>
+                              </button>
+
+                              {showNewPlanRehearsalsSection && (
+                                <div className="pb-4 pt-1 space-y-3">
+                                  {newPlanRehearsalDrafts.length > 0 && (
+                                    <div className="divide-y divide-slate-200/70 dark:divide-[#222226]">
+                                      {newPlanRehearsalDrafts.map((draft, idx) => (
+                                        <div
+                                          key={draft.id}
+                                          className="py-3 first:pt-1 last:pb-1 space-y-2.5"
+                                        >
+                                          <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-medium text-slate-700 dark:text-gray-300 tabular-nums">
+                                              Répétition #{idx + 1}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setNewPlanRehearsalDrafts(prev => prev.filter(d => d.id !== draft.id))
+                                              }
+                                              className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                                              title="Retirer"
+                                              aria-label={`Retirer la répétition ${idx + 1}`}
+                                            >
+                                              <X className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
+                                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                            <DarkDateInput
+                                              value={draft.date}
+                                              onChange={(val) =>
+                                                setNewPlanRehearsalDrafts(prev =>
+                                                  prev.map(d => (d.id === draft.id ? { ...d, date: val } : d))
+                                                )
+                                              }
+                                            />
+                                            <PlanningLocationSelector
+                                              compact
+                                              locationName={draft.location}
+                                              locationAddress={draft.locationAddress}
+                                              locations={planningLocations}
+                                              onChange={(next) =>
+                                                setNewPlanRehearsalDrafts(prev =>
+                                                  prev.map(d =>
+                                                    d.id === draft.id
+                                                      ? {
+                                                          ...d,
+                                                          location: next.name,
+                                                          locationAddress: next.address,
+                                                          time: next.location?.defaultRehearsalTime
+                                                            ? normalizePlanningTimeFromEight(next.location.defaultRehearsalTime)
+                                                            : d.time
+                                                        }
+                                                      : d
+                                                  )
+                                                )
+                                              }
+                                              canManageLocations={canManagePlanning}
+                                              onOpenManageLocations={() => setIsLocationsModalOpen(true)}
+                                              selectClassName="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                                              inputClassName="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                            />
+                                            <PlanningTimeSelect
+                                              value={draft.time}
+                                              onChange={(val) =>
+                                                setNewPlanRehearsalDrafts(prev =>
+                                                  prev.map(d => (d.id === draft.id ? { ...d, time: val } : d))
+                                                )
+                                              }
+                                              ariaLabel={`Horaire répétition ${idx + 1}`}
+                                              className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer"
+                                            />
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={addRehearsalDraft}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#333] bg-white dark:bg-[#18181D] hover:bg-slate-50 dark:hover:bg-[#202026] text-xs font-medium text-slate-700 dark:text-gray-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>Ajouter une répétition</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+
+                <div className="shrink-0 px-6 py-3.5 border-t border-slate-200/80 dark:border-[#222226] bg-slate-50/80 dark:bg-[#141417] flex items-center justify-between gap-3">
+                  <span className="text-xs text-slate-500 dark:text-gray-400 tabular-nums truncate">
+                    {isValidIsoDate(newPlanDate)
+                      ? `${formatPlanningDateFr(newPlanDate)}${newPlanServiceTime ? ` · ${newPlanServiceTime}` : ''}`
+                      : 'Date requise'}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatePlanOpen(false)}
+                      className="px-4 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-gray-300 hover:bg-slate-200/60 dark:hover:bg-[#222228] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        isSavingRecurrence ||
+                        !isValidIsoDate(newPlanDate) ||
+                        (newPlanIsRecurring && newPlanRecurrenceDates.length === 0)
+                      }
+                      className="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {isSavingRecurrence
+                        ? 'Création...'
+                        : newPlanIsRecurring && newPlanRecurrenceDates.length > 0
+                          ? `Créer (${newPlanRecurrenceDates.length})`
+                          : 'Créer'}
+                    </button>
+                  </div>
                 </div>
               </form>
             </motion.div>

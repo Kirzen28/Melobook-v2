@@ -29,6 +29,8 @@ import {
   PlanningLocation,
   PlanningMoment,
   PlanningMomentType,
+  PlanningMomentTypeColor,
+  PlanningMomentTypeOption,
   PlanningPole,
   PlanningTeam,
   Setlist,
@@ -38,16 +40,20 @@ import {
 import {
   MAX_PLANNING_EVENT_TYPES,
   MAX_PLANNING_MOMENTS,
+  MAX_PLANNING_MOMENT_TYPES,
+  PLANNING_MOMENT_TYPE_COLORS,
   PLANNING_MOMENT_TYPE_OPTIONS,
   PLANNING_POLE_META,
   PLANNING_POLE_ORDER,
   applyPlanningMomentsOrder,
   buildGoogleMapsDirectionsUrl,
+  buildPlanningMomentTypeSlug,
   buildPresetMomentsForEvent,
   buildTimeSelectOptions,
   computeTotalMomentsDuration,
   formatMemberLeadOptionLabel,
   getPlanningMomentTypeLabel,
+  getPlanningMomentTypeMeta,
   hasPlanningMomentsOrderChanged,
   normalizePlanningMomentType,
   normalizePlanningTimeFromEight,
@@ -1501,11 +1507,736 @@ export const PlanningEventTypesModal: React.FC<PlanningEventTypesModalProps> = (
   );
 };
 
+const MOMENT_COLOR_META: Record<
+  PlanningMomentTypeColor,
+  { label: string; dotClass: string; badgeClass: string; ringClass: string }
+> = {
+  sky: {
+    label: 'Bleu ciel',
+    dotClass: 'bg-sky-500',
+    badgeClass: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25',
+    ringClass: 'ring-sky-500'
+  },
+  emerald: {
+    label: 'Émeraude',
+    dotClass: 'bg-emerald-500',
+    badgeClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+    ringClass: 'ring-emerald-500'
+  },
+  indigo: {
+    label: 'Indigo',
+    dotClass: 'bg-indigo-500',
+    badgeClass: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25',
+    ringClass: 'ring-indigo-500'
+  },
+  rose: {
+    label: 'Rose',
+    dotClass: 'bg-rose-500',
+    badgeClass: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25',
+    ringClass: 'ring-rose-500'
+  },
+  purple: {
+    label: 'Violet',
+    dotClass: 'bg-purple-500',
+    badgeClass: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/25',
+    ringClass: 'ring-purple-500'
+  },
+  amber: {
+    label: 'Ambre',
+    dotClass: 'bg-amber-500',
+    badgeClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25',
+    ringClass: 'ring-amber-500'
+  },
+  cyan: {
+    label: 'Cyan',
+    dotClass: 'bg-cyan-500',
+    badgeClass: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/25',
+    ringClass: 'ring-cyan-500'
+  },
+  slate: {
+    label: 'Neutre',
+    dotClass: 'bg-slate-400',
+    badgeClass: 'bg-slate-500/10 text-slate-700 dark:text-gray-300 border-slate-500/25',
+    ringClass: 'ring-slate-400'
+  }
+};
+
+interface PlanningMomentTypeSelectorProps {
+  value: PlanningMomentType;
+  momentTypes: PlanningMomentTypeOption[];
+  onChange: (value: PlanningMomentType) => void;
+  isSuperAdmin?: boolean;
+  onQuickCreateType?: (newType: {
+    label: string;
+    color: PlanningMomentTypeColor;
+  }) => Promise<PlanningMomentTypeOption | null | void> | PlanningMomentTypeOption | null | void;
+  onOpenManageTypes?: () => void;
+  ariaLabel?: string;
+}
+
+export const PlanningMomentTypeSelector: React.FC<PlanningMomentTypeSelectorProps> = ({
+  value,
+  momentTypes,
+  onChange,
+  isSuperAdmin = false,
+  onQuickCreateType,
+  onOpenManageTypes,
+  ariaLabel = 'Type de Moment'
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [quickColor, setQuickColor] = useState<PlanningMomentTypeColor>('sky');
+  const [isCreating, setIsCreating] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setSearchQuery('');
+      setQuickColor('sky');
+      return;
+    }
+    const handleOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isOpen]);
+
+  const activeMeta = useMemo(
+    () => getPlanningMomentTypeMeta(value, momentTypes),
+    [value, momentTypes]
+  );
+
+  const allOptions = useMemo(() => {
+    if (momentTypes.some(o => o.value === value)) {
+      return momentTypes;
+    }
+    return [activeMeta, ...momentTypes];
+  }, [momentTypes, value, activeMeta]);
+
+  const searchTrimmed = searchQuery.trim().slice(0, 80);
+  const filteredOptions = useMemo(() => {
+    if (!searchTrimmed) return allOptions;
+    const q = searchTrimmed.toLowerCase();
+    return allOptions.filter(opt => opt.label.toLowerCase().includes(q));
+  }, [allOptions, searchTrimmed]);
+
+  const exactMatch = useMemo(
+    () => allOptions.find(opt => opt.label.toLowerCase() === searchTrimmed.toLowerCase()) || null,
+    [allOptions, searchTrimmed]
+  );
+
+  const canQuickCreate = Boolean(
+    searchTrimmed && !exactMatch && isSuperAdmin && onQuickCreateType
+  );
+
+  const handleQuickCreate = async () => {
+    if (!searchTrimmed || isCreating) return;
+    if (exactMatch) {
+      onChange(exactMatch.value);
+      setSearchQuery('');
+      setIsOpen(false);
+      return;
+    }
+    if (!isSuperAdmin || !onQuickCreateType) return;
+    setIsCreating(true);
+    try {
+      const created = await onQuickCreateType({ label: searchTrimmed, color: quickColor });
+      const fallbackSlug = buildPlanningMomentTypeSlug(
+        searchTrimmed,
+        momentTypes.map(o => o.value)
+      );
+      onChange(created?.value || fallbackSlug);
+      setSearchQuery('');
+      setIsOpen(false);
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  const activeColorMeta = MOMENT_COLOR_META[activeMeta.color] || MOMENT_COLOR_META.slate;
+
+  return (
+    <div ref={dropdownRef} className="relative w-full">
+      <button
+        type="button"
+        onClick={() => setIsOpen(v => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label={ariaLabel}
+        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border text-xs font-medium text-left transition-colors cursor-pointer ${
+          isOpen
+            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] border-blue-500 text-slate-900 dark:text-white'
+            : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-900 dark:text-white'
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span className={`w-2 h-2 rounded-full shrink-0 ${activeColorMeta.dotClass}`} />
+          <span className="truncate">{activeMeta.label}</span>
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${
+            isOpen ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
+          }`}
+        />
+      </button>
+
+      {isOpen && (
+        <div
+          role="listbox"
+          aria-label={ariaLabel}
+          className="absolute left-0 mt-1.5 w-full min-w-[260px] bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2D] rounded-lg shadow-2xl p-2.5 z-50 text-xs animate-in fade-in zoom-in-95 duration-100"
+        >
+          <div className="flex items-center justify-between gap-2 mb-2 px-0.5">
+            <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white text-xs">
+              <Tag className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span>{ariaLabel}</span>
+            </div>
+            <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold truncate max-w-[140px]">
+              {activeMeta.label}
+            </span>
+          </div>
+
+          <div className="space-y-2 mb-2">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                placeholder={isSuperAdmin ? 'Rechercher ou créer un type...' : 'Rechercher un type...'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (canQuickCreate || exactMatch) {
+                      void handleQuickCreate();
+                    } else if (filteredOptions.length === 1) {
+                      onChange(filteredOptions[0].value);
+                      setIsOpen(false);
+                    }
+                  }
+                }}
+                maxLength={80}
+                autoFocus
+                className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
+              />
+              {canQuickCreate && (
+                <button
+                  type="button"
+                  disabled={isCreating}
+                  onClick={() => void handleQuickCreate()}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
+                  title="Créer et ajouter ce type par défaut pour tous"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Créer</span>
+                </button>
+              )}
+            </div>
+
+            {canQuickCreate && (
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[11px] text-slate-500 dark:text-gray-400">Couleur</span>
+                <div className="flex items-center gap-1.5">
+                  {PLANNING_MOMENT_TYPE_COLORS.map(colorKey => {
+                    const meta = MOMENT_COLOR_META[colorKey];
+                    const selected = quickColor === colorKey;
+                    return (
+                      <button
+                        key={colorKey}
+                        type="button"
+                        onClick={() => setQuickColor(colorKey)}
+                        aria-label={`Couleur ${meta.label}`}
+                        title={meta.label}
+                        className={`w-4 h-4 rounded-full ${meta.dotClass} transition-transform cursor-pointer ${
+                          selected
+                            ? `ring-2 ring-offset-2 ring-offset-slate-50 dark:ring-offset-[#141416] ${meta.ringClass} scale-110`
+                            : 'opacity-70 hover:opacity-100'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
+            {filteredOptions.length === 0 ? (
+              <div className="py-3 text-center text-gray-500 text-xs">
+                {canQuickCreate ? (
+                  <div>
+                    <span>Aucun type correspondant.</span>
+                    <button
+                      type="button"
+                      disabled={isCreating}
+                      onClick={() => void handleQuickCreate()}
+                      className="block mx-auto mt-1 text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                    >
+                      + Créer &quot;{searchTrimmed}&quot;
+                    </button>
+                  </div>
+                ) : (
+                  'Aucun type disponible'
+                )}
+              </div>
+            ) : (
+              filteredOptions.map((opt) => {
+                const isSelected = opt.value === value;
+                const cMeta = MOMENT_COLOR_META[opt.color] || MOMENT_COLOR_META.slate;
+                const isMissingFromConfig = !momentTypes.some(m => m.value === opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      onChange(opt.value);
+                      setSearchQuery('');
+                      setIsOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded cursor-pointer transition-colors text-left ${
+                      isSelected
+                        ? 'bg-blue-600/15 text-blue-700 dark:text-blue-300 font-medium'
+                        : 'hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] text-slate-700 dark:text-gray-300'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 truncate pr-2">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${cMeta.dotClass}`} />
+                      <span className="truncate">{opt.label}</span>
+                      {isMissingFromConfig && (
+                        <span className="text-[10px] text-slate-500 dark:text-gray-400 bg-[#F4F6F9] dark:bg-[#0A0A0B] px-1.5 py-0.2 rounded border border-slate-200 dark:border-[#222224]">
+                          Ancien
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className={`w-4 h-4 rounded-full shrink-0 flex items-center justify-center border transition-colors ${
+                        isSelected
+                          ? 'bg-blue-600 border-blue-500 text-white'
+                          : 'border-slate-300 dark:border-[#444] bg-[#EDF1F5] dark:bg-[#1C1C1E]'
+                      }`}
+                    >
+                      {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-200 dark:border-[#222224]">
+            <div className="flex items-center gap-2 min-w-0">
+              {isSuperAdmin && onOpenManageTypes && (
+                <SuperAdminEditBadgeButton
+                  isSuperAdmin={isSuperAdmin}
+                  onClick={() => {
+                    setIsOpen(false);
+                    onOpenManageTypes();
+                  }}
+                  label="Admin Suprême · Gérer"
+                  title="Créer, éditer ou supprimer les types de moments par défaut"
+                />
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="px-3 py-1 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-700 dark:text-gray-300 text-[11px] font-medium border border-slate-300 dark:border-[#333] transition-colors cursor-pointer shrink-0"
+            >
+              Fermer
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface PlanningMomentTypesModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  momentTypes: PlanningMomentTypeOption[];
+  isSuperAdmin: boolean;
+  onSaveMomentTypes: (nextTypes: PlanningMomentTypeOption[]) => Promise<void>;
+  onResetMomentTypes: () => Promise<void>;
+}
+
+export const PlanningMomentTypesModal: React.FC<PlanningMomentTypesModalProps> = ({
+  isOpen,
+  onClose,
+  momentTypes,
+  isSuperAdmin,
+  onSaveMomentTypes,
+  onResetMomentTypes
+}) => {
+  const [newLabel, setNewLabel] = useState('');
+  const [newColor, setNewColor] = useState<PlanningMomentTypeColor>('sky');
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [editingLabel, setEditingLabel] = useState('');
+  const [editingColor, setEditingColor] = useState<PlanningMomentTypeColor>('slate');
+  const [confirmDeleteIndex, setConfirmDeleteIndex] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setNewLabel('');
+      setNewColor('sky');
+      setEditingIndex(null);
+      setEditingLabel('');
+      setEditingColor('slate');
+      setConfirmDeleteIndex(null);
+      setError(null);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  const handleAddMomentType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin || isSaving) return;
+    const trimmed = newLabel.trim().slice(0, 80);
+    if (!trimmed) return;
+    if (momentTypes.length >= MAX_PLANNING_MOMENT_TYPES) {
+      setError(`Maximum ${MAX_PLANNING_MOMENT_TYPES} types de moments.`);
+      return;
+    }
+    if (momentTypes.some(t => t.label.toLowerCase() === trimmed.toLowerCase())) {
+      setError(`« ${trimmed} » existe déjà.`);
+      return;
+    }
+    const slug = buildPlanningMomentTypeSlug(trimmed, momentTypes.map(t => t.value));
+    setError(null);
+    setIsSaving(true);
+    try {
+      await onSaveMomentTypes([...momentTypes, { value: slug, label: trimmed, color: newColor }]);
+      setNewLabel('');
+      setNewColor('sky');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveMomentEdit = async (idx: number) => {
+    if (!isSuperAdmin || isSaving) return;
+    const trimmed = editingLabel.trim().slice(0, 80);
+    if (!trimmed) return;
+    if (momentTypes.some((t, i) => i !== idx && t.label.toLowerCase() === trimmed.toLowerCase())) {
+      setError(`« ${trimmed} » existe déjà.`);
+      return;
+    }
+    setError(null);
+    setIsSaving(true);
+    try {
+      await onSaveMomentTypes(
+        momentTypes.map((t, i) => (i === idx ? { ...t, label: trimmed, color: editingColor } : t))
+      );
+      setEditingIndex(null);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteMomentType = async (idx: number) => {
+    if (!isSuperAdmin || isSaving) return;
+    if (momentTypes.length <= 1) {
+      setError('Au moins un type de moment doit être conservé.');
+      return;
+    }
+    setError(null);
+    setIsSaving(true);
+    try {
+      await onSaveMomentTypes(momentTypes.filter((_, i) => i !== idx));
+      setConfirmDeleteIndex(null);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (!isSuperAdmin || isSaving) return;
+    setError(null);
+    setIsSaving(true);
+    try {
+      await onResetMomentTypes();
+      setEditingIndex(null);
+      setConfirmDeleteIndex(null);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {isOpen && isSuperAdmin && (
+        <motion.div
+          {...MODAL_BACKDROP_MOTION}
+          className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={onClose}
+        >
+          <motion.div
+            {...MODAL_PANEL_MOTION}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-md max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"
+          >
+            <div className="p-4 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>Types de moments ({momentTypes.length})</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
+                  Liste globale gérée par l’Admin Suprême
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fermer"
+                className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {error && (
+                <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+                  <span>{error}</span>
+                  <button type="button" onClick={() => setError(null)} className="cursor-pointer">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <form onSubmit={handleAddMomentType} className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newLabel}
+                    onChange={(e) => setNewLabel(e.target.value)}
+                    placeholder="Nouveau type (ex: Offrandes, Annonces...)"
+                    maxLength={80}
+                    className={`flex-1 ${MODAL_INPUT_CLS}`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newLabel.trim() || isSaving}
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Ajouter</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <span className="text-[11px] text-slate-500 dark:text-gray-400">
+                    Couleur du badge : <strong className="font-medium text-slate-700 dark:text-gray-200">{MOMENT_COLOR_META[newColor].label}</strong>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {PLANNING_MOMENT_TYPE_COLORS.map(colorKey => {
+                      const meta = MOMENT_COLOR_META[colorKey];
+                      const selected = newColor === colorKey;
+                      return (
+                        <button
+                          key={colorKey}
+                          type="button"
+                          onClick={() => setNewColor(colorKey)}
+                          aria-label={`Couleur ${meta.label}`}
+                          title={meta.label}
+                          className={`w-4 h-4 rounded-full ${meta.dotClass} transition-transform cursor-pointer ${
+                            selected
+                              ? `ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#111112] ${meta.ringClass} scale-110`
+                              : 'opacity-70 hover:opacity-100'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              </form>
+
+              <div className="divide-y divide-slate-200 dark:divide-[#222226] border border-slate-200 dark:border-[#242429] rounded-xl overflow-hidden bg-white dark:bg-[#141417]">
+                {momentTypes.map((item, idx) => {
+                  const isEditing = editingIndex === idx;
+                  const cMeta = MOMENT_COLOR_META[item.color] || MOMENT_COLOR_META.slate;
+                  return (
+                    <div key={item.value} className="px-3 py-2 flex items-center justify-between gap-2">
+                      {isEditing ? (
+                        <div className="flex-1 min-w-0 space-y-2">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              autoFocus
+                              maxLength={80}
+                              value={editingLabel}
+                              onChange={(e) => setEditingLabel(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  setEditingIndex(null);
+                                  return;
+                                }
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleSaveMomentEdit(idx);
+                                }
+                              }}
+                              className={`flex-1 ${MODAL_INPUT_CLS}`}
+                            />
+                            <button
+                              type="button"
+                              disabled={isSaving || !editingLabel.trim()}
+                              onClick={() => void handleSaveMomentEdit(idx)}
+                              className="p-1.5 rounded-md bg-blue-600 text-white cursor-pointer disabled:opacity-50"
+                              aria-label="Valider"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingIndex(null)}
+                              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                              aria-label="Annuler"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {PLANNING_MOMENT_TYPE_COLORS.map(colorKey => {
+                              const meta = MOMENT_COLOR_META[colorKey];
+                              const selected = editingColor === colorKey;
+                              return (
+                                <button
+                                  key={colorKey}
+                                  type="button"
+                                  onClick={() => setEditingColor(colorKey)}
+                                  aria-label={`Couleur ${meta.label}`}
+                                  title={meta.label}
+                                  className={`w-4 h-4 rounded-full ${meta.dotClass} transition-transform cursor-pointer ${
+                                    selected
+                                      ? `ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#141417] ${meta.ringClass} scale-110`
+                                      : 'opacity-70 hover:opacity-100'
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`px-2 py-0.5 rounded border text-[11px] font-semibold truncate ${cMeta.badgeClass}`}
+                            >
+                              {item.label}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingIndex(idx);
+                                setEditingLabel(item.label);
+                                setEditingColor(item.color);
+                                setConfirmDeleteIndex(null);
+                              }}
+                              title="Modifier"
+                              className="p-1.5 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F26] cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={momentTypes.length <= 1 || isSaving}
+                              onClick={() => {
+                                if (confirmDeleteIndex === idx) {
+                                  void handleDeleteMomentType(idx);
+                                } else {
+                                  setConfirmDeleteIndex(idx);
+                                }
+                              }}
+                              title={
+                                momentTypes.length <= 1
+                                  ? 'Au moins un type requis'
+                                  : confirmDeleteIndex === idx
+                                    ? 'Confirmer la suppression'
+                                    : 'Supprimer'
+                              }
+                              className={`p-1.5 rounded-md cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                                confirmDeleteIndex === idx
+                                  ? 'bg-rose-600 text-white'
+                                  : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-[#1F1F26]'
+                              }`}
+                            >
+                              {confirmDeleteIndex === idx ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-[#222224] flex items-center justify-between gap-2 bg-[#F8FAFC] dark:bg-[#141417]">
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => void handleReset()}
+                className="text-xs font-medium text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Valeurs par défaut</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-3 py-1.5 rounded-md text-xs font-semibold bg-slate-200 dark:bg-[#242429] text-slate-800 dark:text-gray-200 hover:bg-slate-300 dark:hover:bg-[#2E2E36] cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
 interface PlanningMomentsEditorProps {
   moments: PlanningMoment[];
+  momentTypes?: PlanningMomentTypeOption[];
   eventCategory?: string | null;
   canEdit: boolean;
   canEditSetlists?: boolean;
+  isSuperAdmin?: boolean;
+  onQuickCreateMomentType?: (newType: {
+    label: string;
+    color: PlanningMomentTypeColor;
+  }) => Promise<PlanningMomentTypeOption | null | void> | PlanningMomentTypeOption | null | void;
+  onOpenManageMomentTypes?: () => void;
   users: UserProfile[];
   availabilitiesForDate: PlanningAvailability[];
   setlists?: Setlist[];
@@ -1520,22 +2251,15 @@ interface PlanningMomentsEditorProps {
   compact?: boolean;
 }
 
-const MOMENT_TYPE_BADGE_CLASSES: Record<PlanningMomentType, string> = {
-  accueil: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25',
-  louange: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
-  predication: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25',
-  sainte_cene: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25',
-  priere: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/25',
-  temoignage: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25',
-  bapteme: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/25',
-  autre: 'bg-slate-500/10 text-slate-700 dark:text-gray-300 border-slate-500/25'
-};
-
 export const PlanningMomentsEditor: React.FC<PlanningMomentsEditorProps> = ({
   moments,
+  momentTypes = PLANNING_MOMENT_TYPE_OPTIONS,
   eventCategory,
   canEdit,
   canEditSetlists = false,
+  isSuperAdmin = false,
+  onQuickCreateMomentType,
+  onOpenManageMomentTypes,
   users,
   availabilitiesForDate,
   setlists = [],
@@ -1619,9 +2343,9 @@ export const PlanningMomentsEditor: React.FC<PlanningMomentsEditorProps> = ({
   };
 
   const handleMomentTypeChange = (nextType: PlanningMomentType) => {
-    const prevDefaultLabel = getPlanningMomentTypeLabel(draftType);
+    const prevDefaultLabel = getPlanningMomentTypeLabel(draftType, momentTypes);
     if (!draftLabel.trim() || draftLabel.trim().toLowerCase() === prevDefaultLabel.toLowerCase()) {
-      setDraftLabel(getPlanningMomentTypeLabel(nextType));
+      setDraftLabel(getPlanningMomentTypeLabel(nextType, momentTypes));
     }
     setDraftType(nextType);
     if (nextType === 'louange' && !draftSetlistId && defaultSetlist?.id) {
@@ -1736,17 +2460,14 @@ export const PlanningMomentsEditor: React.FC<PlanningMomentsEditorProps> = ({
           <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
             Type de Moment
           </label>
-          <select
+          <PlanningMomentTypeSelector
             value={draftType}
-            onChange={(e) => handleMomentTypeChange(e.target.value as PlanningMomentType)}
-            className={MODAL_SELECT_CLS}
-          >
-            {PLANNING_MOMENT_TYPE_OPTIONS.map(opt => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            momentTypes={momentTypes}
+            onChange={(nextType) => handleMomentTypeChange(nextType)}
+            isSuperAdmin={isSuperAdmin}
+            onQuickCreateType={onQuickCreateMomentType}
+            onOpenManageTypes={onOpenManageMomentTypes}
+          />
         </div>
         <div>
           <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
@@ -2018,6 +2739,7 @@ export const PlanningMomentsEditor: React.FC<PlanningMomentsEditorProps> = ({
                 moment={moment}
                 idx={idx}
                 mType={mType}
+                momentTypes={momentTypes}
                 compact={compact}
                 canEdit={canEdit}
                 showHandle={canEdit && localMoments.length > 1}
@@ -2051,6 +2773,7 @@ interface SortableMomentRowProps {
   moment: PlanningMoment;
   idx: number;
   mType: PlanningMomentType;
+  momentTypes: PlanningMomentTypeOption[];
   compact: boolean;
   canEdit: boolean;
   showHandle: boolean;
@@ -2080,6 +2803,7 @@ const SortableMomentRow: React.FC<SortableMomentRowProps> = ({
   moment,
   idx,
   mType,
+  momentTypes,
   compact,
   canEdit,
   showHandle,
@@ -2160,11 +2884,17 @@ const SortableMomentRow: React.FC<SortableMomentRowProps> = ({
               <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                 {moment.label}
               </span>
-              <span
-                className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${MOMENT_TYPE_BADGE_CLASSES[mType]}`}
-              >
-                {getPlanningMomentTypeLabel(mType)}
-              </span>
+              {(() => {
+                const meta = getPlanningMomentTypeMeta(mType, momentTypes);
+                const cMeta = MOMENT_COLOR_META[meta.color] || MOMENT_COLOR_META.slate;
+                return (
+                  <span
+                    className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${cMeta.badgeClass}`}
+                  >
+                    {meta.label}
+                  </span>
+                );
+              })()}
               {moment.startTime && (
                 <span className="text-[11px] font-mono text-slate-600 dark:text-gray-300 tabular-nums">
                   {moment.startTime}
@@ -2314,13 +3044,16 @@ export const PlanningTeamsMultiSelect: React.FC<PlanningTeamsMultiSelectProps> =
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleKey);
+    window.addEventListener('keydown', handleKey, true);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('keydown', handleKey, true);
     };
   }, [isOpen]);
 
@@ -2444,6 +3177,21 @@ export const PlanningTeamsMultiSelect: React.FC<PlanningTeamsMultiSelectProps> =
                 </button>
               );
             })}
+          </div>
+
+          <div className="mt-1.5 pt-1.5 px-1.5 border-t border-slate-200 dark:border-[#25252A] flex items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-500 dark:text-gray-400 tabular-nums truncate">
+              {selectedTeams.length === 0
+                ? 'Aucune sélection'
+                : `${selectedTeams.length} sélectionnée${selectedTeams.length > 1 ? 's' : ''}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="min-h-[28px] px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              OK
+            </button>
           </div>
         </div>
       )}

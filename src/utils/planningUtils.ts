@@ -8,6 +8,9 @@ import {
   PlanningLocation,
   PlanningMoment,
   PlanningMomentType,
+  PlanningMomentTypeColor,
+  PlanningMomentTypeOption,
+  PlanningMomentTypesConfig,
   PlanningPole,
   PlanningSlot,
   PlanningTeam,
@@ -1550,24 +1553,127 @@ export function buildDefaultPlanningEventTitle(params: {
 }
 
 export const MAX_PLANNING_MOMENTS = 50;
+export const PLANNING_MOMENT_TYPES_CACHE_KEY = 'melobook_planning_moment_types_config';
+export const MAX_PLANNING_MOMENT_TYPES = 40;
 
-export const PLANNING_MOMENT_TYPE_OPTIONS: Array<{
-  value: PlanningMomentType;
-  label: string;
-}> = [
-  { value: 'accueil', label: 'Accueil' },
-  { value: 'louange', label: 'Louange' },
-  { value: 'predication', label: 'Prédication' },
-  { value: 'sainte_cene', label: 'Sainte Cène' },
-  { value: 'priere', label: 'Prière' },
-  { value: 'temoignage', label: 'Témoignage' },
-  { value: 'bapteme', label: 'Baptême' },
-  { value: 'autre', label: 'Autre' }
+export const PLANNING_MOMENT_TYPE_COLORS: PlanningMomentTypeColor[] = [
+  'sky',
+  'emerald',
+  'indigo',
+  'rose',
+  'purple',
+  'amber',
+  'cyan',
+  'slate'
 ];
 
-const VALID_PLANNING_MOMENT_TYPES = new Set<PlanningMomentType>(
-  PLANNING_MOMENT_TYPE_OPTIONS.map(o => o.value)
-);
+const VALID_PLANNING_MOMENT_TYPE_COLORS = new Set<PlanningMomentTypeColor>(PLANNING_MOMENT_TYPE_COLORS);
+
+export const PLANNING_MOMENT_TYPE_OPTIONS: PlanningMomentTypeOption[] = [
+  { value: 'accueil', label: 'Accueil', color: 'sky' },
+  { value: 'louange', label: 'Louange', color: 'emerald' },
+  { value: 'predication', label: 'Prédication', color: 'indigo' },
+  { value: 'sainte_cene', label: 'Sainte Cène', color: 'rose' },
+  { value: 'priere', label: 'Prière', color: 'purple' },
+  { value: 'temoignage', label: 'Témoignage', color: 'amber' },
+  { value: 'bapteme', label: 'Baptême', color: 'cyan' },
+  { value: 'autre', label: 'Autre', color: 'slate' }
+];
+
+export const DEFAULT_PLANNING_MOMENT_TYPES_CONFIG: PlanningMomentTypesConfig = {
+  id: 'moment_types',
+  momentTypes: PLANNING_MOMENT_TYPE_OPTIONS.map(o => ({ ...o }))
+};
+
+export function buildPlanningMomentTypeSlug(
+  label: string,
+  existingValues: Iterable<string> = []
+): string {
+  const taken = new Set(Array.from(existingValues, v => v.toLowerCase()));
+  const baseRaw = label
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 36);
+  const base = baseRaw || 'moment';
+  if (!taken.has(base)) return base;
+  let counter = 2;
+  while (taken.has(`${base.slice(0, 32)}_${counter}`)) {
+    counter += 1;
+  }
+  return `${base.slice(0, 32)}_${counter}`;
+}
+
+export function sanitizePlanningMomentTypeList(raw: unknown): PlanningMomentTypeOption[] {
+  if (!Array.isArray(raw)) return PLANNING_MOMENT_TYPE_OPTIONS.map(o => ({ ...o }));
+  const seenValues = new Set<string>();
+  const seenLabels = new Set<string>();
+  const result: PlanningMomentTypeOption[] = [];
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const rawLabel = typeof obj.label === 'string' ? obj.label.trim().slice(0, 80) : '';
+    if (!rawLabel) continue;
+    const labelKey = rawLabel.toLowerCase();
+    if (seenLabels.has(labelKey)) continue;
+
+    const rawValue = typeof obj.value === 'string' ? obj.value.trim().slice(0, 40) : '';
+    const value = /^[a-zA-Z0-9_-]{1,40}$/.test(rawValue)
+      ? rawValue
+      : buildPlanningMomentTypeSlug(rawLabel, seenValues);
+    const valueKey = value.toLowerCase();
+    if (seenValues.has(valueKey)) continue;
+
+    const color: PlanningMomentTypeColor =
+      typeof obj.color === 'string' && VALID_PLANNING_MOMENT_TYPE_COLORS.has(obj.color as PlanningMomentTypeColor)
+        ? (obj.color as PlanningMomentTypeColor)
+        : 'slate';
+
+    seenValues.add(valueKey);
+    seenLabels.add(labelKey);
+    result.push({ value, label: rawLabel, color });
+    if (result.length >= MAX_PLANNING_MOMENT_TYPES) break;
+  }
+
+  return result.length > 0 ? result : PLANNING_MOMENT_TYPE_OPTIONS.map(o => ({ ...o }));
+}
+
+export function sanitizePlanningMomentTypesConfig(raw: unknown): PlanningMomentTypesConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    id: 'moment_types',
+    momentTypes: sanitizePlanningMomentTypeList(obj.momentTypes),
+    updatedBy: typeof obj.updatedBy === 'string' ? obj.updatedBy : undefined,
+    updatedAt: obj.updatedAt
+  };
+}
+
+export function readCachedPlanningMomentTypesConfig(): PlanningMomentTypesConfig {
+  if (typeof window === 'undefined') return DEFAULT_PLANNING_MOMENT_TYPES_CONFIG;
+  try {
+    const raw = localStorage.getItem(PLANNING_MOMENT_TYPES_CACHE_KEY);
+    if (!raw) return DEFAULT_PLANNING_MOMENT_TYPES_CONFIG;
+    return sanitizePlanningMomentTypesConfig(JSON.parse(raw));
+  } catch {
+    return DEFAULT_PLANNING_MOMENT_TYPES_CONFIG;
+  }
+}
+
+export function writeCachedPlanningMomentTypesConfig(config: PlanningMomentTypesConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(
+      PLANNING_MOMENT_TYPES_CACHE_KEY,
+      JSON.stringify({
+        id: 'moment_types',
+        momentTypes: config.momentTypes
+      })
+    );
+  } catch {}
+}
 
 export function inferPlanningMomentTypeFromLabel(label?: string | null): PlanningMomentType {
   const words = extractNormalizedWords(label || '').join(' ');
@@ -1586,15 +1692,36 @@ export function normalizePlanningMomentType(
   raw: unknown,
   fallbackLabel?: string | null
 ): PlanningMomentType {
-  if (typeof raw === 'string' && VALID_PLANNING_MOMENT_TYPES.has(raw as PlanningMomentType)) {
-    return raw as PlanningMomentType;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (/^[a-zA-Z0-9_-]{1,60}$/.test(trimmed)) {
+      return trimmed as PlanningMomentType;
+    }
   }
   return inferPlanningMomentTypeFromLabel(fallbackLabel);
 }
 
-export function getPlanningMomentTypeLabel(type?: PlanningMomentType | null): string {
-  const found = PLANNING_MOMENT_TYPE_OPTIONS.find(o => o.value === type);
-  return found ? found.label : 'Autre';
+export function getPlanningMomentTypeMeta(
+  type?: PlanningMomentType | null,
+  momentTypes: PlanningMomentTypeOption[] = PLANNING_MOMENT_TYPE_OPTIONS
+): PlanningMomentTypeOption {
+  const fromConfig = momentTypes.find(o => o.value === type);
+  if (fromConfig) return fromConfig;
+  const fromDefaults = PLANNING_MOMENT_TYPE_OPTIONS.find(o => o.value === type);
+  if (fromDefaults) return fromDefaults;
+  if (typeof type === 'string' && type.trim() && type !== 'autre') {
+    const readable = type.replace(/[_-]+/g, ' ').trim();
+    const label = readable.charAt(0).toUpperCase() + readable.slice(1);
+    return { value: type, label, color: 'slate' };
+  }
+  return { value: 'autre', label: 'Autre', color: 'slate' };
+}
+
+export function getPlanningMomentTypeLabel(
+  type?: PlanningMomentType | null,
+  momentTypes: PlanningMomentTypeOption[] = PLANNING_MOMENT_TYPE_OPTIONS
+): string {
+  return getPlanningMomentTypeMeta(type, momentTypes).label;
 }
 
 export function sanitizePlanningMoments(raw: unknown): PlanningMoment[] {

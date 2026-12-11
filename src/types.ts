@@ -387,7 +387,7 @@ export interface PlanningLocation {
 
 export type PlanningRecurrenceFrequency = 'weekly' | 'biweekly' | 'monthly';
 
-export type PlanningMomentType =
+export type BuiltinPlanningMomentType =
   | 'accueil'
   | 'louange'
   | 'predication'
@@ -396,6 +396,24 @@ export type PlanningMomentType =
   | 'temoignage'
   | 'bapteme'
   | 'autre';
+
+export type PlanningMomentType = BuiltinPlanningMomentType | (string & {});
+
+export type PlanningMomentTypeColor =
+  | 'sky'
+  | 'emerald'
+  | 'indigo'
+  | 'rose'
+  | 'purple'
+  | 'amber'
+  | 'cyan'
+  | 'slate';
+
+export interface PlanningMomentTypeOption {
+  value: PlanningMomentType;
+  label: string;
+  color: PlanningMomentTypeColor;
+}
 
 export interface PlanningMoment {
   id: string;
@@ -486,6 +504,13 @@ export interface MemberSkillsConfig {
 export interface PlanningEventTypesConfig {
   id: 'event_types';
   eventTypes: string[];
+  updatedBy?: string;
+  updatedAt?: any;
+}
+
+export interface PlanningMomentTypesConfig {
+  id: 'moment_types';
+  momentTypes: PlanningMomentTypeOption[];
   updatedBy?: string;
   updatedAt?: any;
 }

@@ -428,6 +428,18 @@
       },
       "required": ["id", "eventTypes", "updatedBy", "updatedAt"]
     },
+    "PlanningMomentTypesConfig": {
+      "title": "PlanningMomentTypesConfig",
+      "description": "Global planning moment types selectable in the Déroulé editor, managed exclusively by the Supreme Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "momentTypes": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "momentTypes", "updatedBy", "updatedAt"]
+    },
     "ChangelogEntry": {
       "title": "ChangelogEntry",
       "description": "Application release notes grouped by version and category, readable by all users and managed exclusively by the Supreme Admin",
@@ -505,7 +517,7 @@
   "firestore": {
     "/app_config/{configId}": {
       "schema": "AppBrandingConfig",
-      "description": "Global application configuration (branding and default member skills)"
+      "description": "Global application configuration (branding, default member skills, planning event types and moment types)"
     },
     "/users/{userId}": {
       "schema": "UserProfile",

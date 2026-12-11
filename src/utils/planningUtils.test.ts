@@ -11,6 +11,7 @@ import {
   buildDayTimelineLayout,
   buildGoogleMapsDirectionsUrl,
   buildLinkedRehearsalSyncPatch,
+  buildPlanningMomentTypeSlug,
   buildPoleRoleSuggestions,
   buildPresetMomentsForEvent,
   buildSongLeadOverridePatch,
@@ -34,6 +35,7 @@ import {
   generateRecurringDates,
   getAssignmentForSetlist,
   getNextAvailabilityStatus,
+  getPlanningMomentTypeMeta,
   getWeekDatesForDate,
   groupRehearsalsByDate,
   inferPlanningMomentTypeFromLabel,
@@ -43,6 +45,7 @@ import {
   normalizePlanningTimeFromEight,
   mergeTeamMembersIntoSlots,
   normalizePlanningEventType,
+  normalizePlanningMomentType,
   normalizePreferredPlanningPoles,
   parseTimeToMinutes,
   reorderPlanningMoments,
@@ -55,6 +58,7 @@ import {
   resolveSetlistSongLead,
   resolveTeamDefaultLocationPatch,
   sanitizePlanningEventTypesConfig,
+  sanitizePlanningMomentTypesConfig,
   sanitizePlanningMoments,
   sanitizePlanningSlots,
   sanitizePlanningTeamIds,
@@ -875,5 +879,38 @@ const sanitizedCfg = sanitizePlanningEventTypesConfig({
   eventTypes: ['Culte', 'culte', 'Soirée']
 });
 assert.deepEqual(sanitizedCfg.eventTypes, ['Culte', 'Soirée']);
+
+// Moment types config sanitization, slug generation & custom type preservation
+const customSlug1 = buildPlanningMomentTypeSlug('Témoignage & Offrande', ['louange', 'accueil']);
+assert.equal(customSlug1, 'temoignage_offrande');
+const customSlugDup = buildPlanningMomentTypeSlug('Louange', ['louange', 'accueil']);
+assert.equal(customSlugDup, 'louange_2');
+
+const sanitizedMomentTypesCfg = sanitizePlanningMomentTypesConfig({
+  momentTypes: [
+    { value: 'louange', label: 'Louange', color: 'sky' },
+    { value: 'custom_temoignage', label: 'Témoignage', color: 'amber' },
+    { value: 'custom_temoignage', label: 'Doublon slug', color: 'rose' },
+    { value: '', label: 'Temps fort', color: 'invalid_color' }
+  ]
+});
+assert.equal(sanitizedMomentTypesCfg.momentTypes.length, 3);
+assert.deepEqual(
+  sanitizedMomentTypesCfg.momentTypes.map(t => `${t.value}:${t.label}:${t.color}`),
+  [
+    'louange:Louange:sky',
+    'custom_temoignage:Témoignage:amber',
+    'temps_fort:Temps fort:slate'
+  ]
+);
+
+assert.equal(normalizePlanningMomentType('custom_temoignage', 'Accueil'), 'custom_temoignage');
+assert.equal(normalizePlanningMomentType('invalid slug with spaces!', 'Sainte Cène'), 'sainte_cene');
+
+const customMeta = getPlanningMomentTypeMeta('custom_temoignage', sanitizedMomentTypesCfg.momentTypes);
+assert.deepEqual(customMeta, { value: 'custom_temoignage', label: 'Témoignage', color: 'amber' });
+
+const fallbackMeta = getPlanningMomentTypeMeta('deleted_custom_type', sanitizedMomentTypesCfg.momentTypes);
+assert.deepEqual(fallbackMeta, { value: 'deleted_custom_type', label: 'Deleted custom type', color: 'slate' });
 
 console.log('planningUtils self-check passed');

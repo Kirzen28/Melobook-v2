@@ -28,6 +28,8 @@ import {
   PlanningAvailabilityStatus,
   PlanningPole,
   PlanningEventTypesConfig,
+  PlanningMomentTypeOption,
+  PlanningMomentTypesConfig,
   AppBrandingConfig,
   MemberSkillsConfig,
   MemberSkillsMutation,
@@ -58,6 +60,7 @@ import {
 } from '../utils/memberSkillsUtils';
 import {
   DEFAULT_PLANNING_EVENT_TYPES_CONFIG,
+  DEFAULT_PLANNING_MOMENT_TYPES_CONFIG,
   buildLinkedRehearsalSyncPatch,
   findLinkedRehearsalAssignments,
   getTodayIsoDate,
@@ -65,14 +68,17 @@ import {
   makeAvailabilityDocId,
   normalizePlanningEventType,
   readCachedPlanningEventTypesConfig,
+  readCachedPlanningMomentTypesConfig,
   resolveAssignmentTeamIds,
   sanitizePlanningEventTypesConfig,
+  sanitizePlanningMomentTypesConfig,
   sanitizePlanningMoments,
   sanitizePlanningSlots,
   sanitizePlanningTeamIds,
   sanitizePlanningTeamMembers,
   sanitizePlanningTeamNames,
-  writeCachedPlanningEventTypesConfig
+  writeCachedPlanningEventTypesConfig,
+  writeCachedPlanningMomentTypesConfig
 } from '../utils/planningUtils';
 import {
   detectSetlistKeyChanges,
@@ -396,6 +402,10 @@ interface AppContextType {
   planningEventTypesConfig: PlanningEventTypesConfig;
   savePlanningEventTypesConfig: (nextEventTypes: string[]) => Promise<void>;
   resetPlanningEventTypesConfig: () => Promise<void>;
+  // Global Planning Moment Types (Supreme Admin only writes, all users read)
+  planningMomentTypesConfig: PlanningMomentTypesConfig;
+  savePlanningMomentTypesConfig: (nextMomentTypes: PlanningMomentTypeOption[]) => Promise<void>;
+  resetPlanningMomentTypesConfig: () => Promise<void>;
   fetchLibraryMembersForSuperAdmin: (groupId: string) => Promise<UserProfile[]>;
   updateGroupMemberAccessesForSuperAdmin: (groupId: string, userId: string, newAccesses: AccessPermission[]) => Promise<void>;
   
@@ -3266,6 +3276,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const resetPlanningEventTypesConfig = useCallback(async (): Promise<void> => {
     await savePlanningEventTypesConfig(DEFAULT_PLANNING_EVENT_TYPES_CONFIG.eventTypes);
   }, [savePlanningEventTypesConfig]);
+
+  // Configuration globale des types de moments du Planning (lecture universelle, écriture Admin Suprême)
+  const [planningMomentTypesConfig, setPlanningMomentTypesConfig] = useState<PlanningMomentTypesConfig>(
+    () => readCachedPlanningMomentTypesConfig()
+  );
+
+  useEffect(() => {
+    const momentTypesRef = doc(db, 'app_config', 'moment_types');
+    const unsubMomentTypes = onSnapshot(momentTypesRef, (snap) => {
+      if (snap.exists()) {
+        const clean = sanitizePlanningMomentTypesConfig({ id: 'moment_types', ...snap.data() });
+        setPlanningMomentTypesConfig(clean);
+        writeCachedPlanningMomentTypesConfig(clean);
+      } else {
+        setPlanningMomentTypesConfig(DEFAULT_PLANNING_MOMENT_TYPES_CONFIG);
+      }
+    }, (err) => {
+      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
+        console.warn('Planning moment types sync note:', err.message);
+      }
+    });
+    return () => unsubMomentTypes();
+  }, []);
+
+  const savePlanningMomentTypesConfig = useCallback(async (nextMomentTypes: PlanningMomentTypeOption[]): Promise<void> => {
+    const authUid = auth.currentUser?.uid;
+    if (!isSuperAdmin || !authUid) {
+      showNotification("Seul l'Admin Suprême peut modifier les types de moments", 'error');
+      throw new Error('Unauthorized');
+    }
+    const clean = sanitizePlanningMomentTypesConfig({ id: 'moment_types', momentTypes: nextMomentTypes });
+    setPlanningMomentTypesConfig(clean);
+    writeCachedPlanningMomentTypesConfig(clean);
+
+    try {
+      await setDoc(doc(db, 'app_config', 'moment_types'), {
+        id: 'moment_types',
+        momentTypes: clean.momentTypes,
+        updatedBy: authUid,
+        updatedAt: serverTimestamp()
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'app_config/moment_types');
+    }
+
+    showNotification({
+      title: 'Types de moments enregistrés',
+      message: 'La liste globale des types de moments par défaut a été mise à jour.',
+      type: 'success'
+    });
+  }, [isSuperAdmin, showNotification]);
+
+  const resetPlanningMomentTypesConfig = useCallback(async (): Promise<void> => {
+    await savePlanningMomentTypesConfig(DEFAULT_PLANNING_MOMENT_TYPES_CONFIG.momentTypes);
+  }, [savePlanningMomentTypesConfig]);
 
   // Song Actions (scopées dans /groups/{groupId}/songs)
   const createSong = useCallback(async (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => {
@@ -6277,6 +6342,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       planningEventTypesConfig,
       savePlanningEventTypesConfig,
       resetPlanningEventTypesConfig,
+      planningMomentTypesConfig,
+      savePlanningMomentTypesConfig,
+      resetPlanningMomentTypesConfig,
       fetchLibraryMembersForSuperAdmin,
       updateGroupMemberAccessesForSuperAdmin,
       allUsers,

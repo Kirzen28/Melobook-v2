@@ -176,6 +176,27 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMomentTypeItem(item) {
+      return item is map
+        && item.keys().hasAll(['value', 'label', 'color'])
+        && item.keys().hasOnly(['value', 'label', 'color'])
+        && item.value is string && item.value.size() >= 1 && item.value.size() <= 40 && item.value.matches('^[a-zA-Z0-9_-]+$')
+        && item.label is string && item.label.size() >= 1 && item.label.size() <= 80
+        && item.color in ['sky', 'emerald', 'indigo', 'rose', 'purple', 'amber', 'cyan', 'slate'];
+    }
+
+    function isValidMomentTypesConfig(data) {
+      return data.keys().hasAll(['id', 'momentTypes', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'momentTypes', 'updatedBy', 'updatedAt'])
+        && data.id == 'moment_types'
+        && data.momentTypes is list
+        && data.momentTypes.size() >= 1
+        && data.momentTypes.size() <= 40
+        && isValidMomentTypeItem(data.momentTypes[0])
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'currentGroupId', 'role'])
         && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'personalKeys', 'createdAt', 'updatedAt'])
@@ -624,7 +645,8 @@ service cloud.firestore {
         && (
           (configId == 'branding' && isValidAppBrandingConfig(incoming())) ||
           (configId == 'member_skills' && isValidMemberSkillsConfig(incoming())) ||
-          (configId == 'event_types' && isValidEventTypesConfig(incoming()))
+          (configId == 'event_types' && isValidEventTypesConfig(incoming())) ||
+          (configId == 'moment_types' && isValidMomentTypesConfig(incoming()))
         );
       allow update: if isValidId(configId)
         && isBootstrappedAdmin()
@@ -634,10 +656,11 @@ service cloud.firestore {
         && (
           (configId == 'branding' && isValidAppBrandingConfig(incoming())) ||
           (configId == 'member_skills' && isValidMemberSkillsConfig(incoming())) ||
-          (configId == 'event_types' && isValidEventTypesConfig(incoming()))
+          (configId == 'event_types' && isValidEventTypesConfig(incoming())) ||
+          (configId == 'moment_types' && isValidMomentTypesConfig(incoming()))
         );
       allow delete: if isValidId(configId)
-        && configId in ['branding', 'member_skills', 'event_types']
+        && configId in ['branding', 'member_skills', 'event_types', 'moment_types']
         && isBootstrappedAdmin();
     }
 

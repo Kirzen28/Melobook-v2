@@ -377,11 +377,7 @@ export const SuperAdminView: React.FC = () => {
       {/* Header + Segmented Navigation */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-[#222224]">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-            <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6 text-amber-500 shrink-0" />
-            <span>Console Admin Suprême</span>
-          </h1>
-          <p className="text-xs text-slate-600 dark:text-gray-400 mt-1 truncate">
+          <p className="text-xs text-slate-600 dark:text-gray-400 truncate">
             Supervision globale de toutes les bibliothèques et identité visuelle de l’application · {currentUser?.email}
           </p>
         </div>

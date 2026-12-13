@@ -2826,7 +2826,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         ref={containerRef}
         onScroll={handleScroll}
         data-stage-sheet="true"
-        className={`flex-1 overflow-y-auto ${isWideLayout ? 'px-3 sm:px-6 lg:px-8' : 'px-3 sm:px-8 md:px-12'} pt-2 sm:pt-4 pb-28 sm:pb-32 ${stageSettings.isAutoScrolling ? 'scroll-auto' : 'scroll-smooth'} print-sheet print:p-0 print:m-0 print:overflow-visible print:h-auto print:w-full print:max-w-none`}
+        className={`flex-1 overflow-y-auto ${isWideLayout ? 'px-3 sm:px-6 lg:px-8' : 'px-3 sm:px-8 md:px-12'} pt-1.5 sm:pt-3 pb-28 sm:pb-32 ${stageSettings.isAutoScrolling ? 'scroll-auto' : 'scroll-smooth'} print-sheet print:p-0 print:m-0 print:overflow-visible print:h-auto print:w-full print:max-w-none`}
         style={{ 
           lineHeight: displaySettings.typography.lineSpacing,
           scrollBehavior: stageSettings.isAutoScrolling ? 'auto' : undefined
@@ -3031,15 +3031,15 @@ export const SongReader: React.FC<SongReaderProps> = ({
               </div>
             </div>
           ) : (
-            <div className="no-print border-b border-slate-200 dark:border-[#222224] pb-2 sm:pb-3 mb-2.5 sm:mb-4">
-              <div className="flex items-start justify-between gap-2 sm:gap-3 mb-1.5 sm:mb-2">
-                {/* Left: Title & Artist */}
-                <div className="flex-1 min-w-0 pr-1 sm:pr-2">
-                  <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 mb-0.5">
+            <div className="no-print border-b border-slate-200 dark:border-[#222224] pb-1.5 sm:pb-2 mb-1.5 sm:mb-2.5">
+              <div className="flex items-center justify-between gap-1.5 sm:gap-2 mb-1">
+                {/* Left: Title (truncated 1 line), Language & Duration */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center flex-nowrap gap-1.5 min-w-0">
                     {metaVis.title !== false && (
                       <h1 
-                        className="font-bold tracking-tight text-slate-900 dark:text-white leading-tight break-words"
-                        style={{ fontSize: `clamp(17px, 3.8vw, ${displaySettings.typography.titleSize}px)` }}
+                        className="font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate min-w-0"
+                        style={{ fontSize: `clamp(16px, 3.6vw, ${displaySettings.typography.titleSize}px)` }}
                       >
                         {stripParentheses(parsedData.title || song.title)}
                       </h1>
@@ -3051,7 +3051,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     const linkedVersions = getLinkedSongVersions(song, songs);
 
                     return (
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                      <div className="flex items-center gap-1 shrink-0">
                         <div className="relative inline-block">
                           <button
                             type="button"
@@ -3063,10 +3063,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                 setShowLanguageMenu(!showLanguageMenu);
                               }
                             }}
-                            className={`inline-flex items-center justify-center gap-1.5 px-2 py-0.5 rounded-md border text-xs font-bold transition-all shadow-xs hover:brightness-110 active:scale-95 cursor-pointer ${lMeta.badgeClass}`}
+                            className={`inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-md border text-xs font-bold transition-all shadow-xs hover:brightness-110 active:scale-95 cursor-pointer ${lMeta.badgeClass}`}
                             title={`Langue : ${lMeta.name} (${lMeta.code})${linkedVersions.length > 0 ? ` • ${linkedVersions.length} version(s) liée(s)` : ''}`}
                           >
-                            <Globe className="w-3.5 h-3.5 shrink-0" />
+                            <Globe className="w-3 h-3 shrink-0" />
                             <span className="leading-none text-[11px] font-bold tracking-tight">{lMeta.code}</span>
                           </button>
 
@@ -3234,12 +3234,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   {/* Durée estimée : icône + valeur (sans libellé texte) */}
                   {metaVis.duration && (
                     <div
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300 shadow-xs"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300 shadow-xs shrink-0"
                       style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
                       title={`Durée estimée : ${effectiveDuration}`}
                     >
-                      <Clock className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 shrink-0" />
-                      <span className="text-cyan-700 dark:text-cyan-300 font-bold font-mono text-xs">
+                      <Clock className="w-3 h-3 text-cyan-700 dark:text-cyan-400 shrink-0" />
+                      <span className="text-cyan-700 dark:text-cyan-300 font-bold font-mono tabular-nums text-[11px] leading-none">
                         {effectiveDuration}
                       </span>
                     </div>
@@ -3249,11 +3249,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
               {/* Right: Bouton Réglages */}
               {metaVis.actions && (
-                <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
-                    className={`p-1.5 sm:p-2 rounded-lg border transition-all shadow-xs cursor-pointer flex items-center justify-center ${
+                    className={`p-1.5 rounded-lg border transition-all shadow-xs cursor-pointer flex items-center justify-center ${
                       showSettingsDrawer
                         ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
                         : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
@@ -3267,36 +3267,36 @@ export const SongReader: React.FC<SongReaderProps> = ({
               )}
             </div>
 
-            {/* Ligne Artiste, Album & Lead Setlist */}
+            {/* Ligne Artiste, Album & Lead Setlist (compacte sur 1 ligne) */}
             {((metaVis.artist && song.artist) || (metaVis.album !== false && (song.album || parsedData.album)) || effectiveSongLeadName) && (
-              <div className="w-full flex items-center gap-1.5 sm:gap-2 flex-wrap mb-1.5 sm:mb-2 text-xs">
+              <div className="w-full flex items-center gap-1.5 flex-nowrap overflow-hidden mb-1 text-xs">
                 {metaVis.artist && song.artist && (
                   <div 
-                    className="text-slate-700 dark:text-gray-300 font-medium break-words shrink-0"
+                    className="text-slate-700 dark:text-gray-300 font-medium truncate min-w-0"
                     style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
                   >
                     {song.artist}
                   </div>
                 )}
                 {metaVis.artist && song.artist && metaVis.album !== false && (song.album || parsedData.album) && (
-                  <span className="text-slate-500 dark:text-gray-600 select-none">·</span>
+                  <span className="text-slate-500 dark:text-gray-600 select-none shrink-0">·</span>
                 )}
                 {metaVis.album !== false && (song.album || parsedData.album) && (
                   <div
-                    className="inline-flex items-center gap-1 text-slate-600 dark:text-gray-400 break-words shrink-0"
+                    className="inline-flex items-center gap-1 text-slate-600 dark:text-gray-400 truncate min-w-0"
                     style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
                     title={`Album : ${(song.album || parsedData.album || '').trim()}`}
                   >
-                    <Disc className="w-3.5 h-3.5 text-gray-500 shrink-0" />
-                    <span>{(song.album || parsedData.album || '').trim()}</span>
+                    <Disc className="w-3 h-3 text-gray-500 shrink-0" />
+                    <span className="truncate">{(song.album || parsedData.album || '').trim()}</span>
                   </div>
                 )}
                 {((metaVis.artist && song.artist) || (metaVis.album !== false && (song.album || parsedData.album))) && effectiveSongLeadName && (
-                  <span className="text-slate-500 dark:text-gray-600 select-none">·</span>
+                  <span className="text-slate-500 dark:text-gray-600 select-none shrink-0">·</span>
                 )}
                 {effectiveSongLeadName && (
                   <div
-                    className="text-slate-600 dark:text-gray-400 break-words shrink-0"
+                    className="text-slate-600 dark:text-gray-400 truncate shrink-0"
                     style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
                   >
                     Lead : <span className="font-semibold text-slate-800 dark:text-gray-200">{effectiveSongLeadName}</span>
@@ -3305,23 +3305,22 @@ export const SongReader: React.FC<SongReaderProps> = ({
               </div>
             )}
 
-            {/* Single Line Toolbar: Stylized Inline Controls with Dropdowns for Tonalité, Capo & BPM */}
+            {/* Single Line Toolbar: Icon + Short Value Controls for Tonalité, Capo & BPM */}
             {metaVis.controlsBar && (
-              <div className="flex items-center gap-2 flex-wrap text-xs">
+              <div className="flex items-center gap-1.5 flex-nowrap text-xs">
                 {hasModulations && (
                   <button
                     type="button"
                     onClick={handleResetModulations}
-                    className="min-h-[32px] py-1 inline-flex items-center gap-1 px-2.5 rounded-lg border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-medium transition-all cursor-pointer shadow-xs"
-                    style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
+                    className="min-h-[28px] py-0.5 inline-flex items-center justify-center px-2 rounded-lg border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-medium transition-all cursor-pointer shadow-xs shrink-0"
                     title="Réinitialiser toutes les modulations (Capo / Tonalité)"
+                    aria-label="Réinitialiser toutes les modulations"
                   >
                     <X className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span className="hidden sm:inline">Réinitialiser</span>
                   </button>
                 )}
-                {/* Tonalité : Liste déroulante */}
-              <div className="relative inline-block">
+                {/* Tonalité : Icône + valeur courte */}
+              <div className="relative inline-block shrink-0">
                 <button
                   ref={keyButtonRef}
                   type="button"
@@ -3335,7 +3334,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       setKeyPopoverStyle(calculatePopoverPos(keyButtonRef.current, 325));
                     }
                   }}
-                  className={`min-h-[32px] py-1 inline-flex items-center gap-1.5 px-2.5 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
+                  className={`min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
                     showKeyMenu
                       ? 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-blue-500 text-slate-900 dark:text-white ring-1 ring-blue-500/40'
                       : hasPersonalKey
@@ -3346,17 +3345,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   title={
                     hasPersonalKey
                       ? `Tonalité personnelle : ${baseKeyDisplay} (Groupe : ${defaultBaseKeyDisplay})`
-                      : 'Cliquer pour choisir la tonalité - liste déroulante'
+                      : 'Cliquer pour choisir la tonalité'
                   }
+                  aria-label={`Tonalité ${baseKeyDisplay}`}
                 >
                   <Music className={`w-3.5 h-3.5 shrink-0 ${hasPersonalKey ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`} style={{ width: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px`, height: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px` }} />
-                  <span className="text-slate-600 dark:text-gray-400 font-sans hidden sm:inline" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>Tonalité :</span>
                   <span className={`font-bold font-mono ${hasPersonalKey ? 'text-amber-700 dark:text-amber-300' : 'text-blue-600 dark:text-blue-400'}`} style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>{baseKeyDisplay}</span>
-                  {hasPersonalKey && (
-                    <span className="text-[10px] font-sans font-semibold text-amber-700 dark:text-amber-300/90 hidden sm:inline">
-                      (Perso)
-                    </span>
-                  )}
                   <ChevronDown className={`w-3 h-3 transition-transform ${hasPersonalKey ? 'text-amber-600 dark:text-amber-400/80' : 'text-blue-600 dark:text-blue-400/80'} ${showKeyMenu ? 'rotate-180' : ''}`} style={{ width: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px`, height: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px` }} />
                 </button>
 
@@ -3450,8 +3444,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 )}
               </div>
 
-              {/* Capodastre : Module stylisé avec affichage et sélection */}
-              <div className="relative inline-block">
+              {/* Capodastre : Icône + valeur courte */}
+              <div className="relative inline-block shrink-0">
                 <button
                   ref={capoButtonRef}
                   id="btn-song-capo"
@@ -3466,7 +3460,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       setCapoPopoverStyle(calculatePopoverPos(capoButtonRef.current));
                     }
                   }}
-                  className={`min-h-[32px] py-1 inline-flex items-center gap-1.5 px-2.5 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
+                  className={`min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
                     showCapoMenu
                       ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-500 text-purple-700 dark:text-purple-300 ring-1 ring-purple-500/40'
                       : effectiveCapo > 0
@@ -3474,18 +3468,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-200 dark:border-[#242428] hover:border-purple-500/40 text-slate-700 dark:text-gray-300'
                   }`}
                   style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
-                  title="Cliquer pour afficher et régler le capodastre"
+                  title={effectiveCapo > 0 && capoPlayedKey ? `Capodastre ${effectiveCapo} (Joué ${capoPlayedKey})` : 'Cliquer pour afficher et régler le capodastre'}
+                  aria-label={`Capodastre ${effectiveCapo > 0 ? effectiveCapo : '0'}`}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" style={{ width: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px`, height: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px` }} />
-                  <span className="text-slate-600 dark:text-gray-400 font-sans hidden sm:inline" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>Capo :</span>
-                  <span className="text-purple-600 dark:text-purple-400 font-bold font-mono" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>
+                  <span className="text-purple-600 dark:text-purple-400 font-bold font-mono tabular-nums" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>
                     {effectiveCapo > 0 ? effectiveCapo : '0'}
                   </span>
-                  {effectiveCapo > 0 && capoPlayedKey && (
-                    <span className="text-purple-700 dark:text-purple-300/90 font-mono font-semibold hidden md:inline" style={{ fontSize: `${Math.max(10, displaySettings.typography.metadataSize - 1)}px` }}>
-                      (Joué {capoPlayedKey})
-                    </span>
-                  )}
                   <ChevronDown className={`w-3 h-3 text-purple-600 dark:text-purple-400/80 transition-transform ${showCapoMenu ? 'rotate-180' : ''}`} style={{ width: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px`, height: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px` }} />
                 </button>
 
@@ -3543,8 +3532,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 )}
               </div>
 
-              {/* Tempo / BPM : Module stylisé avec affichage et réglage rapide */}
-              <div className="relative inline-block">
+              {/* Tempo / BPM : Icône + valeur courte */}
+              <div className="relative inline-block shrink-0">
                 <button
                   ref={tempoButtonRef}
                   id="btn-song-tempo"
@@ -3559,7 +3548,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       setTempoPopoverStyle(calculatePopoverPos(tempoButtonRef.current));
                     }
                   }}
-                  className={`min-h-[32px] py-1 inline-flex items-center gap-1.5 px-2.5 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
+                  className={`min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
                     showTempoMenu
                       ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/40'
                       : isMetronomePlaying
@@ -3567,12 +3556,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
                         : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-200 dark:border-[#242428] hover:border-emerald-500/40 text-slate-700 dark:text-gray-300'
                   }`}
                   style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
-                  title="Cliquer pour afficher et régler le tempo (BPM)"
+                  title={`Tempo : ${effectiveTempo} BPM — Cliquer pour régler`}
+                  aria-label={`Tempo ${effectiveTempo} BPM`}
                 >
                   <Gauge className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 ${isMetronomePlaying ? 'animate-pulse' : ''}`} style={{ width: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px`, height: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px` }} />
-                  <span className="text-slate-600 dark:text-gray-400 font-sans hidden sm:inline" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>Tempo :</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-bold font-mono" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>{effectiveTempo}</span>
-                  <span className="text-slate-600 dark:text-gray-400 font-mono" style={{ fontSize: `${Math.max(10, Math.round(displaySettings.typography.metadataSize * 0.9))}px` }}>BPM</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-bold font-mono tabular-nums" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>{effectiveTempo}</span>
                   {isMetronomePlaying && (
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping inline-block shrink-0" />
                   )}

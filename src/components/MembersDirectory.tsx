@@ -656,23 +656,9 @@ export const MembersDirectory: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 text-slate-900 dark:text-[#E0E0E0]">
-      {/* Page Header & Sub-tabs */}
+      {/* Compact Sub-tabs, Counter & Actions */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-baseline gap-2.5">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-              <Users className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
-              <span>Membres</span>
-            </h1>
-            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-gray-400">
-              {membersSubTab === 'directory'
-                ? hasActiveFilter
-                  ? `${filteredMembers.length} / ${allUsers.length} affiché${filteredMembers.length > 1 ? 's' : ''}`
-                  : `${allUsers.length} au total`
-                : `${allUsers.length} membre${allUsers.length > 1 ? 's' : ''} · ${planningTeams.length} équipe${planningTeams.length > 1 ? 's' : ''}`}
-            </span>
-          </div>
-
           <div className="inline-flex items-center gap-1 bg-white dark:bg-[#111112] p-1 rounded-lg border border-slate-200 dark:border-[#222224] flex-wrap">
             <button
               type="button"
@@ -711,6 +697,13 @@ export const MembersDirectory: React.FC = () => {
               </span>
             </button>
           </div>
+          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-gray-400">
+            {membersSubTab === 'directory'
+              ? hasActiveFilter
+                ? `${filteredMembers.length} / ${allUsers.length} affiché${filteredMembers.length > 1 ? 's' : ''}`
+                : `${allUsers.length} au total`
+              : `${allUsers.length} membre${allUsers.length > 1 ? 's' : ''} · ${planningTeams.length} équipe${planningTeams.length > 1 ? 's' : ''}`}
+          </span>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">

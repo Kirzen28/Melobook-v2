@@ -432,14 +432,9 @@ export const RoadmapView: React.FC = () => {
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 space-y-5">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Roadmap &amp; Signalement de Bugs
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-gray-400">
-            Proposez des fonctionnalités, signalez des anomalies et suivez les mises en ligne.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-gray-400">
+          Proposez des fonctionnalités, signalez des anomalies et suivez les mises en ligne.
+        </p>
 
         <div className="shrink-0 flex items-center gap-2 flex-wrap">
           {canManageFeatures && (

@@ -39,7 +39,6 @@ import {
   Trash2, 
   ListPlus, 
   Music, 
-  Music2, 
   Tag, 
   User, 
   Check, 
@@ -77,6 +76,24 @@ import {
   Maximize2,
   MoreVertical
 } from 'lucide-react';
+
+const toSortableDateString = (val: unknown): string => {
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number') return Number.isFinite(val) ? new Date(val).toISOString() : '';
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? '' : val.toISOString();
+  if (typeof val === 'object') {
+    const maybe = val as { toDate?: () => Date; seconds?: number };
+    if (typeof maybe.toDate === 'function') {
+      const d = maybe.toDate();
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? d.toISOString() : '';
+    }
+    if (typeof maybe.seconds === 'number') {
+      return new Date(maybe.seconds * 1000).toISOString();
+    }
+  }
+  return String(val);
+};
 
 export const SongList: React.FC = () => {
   const { 
@@ -807,7 +824,7 @@ export const SongList: React.FC = () => {
       }
       if (sortBy === 'tempo') return (a.tempo || 0) - (b.tempo || 0);
       if (sortBy === 'duration') return parseDurationToSeconds(b) - parseDurationToSeconds(a);
-      if (sortBy === 'recent') return (b.createdAt || '').localeCompare(a.createdAt || '');
+      if (sortBy === 'recent') return toSortableDateString(b.createdAt).localeCompare(toSortableDateString(a.createdAt));
       return 0;
     });
 
@@ -989,8 +1006,8 @@ export const SongList: React.FC = () => {
       })
       .sort((a, b) => {
         if (setlistSortBy === 'recent') {
-          const dateA = a.date || a.createdAt || '';
-          const dateB = b.date || b.createdAt || '';
+          const dateA = toSortableDateString(a.date || a.createdAt);
+          const dateB = toSortableDateString(b.date || b.createdAt);
           return dateB.localeCompare(dateA);
         }
         if (setlistSortBy === 'name') {
@@ -1177,8 +1194,8 @@ export const SongList: React.FC = () => {
       })
       .sort((a, b) => {
         if (batchSetlistSortBy === 'recent') {
-          const dateA = a.date || a.createdAt || '';
-          const dateB = b.date || b.createdAt || '';
+          const dateA = toSortableDateString(a.date || a.createdAt);
+          const dateB = toSortableDateString(b.date || b.createdAt);
           return dateB.localeCompare(dateA);
         }
         if (batchSetlistSortBy === 'name') {
@@ -1906,18 +1923,10 @@ export const SongList: React.FC = () => {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-6 pb-12 text-slate-900 dark:text-[#E0E0E0]">
+    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0]">
       
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-wrap">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2 sm:gap-2.5">
-            <Music2 className="w-5 h-5 sm:w-6 sm:h-6 text-blue-500 shrink-0" />
-            <span>Répertoire de Chants</span>
-          </h1>
-        </div>
-
-        {/* Header Actions: Multi-select toggle + Nouveau Chant Dropdown */}
+      {/* Header Actions: Multi-select toggle + Nouveau Chant Dropdown */}
+      <div className="flex items-center justify-end gap-2 flex-wrap mb-4">
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"

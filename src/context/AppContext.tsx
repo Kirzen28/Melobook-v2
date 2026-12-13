@@ -28,8 +28,6 @@ import {
   PlanningAvailabilityStatus,
   PlanningPole,
   PlanningEventTypesConfig,
-  PlanningMomentTypeOption,
-  PlanningMomentTypesConfig,
   AppBrandingConfig,
   MemberSkillsConfig,
   MemberSkillsMutation,
@@ -60,7 +58,7 @@ import {
 } from '../utils/memberSkillsUtils';
 import {
   DEFAULT_PLANNING_EVENT_TYPES_CONFIG,
-  DEFAULT_PLANNING_MOMENT_TYPES_CONFIG,
+  appendSetlistToDerouleMoments,
   buildLinkedRehearsalSyncPatch,
   findLinkedRehearsalAssignments,
   getTodayIsoDate,
@@ -68,17 +66,16 @@ import {
   makeAvailabilityDocId,
   normalizePlanningEventType,
   readCachedPlanningEventTypesConfig,
-  readCachedPlanningMomentTypesConfig,
+  removeSetlistFromDerouleMoments,
   resolveAssignmentTeamIds,
+  resolvePrimarySetlistFromDeroule,
+  sanitizeDerouleSetlistMoments,
   sanitizePlanningEventTypesConfig,
-  sanitizePlanningMomentTypesConfig,
-  sanitizePlanningMoments,
   sanitizePlanningSlots,
   sanitizePlanningTeamIds,
   sanitizePlanningTeamMembers,
   sanitizePlanningTeamNames,
-  writeCachedPlanningEventTypesConfig,
-  writeCachedPlanningMomentTypesConfig
+  writeCachedPlanningEventTypesConfig
 } from '../utils/planningUtils';
 import {
   detectSetlistKeyChanges,
@@ -254,8 +251,8 @@ interface AppContextType {
   currentLibrary: Group | null;
   songs: Song[];
   setlists: Setlist[];
-  activeTab: 'dashboard' | 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin';
-  setActiveTab: (tab: 'dashboard' | 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => void;
+  activeTab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin';
+  setActiveTab: (tab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => void;
   editorSubTab: 'data' | 'chords';
   setEditorSubTab: (tab: 'data' | 'chords') => void;
   selectedSong: Song | null;
@@ -266,6 +263,9 @@ interface AppContextType {
   setActiveSetlistIndex: (index: number) => void;
   isLiveSetlistOpen: boolean;
   setIsLiveSetlistOpen: (open: boolean) => void;
+  isLiveAddSongModalOpen: boolean;
+  setIsLiveAddSongModalOpen: (open: boolean) => void;
+  liveSetlistOriginTab: 'planning' | 'setlists';
   editorReturnTarget: 'stage' | 'setlistLive' | 'repertoire' | null;
   setEditorReturnTarget: (target: 'stage' | 'setlistLive' | 'repertoire' | null) => void;
   stageSettings: StageSettings;
@@ -378,6 +378,7 @@ interface AppContextType {
   isMember: boolean;
   isViewer: boolean;
   canAccessRepertoire: boolean;
+  canAccessSetlistsView: boolean;
   canAccessStage: boolean;
   canAccessProjection: boolean;
   canAccessTools: boolean;
@@ -402,10 +403,6 @@ interface AppContextType {
   planningEventTypesConfig: PlanningEventTypesConfig;
   savePlanningEventTypesConfig: (nextEventTypes: string[]) => Promise<void>;
   resetPlanningEventTypesConfig: () => Promise<void>;
-  // Global Planning Moment Types (Supreme Admin only writes, all users read)
-  planningMomentTypesConfig: PlanningMomentTypesConfig;
-  savePlanningMomentTypesConfig: (nextMomentTypes: PlanningMomentTypeOption[]) => Promise<void>;
-  resetPlanningMomentTypesConfig: () => Promise<void>;
   fetchLibraryMembersForSuperAdmin: (groupId: string) => Promise<UserProfile[]>;
   updateGroupMemberAccessesForSuperAdmin: (groupId: string, userId: string, newAccesses: AccessPermission[]) => Promise<void>;
   
@@ -489,6 +486,8 @@ interface AppContextType {
     options?: { silent?: boolean }
   ) => Promise<string>;
   deletePlanningAssignment: (id: string) => Promise<void>;
+  linkSetlistToAssignment: (setlistId: string, assignmentId: string) => Promise<boolean>;
+  unlinkSetlistFromAssignment: (setlistId: string, assignmentId: string) => Promise<boolean>;
 
   // Member Dashboard: targeted availability requests, slot confirmation, notifications & direct launchers
   availabilityRequests: AvailabilityRequest[];
@@ -515,15 +514,14 @@ const AppContext = createContext<AppContextType | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Navigation & Selection
-  const [activeTab, setActiveTabState] = useState<'dashboard' | 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin'>(() => {
+  const [activeTab, setActiveTabState] = useState<'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin'>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('songbook_active_tab');
-      if (saved === 'setlists') return 'planning';
-      if (saved && ['dashboard', 'repertoire', 'planning', 'members', 'stage', 'groups', 'editor', 'settings', 'tuner', 'presentation', 'roadmap', 'changelog', 'superadmin'].includes(saved)) {
+      if (saved && ['dashboard', 'repertoire', 'setlists', 'planning', 'members', 'stage', 'groups', 'editor', 'settings', 'tuner', 'presentation', 'roadmap', 'changelog', 'superadmin'].includes(saved)) {
         return saved as any;
       }
     }
-    return 'dashboard';
+    return 'repertoire';
   });
   const wasSignedOutRef = useRef<boolean>(false);
 
@@ -555,31 +553,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     canAccessSettings: true
   });
 
-  const setActiveTab = useCallback((tab: 'dashboard' | 'repertoire' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => {
+  const setActiveTab = useCallback((tab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => {
     const p = permissionsRef.current;
+    const defaultHome = p.isSuperAdmin
+      ? 'dashboard'
+      : p.isRegieOnly
+        ? 'presentation'
+        : (p.canAccessRepertoire ? 'repertoire' : (p.canAccessPlanning ? 'planning' : 'presentation'));
+
     let resolvedTab = tab;
     if (tab === 'superadmin') {
-      resolvedTab = p.isSuperAdmin ? 'superadmin' : (p.canAccessRepertoire ? 'dashboard' : 'presentation');
+      resolvedTab = p.isSuperAdmin ? 'superadmin' : defaultHome;
+    } else if (tab === 'dashboard') {
+      resolvedTab = !isGuest && p.isSuperAdmin ? 'dashboard' : defaultHome;
     } else if (tab === 'roadmap') {
       resolvedTab = 'roadmap';
     } else if (tab === 'changelog') {
       resolvedTab = 'changelog';
     } else if (isGuest) {
-      if (tab === 'dashboard' || tab === 'editor' || tab === 'groups' || tab === 'settings' || tab === 'members') {
+      if (tab === 'editor' || tab === 'groups' || tab === 'settings' || tab === 'members') {
         resolvedTab = 'repertoire';
       }
     } else if (p.isRegieOnly) {
       resolvedTab =
-        tab === 'dashboard'
-          ? 'dashboard'
-          : tab === 'planning'
-            ? 'planning'
-            : tab === 'members'
-              ? 'members'
-              : 'presentation';
+        tab === 'planning'
+          ? 'planning'
+          : tab === 'members'
+            ? 'members'
+            : 'presentation';
     } else {
-      const fallback = 'dashboard';
+      const fallback = defaultHome;
       if (tab === 'repertoire' && !p.canAccessRepertoire) resolvedTab = fallback;
+      else if (tab === 'setlists' && !p.canAccessRepertoire) resolvedTab = fallback;
       else if (tab === 'planning' && !p.canAccessPlanning) resolvedTab = fallback;
       else if (tab === 'members' && !p.canAccessMembers) resolvedTab = fallback;
       else if (tab === 'stage' && !p.canAccessStage) resolvedTab = fallback;
@@ -589,8 +594,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       else if (tab === 'presentation' && !p.canAccessProjection) resolvedTab = fallback;
     }
 
-    if (resolvedTab !== 'planning' && resolvedTab !== 'editor') {
+    if (resolvedTab !== 'planning' && resolvedTab !== 'setlists' && resolvedTab !== 'editor') {
       setIsLiveSetlistOpen(false);
+      setIsLiveAddSongModalOpen(false);
       setEditorReturnTarget(null);
     }
     setActiveTabState(resolvedTab);
@@ -653,6 +659,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   })());
   const [activeSetlistIndex, setActiveSetlistIndex] = useState<number>(0);
   const [isLiveSetlistOpen, setIsLiveSetlistOpen] = useState<boolean>(false);
+  const [isLiveAddSongModalOpen, setIsLiveAddSongModalOpen] = useState<boolean>(false);
+  const [liveSetlistOriginTab, setLiveSetlistOriginTab] = useState<'planning' | 'setlists'>('planning');
+  useEffect(() => {
+    if (activeTab === 'planning' || activeTab === 'setlists') {
+      setLiveSetlistOriginTab(activeTab);
+    }
+  }, [activeTab]);
   const isPresentationWindow =
     typeof window !== 'undefined' &&
     (window.location.search.includes('mode=presentation') || window.location.hash === '#presentation');
@@ -1830,12 +1843,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             setCurrentUser(mergedUser);
             setNeedsLibraryOnboarding(false);
+            const defaultTabForUser = isMainAppAdmin(mergedUser.email || user.email) ? 'dashboard' : 'repertoire';
             if (wasSignedOutRef.current) {
               wasSignedOutRef.current = false;
-              setActiveTabState('dashboard');
+              setActiveTabState(defaultTabForUser);
               if (typeof window !== 'undefined') {
-                localStorage.setItem('songbook_active_tab', 'dashboard');
+                localStorage.setItem('songbook_active_tab', defaultTabForUser);
               }
+            } else if (typeof window !== 'undefined' && !localStorage.getItem('songbook_active_tab')) {
+              setActiveTabState(defaultTabForUser);
             }
           } else if (completeSignupCreateLibraryRef.current) {
             // Compte déjà créé sans bibliothèque (ex. compte existant antérieur) : créer sa bibliothèque personnelle et entrer directement
@@ -2030,7 +2046,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setCurrentUser(userProfile);
     setNeedsLibraryOnboarding(false);
-    setActiveTab('dashboard');
+    setActiveTab(permissionsRef.current.isSuperAdmin ? 'dashboard' : 'repertoire');
 
     showNotification({
       title: 'Bibliothèque créée',
@@ -2177,7 +2193,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       setCurrentUser(userProfile);
       setNeedsLibraryOnboarding(false);
-      setActiveTab('dashboard');
+      setActiveTab(permissionsRef.current.isSuperAdmin ? 'dashboard' : 'repertoire');
 
       showNotification({
         title: `Bibliothèque « ${matchedGroup.name} » rejointe`,
@@ -2767,7 +2783,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           pendingDeepLinkRef.current = null;
           setSelectedSetlist(deepLinkedSetlist);
           setSelectedPlanningTargetId(deepLinkedSetlist.id);
-          setActiveTabState('planning');
+          setActiveTabState('setlists');
         } else if (!snapshot.metadata.fromCache) {
           pendingDeepLinkRef.current = null;
         }
@@ -3276,61 +3292,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const resetPlanningEventTypesConfig = useCallback(async (): Promise<void> => {
     await savePlanningEventTypesConfig(DEFAULT_PLANNING_EVENT_TYPES_CONFIG.eventTypes);
   }, [savePlanningEventTypesConfig]);
-
-  // Configuration globale des types de moments du Planning (lecture universelle, écriture Admin Suprême)
-  const [planningMomentTypesConfig, setPlanningMomentTypesConfig] = useState<PlanningMomentTypesConfig>(
-    () => readCachedPlanningMomentTypesConfig()
-  );
-
-  useEffect(() => {
-    const momentTypesRef = doc(db, 'app_config', 'moment_types');
-    const unsubMomentTypes = onSnapshot(momentTypesRef, (snap) => {
-      if (snap.exists()) {
-        const clean = sanitizePlanningMomentTypesConfig({ id: 'moment_types', ...snap.data() });
-        setPlanningMomentTypesConfig(clean);
-        writeCachedPlanningMomentTypesConfig(clean);
-      } else {
-        setPlanningMomentTypesConfig(DEFAULT_PLANNING_MOMENT_TYPES_CONFIG);
-      }
-    }, (err) => {
-      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
-        console.warn('Planning moment types sync note:', err.message);
-      }
-    });
-    return () => unsubMomentTypes();
-  }, []);
-
-  const savePlanningMomentTypesConfig = useCallback(async (nextMomentTypes: PlanningMomentTypeOption[]): Promise<void> => {
-    const authUid = auth.currentUser?.uid;
-    if (!isSuperAdmin || !authUid) {
-      showNotification("Seul l'Admin Suprême peut modifier les types de moments", 'error');
-      throw new Error('Unauthorized');
-    }
-    const clean = sanitizePlanningMomentTypesConfig({ id: 'moment_types', momentTypes: nextMomentTypes });
-    setPlanningMomentTypesConfig(clean);
-    writeCachedPlanningMomentTypesConfig(clean);
-
-    try {
-      await setDoc(doc(db, 'app_config', 'moment_types'), {
-        id: 'moment_types',
-        momentTypes: clean.momentTypes,
-        updatedBy: authUid,
-        updatedAt: serverTimestamp()
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/moment_types');
-    }
-
-    showNotification({
-      title: 'Types de moments enregistrés',
-      message: 'La liste globale des types de moments par défaut a été mise à jour.',
-      type: 'success'
-    });
-  }, [isSuperAdmin, showNotification]);
-
-  const resetPlanningMomentTypesConfig = useCallback(async (): Promise<void> => {
-    await savePlanningMomentTypesConfig(DEFAULT_PLANNING_MOMENT_TYPES_CONFIG.momentTypes);
-  }, [savePlanningMomentTypesConfig]);
 
   // Song Actions (scopées dans /groups/{groupId}/songs)
   const createSong = useCallback(async (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => {
@@ -3928,18 +3889,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSelectedSetlist(null);
     }
 
-    const referencingAssignments = planningAssignments.filter(a => a.setlistId === id);
+    const referencingAssignments = planningAssignments.filter(
+      a => a.setlistId === id || (Array.isArray(a.moments) && a.moments.some(m => m.setlistId === id))
+    );
     if (referencingAssignments.length > 0) {
+      const refIds = new Set(referencingAssignments.map(a => a.id));
+      const updatedBy = currentUser?.uid || null;
+      const updatedByName = currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null;
+      const computeCleanAssignmentAfterSetlistDelete = (a: PlanningAssignment) => {
+        const nextMoments = removeSetlistFromDerouleMoments(a.moments, { setlistId: id });
+        const nextPrimary = a.setlistId === id
+          ? resolvePrimarySetlistFromDeroule(nextMoments)
+          : { setlistId: a.setlistId ?? null, setlistName: a.setlistName ?? null };
+        return { nextMoments, nextPrimary };
+      };
+
       setPlanningAssignments(prev =>
-        prev.map(a => (a.setlistId === id ? { ...a, setlistId: null, setlistName: null } : a))
+        prev.map(a => {
+          if (!refIds.has(a.id)) return a;
+          const { nextMoments, nextPrimary } = computeCleanAssignmentAfterSetlistDelete(a);
+          return {
+            ...a,
+            setlistId: nextPrimary.setlistId,
+            setlistName: nextPrimary.setlistName,
+            moments: nextMoments
+          };
+        })
       );
       if (groupId) {
-        const updatedBy = currentUser?.uid || null;
-        const updatedByName = currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null;
         for (const a of referencingAssignments) {
+          const { nextMoments, nextPrimary } = computeCleanAssignmentAfterSetlistDelete(a);
           updateDoc(doc(db, 'groups', groupId, 'planning_assignments', a.id), {
-            setlistId: null,
-            setlistName: null,
+            setlistId: nextPrimary.setlistId,
+            setlistName: nextPrimary.setlistName,
+            moments: nextMoments,
             updatedBy,
             updatedByName,
             updatedAt: serverTimestamp()
@@ -4572,9 +4555,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       recurrenceUntil: data.recurrenceUntil !== undefined ? (data.recurrenceUntil && isValidIsoDate(data.recurrenceUntil) ? data.recurrenceUntil.trim().slice(0, 10) : null) : (existing?.recurrenceUntil && isValidIsoDate(existing.recurrenceUntil) ? existing.recurrenceUntil : null),
       slots: cleanSlots,
       ...(data.moments !== undefined
-        ? { moments: sanitizePlanningMoments(data.moments) }
+        ? { moments: sanitizeDerouleSetlistMoments(data.moments) }
         : existing?.moments !== undefined
-          ? { moments: sanitizePlanningMoments(existing.moments) }
+          ? { moments: sanitizeDerouleSetlistMoments(existing.moments) }
           : {}),
       notes: data.notes !== undefined ? (data.notes ? data.notes.trim().slice(0, 5000) : null) : (existing?.notes ?? null),
       updatedBy: currentUser?.uid || null,
@@ -4699,6 +4682,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedPlanningTargetId(setlistId);
     setActiveTab('planning');
   }, [setActiveTab]);
+
+  const linkSetlistToAssignment = useCallback(async (setlistId: string, assignmentId: string): Promise<boolean> => {
+    if (blockIfGuest()) return false;
+    const targetSetlist = setlistsRef.current.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
+    const targetAssignment = planningAssignments.find(a => a.id === assignmentId);
+    if (!targetSetlist || !targetAssignment) return false;
+
+    const existingDeroule = sanitizeDerouleSetlistMoments(targetAssignment.moments);
+    const updatedMoments = existingDeroule.some(m => m.setlistId === targetSetlist.id)
+      ? existingDeroule
+      : appendSetlistToDerouleMoments(existingDeroule, { id: targetSetlist.id, name: targetSetlist.name });
+    const primary = resolvePrimarySetlistFromDeroule(updatedMoments);
+
+    await savePlanningAssignment(
+      {
+        ...targetAssignment,
+        id: targetAssignment.id,
+        setlistId: primary.setlistId ?? targetSetlist.id,
+        setlistName: primary.setlistName ?? targetSetlist.name,
+        moments: updatedMoments
+      },
+      { silent: true }
+    );
+
+    if (!isValidIsoDate(targetSetlist.date) && isValidIsoDate(targetAssignment.date)) {
+      await updateSetlist(targetSetlist.id, { date: targetAssignment.date }, { silent: true });
+    }
+
+    showNotification(`Setlist « ${targetSetlist.name} » ajoutée au déroulé de « ${targetAssignment.title} »`, 'success');
+    return true;
+  }, [blockIfGuest, setlists, planningAssignments, savePlanningAssignment, updateSetlist, showNotification]);
+
+  const unlinkSetlistFromAssignment = useCallback(async (setlistId: string, assignmentId: string): Promise<boolean> => {
+    if (blockIfGuest()) return false;
+    const targetAssignment = planningAssignments.find(a => a.id === assignmentId);
+    if (!targetAssignment) return false;
+
+    const updatedMoments = removeSetlistFromDerouleMoments(targetAssignment.moments, { setlistId });
+    const primary = resolvePrimarySetlistFromDeroule(updatedMoments);
+    await savePlanningAssignment(
+      {
+        ...targetAssignment,
+        id: targetAssignment.id,
+        setlistId: primary.setlistId,
+        setlistName: primary.setlistName,
+        moments: updatedMoments
+      },
+      { silent: true }
+    );
+
+    showNotification('Setlist retirée du déroulé', 'info');
+    return true;
+  }, [blockIfGuest, planningAssignments, savePlanningAssignment, showNotification]);
 
   const createAvailabilityRequest = useCallback(async (data: {
     title: string;
@@ -5928,7 +5964,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAvailabilityRequests([]);
     setReadNotificationIds([]);
     setHasNotificationStateDoc(false);
-    setActiveTabState('dashboard');
+    setActiveTabState('repertoire');
     if (typeof window !== 'undefined') {
       localStorage.removeItem('songbook_user');
       localStorage.removeItem('songbook_current_group_id');
@@ -6071,6 +6107,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isViewer = isGuest || isRegieOnly;
 
   const canAccessRepertoire = isGuest || effectiveAccesses.some(a => a === 'admin' || a === 'setlists' || a === 'chants' || a === 'pupitre');
+  const canAccessSetlistsView = canAccessRepertoire;
   const canAccessStage = isGuest || effectiveAccesses.some(a => a === 'admin' || a === 'setlists' || a === 'chants' || a === 'pupitre');
   const canAccessProjection = isGuest || effectiveAccesses.some(a => a === 'admin' || a === 'setlists' || a === 'chants' || a === 'pupitre' || a === 'regie');
   const canAccessTools = !isRegieOnly && (isGuest || canAccessRepertoire);
@@ -6099,15 +6136,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (isGuest || !currentUser) return;
+    const fallback = isSuperAdmin
+      ? 'dashboard'
+      : isRegieOnly
+        ? 'presentation'
+        : (canAccessRepertoire ? 'repertoire' : (canAccessPlanning ? 'planning' : 'presentation'));
+
     if (activeTab === 'superadmin') {
       if (!isSuperAdmin) {
-        setActiveTabState(canAccessRepertoire ? 'dashboard' : 'presentation');
+        setActiveTabState(fallback);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('songbook_active_tab', fallback);
+        }
+      }
+      return;
+    }
+    if (activeTab === 'dashboard' && !isSuperAdmin) {
+      setActiveTabState(fallback);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('songbook_active_tab', fallback);
       }
       return;
     }
     if (isRegieOnly) {
-      if (activeTab !== 'dashboard' && activeTab !== 'presentation' && activeTab !== 'planning' && activeTab !== 'members' && activeTab !== 'roadmap' && activeTab !== 'changelog') {
-        setActiveTabState('dashboard');
+      if (
+        !(activeTab === 'dashboard' && isSuperAdmin) &&
+        activeTab !== 'presentation' &&
+        activeTab !== 'planning' &&
+        activeTab !== 'members' &&
+        activeTab !== 'roadmap' &&
+        activeTab !== 'changelog'
+      ) {
+        setActiveTabState(fallback);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('songbook_active_tab', fallback);
+        }
       }
       setIsPianoOpen(false);
       setIsMetronomeOpen(false);
@@ -6115,9 +6178,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const fallback = 'dashboard';
     if (
       (activeTab === 'repertoire' && !canAccessRepertoire) ||
+      (activeTab === 'setlists' && !canAccessSetlistsView) ||
       (activeTab === 'planning' && !canAccessPlanning) ||
       (activeTab === 'members' && !canAccessMembers) ||
       (activeTab === 'stage' && !canAccessStage) ||
@@ -6127,6 +6190,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       (activeTab === 'presentation' && !canAccessProjection)
     ) {
       setActiveTabState(fallback);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('songbook_active_tab', fallback);
+      }
     }
   }, [
     isGuest,
@@ -6322,6 +6388,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isMember,
       isViewer,
       canAccessRepertoire,
+      canAccessSetlistsView,
       canAccessStage,
       canAccessProjection,
       canAccessTools,
@@ -6342,9 +6409,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       planningEventTypesConfig,
       savePlanningEventTypesConfig,
       resetPlanningEventTypesConfig,
-      planningMomentTypesConfig,
-      savePlanningMomentTypesConfig,
-      resetPlanningMomentTypesConfig,
       fetchLibraryMembersForSuperAdmin,
       updateGroupMemberAccessesForSuperAdmin,
       allUsers,
@@ -6371,6 +6435,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveSetlistIndex,
       isLiveSetlistOpen,
       setIsLiveSetlistOpen,
+      isLiveAddSongModalOpen,
+      setIsLiveAddSongModalOpen,
+      liveSetlistOriginTab,
       editorReturnTarget,
       setEditorReturnTarget,
       stageSettings,
@@ -6474,6 +6541,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deletePlanningAvailability,
       savePlanningAssignment,
       deletePlanningAssignment,
+      linkSetlistToAssignment,
+      unlinkSetlistFromAssignment,
       availabilityRequests,
       createAvailabilityRequest,
       deleteAvailabilityRequest,

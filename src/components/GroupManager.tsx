@@ -673,18 +673,8 @@ export const GroupManager: React.FC = () => {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 pb-12 text-slate-900 dark:text-[#E0E0E0]">
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0]">
       
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-wrap">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2 sm:gap-2.5">
-            <Library className="w-5 h-5 sm:w-6 sm:h-6 text-blue-500 shrink-0" />
-            <span>Gestion des Bibliothèques</span>
-          </h1>
-        </div>
-      </div>
-
       {/* Espace Unifié : Sélection de Bibliothèque, Actions & Rôles des Membres */}
       <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-2xl p-4 sm:p-6 mb-8 shadow-sm space-y-6">
         

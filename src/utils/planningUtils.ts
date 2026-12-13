@@ -547,7 +547,7 @@ export function getAssignmentForSetlist(
   return assignments.find(
     a =>
       normalizePlanningEventType(a.eventType) !== 'repetition' &&
-      (a.setlistId === setlistId || a.id === setlistId)
+      (a.setlistId === setlistId || (a.setlistId === undefined && a.id === setlistId))
   );
 }
 
@@ -1928,3 +1928,149 @@ export function bindSetlistToLouangeMoments(
     return m;
   });
 }
+
+export function buildDerouleSetlistEntry(
+  setlist: { id: string; name: string },
+  order = 0,
+  startTime?: string | null
+): PlanningMoment {
+  const sid = setlist.id.trim().slice(0, 128);
+  const sname = (setlist.name || 'Setlist').trim().slice(0, 200) || 'Setlist';
+  const cleanTime = typeof startTime === 'string' && startTime.trim() ? startTime.trim().slice(0, 20) : null;
+  return {
+    id: `deroule_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    order,
+    label: sname.slice(0, 120),
+    momentType: 'louange',
+    setlistId: sid,
+    setlistName: sname,
+    ...(cleanTime ? { startTime: cleanTime } : {})
+  };
+}
+
+export function sanitizeDerouleSetlistMoments(raw: unknown): PlanningMoment[] {
+  if (!Array.isArray(raw)) return [];
+  const indexed = raw
+    .map((item, idx) => ({ item, idx }))
+    .filter(entry => entry.item && typeof entry.item === 'object')
+    .sort((a, b) => {
+      const ao = typeof (a.item as PlanningMoment).order === 'number' && Number.isFinite((a.item as PlanningMoment).order)
+        ? (a.item as PlanningMoment).order
+        : a.idx;
+      const bo = typeof (b.item as PlanningMoment).order === 'number' && Number.isFinite((b.item as PlanningMoment).order)
+        ? (b.item as PlanningMoment).order
+        : b.idx;
+      return ao - bo || a.idx - b.idx;
+    });
+
+  const clean: PlanningMoment[] = [];
+  for (let i = 0; i < indexed.length && clean.length < MAX_PLANNING_MOMENTS; i++) {
+    const m = indexed[i].item as Record<string, unknown>;
+    const setlistId =
+      typeof m.setlistId === 'string' && m.setlistId.trim()
+        ? m.setlistId.trim().slice(0, 128)
+        : null;
+    if (!setlistId) continue;
+
+    const rawSetlistName = typeof m.setlistName === 'string' ? m.setlistName.trim() : '';
+    const rawLabel = typeof m.label === 'string' ? m.label.trim() : '';
+    const resolvedName = (rawSetlistName || rawLabel || 'Setlist').slice(0, 200);
+    const rawId = typeof m.id === 'string' ? m.id.trim() : '';
+    const id = (rawId || `deroule_${Date.now().toString(36)}_${i}`).slice(0, 128);
+    const startTime =
+      typeof m.startTime === 'string' && m.startTime.trim()
+        ? m.startTime.trim().slice(0, 20)
+        : null;
+
+    clean.push({
+      id,
+      order: clean.length,
+      label: resolvedName.slice(0, 120),
+      momentType: 'louange',
+      setlistId,
+      setlistName: resolvedName,
+      ...(startTime ? { startTime } : {})
+    });
+  }
+
+  return clean;
+}
+
+export function resolveDerouleSetlistEntries(params: {
+  assignment?: Pick<PlanningAssignment, 'moments' | 'setlistId' | 'setlistName'> | null;
+  primarySetlist?: Pick<Setlist, 'id' | 'name'> | null;
+  setlistsById?: Map<string, Setlist>;
+}): PlanningMoment[] {
+  const { assignment, primarySetlist, setlistsById } = params;
+  const fromMoments = sanitizeDerouleSetlistMoments(assignment?.moments);
+  const filtered = setlistsById && setlistsById.size > 0
+    ? fromMoments.filter(m => m.setlistId && setlistsById.has(m.setlistId))
+    : fromMoments;
+
+  const entries = filtered.map((m, idx) => {
+    const liveSetlist = m.setlistId ? setlistsById?.get(m.setlistId) : undefined;
+    const liveName = (liveSetlist?.name || m.setlistName || m.label || 'Setlist').trim();
+    return {
+      ...m,
+      order: idx,
+      label: liveName.slice(0, 120),
+      setlistName: liveName.slice(0, 200)
+    };
+  });
+
+  const primaryId = (primarySetlist?.id || assignment?.setlistId || '').trim();
+  if (primaryId && !entries.some(e => e.setlistId === primaryId)) {
+    const livePrimary = setlistsById?.get(primaryId);
+    const primaryName = (livePrimary?.name || primarySetlist?.name || assignment?.setlistName || 'Setlist').trim();
+    if (!setlistsById || setlistsById.size === 0 || livePrimary || primarySetlist) {
+      const injected: PlanningMoment = {
+        id: `deroule_primary_${primaryId}`,
+        order: 0,
+        label: primaryName.slice(0, 120),
+        momentType: 'louange',
+        setlistId: primaryId,
+        setlistName: primaryName.slice(0, 200)
+      };
+      return [injected, ...entries].map((e, idx) => ({ ...e, order: idx }));
+    }
+  }
+
+  return entries;
+}
+
+export function appendSetlistToDerouleMoments(
+  moments: PlanningMoment[] | undefined,
+  setlist: { id: string; name: string },
+  startTime?: string | null
+): PlanningMoment[] {
+  const base = sanitizeDerouleSetlistMoments(moments);
+  const nextEntry = buildDerouleSetlistEntry(setlist, base.length, startTime);
+  return sanitizeDerouleSetlistMoments([...base, nextEntry]);
+}
+
+export function removeSetlistFromDerouleMoments(
+  moments: PlanningMoment[] | undefined,
+  target: { entryId?: string; setlistId?: string }
+): PlanningMoment[] {
+  const base = sanitizeDerouleSetlistMoments(moments);
+  const filtered = base.filter(m => {
+    if (target.entryId) return m.id !== target.entryId;
+    if (target.setlistId) return m.setlistId !== target.setlistId;
+    return true;
+  });
+  return filtered.map((m, idx) => ({ ...m, order: idx }));
+}
+
+export function resolvePrimarySetlistFromDeroule(
+  moments: PlanningMoment[]
+): { setlistId: string | null; setlistName: string | null } {
+  const first = sanitizeDerouleSetlistMoments(moments)[0];
+  if (!first || !first.setlistId) {
+    return { setlistId: null, setlistName: null };
+  }
+  return {
+    setlistId: first.setlistId,
+    setlistName: (first.setlistName || first.label || '').trim() || null
+  };
+}
+

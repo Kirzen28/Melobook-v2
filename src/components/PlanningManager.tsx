@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   Ban,
   Calendar,
-  CalendarCheck2,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -17,6 +16,7 @@ import {
   FileDown,
   HelpCircle,
   Layers,
+  Link2,
   List,
   ListMusic,
   Lock,
@@ -33,6 +33,7 @@ import {
   Share2,
   Sparkles,
   Trash2,
+  Unlink,
   UserCheck,
   Users,
   X
@@ -45,8 +46,6 @@ import {
   PlanningAvailabilityStatus,
   PlanningEventType,
   PlanningMoment,
-  PlanningMomentTypeColor,
-  PlanningMomentTypeOption,
   PlanningPole,
   PlanningRecurrenceFrequency,
   PlanningSlot,
@@ -57,24 +56,21 @@ import {
   UserProfile
 } from '../types';
 import { formatSetlistDuration, parseDurationToSeconds } from '../utils/chordUtils';
-import { SetlistSongsPanel } from './SetlistSongsPanel';
 import { SetlistAddSongsModal } from './SetlistAddSongsModal';
 import { SetlistPdfModal } from './SetlistPdfModal';
 import { LiveSetlistPlayer } from './LiveSetlistPlayer';
 import {
   AVAILABILITY_STATUS_META,
   DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS,
-  MAX_PLANNING_MOMENT_TYPES,
   PLANNING_POLE_ORDER,
   PlanningRecurrenceDurationPreset,
   RECURRENCE_FREQUENCY_LABELS,
-  bindSetlistToLouangeMoments,
+  appendSetlistToDerouleMoments,
   buildAssignedRolesByUid,
   buildDefaultPlanningEventTitle,
+  buildDerouleSetlistEntry,
   buildLinkedRehearsalSyncPatch,
-  buildPlanningMomentTypeSlug,
   buildPlanningPoleMetaMap,
-  buildPresetMomentsForEvent,
   computeRecurrenceEndDate,
   countAvailableMembers,
   countAvailableMembersForSkill,
@@ -101,11 +97,13 @@ import {
   normalizePlanningTimeFromEight,
   normalizePreferredPlanningPoles,
   resolveAssignmentTeams,
+  resolveDerouleSetlistEntries,
   resolveLocationRehearsalDefaults,
   resolveMembersForTeamScope,
   resolvePlanningLocationAddress,
+  resolvePrimarySetlistFromDeroule,
   resolveTeamDefaultLocationPatch,
-  sanitizePlanningMoments,
+  sanitizeDerouleSetlistMoments,
   sortMembersByAvailability,
   suggestRoleLabelForMemberInPole
 } from '../utils/planningUtils';
@@ -121,14 +119,13 @@ import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION, STAGE_EASE } from '../utils/
 import { UserAvatar } from '../utils/avatarPresets';
 import { DarkDateInput } from './SetlistDatePickerModal';
 import {
+  PlanningDerouleSetlistsEditor,
   PlanningDirectionsLink,
   PlanningEventTypeSelector,
   PlanningEventTypesModal,
   PlanningLeadMemberSelect,
   PlanningLocationSelector,
   PlanningLocationsModal,
-  PlanningMomentTypesModal,
-  PlanningMomentsEditor,
   PlanningPreferredPolesSelect,
   PlanningTeamsMultiSelect,
   PlanningTimeSelect
@@ -203,9 +200,6 @@ export const PlanningManager: React.FC = () => {
     planningEventTypesConfig,
     savePlanningEventTypesConfig,
     resetPlanningEventTypesConfig,
-    planningMomentTypesConfig,
-    savePlanningMomentTypesConfig,
-    resetPlanningMomentTypesConfig,
     songs,
     setlists,
     selectedSetlist,
@@ -234,6 +228,8 @@ export const PlanningManager: React.FC = () => {
     deletePlanningAvailability,
     savePlanningAssignment,
     deletePlanningAssignment,
+    linkSetlistToAssignment,
+    unlinkSetlistFromAssignment,
     showNotification
   } = useApp();
 
@@ -257,10 +253,10 @@ export const PlanningManager: React.FC = () => {
   const [calMonth, setCalMonth] = useState<number>(todayM);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [isDayDrawerOpen, setIsDayDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'team' | 'deroule' | 'setlist'>('team');
-  const [isAddSongModalOpen, setIsAddSongModalOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'team' | 'deroule'>('team');
+  const [addSongTargetSetlistId, setAddSongTargetSetlistId] = useState<string | null>(null);
+  const [focusedDerouleSetlistId, setFocusedDerouleSetlistId] = useState<string | null>(null);
   const [pdfModalSetlist, setPdfModalSetlist] = useState<Setlist | null>(null);
-  const [confirmDeleteSetlistId, setConfirmDeleteSetlistId] = useState<string | null>(null);
 
   // Create / Edit setlist modals
   const [isCreateSetlistOpen, setIsCreateSetlistOpen] = useState(false);
@@ -271,14 +267,13 @@ export const PlanningManager: React.FC = () => {
   const [editSetName, setEditSetName] = useState('');
   const [editSetDate, setEditSetDate] = useState('');
   const [editSetNotes, setEditSetNotes] = useState('');
-  const [createSetlistTargetAssignmentId, setCreateSetlistTargetAssignmentId] = useState<string | null>(null);
+  const [createSetlistTargetId, setCreateSetlistTargetId] = useState<string | null>(null);
+  const [isLinkExistingSetlistOpen, setIsLinkExistingSetlistOpen] = useState(false);
+  const [linkSetlistSearch, setLinkSetlistSearch] = useState('');
   const drawerTeamTabRef = useRef<HTMLButtonElement>(null);
   const drawerDerouleTabRef = useRef<HTMLButtonElement>(null);
-  const drawerSetlistTabRef = useRef<HTMLButtonElement>(null);
   const [isDrawerMenuOpen, setIsDrawerMenuOpen] = useState(false);
   const drawerMenuRef = useRef<HTMLDivElement>(null);
-  const [isSetlistMenuOpen, setIsSetlistMenuOpen] = useState(false);
-  const setlistMenuRef = useRef<HTMLDivElement>(null);
   const [isEventSwitcherOpen, setIsEventSwitcherOpen] = useState(false);
   const eventSwitcherRef = useRef<HTMLDivElement>(null);
   const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
@@ -316,7 +311,6 @@ export const PlanningManager: React.FC = () => {
   // Locations library & Event Types quick-manage modals
   const [isLocationsModalOpen, setIsLocationsModalOpen] = useState(false);
   const [isEventTypesModalOpen, setIsEventTypesModalOpen] = useState(false);
-  const [isMomentTypesModalOpen, setIsMomentTypesModalOpen] = useState(false);
 
   // Inline slot add per pôle
   const [addingPole, setAddingPole] = useState<PlanningPole | null>(null);
@@ -344,10 +338,7 @@ export const PlanningManager: React.FC = () => {
   const [newPlanEventCategory, setNewPlanEventCategory] = useState<string>(
     () => planningEventTypesConfig.eventTypes[0] || 'Culte'
   );
-  const [newPlanMoments, setNewPlanMoments] = useState<PlanningMoment[]>(() =>
-    buildPresetMomentsForEvent(planningEventTypesConfig.eventTypes[0] || 'Culte')
-  );
-  const [newPlanMomentsCustomized, setNewPlanMomentsCustomized] = useState(false);
+  const [newPlanDerouleEntries, setNewPlanDerouleEntries] = useState<PlanningMoment[]>([]);
   const [newPlanTitle, setNewPlanTitle] = useState('');
   const [showCustomTitleInput, setShowCustomTitleInput] = useState(false);
   const [newPlanDate, setNewPlanDate] = useState(todayIso);
@@ -365,7 +356,7 @@ export const PlanningManager: React.FC = () => {
   const [newPlanRecurrenceFreq, setNewPlanRecurrenceFreq] = useState<PlanningRecurrenceFrequency>('weekly');
   const [newPlanRecurrenceDuration, setNewPlanRecurrenceDuration] = useState<PlanningRecurrenceDurationPreset>('3m');
   const [newPlanRecurrenceCustomUntil, setNewPlanRecurrenceCustomUntil] = useState('');
-  const [showNewPlanMomentsSection, setShowNewPlanMomentsSection] = useState(false);
+  const [showNewPlanDerouleSection, setShowNewPlanDerouleSection] = useState(false);
   const [showNewPlanRecurrenceSection, setShowNewPlanRecurrenceSection] = useState(false);
   const [showNewPlanRehearsalsSection, setShowNewPlanRehearsalsSection] = useState(false);
 
@@ -500,30 +491,6 @@ export const PlanningManager: React.FC = () => {
     };
   }, [isDrawerMenuOpen]);
 
-  // Close setlist toolbar overflow menu on outside click / Escape
-  useEffect(() => {
-    if (!isSetlistMenuOpen) {
-      setConfirmDeleteSetlistId(null);
-      return;
-    }
-    const onDown = (e: MouseEvent) => {
-      if (setlistMenuRef.current && !setlistMenuRef.current.contains(e.target as Node)) {
-        setIsSetlistMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsSetlistMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [isSetlistMenuOpen]);
-
   // Close drawer title event switcher on outside click / Escape
   useEffect(() => {
     if (!isEventSwitcherOpen) return;
@@ -550,22 +517,21 @@ export const PlanningManager: React.FC = () => {
     if (!isDayDrawerOpen) return;
     const hasOverlayOrInlineEdit =
       isDrawerMenuOpen ||
-      isSetlistMenuOpen ||
       isEventSwitcherOpen ||
       isCreatePlanOpen ||
       isApplyModalOpen ||
       isSaveAsTeamOpen ||
       isMonthPickerOpen ||
       Boolean(eventPickerDate) ||
-      isAddSongModalOpen ||
+      Boolean(addSongTargetSetlistId) ||
       Boolean(pdfModalSetlist) ||
       isCreateSetlistOpen ||
+      isLinkExistingSetlistOpen ||
       Boolean(editingSetlist) ||
       isLiveSetlistOpen ||
       isExportModalOpen ||
       isLocationsModalOpen ||
       isEventTypesModalOpen ||
-      isMomentTypesModalOpen ||
       Boolean(pendingRename) ||
       isSeriesEditScopeOpen ||
       Boolean(editingSlotId) ||
@@ -580,22 +546,21 @@ export const PlanningManager: React.FC = () => {
   }, [
     isDayDrawerOpen,
     isDrawerMenuOpen,
-    isSetlistMenuOpen,
     isEventSwitcherOpen,
     isCreatePlanOpen,
     isApplyModalOpen,
     isSaveAsTeamOpen,
     isMonthPickerOpen,
     eventPickerDate,
-    isAddSongModalOpen,
+    addSongTargetSetlistId,
     pdfModalSetlist,
     isCreateSetlistOpen,
+    isLinkExistingSetlistOpen,
     editingSetlist,
     isLiveSetlistOpen,
     isExportModalOpen,
     isLocationsModalOpen,
     isEventTypesModalOpen,
-    isMomentTypesModalOpen,
     pendingRename,
     isSeriesEditScopeOpen,
     editingSlotId,
@@ -632,15 +597,8 @@ export const PlanningManager: React.FC = () => {
   useEffect(() => {
     if (!isDayDrawerOpen) {
       setIsEditingDetails(false);
-      setIsSetlistMenuOpen(false);
     }
   }, [isDayDrawerOpen]);
-
-  useEffect(() => {
-    if (drawerTab !== 'setlist') {
-      setIsSetlistMenuOpen(false);
-    }
-  }, [drawerTab]);
 
   useEffect(() => {
     if (!isExportModalOpen) return;
@@ -664,6 +622,11 @@ export const PlanningManager: React.FC = () => {
 
   const existingSongIdsSet = useMemo(() => new Set(songs.map(s => s.id)), [songs]);
   const songsById = useMemo(() => new Map(songs.map(s => [s.id, s])), [songs]);
+  const setlistsById = useMemo(() => new Map(setlists.map(s => [s.id, s])), [setlists]);
+  const addSongTargetSetlist = useMemo(
+    () => (addSongTargetSetlistId ? setlistsById.get(addSongTargetSetlistId) || null : null),
+    [addSongTargetSetlistId, setlistsById]
+  );
 
   const handleLaunchLive = (st: Setlist, startIndex = 0) => {
     const liveSetlist = setlists.find(s => s.id === st.id) || st;
@@ -682,7 +645,7 @@ export const PlanningManager: React.FC = () => {
   };
 
   const handleToggleSongInDrawerSetlist = async (songId: string) => {
-    const st = activeTarget?.setlist;
+    const st = addSongTargetSetlist;
     if (!st) return;
     const validIds = st.songIds.filter(id => existingSongIdsSet.has(id) || id === songId);
     const newSongIds = validIds.includes(songId)
@@ -692,7 +655,7 @@ export const PlanningManager: React.FC = () => {
   };
 
   const handleAddMultipleSongsToDrawerSetlist = async (songIdsToAdd: string[]) => {
-    const st = activeTarget?.setlist;
+    const st = addSongTargetSetlist;
     if (!st) return;
     const addSet = new Set(songIdsToAdd);
     const newIds = st.songIds.filter(id => existingSongIdsSet.has(id) || addSet.has(id));
@@ -707,18 +670,12 @@ export const PlanningManager: React.FC = () => {
   };
 
   const handleRemoveMultipleSongsFromDrawerSetlist = async (songIdsToRemove: string[]) => {
-    const st = activeTarget?.setlist;
+    const st = addSongTargetSetlist;
     if (!st) return;
     const removeSet = new Set(songIdsToRemove);
     const newIds = st.songIds.filter(id => !removeSet.has(id) && existingSongIdsSet.has(id));
     await updateSetlist(st.id, { songIds: newIds });
   };
-
-  useEffect(() => {
-    if (!confirmDeleteSetlistId) return;
-    const timer = window.setTimeout(() => setConfirmDeleteSetlistId(null), 4000);
-    return () => window.clearTimeout(timer);
-  }, [confirmDeleteSetlistId]);
 
   const handleOpenEditSetlistModal = (st: Setlist) => {
     setEditingSetlist(st);
@@ -767,35 +724,43 @@ export const PlanningManager: React.FC = () => {
       targetDuration: 25
     });
     if (newId) {
-      if (createSetlistTargetAssignmentId) {
-        const parentAssignment = planningAssignments.find(a => a.id === createSetlistTargetAssignmentId);
-        if (parentAssignment) {
-          const updatedMoments = Array.isArray(parentAssignment.moments)
-            ? bindSetlistToLouangeMoments(parentAssignment.moments, { id: newId, name: trimmedName })
-            : undefined;
-          await savePlanningAssignment(
-            {
-              ...parentAssignment,
-              id: parentAssignment.id,
-              setlistId: newId,
-              setlistName: trimmedName,
-              ...(updatedMoments ? { moments: updatedMoments } : {})
-            },
-            { silent: true }
-          );
-        }
+      const target = createSetlistTargetId ? targetsById.get(createSetlistTargetId) : undefined;
+      if (target) {
+        const currentEntries = resolveDerouleSetlistEntries({
+          assignment: target.assignment,
+          primarySetlist: target.setlist,
+          setlistsById
+        });
+        const nextEntries = appendSetlistToDerouleMoments(currentEntries, {
+          id: newId,
+          name: trimmedName
+        });
+        const primary = resolvePrimarySetlistFromDeroule(nextEntries);
+        await persistSlotsForTarget(
+          target,
+          target.slots,
+          {
+            moments: nextEntries,
+            setlistId: primary.setlistId,
+            setlistName: primary.setlistName
+          },
+          { silent: true }
+        );
+        setSelectedPlanningTargetId(primary.setlistId || target.assignment?.id || target.id);
+      } else {
+        setSelectedPlanningTargetId(newId);
       }
-      if (isValidIsoDate(newSetDate)) {
+      if (isValidIsoDate(newSetDate) && !target) {
         const [y, m] = newSetDate.split('-').map(Number);
         setCalYear(y);
         setCalMonth(m - 1);
         setSelectedDate(newSetDate);
       }
-      setSelectedPlanningTargetId(newId);
-      setDrawerTab('setlist');
+      setFocusedDerouleSetlistId(newId);
+      setDrawerTab('deroule');
       setIsDayDrawerOpen(true);
     }
-    setCreateSetlistTargetAssignmentId(null);
+    setCreateSetlistTargetId(null);
     setNewSetName('');
     setNewSetNotes('');
     setIsCreateSetlistOpen(false);
@@ -813,22 +778,70 @@ export const PlanningManager: React.FC = () => {
       directorName: st.directorName ?? null
     });
     if (newId) {
-      setSelectedPlanningTargetId(newId);
-      setDrawerTab('setlist');
+      if (activeTarget && canManagePlanning && !activeTarget.isReadOnlyLinkedRehearsal) {
+        const currentEntries = resolveDerouleSetlistEntries({
+          assignment: activeTarget.assignment,
+          primarySetlist: activeTarget.setlist,
+          setlistsById
+        });
+        const nextEntries = appendSetlistToDerouleMoments(currentEntries, {
+          id: newId,
+          name: `${st.name} (copie)`
+        });
+        const primary = resolvePrimarySetlistFromDeroule(nextEntries);
+        await persistSlotsForTarget(
+          activeTarget,
+          activeTarget.slots,
+          {
+            moments: nextEntries,
+            setlistId: primary.setlistId,
+            setlistName: primary.setlistName
+          },
+          { silent: true }
+        );
+        setFocusedDerouleSetlistId(newId);
+      } else {
+        setSelectedPlanningTargetId(newId);
+        setFocusedDerouleSetlistId(newId);
+      }
+      setDrawerTab('deroule');
       showNotification('Setlist dupliquée.', 'success');
     }
   };
 
+  const handleDeleteSetlistFromDeroule = async (st: Setlist) => {
+    const fallbackAssignmentId = activeTarget?.assignment?.id || null;
+    await deleteSetlist(st.id);
+    if (selectedSetlist?.id === st.id) {
+      setSelectedSetlist(null);
+    }
+    if (selectedPlanningTargetId === st.id) {
+      setSelectedPlanningTargetId(fallbackAssignmentId);
+    }
+  };
+
   // Unified targets: Louange (setlists + louange planningAssignments) & Répétitions (linked or standalone)
-  const { allTargets, targetsById, rehearsalsByParentId } = useMemo(() => {
+  const { allTargets, targetsById, targetsByDerouleSetlistId, rehearsalsByParentId } = useMemo(() => {
     const setlistIds = new Set(setlists.map(s => s.id));
-    const setlistsById = new Map<string, Setlist>(setlists.map(s => [s.id, s]));
+    const setlistIdsInAnyDeroule = new Set<string>();
+    for (const pa of planningAssignments) {
+      if (normalizePlanningEventType(pa.eventType) === 'repetition') continue;
+      if (pa.setlistId) setlistIdsInAnyDeroule.add(pa.setlistId);
+      for (const entry of sanitizeDerouleSetlistMoments(pa.moments)) {
+        if (entry.setlistId) setlistIdsInAnyDeroule.add(entry.setlistId);
+      }
+    }
     const louanges: PlanningTarget[] = [];
+    const claimedAssignmentIds = new Set<string>();
 
     for (const st of setlists) {
       const assignment = getAssignmentForSetlist(planningAssignments, st.id);
+      if (!assignment && setlistIdsInAnyDeroule.has(st.id)) continue;
       const rawDate = assignment?.date || st.date || '';
       const hasValidDate = isValidIsoDate(rawDate);
+      // Standalone draft setlists without an event or date stay in the Setlists tab instead of cluttering Planning's undated strip
+      if (!assignment && !hasValidDate) continue;
+      if (assignment) claimedAssignmentIds.add(assignment.id);
       louanges.push({
         id: st.id,
         title: st.name,
@@ -847,8 +860,7 @@ export const PlanningManager: React.FC = () => {
 
     for (const pa of planningAssignments) {
       if (normalizePlanningEventType(pa.eventType) === 'repetition') continue;
-      if (pa.setlistId && setlistIds.has(pa.setlistId)) continue;
-      if (setlistIds.has(pa.id)) continue;
+      if (claimedAssignmentIds.has(pa.id)) continue;
       const hasValidDate = isValidIsoDate(pa.date);
       louanges.push({
         id: pa.id,
@@ -866,10 +878,19 @@ export const PlanningManager: React.FC = () => {
     }
 
     const louangeLookup = new Map<string, PlanningTarget>();
+    const byDerouleSetlist = new Map<string, PlanningTarget>();
     for (const lt of louanges) {
       louangeLookup.set(lt.id, lt);
       if (lt.assignment?.id) louangeLookup.set(lt.assignment.id, lt);
-      if (lt.setlist?.id) louangeLookup.set(lt.setlist.id, lt);
+      if (lt.setlist?.id) {
+        louangeLookup.set(lt.setlist.id, lt);
+        byDerouleSetlist.set(lt.setlist.id, lt);
+      }
+      for (const entry of sanitizeDerouleSetlistMoments(lt.assignment?.moments)) {
+        if (entry.setlistId && !byDerouleSetlist.has(entry.setlistId)) {
+          byDerouleSetlist.set(entry.setlistId, lt);
+        }
+      }
     }
 
     const rehearsals: PlanningTarget[] = [];
@@ -935,9 +956,10 @@ export const PlanningManager: React.FC = () => {
       allTargets: combined,
       louangeTargets: sortedLouanges,
       targetsById: byId,
+      targetsByDerouleSetlistId: byDerouleSetlist,
       rehearsalsByParentId: byParent
     };
-  }, [setlists, planningAssignments]);
+  }, [setlists, setlistsById, planningAssignments]);
 
   // One-time auto-migration of legacy rehearsalDate field into linked 'repetition' events
   useEffect(() => {
@@ -1138,10 +1160,16 @@ export const PlanningManager: React.FC = () => {
     };
   }, [visibleTargets]);
 
-  // Deep-link from SetlistManager: jump calendar to target's month & date and open drawer
+  // Deep-link from SetlistManager / SetlistsView: jump calendar to target's month & date and open drawer
   useEffect(() => {
     if (!selectedPlanningTargetId) return;
-    const found = allTargets.find(t => t.id === selectedPlanningTargetId);
+    const found =
+      allTargets.find(
+        t =>
+          t.id === selectedPlanningTargetId ||
+          t.assignment?.id === selectedPlanningTargetId ||
+          t.setlist?.id === selectedPlanningTargetId
+      ) || targetsByDerouleSetlistId.get(selectedPlanningTargetId);
     if (!found) return;
     setSubTab('planning');
     setCalendarScope(prev => {
@@ -1156,8 +1184,11 @@ export const PlanningManager: React.FC = () => {
       setCalMonth(m - 1);
       setSelectedDate(found.date);
     }
+    if (targetsByDerouleSetlistId.has(selectedPlanningTargetId)) {
+      setFocusedDerouleSetlistId(selectedPlanningTargetId);
+    }
     setIsDayDrawerOpen(true);
-  }, [selectedPlanningTargetId, allTargets, currentUser?.uid]);
+  }, [selectedPlanningTargetId, allTargets, targetsByDerouleSetlistId, currentUser?.uid]);
 
   const targetsForSelectedDate = useMemo(
     () => targetsByDate.get(selectedDate) || [],
@@ -1173,13 +1204,19 @@ export const PlanningManager: React.FC = () => {
   // If selectedPlanningTargetId matches an undated target or a target on selectedDate, use it; otherwise first event of selectedDate.
   const activeTarget = useMemo(() => {
     if (selectedPlanningTargetId) {
-      const exact = allTargets.find(t => t.id === selectedPlanningTargetId);
+      const exact =
+        allTargets.find(
+          t =>
+            t.id === selectedPlanningTargetId ||
+            t.assignment?.id === selectedPlanningTargetId ||
+            t.setlist?.id === selectedPlanningTargetId
+        ) || targetsByDerouleSetlistId.get(selectedPlanningTargetId);
       if (exact && (!exact.hasValidDate || exact.date === selectedDate)) {
         return exact;
       }
     }
     return targetsForSelectedDate[0] || null;
-  }, [selectedPlanningTargetId, allTargets, selectedDate, targetsForSelectedDate]);
+  }, [selectedPlanningTargetId, allTargets, targetsByDerouleSetlistId, selectedDate, targetsForSelectedDate]);
 
   const followingSeriesTargets = useMemo(
     () => (activeTarget ? findSeriesTargetsToAffect(allTargets, activeTarget, 'this_and_following') : []),
@@ -1254,7 +1291,6 @@ export const PlanningManager: React.FC = () => {
   // Reset drawer sub-menus and inline editors only when switching events
   useEffect(() => {
     setIsDrawerMenuOpen(false);
-    setIsSetlistMenuOpen(false);
     setIsEventSwitcherOpen(false);
     setIsEditingDetails(false);
     setAddingPole(null);
@@ -1782,6 +1818,8 @@ export const PlanningManager: React.FC = () => {
         | 'recurrenceFrequency'
         | 'recurrenceUntil'
         | 'moments'
+        | 'setlistId'
+        | 'setlistName'
       >
     >,
     options?: { silent?: boolean }
@@ -1790,8 +1828,19 @@ export const PlanningManager: React.FC = () => {
     const resolvedTitle = extra?.title !== undefined ? extra.title : target.title;
     const resolvedMoments =
       extra?.moments !== undefined
-        ? sanitizePlanningMoments(extra.moments)
+        ? sanitizeDerouleSetlistMoments(extra.moments)
         : target.assignment?.moments;
+    const resolvedSetlistId =
+      extra?.setlistId !== undefined
+        ? extra.setlistId
+        : (target.setlist?.id ?? target.assignment?.setlistId ?? null);
+    const resolvedSetlistName =
+      extra?.setlistName !== undefined
+        ? extra.setlistName
+        : target.setlist
+          ? (extra?.title !== undefined ? resolvedTitle : target.setlist.name)
+          : (target.assignment?.setlistName ?? resolvedTitle);
+
     await savePlanningAssignment(
       {
         id: target.assignment?.id || target.id,
@@ -1801,10 +1850,8 @@ export const PlanningManager: React.FC = () => {
             ? extra.eventCategory
             : (target.assignment?.eventCategory ?? null),
         parentAssignmentId: target.parentAssignmentId ?? target.assignment?.parentAssignmentId ?? null,
-        setlistId: target.setlist?.id ?? target.assignment?.setlistId ?? null,
-        setlistName: target.setlist
-          ? (extra?.title !== undefined ? resolvedTitle : target.setlist.name)
-          : (target.assignment?.setlistName ?? resolvedTitle),
+        setlistId: resolvedSetlistId,
+        setlistName: resolvedSetlistName,
         date: validDate,
         title: resolvedTitle,
         callTime: extra?.callTime !== undefined ? extra.callTime : target.assignment?.callTime,
@@ -1838,14 +1885,24 @@ export const PlanningManager: React.FC = () => {
     );
   };
 
-  const handleSaveMomentsForActiveTarget = async (nextMoments: PlanningMoment[]) => {
+  const handleSaveDerouleForActiveTarget = async (nextEntries: PlanningMoment[]) => {
     if (!activeTarget || !canManagePlanning || activeTarget.isReadOnlyLinkedRehearsal) return;
+    const sanitized = sanitizeDerouleSetlistMoments(nextEntries);
+    const primary = resolvePrimarySetlistFromDeroule(sanitized);
     await persistSlotsForTarget(
       activeTarget,
       activeTarget.slots,
-      { moments: sanitizePlanningMoments(nextMoments) },
+      {
+        moments: sanitized,
+        setlistId: primary.setlistId,
+        setlistName: primary.setlistName
+      },
       { silent: true }
     );
+    const nextStableTargetId = primary.setlistId || activeTarget.assignment?.id || activeTarget.id;
+    if (selectedPlanningTargetId && selectedPlanningTargetId !== nextStableTargetId) {
+      setSelectedPlanningTargetId(nextStableTargetId);
+    }
   };
 
   const renameSingleTarget = async (target: PlanningTarget, nextTitle: string) => {
@@ -2071,14 +2128,9 @@ export const PlanningManager: React.FC = () => {
               targetDuration: 25
             })
           : '';
-        const occMoments = Array.isArray(activeTarget.assignment?.moments)
-          ? (createdSetlistId
-              ? bindSetlistToLouangeMoments(activeTarget.assignment!.moments!, {
-                  id: createdSetlistId,
-                  name: activeTarget.title
-                })
-              : sanitizePlanningMoments(activeTarget.assignment!.moments))
-          : undefined;
+        const occMoments = createdSetlistId
+          ? [buildDerouleSetlistEntry({ id: createdSetlistId, name: activeTarget.title }, 0)]
+          : [];
         await savePlanningAssignment(
           {
             eventType: 'louange',
@@ -2100,7 +2152,7 @@ export const PlanningManager: React.FC = () => {
             recurrenceFrequency: makeRecFreq,
             recurrenceUntil: until,
             notes: sourceNotes || undefined,
-            ...(occMoments ? { moments: occMoments } : {}),
+            moments: occMoments,
             slots: []
           },
           { silent: true }
@@ -2483,37 +2535,6 @@ export const PlanningManager: React.FC = () => {
     await savePlanningEventTypesConfig([...planningEventTypesConfig.eventTypes, trimmed]);
   };
 
-  const openMomentTypesModal = () => {
-    if (!isSuperAdmin) return;
-    setIsMomentTypesModalOpen(true);
-  };
-
-  const handleQuickCreateMomentType = async ({
-    label,
-    color
-  }: {
-    label: string;
-    color: PlanningMomentTypeColor;
-  }): Promise<PlanningMomentTypeOption | null> => {
-    const trimmed = label.trim().slice(0, 80);
-    if (!isSuperAdmin || !trimmed) return null;
-    const existing = planningMomentTypesConfig.momentTypes.find(
-      t => t.label.toLowerCase() === trimmed.toLowerCase()
-    );
-    if (existing) return existing;
-    if (planningMomentTypesConfig.momentTypes.length >= MAX_PLANNING_MOMENT_TYPES) return null;
-    const created: PlanningMomentTypeOption = {
-      value: buildPlanningMomentTypeSlug(
-        trimmed,
-        planningMomentTypesConfig.momentTypes.map(t => t.value)
-      ),
-      label: trimmed,
-      color
-    };
-    await savePlanningMomentTypesConfig([...planningMomentTypesConfig.momentTypes, created]);
-    return created;
-  };
-
   const openCreateDateModal = (
     dateStr: string,
     options?: { defaultServiceTime?: string }
@@ -2521,8 +2542,7 @@ export const PlanningManager: React.FC = () => {
     const customTime = options?.defaultServiceTime?.trim() || '';
     const initialCategory = planningEventTypesConfig.eventTypes[0] || 'Culte';
     setNewPlanEventCategory(initialCategory);
-    setNewPlanMoments(buildPresetMomentsForEvent(initialCategory));
-    setNewPlanMomentsCustomized(false);
+    setNewPlanDerouleEntries([]);
     setNewPlanTitle('');
     setShowCustomTitleInput(false);
     setNewPlanDate(isValidIsoDate(dateStr) ? dateStr : todayIso);
@@ -2538,7 +2558,7 @@ export const PlanningManager: React.FC = () => {
     setNewPlanRecurrenceFreq('weekly');
     setNewPlanRecurrenceDuration('3m');
     setNewPlanRecurrenceCustomUntil('');
-    setShowNewPlanMomentsSection(false);
+    setShowNewPlanDerouleSection(false);
     setShowNewPlanRecurrenceSection(false);
     setShowNewPlanRehearsalsSection(false);
     setIsCreatePlanOpen(true);
@@ -2637,16 +2657,19 @@ export const PlanningManager: React.FC = () => {
                 targetDuration: 25
               })
             : '';
-          const occMoments = createdSetlistId
-            ? bindSetlistToLouangeMoments(newPlanMoments, { id: createdSetlistId, name: title })
-            : sanitizePlanningMoments(newPlanMoments);
+          const occMoments = sanitizeDerouleSetlistMoments(
+            createdSetlistId
+              ? [buildDerouleSetlistEntry({ id: createdSetlistId, name: title }, 0), ...newPlanDerouleEntries]
+              : newPlanDerouleEntries
+          );
+          const occPrimary = resolvePrimarySetlistFromDeroule(occMoments);
           const createdId = await savePlanningAssignment(
             {
               eventType: 'louange',
               eventCategory: resolvedCategory,
               parentAssignmentId: null,
-              setlistId: createdSetlistId || null,
-              setlistName: createdSetlistId ? title : null,
+              setlistId: occPrimary.setlistId,
+              setlistName: occPrimary.setlistName,
               date: occDate,
               title,
               callTime: newPlanCallTime.trim() || undefined,
@@ -2667,7 +2690,7 @@ export const PlanningManager: React.FC = () => {
             { silent: true }
           );
           if (!firstTargetId) {
-            firstTargetId = createdSetlistId || createdId;
+            firstTargetId = occPrimary.setlistId || createdId;
           }
         }
 
@@ -2700,11 +2723,14 @@ export const PlanningManager: React.FC = () => {
           targetDuration: 25
         })
       : '';
-    const linkedSetlistId = createdSetlistId || null;
-    const linkedSetlistName = createdSetlistId ? title : null;
-    const preparedMoments = linkedSetlistId
-      ? bindSetlistToLouangeMoments(newPlanMoments, { id: linkedSetlistId, name: title })
-      : sanitizePlanningMoments(newPlanMoments);
+    const preparedMoments = sanitizeDerouleSetlistMoments(
+      createdSetlistId
+        ? [buildDerouleSetlistEntry({ id: createdSetlistId, name: title }, 0), ...newPlanDerouleEntries]
+        : newPlanDerouleEntries
+    );
+    const primarySetlist = resolvePrimarySetlistFromDeroule(preparedMoments);
+    const linkedSetlistId = primarySetlist.setlistId;
+    const linkedSetlistName = primarySetlist.setlistName;
 
     const createdId = await savePlanningAssignment(
       {
@@ -3566,14 +3592,9 @@ export const PlanningManager: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 text-slate-900 dark:text-[#E0E0E0]">
-      {/* Page Header & Concise Sub-tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-          <CalendarCheck2 className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
-          <span>Planning</span>
-        </h1>
-
-        {canManagePlanning && (
+      {/* Concise Sub-tabs */}
+      {canManagePlanning && (
+        <div className="flex items-center justify-end">
           <div className="flex items-center gap-1 bg-white dark:bg-[#111112] p-1 rounded-lg border border-slate-200 dark:border-[#222224] self-start sm:self-auto max-w-full overflow-x-auto scrollbar-none">
             <button
               type="button"
@@ -3607,8 +3628,8 @@ export const PlanningManager: React.FC = () => {
               <span>Matrice</span>
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* ==================== SUB-TAB 1: CALENDRIER ==================== */}
       {subTab === 'planning' && renderMonthlyCalendar()}
@@ -4354,15 +4375,19 @@ export const PlanningManager: React.FC = () => {
                         : null;
                       const teamLabel = assignedTeamLabelForActiveTarget;
                       const isRecurring = activeTarget.eventType === 'louange' && Boolean(activeTarget.assignment?.recurrenceId);
-                      const headerMomentsCount =
-                        activeTarget.eventType === 'repetition' && activeTarget.parentTargetId
-                          ? (targetsById.get(activeTarget.parentTargetId)?.assignment?.moments?.length || 0)
-                          : (activeTarget.assignment?.moments?.length || 0);
+                      const headerSetlistsCount = resolveDerouleSetlistEntries({
+                        assignment:
+                          activeTarget.eventType === 'repetition' && activeTarget.parentTargetId
+                            ? targetsById.get(activeTarget.parentTargetId)?.assignment
+                            : activeTarget.assignment,
+                        primarySetlist: activeTarget.setlist,
+                        setlistsById
+                      }).length;
                       const canEditHeaderSetlist = canManageSetlists && !activeTarget.isReadOnlyLinkedRehearsal;
 
                       return (
                         <div className="text-xs text-slate-500 dark:text-gray-400 space-y-1 tabular-nums leading-relaxed">
-                          {/* Ligne 1 : Événement, moments et date */}
+                          {/* Ligne 1 : Événement, setlists et date */}
                           <div className="flex items-center gap-x-2 flex-wrap">
                             <span
                               className={`font-semibold ${
@@ -4375,11 +4400,11 @@ export const PlanningManager: React.FC = () => {
                                 ? 'Répétition'
                                 : activeTarget.assignment?.eventCategory || 'Culte'}
                             </span>
-                            {headerMomentsCount > 0 && (
+                            {headerSetlistsCount > 0 && (
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span className="font-medium text-slate-600 dark:text-gray-300">
-                                  {headerMomentsCount} {headerMomentsCount > 1 ? 'moments' : 'moment'}
+                                  {headerSetlistsCount} {headerSetlistsCount > 1 ? 'setlists' : 'setlist'}
                                 </span>
                               </>
                             )}
@@ -4446,8 +4471,8 @@ export const PlanningManager: React.FC = () => {
                             </div>
                           )}
 
-                          {/* Ligne 5 : Direction de la setlist */}
-                          {activeTarget.setlist && (
+                          {/* Ligne 5 : Direction de la setlist (quand une seule setlist est associée) */}
+                          {activeTarget.setlist && headerSetlistsCount <= 1 && (
                             <div className="flex items-center gap-x-1.5 flex-wrap pt-0.5">
                               <UserCheck className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-gray-500" />
                               <span className="text-slate-600 dark:text-gray-400 shrink-0">
@@ -4783,9 +4808,11 @@ export const PlanningManager: React.FC = () => {
                         activeTarget.eventType === 'louange'
                           ? rehearsalsByParentId.get(activeTarget.id) || []
                           : [];
-                      const activeTargetMoments = isReadOnlyRehearsal
-                        ? (parentLouangeTarget?.assignment?.moments || [])
-                        : (activeTarget.assignment?.moments || []);
+                      const activeTargetDerouleEntries = resolveDerouleSetlistEntries({
+                        assignment: isReadOnlyRehearsal ? parentLouangeTarget?.assignment : activeTarget.assignment,
+                        primarySetlist: isReadOnlyRehearsal ? parentLouangeTarget?.setlist : activeTarget.setlist,
+                        setlistsById
+                      });
 
                       return (
                       <>
@@ -5018,19 +5045,18 @@ export const PlanningManager: React.FC = () => {
                           );
                         })()}
 
-                        {/* Drawer Tabs: Équipe & Planning vs Déroulé vs Setlist */}
+                        {/* Drawer Tabs: Équipe vs Déroulé */}
                         <div
                           role="tablist"
                           aria-label="Vues de l'événement"
                           onKeyDown={(e) => {
-                            const order: Array<'team' | 'deroule' | 'setlist'> = ['team', 'deroule', 'setlist'];
+                            const order: Array<'team' | 'deroule'> = ['team', 'deroule'];
                             const refs = {
                               team: drawerTeamTabRef,
-                              deroule: drawerDerouleTabRef,
-                              setlist: drawerSetlistTabRef
+                              deroule: drawerDerouleTabRef
                             };
                             const curIdx = order.indexOf(drawerTab);
-                            let nextTab: 'team' | 'deroule' | 'setlist' | null = null;
+                            let nextTab: 'team' | 'deroule' | null = null;
                             if (e.key === 'ArrowRight') {
                               nextTab = order[(curIdx + 1) % order.length];
                             } else if (e.key === 'ArrowLeft') {
@@ -5046,7 +5072,7 @@ export const PlanningManager: React.FC = () => {
                               refs[nextTab].current?.focus();
                             }
                           }}
-                          className="grid grid-cols-3 gap-1.5 p-1.5 rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-slate-100/90 dark:bg-[#131318]"
+                          className="grid grid-cols-2 gap-1.5 p-1.5 rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-slate-100/90 dark:bg-[#131318]"
                         >
                           <button
                             ref={drawerTeamTabRef}
@@ -5086,7 +5112,7 @@ export const PlanningManager: React.FC = () => {
                                 : 'border-transparent text-slate-600 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-[#1C1C23] hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
-                            <List
+                            <ListMusic
                               className={`w-3.5 h-3.5 shrink-0 transition-colors ${
                                 drawerTab === 'deroule'
                                   ? 'text-indigo-600 dark:text-indigo-400'
@@ -5094,7 +5120,7 @@ export const PlanningManager: React.FC = () => {
                               }`}
                             />
                             <span>Déroulé</span>
-                            {activeTargetMoments.length > 0 && (
+                            {activeTargetDerouleEntries.length > 0 && (
                               <span
                                 className={`text-[11px] font-mono tabular-nums transition-colors ${
                                   drawerTab === 'deroule'
@@ -5102,42 +5128,7 @@ export const PlanningManager: React.FC = () => {
                                     : 'text-slate-500 dark:text-gray-400'
                                 }`}
                               >
-                                {activeTargetMoments.length}
-                              </span>
-                            )}
-                          </button>
-
-                          <button
-                            ref={drawerSetlistTabRef}
-                            type="button"
-                            role="tab"
-                            id="planning-drawer-tab-setlist"
-                            aria-selected={drawerTab === 'setlist'}
-                            tabIndex={drawerTab === 'setlist' ? 0 : -1}
-                            onClick={() => setDrawerTab('setlist')}
-                            className={`group w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-                              drawerTab === 'setlist'
-                                ? 'bg-emerald-50/90 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-500/40 text-emerald-950 dark:text-emerald-100 shadow-xs'
-                                : 'border-transparent text-slate-600 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-[#1C1C23] hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                          >
-                            <ListMusic
-                              className={`w-3.5 h-3.5 shrink-0 transition-colors ${
-                                drawerTab === 'setlist'
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-slate-400 dark:text-gray-500 group-hover:text-emerald-600 dark:group-hover:text-emerald-400'
-                              }`}
-                            />
-                            <span>Setlist</span>
-                            {activeTarget.setlist && (
-                              <span
-                                className={`text-[11px] font-mono tabular-nums transition-colors ${
-                                  drawerTab === 'setlist'
-                                    ? 'text-emerald-700 dark:text-emerald-300'
-                                    : 'text-slate-500 dark:text-gray-400'
-                                }`}
-                              >
-                                {activeTarget.setlist.songIds.filter(id => existingSongIdsSet.has(id)).length}
+                                {activeTargetDerouleEntries.length}
                               </span>
                             )}
                           </button>
@@ -6337,306 +6328,50 @@ export const PlanningManager: React.FC = () => {
                           aria-labelledby="planning-drawer-tab-deroule"
                           hidden={drawerTab !== 'deroule'}
                         >
-                          <PlanningMomentsEditor
-                            moments={activeTargetMoments}
-                            momentTypes={planningMomentTypesConfig.momentTypes}
-                            eventCategory={
-                              activeTarget.assignment?.eventCategory ||
-                              parentLouangeTarget?.assignment?.eventCategory ||
-                              'Culte'
-                            }
+                          <PlanningDerouleSetlistsEditor
+                            entries={activeTargetDerouleEntries}
                             canEdit={canEditActiveTarget}
                             canEditSetlists={canEditActiveSetlist}
-                            isSuperAdmin={isSuperAdmin}
-                            onQuickCreateMomentType={isSuperAdmin ? handleQuickCreateMomentType : undefined}
-                            onOpenManageMomentTypes={openMomentTypesModal}
-                            users={allUsers}
-                            availabilitiesForDate={availabilitiesForDetailDate}
+                            canAccessStage={canAccessStage}
+                            readOnly={isReadOnlyRehearsal}
+                            resetKey={activeTarget.id}
+                            focusedSetlistId={focusedDerouleSetlistId}
+                            onClearFocusedSetlist={() => setFocusedDerouleSetlistId(null)}
                             setlists={setlists}
                             songsById={songsById}
-                            defaultSetlist={
-                              activeTarget.setlist
-                                ? { id: activeTarget.setlist.id, name: activeTarget.setlist.name }
-                                : null
+                            onChange={(nextEntries) => void handleSaveDerouleForActiveTarget(nextEntries)}
+                            onCreateSetlist={
+                              canEditActiveTarget && canEditActiveSetlist
+                                ? () => {
+                                    setCreateSetlistTargetId(activeTarget.id);
+                                    setNewSetDate(activeTarget.hasValidDate ? activeTarget.date : selectedDate);
+                                    setNewSetName(activeTarget.title || '');
+                                    setNewSetNotes('');
+                                    setIsCreateSetlistOpen(true);
+                                  }
+                                : undefined
                             }
-                            onChange={(nextMoments) => void handleSaveMomentsForActiveTarget(nextMoments)}
-                            onOpenSetlist={(st) => {
-                              if (activeTarget.setlist?.id !== st.id && targetsById.has(st.id)) {
-                                setSelectedPlanningTargetId(st.id);
-                              }
-                              setDrawerTab('setlist');
-                            }}
-                            onUpdateSetlistDirector={(setlistId, next) =>
-                              updateSetlist(setlistId, { directorUid: next.uid, directorName: next.name })
+                            onLinkSetlist={
+                              canEditActiveTarget && setlists.length > 0
+                                ? () => {
+                                    setLinkSetlistSearch('');
+                                    setIsLinkExistingSetlistOpen(true);
+                                  }
+                                : undefined
                             }
+                            onLaunchLive={handleLaunchLive}
+                            onOpenAddSongs={
+                              canEditActiveSetlist
+                                ? (targetSt) => {
+                                    setAddSongTargetSetlistId(targetSt.id);
+                                  }
+                                : undefined
+                            }
+                            onOpenShareSetlist={(st) => setPdfModalSetlist(st)}
+                            onEditSetlist={canEditActiveSetlist ? handleOpenEditSetlistModal : undefined}
+                            onDuplicateSetlist={canEditActiveSetlist ? handleDuplicateSetlist : undefined}
+                            onDeleteSetlist={canEditActiveSetlist ? handleDeleteSetlistFromDeroule : undefined}
                           />
-                        </div>
-
-                        <div
-                          role="tabpanel"
-                          aria-labelledby="planning-drawer-tab-setlist"
-                          hidden={drawerTab !== 'setlist'}
-                        >
-                          <div className="space-y-4">
-                            {activeTarget.setlist ? (
-                              <>
-                                {(() => {
-                                  const st = activeTarget.setlist!;
-                                  const validCount = st.songIds.filter(id =>
-                                    existingSongIdsSet.has(id)
-                                  ).length;
-                                  const totalSecs = st.songIds.reduce((total, id) => {
-                                    const s = songsById.get(id);
-                                    return total + parseDurationToSeconds(s);
-                                  }, 0);
-                                  const showLiveButton = validCount > 0 && canAccessStage;
-                                  const trimmedSetlistName = st.name?.trim() || '';
-                                  const showDistinctSetlistName = Boolean(
-                                    trimmedSetlistName &&
-                                      trimmedSetlistName.toLowerCase() !==
-                                        activeTarget.title.trim().toLowerCase()
-                                  );
-
-                                  return (
-                                    <div className="rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-[#F8FAFC] dark:bg-[#16161B] divide-y divide-slate-200/80 dark:divide-[#24242C]">
-                                      {/* Overview & Overflow Menu */}
-                                      <div className="p-3.5 sm:p-4 flex items-center justify-between gap-3">
-                                        <div className="min-w-0 space-y-0.5">
-                                          {showDistinctSetlistName && (
-                                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white truncate">
-                                              <ListMusic className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                              <span className="truncate">
-                                                {trimmedSetlistName}
-                                              </span>
-                                            </div>
-                                          )}
-                                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-gray-400 tabular-nums flex-wrap">
-                                            {!showDistinctSetlistName && (
-                                              <ListMusic className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                            )}
-                                            <span className="font-medium text-slate-700 dark:text-gray-300">
-                                              {validCount} {validCount > 1 ? 'chants' : 'chant'}
-                                            </span>
-                                            {totalSecs > 0 && (
-                                              <>
-                                                <span aria-hidden="true">·</span>
-                                                <span className="inline-flex items-center gap-1 font-mono">
-                                                  <Clock className="w-3 h-3 shrink-0" />
-                                                  <span>{formatSetlistDuration(totalSecs)}</span>
-                                                </span>
-                                              </>
-                                            )}
-                                          </div>
-                                        </div>
-
-                                        <div className="flex items-center gap-1 shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => setPdfModalSetlist(st)}
-                                            className="p-2 rounded-lg text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-white dark:hover:bg-[#1F1F27] transition-colors cursor-pointer"
-                                            title="Partager (QR code, lien ou PDF)"
-                                            aria-label="Partager la setlist"
-                                          >
-                                            <Share2 className="w-3.5 h-3.5" />
-                                          </button>
-
-                                          {canEditActiveSetlist && (
-                                            <div ref={setlistMenuRef} className="relative">
-                                              <button
-                                                type="button"
-                                                onClick={() => setIsSetlistMenuOpen(v => !v)}
-                                                aria-expanded={isSetlistMenuOpen}
-                                                aria-haspopup="menu"
-                                                aria-label="Plus d'actions sur la setlist"
-                                                title="Plus d'actions"
-                                                className={`p-2 rounded-lg transition-colors cursor-pointer ${
-                                                  isSetlistMenuOpen
-                                                    ? 'bg-white dark:bg-[#22222A] text-slate-900 dark:text-white'
-                                                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#1F1F27]'
-                                                }`}
-                                              >
-                                                <MoreHorizontal className="w-4 h-4" />
-                                              </button>
-
-                                              {isSetlistMenuOpen && (
-                                                <div
-                                                  role="menu"
-                                                  aria-label="Actions sur la setlist"
-                                                  className="absolute right-0 top-full mt-1.5 w-56 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1.5 z-30"
-                                                >
-                                                  <button
-                                                    type="button"
-                                                    role="menuitem"
-                                                    onClick={() => {
-                                                      setIsSetlistMenuOpen(false);
-                                                      handleOpenEditSetlistModal(st);
-                                                    }}
-                                                    className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                                                  >
-                                                    <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                                                    <span>Modifier les infos</span>
-                                                  </button>
-
-                                                  <button
-                                                    type="button"
-                                                    role="menuitem"
-                                                    onClick={() => {
-                                                      setIsSetlistMenuOpen(false);
-                                                      handleDuplicateSetlist(st);
-                                                    }}
-                                                    className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                                                  >
-                                                    <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                                                    <span>Dupliquer la setlist</span>
-                                                  </button>
-
-                                                  <button
-                                                    type="button"
-                                                    role="menuitem"
-                                                    onClick={() => {
-                                                      setIsSetlistMenuOpen(false);
-                                                      setPdfModalSetlist(st);
-                                                    }}
-                                                    className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                                                  >
-                                                    <Share2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                                                    <span>Partager (QR, lien, PDF)</span>
-                                                  </button>
-
-                                                  <div className="mt-1 pt-1 border-t border-slate-200/80 dark:border-[#24242C]">
-                                                    <button
-                                                      type="button"
-                                                      role="menuitem"
-                                                      onClick={async () => {
-                                                        if (confirmDeleteSetlistId === st.id) {
-                                                          await deleteSetlist(st.id);
-                                                          setConfirmDeleteSetlistId(null);
-                                                          setIsSetlistMenuOpen(false);
-                                                          if (selectedSetlist?.id === st.id) {
-                                                            setSelectedSetlist(null);
-                                                          }
-                                                          setSelectedPlanningTargetId(null);
-                                                        } else {
-                                                          setConfirmDeleteSetlistId(st.id);
-                                                        }
-                                                      }}
-                                                      className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                                        confirmDeleteSetlistId === st.id
-                                                          ? 'bg-rose-600 text-white font-semibold'
-                                                          : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
-                                                      }`}
-                                                    >
-                                                      {confirmDeleteSetlistId === st.id ? (
-                                                        <>
-                                                          <Check className="w-3.5 h-3.5 shrink-0" />
-                                                          <span>Confirmer la suppression</span>
-                                                        </>
-                                                      ) : (
-                                                        <>
-                                                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                                          <span>Supprimer la setlist</span>
-                                                        </>
-                                                      )}
-                                                    </button>
-                                                  </div>
-                                                </div>
-                                              )}
-                                            </div>
-                                          )}
-                                        </div>
-                                      </div>
-
-                                      {/* Primary Navigation Actions */}
-                                      {(showLiveButton || (canEditActiveSetlist && validCount > 0)) && (
-                                        <div className="p-3 sm:px-4 flex flex-wrap items-center gap-2">
-                                          {showLiveButton && (
-                                            <button
-                                              type="button"
-                                              onClick={() => handleLaunchLive(st, 0)}
-                                              className="flex-1 min-w-[160px] min-h-[38px] px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
-                                            >
-                                              <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                                              <span>Mode Live</span>
-                                            </button>
-                                          )}
-
-                                          {canEditActiveSetlist && validCount > 0 && (
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setIsSetlistMenuOpen(false);
-                                                setSelectedSetlist(st);
-                                                setIsAddSongModalOpen(true);
-                                              }}
-                                              className={`min-h-[38px] px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                                                showLiveButton
-                                                  ? 'bg-white dark:bg-[#1C1C22] border border-slate-200/90 dark:border-[#2E2E38] text-slate-800 dark:text-gray-100 hover:border-blue-500/50 hover:text-blue-600 dark:hover:text-blue-400'
-                                                  : 'flex-1 bg-blue-600 hover:bg-blue-500 text-white'
-                                              }`}
-                                            >
-                                              <Plus className="w-3.5 h-3.5 shrink-0" />
-                                              <span>Ajouter chant</span>
-                                            </button>
-                                          )}
-                                        </div>
-                                      )}
-
-                                      <SetlistSongsPanel
-                                        setlist={st}
-                                        onLaunchLive={handleLaunchLive}
-                                        readOnly={isReadOnlyRehearsal}
-                                        hideLaunchLive
-                                        onOpenAddSongs={
-                                          canEditActiveSetlist
-                                            ? (targetSt) => {
-                                                setSelectedSetlist(targetSt);
-                                                setIsAddSongModalOpen(true);
-                                              }
-                                            : undefined
-                                        }
-                                      />
-                                    </div>
-                                  );
-                                })()}
-                              </>
-                            ) : (
-                              <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#2A2A32] bg-[#F8FAFC]/60 dark:bg-[#16161B]/60 py-8 px-4 text-center space-y-3">
-                                <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-[#22222A] flex items-center justify-center mx-auto">
-                                  <ListMusic className="w-5 h-5 text-slate-400 dark:text-gray-500" />
-                                </div>
-                                <p className="text-xs text-slate-500 dark:text-gray-400">
-                                  {isReadOnlyRehearsal
-                                    ? 'Aucune setlist liée à la Louange parente.'
-                                    : 'Aucune setlist liée à cet événement.'}
-                                </p>
-                                {isReadOnlyRehearsal && parentLouangeTarget ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => jumpToPlanningTarget(parentLouangeTarget)}
-                                    className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                                  >
-                                    <span>Ouvrir la Louange</span>
-                                    <ArrowUpRight className="w-3.5 h-3.5" />
-                                  </button>
-                                ) : canEditActiveSetlist ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCreateSetlistTargetAssignmentId(activeTarget.assignment?.id || null);
-                                      setNewSetDate(activeTarget.hasValidDate ? activeTarget.date : selectedDate);
-                                      setNewSetName(activeTarget.title || '');
-                                      setNewSetNotes('');
-                                      setIsCreateSetlistOpen(true);
-                                    }}
-                                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                                  >
-                                    <Plus className="w-3.5 h-3.5" />
-                                    <span>Créer une setlist</span>
-                                  </button>
-                                ) : null}
-                              </div>
-                            )}
-                          </div>
                         </div>
                       </>
                       );
@@ -6751,9 +6486,6 @@ export const PlanningManager: React.FC = () => {
                                 eventTypes={planningEventTypesConfig.eventTypes}
                                 onChange={(nextCat) => {
                                   setNewPlanEventCategory(nextCat);
-                                  if (!newPlanMomentsCustomized) {
-                                    setNewPlanMoments(buildPresetMomentsForEvent(nextCat));
-                                  }
                                 }}
                                 onQuickCreateType={isSuperAdmin ? handleQuickCreateEventType : undefined}
                                 isSuperAdmin={isSuperAdmin}
@@ -6902,52 +6634,47 @@ export const PlanningManager: React.FC = () => {
 
                         {/* Section 3 : Options avancées (repliées par défaut) */}
                         <div className="pt-2 border-t border-slate-200/80 dark:border-[#222226] divide-y divide-slate-200/75 dark:divide-[#222226]">
-                          {/* Accordéon 1 : Moments */}
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() => setShowNewPlanMomentsSection(v => !v)}
-                              aria-expanded={showNewPlanMomentsSection}
-                              className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
-                            >
-                              <span className="flex items-center gap-2 min-w-0">
-                                <ChevronRight
-                                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0 ${
-                                    showNewPlanMomentsSection ? 'rotate-90 text-slate-700 dark:text-gray-200' : ''
-                                  }`}
-                                />
-                                <ListMusic className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                                <span className="text-xs font-semibold text-slate-800 dark:text-gray-200 truncate">
-                                  Moments de l’événement
+                          {/* Accordéon 1 : Setlists existantes du déroulé */}
+                          {setlists.length > 0 && (
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => setShowNewPlanDerouleSection(v => !v)}
+                                aria-expanded={showNewPlanDerouleSection}
+                                className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <ChevronRight
+                                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0 ${
+                                      showNewPlanDerouleSection ? 'rotate-90 text-slate-700 dark:text-gray-200' : ''
+                                    }`}
+                                  />
+                                  <ListMusic className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                                  <span className="text-xs font-semibold text-slate-800 dark:text-gray-200 truncate">
+                                    Déroulé · Setlists existantes
+                                  </span>
                                 </span>
-                              </span>
-                              <span className="text-xs text-slate-500 dark:text-gray-400 tabular-nums whitespace-nowrap shrink-0">
-                                {newPlanMoments.length} moment{newPlanMoments.length > 1 ? 's' : ''}
-                                {newPlanMomentsCustomized ? ' · Personnalisé' : ''}
-                              </span>
-                            </button>
+                                <span className="text-xs text-slate-500 dark:text-gray-400 tabular-nums whitespace-nowrap shrink-0">
+                                  {newPlanDerouleEntries.length > 0
+                                    ? `${newPlanDerouleEntries.length} ${newPlanDerouleEntries.length > 1 ? 'setlists' : 'setlist'}`
+                                    : 'Optionnel'}
+                                </span>
+                              </button>
 
-                            {showNewPlanMomentsSection && (
-                              <div className="pb-4 pt-1">
-                                <PlanningMomentsEditor
-                                  compact={true}
-                                  moments={newPlanMoments}
-                                  momentTypes={planningMomentTypesConfig.momentTypes}
-                                  eventCategory={newPlanEventCategory || planningEventTypesConfig.eventTypes[0] || 'Culte'}
-                                  canEdit={true}
-                                  isSuperAdmin={isSuperAdmin}
-                                  onQuickCreateMomentType={isSuperAdmin ? handleQuickCreateMomentType : undefined}
-                                  onOpenManageMomentTypes={openMomentTypesModal}
-                                  users={allUsers}
-                                  availabilitiesForDate={[]}
-                                  onChange={(next) => {
-                                    setNewPlanMoments(next);
-                                    setNewPlanMomentsCustomized(true);
-                                  }}
-                                />
-                              </div>
-                            )}
-                          </div>
+                              {showNewPlanDerouleSection && (
+                                <div className="pb-4 pt-1">
+                                  <PlanningDerouleSetlistsEditor
+                                    compact={true}
+                                    entries={newPlanDerouleEntries}
+                                    canEdit={true}
+                                    setlists={setlists}
+                                    songsById={songsById}
+                                    onChange={setNewPlanDerouleEntries}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                           {/* Accordéon 2 : Récurrence */}
                           <div>
@@ -7401,11 +7128,11 @@ export const PlanningManager: React.FC = () => {
       </AnimatePresence>
 
 
-      {activeTarget?.setlist && (
+      {addSongTargetSetlist && (
         <SetlistAddSongsModal
-          isOpen={isAddSongModalOpen}
-          onClose={() => setIsAddSongModalOpen(false)}
-          setlist={activeTarget.setlist}
+          isOpen={Boolean(addSongTargetSetlist)}
+          onClose={() => setAddSongTargetSetlistId(null)}
+          setlist={addSongTargetSetlist}
           songs={songs}
           onToggleSong={handleToggleSongInDrawerSetlist}
           onAddMultipleSongs={handleAddMultipleSongsToDrawerSetlist}
@@ -7432,7 +7159,7 @@ export const PlanningManager: React.FC = () => {
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => {
-              setCreateSetlistTargetAssignmentId(null);
+              setCreateSetlistTargetId(null);
               setIsCreateSetlistOpen(false);
             }}
           >
@@ -7449,7 +7176,7 @@ export const PlanningManager: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setCreateSetlistTargetAssignmentId(null);
+                    setCreateSetlistTargetId(null);
                     setIsCreateSetlistOpen(false);
                   }}
                   className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
@@ -7495,7 +7222,7 @@ export const PlanningManager: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setCreateSetlistTargetAssignmentId(null);
+                      setCreateSetlistTargetId(null);
                       setIsCreateSetlistOpen(false);
                     }}
                     className="px-3.5 py-1.5 rounded-md text-xs font-medium text-slate-600 dark:text-gray-400 cursor-pointer"
@@ -7511,6 +7238,173 @@ export const PlanningManager: React.FC = () => {
                   </button>
                 </div>
               </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal: Link Existing Setlist to Active Event */}
+      <AnimatePresence>
+        {isLinkExistingSetlistOpen && activeTarget && !activeTarget.isReadOnlyLinkedRehearsal && (
+          <motion.div
+            {...MODAL_BACKDROP_MOTION}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setIsLinkExistingSetlistOpen(false)}
+          >
+            <motion.div
+              {...MODAL_PANEL_MOTION}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-md p-5 shadow-2xl space-y-3.5"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#222224]">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Link2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="truncate">Ajouter une setlist au déroulé</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-gray-400 truncate mt-0.5">
+                    Événement : {activeTarget.title}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsLinkExistingSetlistOpen(false)}
+                  aria-label="Fermer"
+                  className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-1 rounded-md cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={linkSetlistSearch}
+                  onChange={(e) => setLinkSetlistSearch(e.target.value)}
+                  placeholder="Rechercher une setlist..."
+                  className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                  autoFocus
+                />
+              </div>
+
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-200/80 dark:divide-[#222226] border border-slate-200 dark:border-[#222224] rounded-lg">
+                {(() => {
+                  const q = linkSetlistSearch.trim().toLowerCase();
+                  const songIdSet = new Set(songs.map(s => s.id));
+                  const activeDerouleSetlistIds = new Set(
+                    resolveDerouleSetlistEntries({
+                      assignment: activeTarget.assignment,
+                      primarySetlist: activeTarget.setlist,
+                      setlistsById
+                    })
+                      .map(e => e.setlistId)
+                      .filter((id): id is string => Boolean(id))
+                  );
+                  const linkedAssignmentBySetlistId = new Map<string, PlanningAssignment>();
+                  for (const pa of planningAssignments) {
+                    if (normalizePlanningEventType(pa.eventType) === 'repetition') continue;
+                    if (pa.setlistId) linkedAssignmentBySetlistId.set(pa.setlistId, pa);
+                    for (const entry of sanitizeDerouleSetlistMoments(pa.moments)) {
+                      if (entry.setlistId && !linkedAssignmentBySetlistId.has(entry.setlistId)) {
+                        linkedAssignmentBySetlistId.set(entry.setlistId, pa);
+                      }
+                    }
+                  }
+                  const candidates = [...setlists]
+                    .filter(st => !q || st.name.toLowerCase().includes(q) || (st.notes || '').toLowerCase().includes(q))
+                    .sort((a, b) => {
+                      const aInActive = activeDerouleSetlistIds.has(a.id) ? 1 : 0;
+                      const bInActive = activeDerouleSetlistIds.has(b.id) ? 1 : 0;
+                      if (aInActive !== bInActive) return aInActive - bInActive;
+                      const aLinked = linkedAssignmentBySetlistId.has(a.id) ? 1 : 0;
+                      const bLinked = linkedAssignmentBySetlistId.has(b.id) ? 1 : 0;
+                      if (aLinked !== bLinked) return aLinked - bLinked;
+                      return (b.date || '').localeCompare(a.date || '') || a.name.localeCompare(b.name, 'fr');
+                    });
+                  if (candidates.length === 0) {
+                    return (
+                      <div className="py-8 px-4 text-center text-xs text-slate-500 dark:text-gray-400">
+                        Aucune setlist trouvée.
+                      </div>
+                    );
+                  }
+                  return candidates.map((st) => {
+                    const validCount = st.songIds.filter(id => songIdSet.has(id)).length;
+                    const existingEv = linkedAssignmentBySetlistId.get(st.id);
+                    const alreadyInThisEvent = activeDerouleSetlistIds.has(st.id);
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={async () => {
+                          if (activeTarget.assignment?.id) {
+                            const ok = await linkSetlistToAssignment(st.id, activeTarget.assignment.id);
+                            if (ok) {
+                              setIsLinkExistingSetlistOpen(false);
+                              setFocusedDerouleSetlistId(st.id);
+                              setDrawerTab('deroule');
+                              showNotification(`Setlist « ${st.name} » ajoutée au déroulé.`, 'success');
+                            }
+                          } else {
+                            const currentEntries = resolveDerouleSetlistEntries({
+                              assignment: activeTarget.assignment,
+                              primarySetlist: activeTarget.setlist,
+                              setlistsById
+                            });
+                            const nextEntries = appendSetlistToDerouleMoments(currentEntries, {
+                              id: st.id,
+                              name: st.name
+                            });
+                            const primary = resolvePrimarySetlistFromDeroule(nextEntries);
+                            await persistSlotsForTarget(
+                              activeTarget,
+                              activeTarget.slots,
+                              {
+                                moments: nextEntries,
+                                setlistId: primary.setlistId,
+                                setlistName: primary.setlistName
+                              },
+                              { silent: true }
+                            );
+                            setIsLinkExistingSetlistOpen(false);
+                            setFocusedDerouleSetlistId(st.id);
+                            setDrawerTab('deroule');
+                            showNotification(`Setlist « ${st.name} » ajoutée au déroulé.`, 'success');
+                          }
+                        }}
+                        className="w-full px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-[#19191D] flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {st.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 mt-0.5 tabular-nums truncate">
+                            <span>{validCount} chant{validCount > 1 ? 's' : ''}</span>
+                            {isValidIsoDate(st.date) && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{formatPlanningDateFr(st.date)}</span>
+                              </>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <span className={alreadyInThisEvent || existingEv ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>
+                              {alreadyInThisEvent
+                                ? 'Déjà dans ce déroulé'
+                                : existingEv
+                                  ? `Déjà liée : ${existingEv.title}`
+                                  : 'Libre'}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
+                          {alreadyInThisEvent ? 'Ajouter encore' : 'Ajouter'}
+                        </span>
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
             </motion.div>
           </motion.div>
         )}
@@ -8330,15 +8224,6 @@ export const PlanningManager: React.FC = () => {
         isSuperAdmin={isSuperAdmin}
         onSaveEventTypes={savePlanningEventTypesConfig}
         onResetEventTypes={resetPlanningEventTypesConfig}
-      />
-
-      <PlanningMomentTypesModal
-        isOpen={isMomentTypesModalOpen}
-        onClose={() => setIsMomentTypesModalOpen(false)}
-        momentTypes={planningMomentTypesConfig.momentTypes}
-        isSuperAdmin={isSuperAdmin}
-        onSaveMomentTypes={savePlanningMomentTypesConfig}
-        onResetMomentTypes={resetPlanningMomentTypesConfig}
       />
     </div>
   );

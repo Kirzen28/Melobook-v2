@@ -1,0 +1,214 @@
+import { PlanningAssignment, PlanningMoment, PlanningSlot, Setlist, Song } from '../types';
+import { formatSetlistDuration, parseDurationToSeconds } from './chordUtils';
+import {
+  isValidIsoDate,
+  normalizePlanningEventType,
+  removeSetlistFromDerouleMoments
+} from './planningUtils';
+
+export type SetlistListFilter = 'assigned' | 'all_admin';
+
+export interface SetlistEventSummary {
+  setlist: Setlist;
+  linkedAssignments: PlanningAssignment[];
+  primaryAssignment: PlanningAssignment | null;
+  isEventLinked: boolean;
+  isUserAssigned: boolean;
+  userAssignedRoles: string[];
+  validSongCount: number;
+  totalDurationSeconds: number;
+  formattedDuration: string;
+  effectiveDate: string;
+}
+
+export function getSetlistLinkedAssignments(
+  setlistId: string,
+  assignments: PlanningAssignment[]
+): PlanningAssignment[] {
+  if (!setlistId) return [];
+
+  const directLouanges = assignments.filter(
+    (a) =>
+      normalizePlanningEventType(a.eventType) !== 'repetition' &&
+      (a.setlistId === setlistId ||
+        a.id === setlistId ||
+        (Array.isArray(a.moments) && a.moments.some((m) => m.setlistId === setlistId)))
+  );
+
+  const directLouangeIds = new Set(directLouanges.map((a) => a.id));
+
+  const linkedRehearsals = assignments.filter(
+    (a) =>
+      normalizePlanningEventType(a.eventType) === 'repetition' &&
+      (a.setlistId === setlistId ||
+        (Boolean(a.parentAssignmentId) && directLouangeIds.has(a.parentAssignmentId!)))
+  );
+
+  const combined = new Map<string, PlanningAssignment>();
+  for (const item of directLouanges) combined.set(item.id, item);
+  for (const item of linkedRehearsals) combined.set(item.id, item);
+
+  return Array.from(combined.values()).sort((a, b) => {
+    const aValid = isValidIsoDate(a.date);
+    const bValid = isValidIsoDate(b.date);
+    if (aValid && bValid) return a.date.localeCompare(b.date);
+    if (aValid) return -1;
+    if (bValid) return 1;
+    return (a.title || '').localeCompare(b.title || '', 'fr');
+  });
+}
+
+export function pickPrimaryLinkedAssignment(
+  linkedAssignments: PlanningAssignment[],
+  todayIso: string
+): PlanningAssignment | null {
+  if (linkedAssignments.length === 0) return null;
+
+  const louanges = linkedAssignments.filter(
+    (a) => normalizePlanningEventType(a.eventType) !== 'repetition'
+  );
+  const pool = louanges.length > 0 ? louanges : linkedAssignments;
+
+  const upcoming = pool.find((a) => isValidIsoDate(a.date) && a.date >= todayIso);
+  if (upcoming) return upcoming;
+
+  return pool[pool.length - 1] || pool[0] || null;
+}
+
+export function extractUserSlotsForAssignments(
+  assignments: PlanningAssignment[],
+  uid?: string | null
+): PlanningSlot[] {
+  if (!uid) return [];
+  const slots: PlanningSlot[] = [];
+  for (const a of assignments) {
+    for (const slot of a.slots || []) {
+      if (slot.uid === uid) {
+        slots.push(slot);
+      }
+    }
+  }
+  return slots;
+}
+
+export function buildSetlistEventSummary(params: {
+  setlist: Setlist;
+  assignments: PlanningAssignment[];
+  songsById: Map<string, Song>;
+  uid?: string | null;
+  todayIso: string;
+}): SetlistEventSummary {
+  const { setlist, assignments, songsById, uid, todayIso } = params;
+  const linkedAssignments = getSetlistLinkedAssignments(setlist.id, assignments);
+  const primaryAssignment = pickPrimaryLinkedAssignment(linkedAssignments, todayIso);
+  const isEventLinked = linkedAssignments.length > 0;
+
+  const userSlots = extractUserSlotsForAssignments(linkedAssignments, uid);
+  const isUserAssigned = userSlots.length > 0;
+  const userAssignedRoles = Array.from(
+    new Set(userSlots.map((s) => (s.roleLabel || '').trim()).filter(Boolean))
+  );
+
+  let validSongCount = 0;
+  let totalDurationSeconds = 0;
+  for (const songId of setlist.songIds || []) {
+    const song = songsById.get(songId);
+    if (!song) continue;
+    validSongCount += 1;
+    const overrideDuration = setlist.songOverrides?.[songId]?.duration;
+    totalDurationSeconds += parseDurationToSeconds(overrideDuration || song.duration);
+  }
+
+  const effectiveDate =
+    (primaryAssignment && isValidIsoDate(primaryAssignment.date) ? primaryAssignment.date : '') ||
+    (isValidIsoDate(setlist.date) ? setlist.date : '');
+
+  return {
+    setlist,
+    linkedAssignments,
+    primaryAssignment,
+    isEventLinked,
+    isUserAssigned,
+    userAssignedRoles,
+    validSongCount,
+    totalDurationSeconds,
+    formattedDuration: totalDurationSeconds > 0 ? formatSetlistDuration(totalDurationSeconds) : '',
+    effectiveDate
+  };
+}
+
+export function isSetlistVisibleInTab(
+  summary: SetlistEventSummary,
+  options: { filter: SetlistListFilter; canManageSetlists: boolean }
+): boolean {
+  const { filter, canManageSetlists } = options;
+
+  if (filter === 'all_admin') {
+    return canManageSetlists
+      ? true
+      : isSetlistVisibleInTab(summary, { filter: 'assigned', canManageSetlists: false });
+  }
+
+  return !summary.isEventLinked || (summary.validSongCount >= 1 && summary.isUserAssigned);
+}
+
+export function unbindSetlistFromMoments(
+  moments: PlanningMoment[] | undefined,
+  setlistId: string
+): PlanningMoment[] | undefined {
+  if (!Array.isArray(moments)) return undefined;
+  return removeSetlistFromDerouleMoments(moments, { setlistId });
+}
+
+export function buildSetlistRowMetadataSegments(params: {
+  setlistName: string;
+  directorName?: string | null;
+  isEventLinked: boolean;
+  primaryAssignment: PlanningAssignment | null;
+  weekdayShort?: string | null;
+  validSongCount: number;
+}): string[] {
+  const {
+    setlistName,
+    directorName,
+    isEventLinked,
+    primaryAssignment,
+    weekdayShort,
+    validSongCount
+  } = params;
+
+  const segments: string[] = [];
+  const cleanWeekday = (weekdayShort || '').trim();
+  if (cleanWeekday) {
+    segments.push(cleanWeekday);
+  }
+
+  if (!isEventLinked) {
+    segments.push(`${validSongCount} chant${validSongCount > 1 ? 's' : ''}`);
+  } else {
+    const eventTitle = (primaryAssignment?.title || '').trim();
+    if (eventTitle && eventTitle.toLowerCase() !== (setlistName || '').trim().toLowerCase()) {
+      segments.push(eventTitle);
+    }
+    const time = (primaryAssignment?.serviceTime || primaryAssignment?.callTime || '').trim();
+    if (time) {
+      segments.push(time);
+    }
+    const location = (primaryAssignment?.location || '').trim();
+    if (location) {
+      segments.push(location);
+    }
+  }
+
+  const director = (directorName || '').trim();
+  if (director) {
+    segments.push(`Dir. ${director}`);
+  }
+
+  // Fallback so a minimal linked event never renders an almost-empty line
+  if (segments.length === 0) {
+    segments.push(`${validSongCount} chant${validSongCount > 1 ? 's' : ''}`);
+  }
+
+  return segments;
+}

@@ -2058,30 +2058,20 @@ export const PresentationManager: React.FC = () => {
   const cdInfo = formatRemainingTime(cdRemaining);
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 pb-12 text-slate-900 dark:text-[#E0E0E0] min-h-[calc(100vh-64px)]">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0] min-h-[calc(100vh-64px)]">
       
-      {/* 1. Barre d'en-tête de régie */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-wrap">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2 sm:gap-2.5">
-            <Tv className="w-5 h-5 sm:w-6 sm:h-6 text-blue-500 shrink-0" />
-            <span>Mode Projection</span>
-          </h1>
-        </div>
-
-        {/* Bouton d'action d'ouverture de l'écran externe */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleOpenProjectionWindow}
-            className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 whitespace-nowrap cursor-pointer"
-            title="Ouvrir la fenêtre d'affichage pour l'écran externe"
-          >
-            <Tv className="w-3.5 h-3.5" />
-            <span>Ouvrir l'écran de projection</span>
-            <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-          </button>
-        </div>
+      {/* 1. Barre d'action de régie */}
+      <div className="flex items-center justify-end gap-2 mb-4">
+        <button
+          type="button"
+          onClick={handleOpenProjectionWindow}
+          className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 whitespace-nowrap cursor-pointer"
+          title="Ouvrir la fenêtre d'affichage pour l'écran externe"
+        >
+          <Tv className="w-3.5 h-3.5" />
+          <span>Ouvrir l'écran de projection</span>
+          <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+        </button>
       </div>
 
       {/* 2. Corps principal : 2/3 Choix des slides + 1/3 (Moniteur en direct & File de projection) */}

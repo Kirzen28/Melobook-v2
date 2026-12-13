@@ -13,6 +13,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 
 const SongList = lazyWithRetry(() => import('./components/SongList').then(m => ({ default: m.SongList })));
+const SetlistsView = lazyWithRetry(() => import('./components/SetlistsView').then(m => ({ default: m.SetlistsView })));
 const SongReader = lazyWithRetry(() => import('./components/SongReader').then(m => ({ default: m.SongReader })));
 const SongEditor = lazyWithRetry(() => import('./components/SongEditor').then(m => ({ default: m.SongEditor })));
 const GroupManager = lazyWithRetry(() => import('./components/GroupManager').then(m => ({ default: m.GroupManager })));
@@ -47,6 +48,7 @@ const AppContent: React.FC = () => {
     isGuest,
     isRegieOnly,
     canAccessRepertoire,
+    canAccessSetlistsView,
     canAccessPlanning,
     canAccessMembers,
     canAccessStage,
@@ -94,13 +96,14 @@ const AppContent: React.FC = () => {
     if (activeTab === 'changelog') return <ChangelogView />;
     if (!isGuest && activeTab === 'superadmin' && isSuperAdmin) return <SuperAdminView />;
     if (!isGuest && isRegieOnly) {
-      if (activeTab === 'dashboard') return <MemberDashboard />;
+      if (isSuperAdmin && activeTab === 'dashboard') return <MemberDashboard />;
       if (activeTab === 'planning') return <PlanningManager />;
       if (activeTab === 'members') return <MembersDirectory />;
       return <PresentationManager />;
     }
-    if (!isGuest && activeTab === 'dashboard') return <MemberDashboard />;
+    if (!isGuest && isSuperAdmin && activeTab === 'dashboard') return <MemberDashboard />;
     if (activeTab === 'repertoire' && canAccessRepertoire) return <SongList />;
+    if (activeTab === 'setlists' && canAccessSetlistsView) return <SetlistsView />;
     if (activeTab === 'planning' && canAccessPlanning) return <PlanningManager />;
     if (activeTab === 'members' && canAccessMembers) return <MembersDirectory />;
     if (activeTab === 'stage' && canAccessStage) return <SongReader />;
@@ -108,8 +111,9 @@ const AppContent: React.FC = () => {
     if (!isGuest && activeTab === 'editor' && canManageSongs) return <SongEditor />;
     if (!isGuest && activeTab === 'groups' && canAccessGroupsView) return <GroupManager />;
     if (!isGuest && activeTab === 'settings' && canAccessSettings) return <SettingsView />;
-    if (!isGuest) return <MemberDashboard />;
+    if (!isGuest && isSuperAdmin) return <MemberDashboard />;
     if (canAccessRepertoire) return <SongList />;
+    if (canAccessSetlistsView) return <SetlistsView />;
     if (canAccessPlanning) return <PlanningManager />;
     return <PresentationManager />;
   };
@@ -126,7 +130,7 @@ const AppContent: React.FC = () => {
           <Suspense fallback={<ViewLoadingFallback />}>
             <AnimatePresence mode="wait">
               <motion.div
-                key={activeTab === 'roadmap' ? 'roadmap' : activeTab === 'changelog' ? 'changelog' : (!isGuest && isRegieOnly ? (activeTab === 'dashboard' ? 'dashboard' : activeTab === 'planning' ? 'planning' : activeTab === 'members' ? 'members' : 'presentation') : activeTab)}
+                key={activeTab === 'roadmap' ? 'roadmap' : activeTab === 'changelog' ? 'changelog' : (!isGuest && isRegieOnly ? (activeTab === 'dashboard' && isSuperAdmin ? 'dashboard' : activeTab === 'planning' ? 'planning' : activeTab === 'members' ? 'members' : 'presentation') : activeTab)}
                 variants={viewVariants}
                 initial="initial"
                 animate="animate"

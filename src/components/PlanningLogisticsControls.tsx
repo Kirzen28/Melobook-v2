@@ -1,23 +1,27 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, Reorder, motion, useDragControls } from 'motion/react';
 import {
-  ArrowUpRight,
   Check,
   ChevronDown,
   Clock,
+  Copy,
   Edit3,
   GripVertical,
+  Link2,
   ListMusic,
   MapPin,
   Mic2,
   Monitor,
+  MoreHorizontal,
   Music2,
   Navigation,
+  Pencil,
+  Play,
   Plus,
   RotateCcw,
+  Share2,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Tag,
   Trash2,
   UserCheck,
@@ -28,9 +32,6 @@ import {
   PlanningAvailability,
   PlanningLocation,
   PlanningMoment,
-  PlanningMomentType,
-  PlanningMomentTypeColor,
-  PlanningMomentTypeOption,
   PlanningPole,
   PlanningTeam,
   Setlist,
@@ -40,33 +41,25 @@ import {
 import {
   MAX_PLANNING_EVENT_TYPES,
   MAX_PLANNING_MOMENTS,
-  MAX_PLANNING_MOMENT_TYPES,
-  PLANNING_MOMENT_TYPE_COLORS,
-  PLANNING_MOMENT_TYPE_OPTIONS,
   PLANNING_POLE_META,
   PLANNING_POLE_ORDER,
-  applyPlanningMomentsOrder,
+  buildDerouleSetlistEntry,
   buildGoogleMapsDirectionsUrl,
-  buildPlanningMomentTypeSlug,
-  buildPresetMomentsForEvent,
   buildTimeSelectOptions,
-  computeTotalMomentsDuration,
   formatMemberLeadOptionLabel,
-  getPlanningMomentTypeLabel,
-  getPlanningMomentTypeMeta,
   hasPlanningMomentsOrderChanged,
-  normalizePlanningMomentType,
   normalizePlanningTimeFromEight,
   normalizePreferredPlanningPoles,
   resolvePlanningLocationAddress,
-  resolveSetlistSongLead,
-  sanitizePlanningMoments,
+  sanitizeDerouleSetlistMoments,
   sortMembersByAvailability,
   togglePreferredPlanningPole
 } from '../utils/planningUtils';
+import { formatSetlistDuration, parseDurationToSeconds } from '../utils/chordUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
+import { SetlistSongsPanel } from './SetlistSongsPanel';
 
 interface PlanningTimeSelectProps {
   value: string;
@@ -1507,101 +1500,140 @@ export const PlanningEventTypesModal: React.FC<PlanningEventTypesModalProps> = (
   );
 };
 
-const MOMENT_COLOR_META: Record<
-  PlanningMomentTypeColor,
-  { label: string; dotClass: string; badgeClass: string; ringClass: string }
-> = {
-  sky: {
-    label: 'Bleu ciel',
-    dotClass: 'bg-sky-500',
-    badgeClass: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25',
-    ringClass: 'ring-sky-500'
-  },
-  emerald: {
-    label: 'Émeraude',
-    dotClass: 'bg-emerald-500',
-    badgeClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
-    ringClass: 'ring-emerald-500'
-  },
-  indigo: {
-    label: 'Indigo',
-    dotClass: 'bg-indigo-500',
-    badgeClass: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25',
-    ringClass: 'ring-indigo-500'
-  },
-  rose: {
-    label: 'Rose',
-    dotClass: 'bg-rose-500',
-    badgeClass: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25',
-    ringClass: 'ring-rose-500'
-  },
-  purple: {
-    label: 'Violet',
-    dotClass: 'bg-purple-500',
-    badgeClass: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/25',
-    ringClass: 'ring-purple-500'
-  },
-  amber: {
-    label: 'Ambre',
-    dotClass: 'bg-amber-500',
-    badgeClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25',
-    ringClass: 'ring-amber-500'
-  },
-  cyan: {
-    label: 'Cyan',
-    dotClass: 'bg-cyan-500',
-    badgeClass: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/25',
-    ringClass: 'ring-cyan-500'
-  },
-  slate: {
-    label: 'Neutre',
-    dotClass: 'bg-slate-400',
-    badgeClass: 'bg-slate-500/10 text-slate-700 dark:text-gray-300 border-slate-500/25',
-    ringClass: 'ring-slate-400'
-  }
-};
-
-interface PlanningMomentTypeSelectorProps {
-  value: PlanningMomentType;
-  momentTypes: PlanningMomentTypeOption[];
-  onChange: (value: PlanningMomentType) => void;
-  isSuperAdmin?: boolean;
-  onQuickCreateType?: (newType: {
-    label: string;
-    color: PlanningMomentTypeColor;
-  }) => Promise<PlanningMomentTypeOption | null | void> | PlanningMomentTypeOption | null | void;
-  onOpenManageTypes?: () => void;
-  ariaLabel?: string;
+interface PlanningDerouleSetlistsEditorProps {
+  entries: PlanningMoment[];
+  canEdit: boolean;
+  canEditSetlists?: boolean;
+  canAccessStage?: boolean;
+  readOnly?: boolean;
+  compact?: boolean;
+  resetKey?: string | null;
+  focusedSetlistId?: string | null;
+  onClearFocusedSetlist?: () => void;
+  setlists: Setlist[];
+  songsById?: Map<string, Song>;
+  onChange: (nextEntries: PlanningMoment[]) => void;
+  onCreateSetlist?: () => void;
+  onLinkSetlist?: () => void;
+  onLaunchLive?: (setlist: Setlist, startIndex?: number) => void;
+  onOpenAddSongs?: (setlist: Setlist) => void;
+  onOpenShareSetlist?: (setlist: Setlist) => void;
+  onEditSetlist?: (setlist: Setlist) => void;
+  onDuplicateSetlist?: (setlist: Setlist) => void | Promise<void>;
+  onDeleteSetlist?: (setlist: Setlist) => void | Promise<void>;
 }
 
-export const PlanningMomentTypeSelector: React.FC<PlanningMomentTypeSelectorProps> = ({
-  value,
-  momentTypes,
+export const PlanningDerouleSetlistsEditor: React.FC<PlanningDerouleSetlistsEditorProps> = ({
+  entries,
+  canEdit,
+  canEditSetlists = false,
+  canAccessStage = false,
+  readOnly = false,
+  compact = false,
+  resetKey = null,
+  focusedSetlistId = null,
+  onClearFocusedSetlist,
+  setlists,
+  songsById,
   onChange,
-  isSuperAdmin = false,
-  onQuickCreateType,
-  onOpenManageTypes,
-  ariaLabel = 'Type de Moment'
+  onCreateSetlist,
+  onLinkSetlist,
+  onLaunchLive,
+  onOpenAddSongs,
+  onOpenShareSetlist,
+  onEditSetlist,
+  onDuplicateSetlist,
+  onDeleteSetlist
 }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [quickColor, setQuickColor] = useState<PlanningMomentTypeColor>('sky');
-  const [isCreating, setIsCreating] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const orderedEntries = useMemo(() => sanitizeDerouleSetlistMoments(entries), [entries]);
+  const [localEntries, setLocalEntries] = useState<PlanningMoment[]>(orderedEntries);
+  const latestEntriesRef = useRef<PlanningMoment[]>(orderedEntries);
+  const isDraggingRef = useRef(false);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  const [expandedEntryIds, setExpandedEntryIds] = useState<string[]>(() => {
+    if (compact) return [];
+    if (focusedSetlistId) {
+      const match = orderedEntries.find((e) => e.setlistId === focusedSetlistId);
+      if (match) return [match.id];
+    }
+    return orderedEntries.length === 1 ? [orderedEntries[0].id] : [];
+  });
+  const [editingTimeEntryId, setEditingTimeEntryId] = useState<string | null>(null);
+  const [compactPickerOpen, setCompactPickerOpen] = useState(false);
+  const [compactSearch, setCompactSearch] = useState('');
+  const compactPickerRef = useRef<HTMLDivElement>(null);
+
+  const lastResetKeyRef = useRef<string | null>(resetKey);
+  const prevCountRef = useRef<number>(orderedEntries.length);
+
+  const setlistsById = useMemo(() => new Map(setlists.map((s) => [s.id, s])), [setlists]);
 
   useEffect(() => {
-    if (!isOpen) {
-      setSearchQuery('');
-      setQuickColor('sky');
+    if (isDraggingRef.current) return;
+    latestEntriesRef.current = orderedEntries;
+    setLocalEntries(orderedEntries);
+  }, [orderedEntries]);
+
+  useEffect(() => {
+    if (compact) {
+      setExpandedEntryIds([]);
+      setEditingTimeEntryId(null);
+      return;
+    }
+
+    const validIds = new Set(orderedEntries.map((e) => e.id));
+    if (lastResetKeyRef.current !== resetKey) {
+      lastResetKeyRef.current = resetKey;
+      prevCountRef.current = orderedEntries.length;
+      setEditingTimeEntryId(null);
+      const focused = focusedSetlistId
+        ? orderedEntries.find((e) => e.setlistId === focusedSetlistId)
+        : undefined;
+      if (focused) {
+        setExpandedEntryIds([focused.id]);
+        onClearFocusedSetlist?.();
+      } else if (orderedEntries.length === 1) {
+        setExpandedEntryIds([orderedEntries[0].id]);
+      } else {
+        setExpandedEntryIds([]);
+      }
+      return;
+    }
+
+    if (focusedSetlistId) {
+      const focused = orderedEntries.find((e) => e.setlistId === focusedSetlistId);
+      if (focused) {
+        setExpandedEntryIds((prev) => {
+          const filtered = prev.filter((id) => validIds.has(id));
+          return filtered.includes(focused.id) ? filtered : [...filtered, focused.id];
+        });
+        onClearFocusedSetlist?.();
+        prevCountRef.current = orderedEntries.length;
+        return;
+      }
+    }
+
+    if (prevCountRef.current !== orderedEntries.length && orderedEntries.length === 1) {
+      setExpandedEntryIds([orderedEntries[0].id]);
+    } else {
+      setExpandedEntryIds((prev) => prev.filter((id) => validIds.has(id)));
+    }
+    prevCountRef.current = orderedEntries.length;
+  }, [compact, orderedEntries, resetKey, focusedSetlistId, onClearFocusedSetlist]);
+
+  useEffect(() => {
+    if (!compactPickerOpen) {
+      setCompactSearch('');
       return;
     }
     const handleOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
+      if (compactPickerRef.current && !compactPickerRef.current.contains(e.target as Node)) {
+        setCompactPickerOpen(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
+      if (e.key === 'Escape') setCompactPickerOpen(false);
     };
     document.addEventListener('mousedown', handleOutside);
     window.addEventListener('keydown', handleKey);
@@ -1609,1099 +1641,252 @@ export const PlanningMomentTypeSelector: React.FC<PlanningMomentTypeSelectorProp
       document.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [isOpen]);
+  }, [compactPickerOpen]);
 
-  const activeMeta = useMemo(
-    () => getPlanningMomentTypeMeta(value, momentTypes),
-    [value, momentTypes]
-  );
+  const effectiveCanEdit = canEdit && !readOnly;
+  const effectiveCanEditSetlists = canEditSetlists && !readOnly;
 
-  const allOptions = useMemo(() => {
-    if (momentTypes.some(o => o.value === value)) {
-      return momentTypes;
-    }
-    return [activeMeta, ...momentTypes];
-  }, [momentTypes, value, activeMeta]);
-
-  const searchTrimmed = searchQuery.trim().slice(0, 80);
-  const filteredOptions = useMemo(() => {
-    if (!searchTrimmed) return allOptions;
-    const q = searchTrimmed.toLowerCase();
-    return allOptions.filter(opt => opt.label.toLowerCase().includes(q));
-  }, [allOptions, searchTrimmed]);
-
-  const exactMatch = useMemo(
-    () => allOptions.find(opt => opt.label.toLowerCase() === searchTrimmed.toLowerCase()) || null,
-    [allOptions, searchTrimmed]
-  );
-
-  const canQuickCreate = Boolean(
-    searchTrimmed && !exactMatch && isSuperAdmin && onQuickCreateType
-  );
-
-  const handleQuickCreate = async () => {
-    if (!searchTrimmed || isCreating) return;
-    if (exactMatch) {
-      onChange(exactMatch.value);
-      setSearchQuery('');
-      setIsOpen(false);
-      return;
-    }
-    if (!isSuperAdmin || !onQuickCreateType) return;
-    setIsCreating(true);
-    try {
-      const created = await onQuickCreateType({ label: searchTrimmed, color: quickColor });
-      const fallbackSlug = buildPlanningMomentTypeSlug(
-        searchTrimmed,
-        momentTypes.map(o => o.value)
-      );
-      onChange(created?.value || fallbackSlug);
-      setSearchQuery('');
-      setIsOpen(false);
-    } finally {
-      setIsCreating(false);
-    }
-  };
-
-  const activeColorMeta = MOMENT_COLOR_META[activeMeta.color] || MOMENT_COLOR_META.slate;
-
-  return (
-    <div ref={dropdownRef} className="relative w-full">
-      <button
-        type="button"
-        onClick={() => setIsOpen(v => !v)}
-        aria-haspopup="listbox"
-        aria-expanded={isOpen}
-        aria-label={ariaLabel}
-        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border text-xs font-medium text-left transition-colors cursor-pointer ${
-          isOpen
-            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] border-blue-500 text-slate-900 dark:text-white'
-            : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-900 dark:text-white'
-        }`}
-      >
-        <span className="flex items-center gap-2 min-w-0">
-          <span className={`w-2 h-2 rounded-full shrink-0 ${activeColorMeta.dotClass}`} />
-          <span className="truncate">{activeMeta.label}</span>
-        </span>
-        <ChevronDown
-          className={`w-3.5 h-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${
-            isOpen ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
-          }`}
-        />
-      </button>
-
-      {isOpen && (
-        <div
-          role="listbox"
-          aria-label={ariaLabel}
-          className="absolute left-0 mt-1.5 w-full min-w-[260px] bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2D] rounded-lg shadow-2xl p-2.5 z-50 text-xs animate-in fade-in zoom-in-95 duration-100"
-        >
-          <div className="flex items-center justify-between gap-2 mb-2 px-0.5">
-            <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white text-xs">
-              <Tag className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-              <span>{ariaLabel}</span>
-            </div>
-            <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold truncate max-w-[140px]">
-              {activeMeta.label}
-            </span>
-          </div>
-
-          <div className="space-y-2 mb-2">
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                placeholder={isSuperAdmin ? 'Rechercher ou créer un type...' : 'Rechercher un type...'}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    if (canQuickCreate || exactMatch) {
-                      void handleQuickCreate();
-                    } else if (filteredOptions.length === 1) {
-                      onChange(filteredOptions[0].value);
-                      setIsOpen(false);
-                    }
-                  }
-                }}
-                maxLength={80}
-                autoFocus
-                className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
-              />
-              {canQuickCreate && (
-                <button
-                  type="button"
-                  disabled={isCreating}
-                  onClick={() => void handleQuickCreate()}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50"
-                  title="Créer et ajouter ce type par défaut pour tous"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Créer</span>
-                </button>
-              )}
-            </div>
-
-            {canQuickCreate && (
-              <div className="flex items-center justify-between gap-2 px-1">
-                <span className="text-[11px] text-slate-500 dark:text-gray-400">Couleur</span>
-                <div className="flex items-center gap-1.5">
-                  {PLANNING_MOMENT_TYPE_COLORS.map(colorKey => {
-                    const meta = MOMENT_COLOR_META[colorKey];
-                    const selected = quickColor === colorKey;
-                    return (
-                      <button
-                        key={colorKey}
-                        type="button"
-                        onClick={() => setQuickColor(colorKey)}
-                        aria-label={`Couleur ${meta.label}`}
-                        title={meta.label}
-                        className={`w-4 h-4 rounded-full ${meta.dotClass} transition-transform cursor-pointer ${
-                          selected
-                            ? `ring-2 ring-offset-2 ring-offset-slate-50 dark:ring-offset-[#141416] ${meta.ringClass} scale-110`
-                            : 'opacity-70 hover:opacity-100'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="max-h-52 overflow-y-auto space-y-1 pr-1">
-            {filteredOptions.length === 0 ? (
-              <div className="py-3 text-center text-gray-500 text-xs">
-                {canQuickCreate ? (
-                  <div>
-                    <span>Aucun type correspondant.</span>
-                    <button
-                      type="button"
-                      disabled={isCreating}
-                      onClick={() => void handleQuickCreate()}
-                      className="block mx-auto mt-1 text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
-                    >
-                      + Créer &quot;{searchTrimmed}&quot;
-                    </button>
-                  </div>
-                ) : (
-                  'Aucun type disponible'
-                )}
-              </div>
-            ) : (
-              filteredOptions.map((opt) => {
-                const isSelected = opt.value === value;
-                const cMeta = MOMENT_COLOR_META[opt.color] || MOMENT_COLOR_META.slate;
-                const isMissingFromConfig = !momentTypes.some(m => m.value === opt.value);
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    onClick={() => {
-                      onChange(opt.value);
-                      setSearchQuery('');
-                      setIsOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded cursor-pointer transition-colors text-left ${
-                      isSelected
-                        ? 'bg-blue-600/15 text-blue-700 dark:text-blue-300 font-medium'
-                        : 'hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] text-slate-700 dark:text-gray-300'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 truncate pr-2">
-                      <span className={`w-2 h-2 rounded-full shrink-0 ${cMeta.dotClass}`} />
-                      <span className="truncate">{opt.label}</span>
-                      {isMissingFromConfig && (
-                        <span className="text-[10px] text-slate-500 dark:text-gray-400 bg-[#F4F6F9] dark:bg-[#0A0A0B] px-1.5 py-0.2 rounded border border-slate-200 dark:border-[#222224]">
-                          Ancien
-                        </span>
-                      )}
-                    </span>
-                    <span
-                      className={`w-4 h-4 rounded-full shrink-0 flex items-center justify-center border transition-colors ${
-                        isSelected
-                          ? 'bg-blue-600 border-blue-500 text-white'
-                          : 'border-slate-300 dark:border-[#444] bg-[#EDF1F5] dark:bg-[#1C1C1E]'
-                      }`}
-                    >
-                      {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                    </span>
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-200 dark:border-[#222224]">
-            <div className="flex items-center gap-2 min-w-0">
-              {isSuperAdmin && onOpenManageTypes && (
-                <SuperAdminEditBadgeButton
-                  isSuperAdmin={isSuperAdmin}
-                  onClick={() => {
-                    setIsOpen(false);
-                    onOpenManageTypes();
-                  }}
-                  label="Admin Suprême · Gérer"
-                  title="Créer, éditer ou supprimer les types de moments par défaut"
-                />
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              className="px-3 py-1 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-700 dark:text-gray-300 text-[11px] font-medium border border-slate-300 dark:border-[#333] transition-colors cursor-pointer shrink-0"
-            >
-              Fermer
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
-interface PlanningMomentTypesModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  momentTypes: PlanningMomentTypeOption[];
-  isSuperAdmin: boolean;
-  onSaveMomentTypes: (nextTypes: PlanningMomentTypeOption[]) => Promise<void>;
-  onResetMomentTypes: () => Promise<void>;
-}
-
-export const PlanningMomentTypesModal: React.FC<PlanningMomentTypesModalProps> = ({
-  isOpen,
-  onClose,
-  momentTypes,
-  isSuperAdmin,
-  onSaveMomentTypes,
-  onResetMomentTypes
-}) => {
-  const [newLabel, setNewLabel] = useState('');
-  const [newColor, setNewColor] = useState<PlanningMomentTypeColor>('sky');
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [editingLabel, setEditingLabel] = useState('');
-  const [editingColor, setEditingColor] = useState<PlanningMomentTypeColor>('slate');
-  const [confirmDeleteIndex, setConfirmDeleteIndex] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen) {
-      setNewLabel('');
-      setNewColor('sky');
-      setEditingIndex(null);
-      setEditingLabel('');
-      setEditingColor('slate');
-      setConfirmDeleteIndex(null);
-      setError(null);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
-
-  const handleAddMomentType = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isSuperAdmin || isSaving) return;
-    const trimmed = newLabel.trim().slice(0, 80);
-    if (!trimmed) return;
-    if (momentTypes.length >= MAX_PLANNING_MOMENT_TYPES) {
-      setError(`Maximum ${MAX_PLANNING_MOMENT_TYPES} types de moments.`);
-      return;
-    }
-    if (momentTypes.some(t => t.label.toLowerCase() === trimmed.toLowerCase())) {
-      setError(`« ${trimmed} » existe déjà.`);
-      return;
-    }
-    const slug = buildPlanningMomentTypeSlug(trimmed, momentTypes.map(t => t.value));
-    setError(null);
-    setIsSaving(true);
-    try {
-      await onSaveMomentTypes([...momentTypes, { value: slug, label: trimmed, color: newColor }]);
-      setNewLabel('');
-      setNewColor('sky');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleSaveMomentEdit = async (idx: number) => {
-    if (!isSuperAdmin || isSaving) return;
-    const trimmed = editingLabel.trim().slice(0, 80);
-    if (!trimmed) return;
-    if (momentTypes.some((t, i) => i !== idx && t.label.toLowerCase() === trimmed.toLowerCase())) {
-      setError(`« ${trimmed} » existe déjà.`);
-      return;
-    }
-    setError(null);
-    setIsSaving(true);
-    try {
-      await onSaveMomentTypes(
-        momentTypes.map((t, i) => (i === idx ? { ...t, label: trimmed, color: editingColor } : t))
-      );
-      setEditingIndex(null);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleDeleteMomentType = async (idx: number) => {
-    if (!isSuperAdmin || isSaving) return;
-    if (momentTypes.length <= 1) {
-      setError('Au moins un type de moment doit être conservé.');
-      return;
-    }
-    setError(null);
-    setIsSaving(true);
-    try {
-      await onSaveMomentTypes(momentTypes.filter((_, i) => i !== idx));
-      setConfirmDeleteIndex(null);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleReset = async () => {
-    if (!isSuperAdmin || isSaving) return;
-    setError(null);
-    setIsSaving(true);
-    try {
-      await onResetMomentTypes();
-      setEditingIndex(null);
-      setConfirmDeleteIndex(null);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  return (
-    <AnimatePresence>
-      {isOpen && isSuperAdmin && (
-        <motion.div
-          {...MODAL_BACKDROP_MOTION}
-          className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={onClose}
-        >
-          <motion.div
-            {...MODAL_PANEL_MOTION}
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-md max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"
-          >
-            <div className="p-4 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
-                  <span>Types de moments ({momentTypes.length})</span>
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
-                  Liste globale gérée par l’Admin Suprême
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Fermer"
-                className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {error && (
-                <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
-                  <span>{error}</span>
-                  <button type="button" onClick={() => setError(null)} className="cursor-pointer">
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              <form onSubmit={handleAddMomentType} className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={newLabel}
-                    onChange={(e) => setNewLabel(e.target.value)}
-                    placeholder="Nouveau type (ex: Offrandes, Annonces...)"
-                    maxLength={80}
-                    className={`flex-1 ${MODAL_INPUT_CLS}`}
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newLabel.trim() || isSaving}
-                    className="px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Ajouter</span>
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[11px] text-slate-500 dark:text-gray-400">
-                    Couleur du badge : <strong className="font-medium text-slate-700 dark:text-gray-200">{MOMENT_COLOR_META[newColor].label}</strong>
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {PLANNING_MOMENT_TYPE_COLORS.map(colorKey => {
-                      const meta = MOMENT_COLOR_META[colorKey];
-                      const selected = newColor === colorKey;
-                      return (
-                        <button
-                          key={colorKey}
-                          type="button"
-                          onClick={() => setNewColor(colorKey)}
-                          aria-label={`Couleur ${meta.label}`}
-                          title={meta.label}
-                          className={`w-4 h-4 rounded-full ${meta.dotClass} transition-transform cursor-pointer ${
-                            selected
-                              ? `ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#111112] ${meta.ringClass} scale-110`
-                              : 'opacity-70 hover:opacity-100'
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              </form>
-
-              <div className="divide-y divide-slate-200 dark:divide-[#222226] border border-slate-200 dark:border-[#242429] rounded-xl overflow-hidden bg-white dark:bg-[#141417]">
-                {momentTypes.map((item, idx) => {
-                  const isEditing = editingIndex === idx;
-                  const cMeta = MOMENT_COLOR_META[item.color] || MOMENT_COLOR_META.slate;
-                  return (
-                    <div key={item.value} className="px-3 py-2 flex items-center justify-between gap-2">
-                      {isEditing ? (
-                        <div className="flex-1 min-w-0 space-y-2">
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              autoFocus
-                              maxLength={80}
-                              value={editingLabel}
-                              onChange={(e) => setEditingLabel(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Escape') {
-                                  setEditingIndex(null);
-                                  return;
-                                }
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  void handleSaveMomentEdit(idx);
-                                }
-                              }}
-                              className={`flex-1 ${MODAL_INPUT_CLS}`}
-                            />
-                            <button
-                              type="button"
-                              disabled={isSaving || !editingLabel.trim()}
-                              onClick={() => void handleSaveMomentEdit(idx)}
-                              className="p-1.5 rounded-md bg-blue-600 text-white cursor-pointer disabled:opacity-50"
-                              aria-label="Valider"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingIndex(null)}
-                              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                              aria-label="Annuler"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            {PLANNING_MOMENT_TYPE_COLORS.map(colorKey => {
-                              const meta = MOMENT_COLOR_META[colorKey];
-                              const selected = editingColor === colorKey;
-                              return (
-                                <button
-                                  key={colorKey}
-                                  type="button"
-                                  onClick={() => setEditingColor(colorKey)}
-                                  aria-label={`Couleur ${meta.label}`}
-                                  title={meta.label}
-                                  className={`w-4 h-4 rounded-full ${meta.dotClass} transition-transform cursor-pointer ${
-                                    selected
-                                      ? `ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#141417] ${meta.ringClass} scale-110`
-                                      : 'opacity-70 hover:opacity-100'
-                                  }`}
-                                />
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`px-2 py-0.5 rounded border text-[11px] font-semibold truncate ${cMeta.badgeClass}`}
-                            >
-                              {item.label}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingIndex(idx);
-                                setEditingLabel(item.label);
-                                setEditingColor(item.color);
-                                setConfirmDeleteIndex(null);
-                              }}
-                              title="Modifier"
-                              className="p-1.5 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F26] cursor-pointer"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={momentTypes.length <= 1 || isSaving}
-                              onClick={() => {
-                                if (confirmDeleteIndex === idx) {
-                                  void handleDeleteMomentType(idx);
-                                } else {
-                                  setConfirmDeleteIndex(idx);
-                                }
-                              }}
-                              title={
-                                momentTypes.length <= 1
-                                  ? 'Au moins un type requis'
-                                  : confirmDeleteIndex === idx
-                                    ? 'Confirmer la suppression'
-                                    : 'Supprimer'
-                              }
-                              className={`p-1.5 rounded-md cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                                confirmDeleteIndex === idx
-                                  ? 'bg-rose-600 text-white'
-                                  : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-[#1F1F26]'
-                              }`}
-                            >
-                              {confirmDeleteIndex === idx ? (
-                                <Check className="w-3.5 h-3.5" />
-                              ) : (
-                                <Trash2 className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="px-4 py-3 border-t border-slate-200 dark:border-[#222224] flex items-center justify-between gap-2 bg-[#F8FAFC] dark:bg-[#141417]">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => void handleReset()}
-                className="text-xs font-medium text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Valeurs par défaut</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3 py-1.5 rounded-md text-xs font-semibold bg-slate-200 dark:bg-[#242429] text-slate-800 dark:text-gray-200 hover:bg-slate-300 dark:hover:bg-[#2E2E36] cursor-pointer"
-              >
-                Fermer
-              </button>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-};
-
-interface PlanningMomentsEditorProps {
-  moments: PlanningMoment[];
-  momentTypes?: PlanningMomentTypeOption[];
-  eventCategory?: string | null;
-  canEdit: boolean;
-  canEditSetlists?: boolean;
-  isSuperAdmin?: boolean;
-  onQuickCreateMomentType?: (newType: {
-    label: string;
-    color: PlanningMomentTypeColor;
-  }) => Promise<PlanningMomentTypeOption | null | void> | PlanningMomentTypeOption | null | void;
-  onOpenManageMomentTypes?: () => void;
-  users: UserProfile[];
-  availabilitiesForDate: PlanningAvailability[];
-  setlists?: Setlist[];
-  songsById?: Map<string, Song>;
-  defaultSetlist?: { id?: string | null; name?: string | null } | null;
-  onChange: (nextMoments: PlanningMoment[]) => void;
-  onOpenSetlist?: (setlist: Setlist) => void;
-  onUpdateSetlistDirector?: (
-    setlistId: string,
-    next: { uid: string | null; name: string | null }
-  ) => void | Promise<void>;
-  compact?: boolean;
-}
-
-export const PlanningMomentsEditor: React.FC<PlanningMomentsEditorProps> = ({
-  moments,
-  momentTypes = PLANNING_MOMENT_TYPE_OPTIONS,
-  eventCategory,
-  canEdit,
-  canEditSetlists = false,
-  isSuperAdmin = false,
-  onQuickCreateMomentType,
-  onOpenManageMomentTypes,
-  users,
-  availabilitiesForDate,
-  setlists = [],
-  songsById,
-  defaultSetlist,
-  onChange,
-  onOpenSetlist,
-  onUpdateSetlistDirector,
-  compact = false
-}) => {
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [isAdding, setIsAdding] = useState(false);
-
-  const [draftLabel, setDraftLabel] = useState('');
-  const [draftType, setDraftType] = useState<PlanningMomentType>('autre');
-  const [draftStartTime, setDraftStartTime] = useState('');
-  const [draftDuration, setDraftDuration] = useState('');
-  const [draftSpeakerUid, setDraftSpeakerUid] = useState<string | null>(null);
-  const [draftSpeakerName, setDraftSpeakerName] = useState<string | null>(null);
-  const [draftCustomSpeaker, setDraftCustomSpeaker] = useState(false);
-  const [draftTechNotes, setDraftTechNotes] = useState('');
-  const [draftSetlistId, setDraftSetlistId] = useState<string>('');
-
-  const orderedMoments = useMemo(() => sanitizePlanningMoments(moments), [moments]);
-  const [localMoments, setLocalMoments] = useState<PlanningMoment[]>(orderedMoments);
-  const latestMomentsRef = useRef<PlanningMoment[]>(orderedMoments);
-  const isDraggingRef = useRef(false);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-
-  const totalMinutes = useMemo(() => computeTotalMomentsDuration(localMoments), [localMoments]);
-  const setlistsById = useMemo(() => new Map(setlists.map(s => [s.id, s])), [setlists]);
-
-  useEffect(() => {
-    if (isDraggingRef.current) return;
-    latestMomentsRef.current = orderedMoments;
-    setLocalMoments(orderedMoments);
-  }, [orderedMoments]);
-
-  useEffect(() => {
-    setEditingId(null);
-    setIsAdding(false);
-    setDraggingId(null);
-    isDraggingRef.current = false;
-  }, [compact]);
-
-  const resetForm = () => {
-    setDraftLabel('');
-    setDraftType('autre');
-    setDraftStartTime('');
-    setDraftDuration('');
-    setDraftSpeakerUid(null);
-    setDraftSpeakerName(null);
-    setDraftCustomSpeaker(false);
-    setDraftTechNotes('');
-    setDraftSetlistId('');
-  };
-
-  const openAddForm = () => {
-    resetForm();
-    setEditingId(null);
-    setIsAdding(true);
-  };
-
-  const openEditForm = (m: PlanningMoment) => {
-    const type = normalizePlanningMomentType(m.momentType, m.label);
-    setDraftLabel(m.label);
-    setDraftType(type);
-    setDraftStartTime(m.startTime || '');
-    setDraftDuration(
-      typeof m.durationMinutes === 'number' && Number.isFinite(m.durationMinutes)
-        ? String(m.durationMinutes)
-        : ''
+  const toggleExpand = (entryId: string) => {
+    setExpandedEntryIds((prev) =>
+      prev.includes(entryId) ? prev.filter((id) => id !== entryId) : [...prev, entryId]
     );
-    setDraftSpeakerUid(m.speakerUid ?? null);
-    setDraftSpeakerName(m.speakerName ?? null);
-    setDraftCustomSpeaker(Boolean(m.speakerName && !m.speakerUid));
-    setDraftTechNotes(m.techNotes || '');
-    setDraftSetlistId(m.setlistId || '');
-    setIsAdding(false);
-    setEditingId(m.id);
   };
 
-  const handleMomentTypeChange = (nextType: PlanningMomentType) => {
-    const prevDefaultLabel = getPlanningMomentTypeLabel(draftType, momentTypes);
-    if (!draftLabel.trim() || draftLabel.trim().toLowerCase() === prevDefaultLabel.toLowerCase()) {
-      setDraftLabel(getPlanningMomentTypeLabel(nextType, momentTypes));
-    }
-    setDraftType(nextType);
-    if (nextType === 'louange' && !draftSetlistId && defaultSetlist?.id) {
-      setDraftSetlistId(defaultSetlist.id);
-    }
+  const handleReorder = (nextEntries: PlanningMoment[]) => {
+    latestEntriesRef.current = nextEntries;
+    setLocalEntries(nextEntries);
   };
 
-  const buildMomentFromDraft = (id: string, order: number): PlanningMoment | null => {
-    const cleanLabel = draftLabel.trim().slice(0, 120);
-    if (!cleanLabel) return null;
-    const parsedDur = draftDuration.trim() === '' ? null : Number(draftDuration);
-    const validDur =
-      parsedDur !== null && Number.isFinite(parsedDur) && parsedDur >= 0
-        ? Math.min(1440, Math.round(parsedDur))
-        : null;
-    const selectedSetlist = draftSetlistId ? setlistsById.get(draftSetlistId) : undefined;
-    const resolvedSetlistId =
-      draftSetlistId.trim() ||
-      null;
-    const resolvedSetlistName =
-      selectedSetlist?.name ||
-      (resolvedSetlistId && defaultSetlist?.id === resolvedSetlistId ? defaultSetlist.name : null) ||
-      null;
-
-    return {
-      id,
-      order,
-      label: cleanLabel,
-      momentType: draftType,
-      ...(draftStartTime.trim() ? { startTime: draftStartTime.trim().slice(0, 20) } : {}),
-      ...(validDur !== null ? { durationMinutes: validDur } : {}),
-      ...(draftSpeakerUid ? { speakerUid: draftSpeakerUid } : {}),
-      ...(draftSpeakerName?.trim() ? { speakerName: draftSpeakerName.trim().slice(0, 120) } : {}),
-      ...(draftTechNotes.trim() ? { techNotes: draftTechNotes.trim().slice(0, 1000) } : {}),
-      ...(resolvedSetlistId ? { setlistId: resolvedSetlistId } : {}),
-      ...(resolvedSetlistName ? { setlistName: resolvedSetlistName } : {})
-    };
-  };
-
-  const handleCommitForm = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!canEdit || !draftLabel.trim()) return;
-
-    if (isAdding) {
-      if (orderedMoments.length >= MAX_PLANNING_MOMENTS) return;
-      const newMoment = buildMomentFromDraft(
-        `mom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        orderedMoments.length
-      );
-      if (!newMoment) return;
-      onChange(sanitizePlanningMoments([...orderedMoments, newMoment]));
-      setIsAdding(false);
-      resetForm();
-      return;
-    }
-
-    if (editingId) {
-      const idx = orderedMoments.findIndex(m => m.id === editingId);
-      if (idx === -1) return;
-      const updated = buildMomentFromDraft(editingId, idx);
-      if (!updated) return;
-      const next = orderedMoments.map(m => (m.id === editingId ? updated : m));
-      onChange(sanitizePlanningMoments(next));
-      setEditingId(null);
-      resetForm();
-    }
-  };
-
-  const handleApplyPreset = () => {
-    if (!canEdit) return;
-    onChange(buildPresetMomentsForEvent(eventCategory, defaultSetlist));
-    setEditingId(null);
-    setIsAdding(false);
-  };
-
-  const handleReorder = (nextMoments: PlanningMoment[]) => {
-    latestMomentsRef.current = nextMoments;
-    setLocalMoments(nextMoments);
-  };
-
-  const handleDragStart = (momentId: string) => {
+  const handleDragStart = (entryId: string) => {
     isDraggingRef.current = true;
-    setDraggingId(momentId);
+    setDraggingId(entryId);
   };
 
   const handleDragEnd = () => {
     isDraggingRef.current = false;
     setDraggingId(null);
-    if (!canEdit) return;
-    const finalMoments = latestMomentsRef.current;
-    if (!hasPlanningMomentsOrderChanged(orderedMoments, finalMoments)) return;
-    onChange(applyPlanningMomentsOrder(finalMoments));
+    if (!effectiveCanEdit) return;
+    const finalEntries = latestEntriesRef.current;
+    if (!hasPlanningMomentsOrderChanged(orderedEntries, finalEntries)) return;
+    onChange(sanitizeDerouleSetlistMoments(finalEntries.map((m, idx) => ({ ...m, order: idx }))));
   };
 
-  const handleDelete = (id: string) => {
-    if (!canEdit) return;
-    onChange(sanitizePlanningMoments(orderedMoments.filter(m => m.id !== id)));
-    if (editingId === id) {
-      setEditingId(null);
-      resetForm();
+  const handleUpdateTime = (entryId: string, nextTime: string) => {
+    if (!effectiveCanEdit) return;
+    const clean = nextTime.trim().slice(0, 20);
+    const next = orderedEntries.map((entry) => {
+      if (entry.id !== entryId) return entry;
+      const updated = { ...entry };
+      if (clean) {
+        updated.startTime = clean;
+      } else {
+        delete updated.startTime;
+      }
+      return updated;
+    });
+    onChange(sanitizeDerouleSetlistMoments(next));
+  };
+
+  const handleRemoveFromDeroule = (entryId: string) => {
+    if (!effectiveCanEdit) return;
+    const next = orderedEntries
+      .filter((entry) => entry.id !== entryId)
+      .map((entry, idx) => ({ ...entry, order: idx }));
+    onChange(next);
+    if (editingTimeEntryId === entryId) {
+      setEditingTimeEntryId(null);
     }
   };
 
-  const renderInlineForm = () => (
-    <div
-      className={`rounded-xl border border-blue-300/80 dark:border-blue-700/50 bg-[#F8FAFC] dark:bg-[#16161B] space-y-2.5 ${
-        compact ? 'p-2.5' : 'p-3.5'
-      }`}
-    >
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <div>
-          <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-            Type de Moment
-          </label>
-          <PlanningMomentTypeSelector
-            value={draftType}
-            momentTypes={momentTypes}
-            onChange={(nextType) => handleMomentTypeChange(nextType)}
-            isSuperAdmin={isSuperAdmin}
-            onQuickCreateType={onQuickCreateMomentType}
-            onOpenManageTypes={onOpenManageMomentTypes}
-          />
-        </div>
-        <div>
-          <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-            Libellé *
-          </label>
-          <input
-            type="text"
-            value={draftLabel}
-            onChange={(e) => setDraftLabel(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && compact) {
-                e.preventDefault();
-                handleCommitForm();
-              }
-            }}
-            placeholder="ex: Louange, Prédication, Sainte Cène..."
-            maxLength={120}
-            className={MODAL_INPUT_CLS}
-          />
-        </div>
-      </div>
+  const handleCompactAddSetlist = (st: Setlist) => {
+    if (!effectiveCanEdit || orderedEntries.length >= MAX_PLANNING_MOMENTS) return;
+    const newEntry = buildDerouleSetlistEntry({ id: st.id, name: st.name }, orderedEntries.length);
+    onChange(sanitizeDerouleSetlistMoments([...orderedEntries, newEntry]));
+    setCompactPickerOpen(false);
+    setCompactSearch('');
+  };
 
-      <div className="grid grid-cols-2 gap-2">
-        <div>
-          <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-            Horaire <span className="text-slate-400 font-normal">(optionnel)</span>
-          </label>
-          <PlanningTimeSelect
-            value={draftStartTime}
-            onChange={setDraftStartTime}
-            ariaLabel="Horaire du moment"
-            className={MODAL_TIME_SELECT_CLS}
-          />
-        </div>
-        <div>
-          <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-            Durée (min)
-          </label>
-          <input
-            type="number"
-            min={0}
-            max={1440}
-            value={draftDuration}
-            onChange={(e) => setDraftDuration(e.target.value)}
-            placeholder="ex: 25"
-            className={`${MODAL_INPUT_CLS} tabular-nums`}
-          />
-        </div>
-      </div>
+  const filteredCompactSetlists = useMemo(() => {
+    const q = compactSearch.trim().toLowerCase();
+    const sorted = [...setlists].sort((a, b) => {
+      const da = a.date || '';
+      const db = b.date || '';
+      if (da !== db) return db.localeCompare(da);
+      return a.name.localeCompare(b.name, 'fr');
+    });
+    if (!q) return sorted;
+    return sorted.filter(
+      (st) =>
+        st.name.toLowerCase().includes(q) ||
+        (st.directorName || '').toLowerCase().includes(q)
+    );
+  }, [setlists, compactSearch]);
 
-      {!compact && (
-        <>
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400">
-                Responsable / Intervenant
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setDraftCustomSpeaker(v => !v);
-                  setDraftSpeakerUid(null);
-                }}
-                className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                {draftCustomSpeaker ? 'Choisir un membre' : 'Saisie libre'}
-              </button>
-            </div>
-            {draftCustomSpeaker ? (
-              <input
-                type="text"
-                value={draftSpeakerName || ''}
-                onChange={(e) => {
-                  setDraftSpeakerUid(null);
-                  setDraftSpeakerName(e.target.value);
-                }}
-                placeholder="Nom de l'intervenant (optionnel)"
-                maxLength={120}
-                className={MODAL_INPUT_CLS}
-              />
-            ) : (
-              <PlanningLeadMemberSelect
-                valueUid={draftSpeakerUid}
-                valueName={draftSpeakerName}
-                users={users}
-                availabilitiesForDate={availabilitiesForDate}
-                emptyLabel="Aucun intervenant assigné"
-                ariaLabel="Responsable ou intervenant du moment"
-                onChange={(next) => {
-                  setDraftSpeakerUid(next.uid);
-                  setDraftSpeakerName(next.name);
-                }}
-              />
-            )}
-          </div>
-
-          {(draftType === 'louange' || setlists.length > 0 || draftSetlistId) && (
-            <div>
-              <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                Setlist liée <span className="text-slate-400 font-normal">(optionnel)</span>
-              </label>
-              <select
-                value={draftSetlistId}
-                onChange={(e) => setDraftSetlistId(e.target.value)}
-                className={MODAL_SELECT_CLS}
-              >
-                <option value="">Aucune setlist liée</option>
-                {defaultSetlist?.id && !setlistsById.has(defaultSetlist.id) && (
-                  <option value={defaultSetlist.id}>
-                    {defaultSetlist.name || 'Setlist principale'}
-                  </option>
-                )}
-                {setlists.map(st => (
-                  <option key={st.id} value={st.id}>
-                    {st.name}
-                    {st.directorName ? ` · Dir. ${st.directorName}` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-              Notes de régie / projection
-            </label>
-            <textarea
-              rows={2}
-              value={draftTechNotes}
-              onChange={(e) => setDraftTechNotes(e.target.value)}
-              placeholder="Micros, slides, vidéos, lumières, transitions..."
-              maxLength={1000}
-              className={MODAL_INPUT_CLS}
-            />
-          </div>
-        </>
-      )}
-
-      <div className="flex items-center justify-end gap-1.5 pt-1">
-        <button
-          type="button"
-          onClick={() => {
-            setIsAdding(false);
-            setEditingId(null);
-            resetForm();
-          }}
-          className="px-2.5 py-1 rounded text-xs font-medium text-slate-600 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#23232A] cursor-pointer"
-        >
-          Annuler
-        </button>
-        <button
-          type="button"
-          disabled={!draftLabel.trim()}
-          onClick={() => handleCommitForm()}
-          className="px-3 py-1 rounded text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 cursor-pointer"
-        >
-          {isAdding ? 'Ajouter' : 'Enregistrer'}
-        </button>
-      </div>
-    </div>
-  );
+  const totalSummary = useMemo(() => {
+    let songCount = 0;
+    let totalSeconds = 0;
+    for (const entry of orderedEntries) {
+      const st = entry.setlistId ? setlistsById.get(entry.setlistId) : undefined;
+      if (!st) continue;
+      for (const sid of st.songIds) {
+        const song = songsById?.get(sid);
+        if (song) {
+          songCount += 1;
+          totalSeconds += parseDurationToSeconds(song.duration);
+        } else if (!songsById) {
+          songCount += 1;
+        }
+      }
+    }
+    return {
+      songCount,
+      durationLabel: totalSeconds > 0 ? formatSetlistDuration(totalSeconds) : null
+    };
+  }, [orderedEntries, setlistsById, songsById]);
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="min-w-0">
-          <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2 tabular-nums">
+          <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap tabular-nums">
             <span>
-              Déroulé ({orderedMoments.length})
+              {orderedEntries.length} {orderedEntries.length > 1 ? 'setlists' : 'setlist'}
             </span>
-            {totalMinutes > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500 dark:text-gray-400">
-                <Clock className="w-3 h-3" />
-                <span>{totalMinutes} min</span>
-              </span>
+            {!compact && totalSummary.songCount > 0 && (
+              <>
+                <span className="text-slate-300 dark:text-gray-600">·</span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-gray-400">
+                  {totalSummary.songCount} {totalSummary.songCount > 1 ? 'chants' : 'chant'}
+                </span>
+              </>
+            )}
+            {!compact && totalSummary.durationLabel && (
+              <>
+                <span className="text-slate-300 dark:text-gray-600">·</span>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-gray-400">
+                  {totalSummary.durationLabel}
+                </span>
+              </>
             )}
           </div>
-          {!compact && eventCategory && (
-            <p className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
-              Événement : <span className="font-medium text-slate-700 dark:text-gray-200">{eventCategory}</span>
-            </p>
-          )}
         </div>
 
-        {canEdit && (
-          <div className="flex items-center gap-1.5 shrink-0">
+        {effectiveCanEdit && compact && orderedEntries.length < MAX_PLANNING_MOMENTS && (
+          <div ref={compactPickerRef} className="relative">
             <button
               type="button"
-              onClick={handleApplyPreset}
-              title={`Pré-remplir les moments types pour ${eventCategory || 'cet événement'}`}
-              className="px-2 py-1 rounded-md border border-slate-200 dark:border-[#2A2A32] bg-white dark:bg-[#19191F] hover:bg-slate-50 dark:hover:bg-[#22222A] text-[11px] font-medium text-slate-700 dark:text-gray-300 inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => setCompactPickerOpen((v) => !v)}
+              className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-[#2A2A32] bg-white dark:bg-[#19191F] hover:bg-slate-50 dark:hover:bg-[#22222A] text-slate-700 dark:text-gray-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <Sparkles className="w-3 h-3 text-blue-600 dark:text-blue-400" />
-              <span>Modèle type</span>
+              <Plus className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+              <span>Ajouter une setlist</span>
             </button>
-            {!isAdding && orderedMoments.length < MAX_PLANNING_MOMENTS && (
+
+            {compactPickerOpen && (
+              <div className="absolute right-0 mt-1.5 w-72 max-w-[85vw] bg-white dark:bg-[#141417] border border-slate-200 dark:border-[#2A2A2D] rounded-lg shadow-xl p-2 z-50 space-y-2">
+                <input
+                  type="text"
+                  autoFocus
+                  value={compactSearch}
+                  onChange={(e) => setCompactSearch(e.target.value)}
+                  placeholder="Filtrer les setlists..."
+                  className={MODAL_INPUT_CLS}
+                />
+                <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-[#202026]">
+                  {filteredCompactSetlists.length === 0 ? (
+                    <p className="py-3 text-center text-[11px] text-slate-500 dark:text-gray-400">
+                      Aucune setlist disponible
+                    </p>
+                  ) : (
+                    filteredCompactSetlists.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => handleCompactAddSetlist(st)}
+                        className="w-full px-2 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-[#1F1F26] rounded transition-colors cursor-pointer flex items-center justify-between gap-2"
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-xs font-medium text-slate-900 dark:text-white truncate">
+                            {st.name}
+                          </span>
+                          <span className="block text-[11px] text-slate-500 dark:text-gray-400 truncate tabular-nums">
+                            {st.songIds.length} chant{st.songIds.length > 1 ? 's' : ''}
+                            {st.directorName ? ` · Dir. ${st.directorName}` : ''}
+                          </span>
+                        </span>
+                        <Plus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {effectiveCanEdit && !compact && orderedEntries.length < MAX_PLANNING_MOMENTS && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onLinkSetlist && setlists.length > 0 && (
               <button
                 type="button"
-                onClick={openAddForm}
-                className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                onClick={onLinkSetlist}
+                className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-[#2A2A32] bg-white dark:bg-[#19191F] hover:bg-slate-50 dark:hover:bg-[#22222A] text-[11px] font-semibold text-slate-700 dark:text-gray-200 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Link2 className="w-3 h-3 text-slate-500 dark:text-gray-400" />
+                <span>Lier</span>
+              </button>
+            )}
+            {onCreateSetlist && (
+              <button
+                type="button"
+                onClick={onCreateSetlist}
+                className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3 h-3" />
-                <span>Moment</span>
+                <span>Nouvelle setlist</span>
               </button>
             )}
           </div>
         )}
       </div>
 
-      {isAdding && renderInlineForm()}
-
-      {localMoments.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#2A2A32] bg-[#F8FAFC]/60 dark:bg-[#16161B]/60 p-4 text-center space-y-2.5">
-          <p className="text-xs text-slate-500 dark:text-gray-400">
-            Aucun moment structuré pour cet événement.
-          </p>
-          {canEdit && (
-            <div className="flex items-center justify-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={handleApplyPreset}
-                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Pré-remplir ({eventCategory || 'Culte'})</span>
-              </button>
-              <button
-                type="button"
-                onClick={openAddForm}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#333] bg-white dark:bg-[#1C1C22] text-slate-700 dark:text-gray-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Ajouter manuellement</span>
-              </button>
+      {localEntries.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#2A2A32] bg-[#F8FAFC]/60 dark:bg-[#16161B]/60 p-5 text-center space-y-2.5">
+          <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-[#22222A] flex items-center justify-center mx-auto">
+            <ListMusic className="w-4 h-4 text-slate-400 dark:text-gray-500" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-slate-800 dark:text-gray-200">
+              {compact ? 'Aucune setlist existante ajoutée' : 'Aucune setlist dans le déroulé'}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-gray-400">
+              {compact
+                ? 'Ajoutez des setlists existantes pour composer le déroulé louange.'
+                : 'Ajoutez ou liez une ou plusieurs setlists pour structurer la louange.'}
+            </p>
+          </div>
+          {effectiveCanEdit && !compact && (onCreateSetlist || (onLinkSetlist && setlists.length > 0)) && (
+            <div className="flex items-center justify-center gap-2 flex-wrap pt-0.5">
+              {onCreateSetlist && (
+                <button
+                  type="button"
+                  onClick={onCreateSetlist}
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Créer une setlist</span>
+                </button>
+              )}
+              {onLinkSetlist && setlists.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onLinkSetlist}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#333] bg-white dark:bg-[#1C1C22] text-slate-700 dark:text-gray-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>Lier une setlist</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -2709,57 +1894,48 @@ export const PlanningMomentsEditor: React.FC<PlanningMomentsEditorProps> = ({
         <Reorder.Group
           axis="y"
           as="div"
-          values={localMoments}
+          values={localEntries}
           onReorder={handleReorder}
-          className={`divide-y divide-slate-200/80 dark:divide-[#24242C] border border-slate-200 dark:border-[#25252E] rounded-xl bg-white dark:bg-[#141418] ${
-            draggingId ? 'overflow-visible' : 'overflow-hidden'
+          className={`divide-y divide-slate-200 dark:divide-[#24242C] border border-slate-200 dark:border-[#25252E] rounded-xl bg-white dark:bg-[#141418] ${
+            draggingId ? 'overflow-visible' : 'overflow-visible'
           }`}
         >
-          {localMoments.map((moment, idx) => {
-            const mType = normalizePlanningMomentType(moment.momentType, moment.label);
-            const isEditingThis = editingId === moment.id;
-            const linkedSetlist = moment.setlistId ? setlistsById.get(moment.setlistId) : undefined;
-            const linkedSetlistLabel = linkedSetlist?.name || moment.setlistName || null;
-            const songLeadsSummary =
-              !compact && linkedSetlist && songsById
-                ? linkedSetlist.songIds
-                    .map(sid => {
-                      const song = songsById.get(sid);
-                      if (!song) return null;
-                      const lead = resolveSetlistSongLead(linkedSetlist, sid);
-                      if (!lead.name || lead.isInherited) return null;
-                      return `${song.title} (${lead.name})`;
-                    })
-                    .filter((x): x is string => Boolean(x))
-                : [];
+          {localEntries.map((entry, idx) => {
+            const linkedSetlist = entry.setlistId ? setlistsById.get(entry.setlistId) : undefined;
+            const isExpanded = !compact && expandedEntryIds.includes(entry.id);
 
             return (
-              <SortableMomentRow
-                key={moment.id}
-                moment={moment}
+              <SortableDerouleSetlistRow
+                key={entry.id}
+                entry={entry}
                 idx={idx}
-                mType={mType}
-                momentTypes={momentTypes}
                 compact={compact}
-                canEdit={canEdit}
-                showHandle={canEdit && localMoments.length > 1}
-                canDrag={canEdit && localMoments.length > 1 && editingId === null}
-                isDragging={draggingId === moment.id}
-                isEditingThis={isEditingThis}
-                isAnyEditing={editingId !== null}
+                readOnly={readOnly}
+                canEdit={effectiveCanEdit}
+                canEditSetlists={effectiveCanEditSetlists}
+                canAccessStage={canAccessStage}
+                showHandle={effectiveCanEdit && localEntries.length > 1}
+                canDrag={effectiveCanEdit && localEntries.length > 1 && editingTimeEntryId === null}
+                isDragging={draggingId === entry.id}
+                isExpanded={isExpanded}
+                isEditingTime={editingTimeEntryId === entry.id}
                 linkedSetlist={linkedSetlist}
-                linkedSetlistLabel={linkedSetlistLabel}
-                songLeadsSummary={songLeadsSummary}
-                users={users}
-                availabilitiesForDate={availabilitiesForDate}
-                canEditSetlists={canEditSetlists}
-                onOpenSetlist={onOpenSetlist}
-                onUpdateSetlistDirector={onUpdateSetlistDirector}
-                onEdit={() => openEditForm(moment)}
-                onDelete={() => handleDelete(moment.id)}
-                onDragStart={() => handleDragStart(moment.id)}
+                songsById={songsById}
+                onToggleExpand={() => toggleExpand(entry.id)}
+                onToggleEditTime={() =>
+                  setEditingTimeEntryId((prev) => (prev === entry.id ? null : entry.id))
+                }
+                onCloseEditTime={() => setEditingTimeEntryId(null)}
+                onUpdateTime={(nextTime) => handleUpdateTime(entry.id, nextTime)}
+                onRemoveFromDeroule={() => handleRemoveFromDeroule(entry.id)}
+                onLaunchLive={onLaunchLive}
+                onOpenAddSongs={onOpenAddSongs}
+                onOpenShareSetlist={onOpenShareSetlist}
+                onEditSetlist={onEditSetlist}
+                onDuplicateSetlist={onDuplicateSetlist}
+                onDeleteSetlist={onDeleteSetlist}
+                onDragStart={() => handleDragStart(entry.id)}
                 onDragEnd={handleDragEnd}
-                renderInlineForm={renderInlineForm}
               />
             );
           })}
@@ -2769,68 +1945,122 @@ export const PlanningMomentsEditor: React.FC<PlanningMomentsEditorProps> = ({
   );
 };
 
-interface SortableMomentRowProps {
-  moment: PlanningMoment;
+interface SortableDerouleSetlistRowProps {
+  entry: PlanningMoment;
   idx: number;
-  mType: PlanningMomentType;
-  momentTypes: PlanningMomentTypeOption[];
   compact: boolean;
+  readOnly: boolean;
   canEdit: boolean;
+  canEditSetlists: boolean;
+  canAccessStage: boolean;
   showHandle: boolean;
   canDrag: boolean;
   isDragging: boolean;
-  isEditingThis: boolean;
-  isAnyEditing: boolean;
+  isExpanded: boolean;
+  isEditingTime: boolean;
   linkedSetlist?: Setlist;
-  linkedSetlistLabel: string | null;
-  songLeadsSummary: string[];
-  users: UserProfile[];
-  availabilitiesForDate: PlanningAvailability[];
-  canEditSetlists: boolean;
-  onOpenSetlist?: (setlist: Setlist) => void;
-  onUpdateSetlistDirector?: (
-    setlistId: string,
-    next: { uid: string | null; name: string | null }
-  ) => void | Promise<void>;
-  onEdit: () => void;
-  onDelete: () => void;
+  songsById?: Map<string, Song>;
+  onToggleExpand: () => void;
+  onToggleEditTime: () => void;
+  onCloseEditTime: () => void;
+  onUpdateTime: (nextTime: string) => void;
+  onRemoveFromDeroule: () => void;
+  onLaunchLive?: (setlist: Setlist, startIndex?: number) => void;
+  onOpenAddSongs?: (setlist: Setlist) => void;
+  onOpenShareSetlist?: (setlist: Setlist) => void;
+  onEditSetlist?: (setlist: Setlist) => void;
+  onDuplicateSetlist?: (setlist: Setlist) => void | Promise<void>;
+  onDeleteSetlist?: (setlist: Setlist) => void | Promise<void>;
   onDragStart: () => void;
   onDragEnd: () => void;
-  renderInlineForm: () => React.ReactNode;
 }
 
-const SortableMomentRow: React.FC<SortableMomentRowProps> = ({
-  moment,
+const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
+  entry,
   idx,
-  mType,
-  momentTypes,
   compact,
+  readOnly,
   canEdit,
+  canEditSetlists,
+  canAccessStage,
   showHandle,
   canDrag,
   isDragging,
-  isEditingThis,
-  isAnyEditing,
+  isExpanded,
+  isEditingTime,
   linkedSetlist,
-  linkedSetlistLabel,
-  songLeadsSummary,
-  users,
-  availabilitiesForDate,
-  canEditSetlists,
-  onOpenSetlist,
-  onUpdateSetlistDirector,
-  onEdit,
-  onDelete,
+  songsById,
+  onToggleExpand,
+  onToggleEditTime,
+  onCloseEditTime,
+  onUpdateTime,
+  onRemoveFromDeroule,
+  onLaunchLive,
+  onOpenAddSongs,
+  onOpenShareSetlist,
+  onEditSetlist,
+  onDuplicateSetlist,
+  onDeleteSetlist,
   onDragStart,
-  onDragEnd,
-  renderInlineForm
+  onDragEnd
 }) => {
   const dragControls = useDragControls();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      setConfirmDelete(false);
+      return;
+    }
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [menuOpen]);
+
+  const title = linkedSetlist?.name || entry.setlistName || entry.label || 'Setlist';
+  const resolvedSongs = useMemo(() => {
+    if (!linkedSetlist) return [];
+    return linkedSetlist.songIds
+      .map((sid) => songsById?.get(sid))
+      .filter((s): s is Song => Boolean(s));
+  }, [linkedSetlist, songsById]);
+
+  const songCount = linkedSetlist
+    ? songsById
+      ? resolvedSongs.length
+      : linkedSetlist.songIds.length
+    : 0;
+
+  const totalSeconds = useMemo(
+    () => resolvedSongs.reduce((acc, s) => acc + parseDurationToSeconds(s.duration), 0),
+    [resolvedSongs]
+  );
+  const durationLabel = totalSeconds > 0 ? formatSetlistDuration(totalSeconds) : null;
+  const directorLabel = linkedSetlist?.directorName?.trim() || null;
+
+  const hasOverflowActions = Boolean(
+    !compact &&
+      (canEdit ||
+        (linkedSetlist && (canEditSetlists || onOpenShareSetlist)))
+  );
 
   return (
     <Reorder.Item
       as="div"
-      value={moment}
+      value={entry}
       dragListener={false}
       dragControls={dragControls}
       layout="position"
@@ -2842,170 +2072,380 @@ const SortableMomentRow: React.FC<SortableMomentRowProps> = ({
           : 'transition-colors'
       }
     >
-      {isEditingThis && canEdit ? (
-        <div className="p-2.5 bg-[#F8FAFC] dark:bg-[#16161B]">{renderInlineForm()}</div>
-      ) : (
-        <div className={`${compact ? 'px-2.5 py-2' : 'px-3.5 py-3'} flex items-start justify-between gap-2.5`}>
-          {showHandle && (
-            <button
-              type="button"
-              disabled={!canDrag}
-              onPointerDown={
-                canDrag
-                  ? (e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      dragControls.start(e);
-                    }
-                  : undefined
-              }
-              onClick={(e) => e.stopPropagation()}
-              aria-label={`Réorganiser « ${moment.label} » par glisser-déposer`}
-              title={
-                isAnyEditing
-                  ? 'Terminez la modification pour réorganiser'
-                  : 'Glisser pour réorganiser'
-              }
-              className={`mt-0.5 p-0.5 -ml-1 rounded shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                canDrag
-                  ? 'text-slate-300 dark:text-gray-600 hover:text-slate-600 dark:hover:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#23232C] cursor-grab active:cursor-grabbing touch-none'
-                  : 'text-slate-200 dark:text-gray-700 opacity-50 cursor-not-allowed'
-              }`}
-            >
-              <GripVertical className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="w-5 h-5 rounded-md bg-slate-100 dark:bg-[#22222A] text-[11px] font-mono font-bold text-slate-600 dark:text-gray-300 inline-flex items-center justify-center shrink-0 tabular-nums">
-                {idx + 1}
-              </span>
-              <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                {moment.label}
-              </span>
-              {(() => {
-                const meta = getPlanningMomentTypeMeta(mType, momentTypes);
-                const cMeta = MOMENT_COLOR_META[meta.color] || MOMENT_COLOR_META.slate;
-                return (
-                  <span
-                    className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${cMeta.badgeClass}`}
-                  >
-                    {meta.label}
-                  </span>
-                );
-              })()}
-              {moment.startTime && (
-                <span className="text-[11px] font-mono text-slate-600 dark:text-gray-300 tabular-nums">
-                  {moment.startTime}
-                </span>
+      <div className={compact ? 'px-2.5 py-2 flex items-center justify-between gap-2' : 'px-3 py-2.5'}>
+        {compact ? (
+          <>
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              {showHandle && (
+                <button
+                  type="button"
+                  disabled={!canDrag}
+                  onPointerDown={
+                    canDrag
+                      ? (e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          dragControls.start(e);
+                        }
+                      : undefined
+                  }
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label={`Réorganiser « ${title} »`}
+                  className={`p-0.5 rounded shrink-0 ${
+                    canDrag
+                      ? 'text-slate-300 dark:text-gray-600 hover:text-slate-600 dark:hover:text-gray-300 cursor-grab active:cursor-grabbing touch-none'
+                      : 'text-slate-200 dark:text-gray-700 opacity-50 cursor-not-allowed'
+                  }`}
+                >
+                  <GripVertical className="w-3.5 h-3.5" />
+                </button>
               )}
-              {typeof moment.durationMinutes === 'number' && moment.durationMinutes > 0 && (
-                <span className="text-[11px] text-slate-500 dark:text-gray-400 tabular-nums">
-                  {moment.durationMinutes} min
-                </span>
-              )}
+              <span className="font-mono text-[11px] font-semibold text-slate-400 dark:text-gray-500 tabular-nums shrink-0">
+                {String(idx + 1).padStart(2, '0')}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                  {title}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-gray-400 truncate tabular-nums">
+                  {songCount} chant{songCount > 1 ? 's' : ''}
+                  {directorLabel ? ` · Dir. ${directorLabel}` : ''}
+                </p>
+              </div>
             </div>
 
-            {!compact && (moment.speakerName || moment.techNotes) && (
-              <div className="pl-7 space-y-0.5 text-[11px] text-slate-600 dark:text-gray-300">
-                {moment.speakerName && (
-                  <div className="flex items-center gap-1.5">
-                    <Mic2 className="w-3 h-3 text-slate-400 dark:text-gray-500 shrink-0" />
-                    <span className="font-medium">{moment.speakerName}</span>
-                  </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canEdit && (
+                <div className="w-24">
+                  <PlanningTimeSelect
+                    value={entry.startTime || ''}
+                    onChange={onUpdateTime}
+                    emptyLabel="Horaire"
+                    ariaLabel={`Horaire pour ${title}`}
+                    className={MODAL_TIME_SELECT_CLS}
+                  />
+                </div>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={onRemoveFromDeroule}
+                  title="Retirer du déroulé"
+                  aria-label={`Retirer « ${title} » du déroulé`}
+                  className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2 min-w-0 flex-1">
+                {showHandle && (
+                  <button
+                    type="button"
+                    disabled={!canDrag}
+                    onPointerDown={
+                      canDrag
+                        ? (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            dragControls.start(e);
+                          }
+                        : undefined
+                    }
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label={`Réorganiser « ${title} » par glisser-déposer`}
+                    title="Glisser pour réorganiser"
+                    className={`mt-0.5 p-0.5 -ml-1 rounded shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                      canDrag
+                        ? 'text-slate-300 dark:text-gray-600 hover:text-slate-600 dark:hover:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#23232C] cursor-grab active:cursor-grabbing touch-none'
+                        : 'text-slate-200 dark:text-gray-700 opacity-50 cursor-not-allowed'
+                    }`}
+                  >
+                    <GripVertical className="w-3.5 h-3.5" />
+                  </button>
                 )}
-                {moment.techNotes && (
-                  <p className="text-slate-500 dark:text-gray-400 whitespace-pre-wrap">
-                    {moment.techNotes}
-                  </p>
-                )}
-              </div>
-            )}
 
-            {!compact && (linkedSetlist || linkedSetlistLabel) && (
-              <div className="pl-7 pt-1 space-y-1.5">
-                <div className="rounded-lg border border-emerald-500/25 bg-emerald-50/60 dark:bg-emerald-950/20 px-2.5 py-2 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
-                      <ListMusic className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span className="truncate">{linkedSetlistLabel}</span>
-                      {linkedSetlist && (
-                        <span className="text-[11px] font-mono text-emerald-700/80 dark:text-emerald-300/80 shrink-0">
-                          ({linkedSetlist.songIds.length})
-                        </span>
-                      )}
-                    </div>
-                    {linkedSetlist && onOpenSetlist && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenSetlist(linkedSetlist)}
-                        className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-                      >
-                        <span>Voir setlist</span>
-                        <ArrowUpRight className="w-3 h-3" />
-                      </button>
+                <button
+                  type="button"
+                  onClick={onToggleExpand}
+                  aria-expanded={isExpanded}
+                  className="min-w-0 flex-1 text-left space-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-[11px] font-semibold text-slate-400 dark:text-gray-500 tabular-nums shrink-0">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    {entry.startTime && (
+                      <span className="font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400 tabular-nums shrink-0">
+                        {entry.startTime}
+                      </span>
+                    )}
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {title}
+                    </span>
+                  </div>
+
+                  <div className="pl-6 text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap tabular-nums">
+                    {directorLabel ? (
+                      <span className="text-slate-700 dark:text-gray-300 font-medium truncate">
+                        Dir. {directorLabel}
+                      </span>
+                    ) : (
+                      <span>Aucune direction</span>
+                    )}
+                    <span className="text-slate-300 dark:text-gray-600">·</span>
+                    <span>
+                      {songCount} {songCount > 1 ? 'chants' : 'chant'}
+                    </span>
+                    {durationLabel && (
+                      <>
+                        <span className="text-slate-300 dark:text-gray-600">·</span>
+                        <span className="font-mono">{durationLabel}</span>
+                      </>
                     )}
                   </div>
+                </button>
+              </div>
 
-                  {linkedSetlist && (
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-[11px] text-slate-600 dark:text-gray-400 inline-flex items-center gap-1">
-                        <UserCheck className="w-3 h-3 shrink-0" />
-                        <span>Direction :</span>
-                      </span>
-                      {canEditSetlists && onUpdateSetlistDirector ? (
-                        <div className="flex-1 min-w-[160px] max-w-[230px]">
-                          <PlanningLeadMemberSelect
-                            valueUid={linkedSetlist.directorUid}
-                            valueName={linkedSetlist.directorName}
-                            users={users}
-                            availabilitiesForDate={availabilitiesForDate}
-                            emptyLabel="Aucune direction"
-                            ariaLabel={`Direction pour ${linkedSetlist.name}`}
-                            onChange={(next) =>
-                              void onUpdateSetlistDirector(linkedSetlist.id, next)
-                            }
-                          />
-                        </div>
-                      ) : (
-                        <span className="text-[11px] font-semibold text-slate-800 dark:text-gray-200">
-                          {linkedSetlist.directorName?.trim() || 'Non définie'}
-                        </span>
-                      )}
-                    </div>
-                  )}
+              <div className="flex items-center gap-1 shrink-0">
+                {linkedSetlist && canAccessStage && songCount > 0 && onLaunchLive && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onLaunchLive(linkedSetlist, 0);
+                    }}
+                    className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Live</span>
+                  </button>
+                )}
 
-                  {songLeadsSummary.length > 0 && (
-                    <div className="text-[11px] text-slate-600 dark:text-gray-400 truncate">
-                      Leads spécifiques : {songLeadsSummary.join(' · ')}
-                    </div>
-                  )}
+                <button
+                  type="button"
+                  onClick={onToggleExpand}
+                  aria-label={isExpanded ? `Replier « ${title} »` : `Déplier « ${title} »`}
+                  title={isExpanded ? 'Replier' : 'Voir les chants'}
+                  className="p-1.5 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222A] cursor-pointer transition-colors"
+                >
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                      isExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {hasOverflowActions && (
+                  <div ref={menuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuOpen((v) => !v);
+                      }}
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      aria-label={`Actions pour « ${title} »`}
+                      className="p-1.5 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222A] cursor-pointer transition-colors"
+                    >
+                      <MoreHorizontal className="w-3.5 h-3.5" />
+                    </button>
+
+                    {menuOpen && (
+                      <div
+                        role="menu"
+                        className="absolute right-0 mt-1 w-52 bg-white dark:bg-[#16161B] border border-slate-200 dark:border-[#2A2A32] rounded-lg shadow-xl py-1 z-40 text-xs"
+                      >
+                        {linkedSetlist && canEditSetlists && onOpenAddSongs && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onOpenAddSongs(linkedSetlist);
+                            }}
+                            className="w-full px-3 py-1.5 text-left text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#23232C] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                            <span>Ajouter des chants</span>
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onToggleEditTime();
+                            }}
+                            className="w-full px-3 py-1.5 text-left text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#23232C] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Clock className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{entry.startTime ? "Modifier l'horaire" : 'Ajouter un horaire'}</span>
+                          </button>
+                        )}
+                        {linkedSetlist && canEditSetlists && onEditSetlist && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onEditSetlist(linkedSetlist);
+                            }}
+                            className="w-full px-3 py-1.5 text-left text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#23232C] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5 text-slate-400" />
+                            <span>Modifier les infos</span>
+                          </button>
+                        )}
+                        {linkedSetlist && onOpenShareSetlist && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onOpenShareSetlist(linkedSetlist);
+                            }}
+                            className="w-full px-3 py-1.5 text-left text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#23232C] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5 text-slate-400" />
+                            <span>Partager / PDF</span>
+                          </button>
+                        )}
+                        {linkedSetlist && canEditSetlists && onDuplicateSetlist && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void onDuplicateSetlist(linkedSetlist);
+                            }}
+                            className="w-full px-3 py-1.5 text-left text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#23232C] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5 text-slate-400" />
+                            <span>Dupliquer la setlist</span>
+                          </button>
+                        )}
+                        {(canEdit || (linkedSetlist && canEditSetlists && onDeleteSetlist)) && (
+                          <div className="my-1 border-t border-slate-200 dark:border-[#24242C]" />
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onRemoveFromDeroule();
+                            }}
+                            className="w-full px-3 py-1.5 text-left text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#23232C] flex items-center gap-2 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5 text-slate-400" />
+                            <span>Retirer du déroulé</span>
+                          </button>
+                        )}
+                        {linkedSetlist && canEditSetlists && onDeleteSetlist && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              if (confirmDelete) {
+                                setMenuOpen(false);
+                                setConfirmDelete(false);
+                                void onDeleteSetlist(linkedSetlist);
+                              } else {
+                                setConfirmDelete(true);
+                              }
+                            }}
+                            className={`w-full px-3 py-1.5 text-left flex items-center gap-2 cursor-pointer ${
+                              confirmDelete
+                                ? 'bg-rose-600 text-white font-semibold'
+                                : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                            }`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{confirmDelete ? 'Confirmer la suppression' : 'Supprimer la setlist'}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {isEditingTime && canEdit && (
+              <div className="pl-6 flex items-center gap-2 pt-0.5">
+                <span className="text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
+                  Horaire :
+                </span>
+                <div className="w-32">
+                  <PlanningTimeSelect
+                    value={entry.startTime || ''}
+                    onChange={(nextTime) => {
+                      onUpdateTime(nextTime);
+                      onCloseEditTime();
+                    }}
+                    emptyLabel="Aucun horaire"
+                    ariaLabel={`Horaire pour ${title}`}
+                    className={MODAL_TIME_SELECT_CLS}
+                  />
                 </div>
+                {entry.startTime && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateTime('');
+                      onCloseEditTime();
+                    }}
+                    className="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                  >
+                    Effacer
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onCloseEditTime}
+                  aria-label="Fermer"
+                  className="p-1 rounded text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer ml-auto"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
           </div>
+        )}
+      </div>
 
-          {canEdit && (
-            <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
-                onClick={onEdit}
-                title="Modifier"
-                aria-label="Modifier le moment"
-                className="p-1 rounded text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={onDelete}
-                title="Supprimer"
-                aria-label="Supprimer le moment"
-                className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+      {!compact && isExpanded && (
+        <div className="border-t border-slate-200 dark:border-[#24242C] bg-[#F8FAFC]/60 dark:bg-[#111114]/70 divide-y divide-slate-200 dark:divide-[#24242C]">
+          {linkedSetlist ? (
+            <SetlistSongsPanel
+              setlist={linkedSetlist}
+              onLaunchLive={(st, songIdx) => onLaunchLive?.(st, songIdx)}
+              onOpenAddSongs={canEditSetlists ? onOpenAddSongs : undefined}
+              readOnly={readOnly || !canEditSetlists}
+              hideLaunchLive={true}
+              hideHeaderMeta={false}
+            />
+          ) : (
+            <div className="px-4 py-4 text-center space-y-2">
+              <p className="text-xs text-slate-500 dark:text-gray-400">
+                Cette setlist n’est plus disponible.
+              </p>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={onRemoveFromDeroule}
+                  className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                >
+                  Retirer du déroulé
+                </button>
+              )}
             </div>
           )}
         </div>

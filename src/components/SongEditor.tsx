@@ -142,6 +142,7 @@ export const SongEditor: React.FC = () => {
     editorReturnTarget,
     setEditorReturnTarget,
     setIsLiveSetlistOpen,
+    liveSetlistOriginTab,
     showNotification,
     canManageSongs,
     displaySettings
@@ -1193,7 +1194,7 @@ export const SongEditor: React.FC = () => {
             if (editorReturnTarget === 'setlistLive' && selectedSetlist) {
               setEditorReturnTarget(null);
               setIsLiveSetlistOpen(true);
-              setActiveTab('planning');
+              setActiveTab(liveSetlistOriginTab);
             } else {
               setEditorReturnTarget(null);
               setActiveTab('repertoire');
@@ -1243,7 +1244,7 @@ export const SongEditor: React.FC = () => {
               setEditorReturnTarget(null);
               if (target === 'setlistLive' && selectedSetlist) {
                 setIsLiveSetlistOpen(true);
-                setActiveTab('planning');
+                setActiveTab(liveSetlistOriginTab);
               } else if (selectedSong) {
                 setActiveTab('stage');
               } else {

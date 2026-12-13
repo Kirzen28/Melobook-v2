@@ -4,6 +4,7 @@ import {
   DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS,
   PLANNING_HALF_HOUR_SLOTS,
   type DayTimelineTargetLike,
+  appendSetlistToDerouleMoments,
   applyPlanningMomentsOrder,
   bindSetlistToLouangeMoments,
   hasPlanningMomentsOrderChanged,
@@ -48,15 +49,19 @@ import {
   normalizePlanningMomentType,
   normalizePreferredPlanningPoles,
   parseTimeToMinutes,
+  removeSetlistFromDerouleMoments,
   reorderPlanningMoments,
   resolveAssignmentTeamIds,
   resolveAssignmentTeams,
+  resolveDerouleSetlistEntries,
   resolveMembersForTeamScope,
   findPlanningLocationByName,
   resolveLocationRehearsalDefaults,
   resolvePlanningLocationAddress,
+  resolvePrimarySetlistFromDeroule,
   resolveSetlistSongLead,
   resolveTeamDefaultLocationPatch,
+  sanitizeDerouleSetlistMoments,
   sanitizePlanningEventTypesConfig,
   sanitizePlanningMomentTypesConfig,
   sanitizePlanningMoments,
@@ -913,4 +918,56 @@ assert.deepEqual(customMeta, { value: 'custom_temoignage', label: 'Témoignage',
 const fallbackMeta = getPlanningMomentTypeMeta('deleted_custom_type', sanitizedMomentTypesCfg.momentTypes);
 assert.deepEqual(fallbackMeta, { value: 'deleted_custom_type', label: 'Deleted custom type', color: 'slate' });
 
+// Setlist-only Déroulé helpers
+const derouleCleaned = sanitizeDerouleSetlistMoments([
+  { id: 'old1', order: 0, label: 'Accueil', momentType: 'accueil' },
+  { id: 'old2', order: 2, label: 'Louange B', momentType: 'louange', setlistId: 'st_b', setlistName: 'Louange B', startTime: '11:00', techNotes: 'ignore' },
+  { id: 'old3', order: 1, label: 'Louange A', momentType: 'louange', setlistId: 'st_a', setlistName: 'Louange A', startTime: '10:00' }
+]);
+assert.equal(derouleCleaned.length, 2);
+assert.deepEqual(derouleCleaned.map(d => `${d.order}:${d.setlistId}:${d.startTime}`), [
+  '0:st_a:10:00',
+  '1:st_b:11:00'
+]);
+
+const derouleSetlistMap = new Map([
+  ['st_a', { id: 'st_a', groupId: 'g1', name: 'Louange Matin', date: '2026-12-20', songIds: ['s1'] }],
+  ['st_b', { id: 'st_b', groupId: 'g1', name: 'Louange Finale', date: '2026-12-20', songIds: ['s2'] }]
+]);
+const resolvedWithFallback = resolveDerouleSetlistEntries({
+  assignment: {
+    setlistId: 'st_a',
+    setlistName: 'Old Name',
+    moments: [{ id: 'old1', order: 0, label: 'Accueil', momentType: 'accueil' }]
+  },
+  setlistsById: derouleSetlistMap
+});
+assert.equal(resolvedWithFallback.length, 1);
+assert.equal(resolvedWithFallback[0].setlistId, 'st_a');
+assert.equal(resolvedWithFallback[0].setlistName, 'Louange Matin');
+
+const appendedDeroule = appendSetlistToDerouleMoments(resolvedWithFallback, { id: 'st_b', name: 'Louange Finale' }, '11:15');
+assert.equal(appendedDeroule.length, 2);
+assert.deepEqual(resolvePrimarySetlistFromDeroule(appendedDeroule), { setlistId: 'st_a', setlistName: 'Louange Matin' });
+
+const afterRemoveFirst = removeSetlistFromDerouleMoments(appendedDeroule, { setlistId: 'st_a' });
+assert.equal(afterRemoveFirst.length, 1);
+assert.deepEqual(resolvePrimarySetlistFromDeroule(afterRemoveFirst), { setlistId: 'st_b', setlistName: 'Louange Finale' });
+
+assert.equal(
+  getAssignmentForSetlist(
+    [{ id: 'st_a', groupId: 'g1', date: '2026-12-20', title: 'Culte', eventType: 'louange', setlistId: 'st_b', slots: [] }],
+    'st_a'
+  ),
+  undefined
+);
+assert.equal(
+  getAssignmentForSetlist(
+    [{ id: 'st_a', groupId: 'g1', date: '2026-12-20', title: 'Culte', eventType: 'louange', setlistId: null, slots: [] }],
+    'st_a'
+  ),
+  undefined
+);
+
 console.log('planningUtils self-check passed');
+

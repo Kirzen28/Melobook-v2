@@ -219,14 +219,9 @@ export const ChangelogView: React.FC = () => {
     <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 space-y-5">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            Nouveautés &amp; Mises à jour
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-gray-400">
-            Historique des versions publiées et vérification de mise à jour de l’application.
-          </p>
-        </div>
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-gray-400">
+          Historique des versions publiées et vérification de mise à jour de l’application.
+        </p>
 
         {canManageChangelog && (
           <button

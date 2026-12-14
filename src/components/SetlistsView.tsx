@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUpDown,
@@ -61,6 +61,96 @@ const SORT_LABELS: Record<SetlistSortMode, string> = {
   recent: 'Date',
   name: 'Nom A–Z',
   songs: 'Chants'
+};
+
+interface SetlistRowMetaLineProps {
+  segments: string[];
+  canManageSetlists: boolean;
+  directorUid?: string | null;
+  directorName?: string | null;
+  users: ReturnType<typeof useApp>['allUsers'];
+  availabilitiesForDate: ReturnType<typeof useApp>['planningAvailabilities'];
+  onDirectorChange: (next: { uid: string | null; name: string | null }) => void;
+}
+
+const SetlistRowMetaLine: React.FC<SetlistRowMetaLineProps> = ({
+  segments,
+  canManageSetlists,
+  directorUid,
+  directorName,
+  users,
+  availabilitiesForDate,
+  onDirectorChange
+}) => {
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const lastSegRef = useRef<HTMLSpanElement | null>(null);
+  const dirRef = useRef<HTMLSpanElement | null>(null);
+  const [isDirWrapped, setIsDirWrapped] = useState(false);
+
+  useLayoutEffect(() => {
+    const checkWrap = () => {
+      if (!canManageSetlists || segments.length === 0 || !lastSegRef.current || !dirRef.current) {
+        setIsDirWrapped(false);
+        return;
+      }
+      const wrapped = dirRef.current.offsetTop > lastSegRef.current.offsetTop + 4;
+      setIsDirWrapped((prev) => (prev === wrapped ? prev : wrapped));
+    };
+
+    checkWrap();
+    const rowEl = rowRef.current;
+    if (!rowEl || typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', checkWrap);
+      return () => window.removeEventListener('resize', checkWrap);
+    }
+
+    const observer = new ResizeObserver(checkWrap);
+    observer.observe(rowEl);
+    return () => observer.disconnect();
+  }, [segments, canManageSetlists, directorUid, directorName]);
+
+  return (
+    <div
+      ref={rowRef}
+      className="flex flex-wrap items-center gap-x-1.5 sm:gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-600 dark:text-gray-400 tabular-nums"
+    >
+      {segments.map((segment, segIdx) => (
+        <React.Fragment key={`${segment}-${segIdx}`}>
+          {segIdx > 0 && <span aria-hidden="true">·</span>}
+          <span ref={segIdx === segments.length - 1 ? lastSegRef : undefined} className="truncate">
+            {segment}
+          </span>
+        </React.Fragment>
+      ))}
+      {canManageSetlists && (
+        <>
+          {segments.length > 0 && (
+            <span aria-hidden="true" className={isDirWrapped ? 'invisible' : undefined}>
+              ·
+            </span>
+          )}
+          <span
+            ref={dirRef}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 min-w-0 max-w-full"
+          >
+            <span className="text-slate-500 dark:text-gray-400 shrink-0">Dir.</span>
+            <PlanningLeadMemberSelect
+              valueUid={directorUid}
+              valueName={directorName}
+              users={users}
+              availabilitiesForDate={availabilitiesForDate}
+              emptyLabel="Aucune"
+              ariaLabel="Direction de la setlist"
+              onChange={onDirectorChange}
+              className="h-[22px] max-w-[105px] sm:max-w-[165px] bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] rounded px-1 sm:px-1.5 py-0 text-[11px] sm:text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer truncate"
+            />
+          </span>
+        </>
+      )}
+    </div>
+  );
 };
 
 export const SetlistsView: React.FC = () => {
@@ -131,7 +221,6 @@ export const SetlistsView: React.FC = () => {
   const [pdfModalSetlist, setPdfModalSetlist] = useState<Setlist | null>(null);
   const [openMoreMenuSetlistId, setOpenMoreMenuSetlistId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Link to Existing Event Modal
   const [linkModalSetlist, setLinkModalSetlist] = useState<Setlist | null>(null);
@@ -168,7 +257,8 @@ export const SetlistsView: React.FC = () => {
   useEffect(() => {
     if (!openMoreMenuSetlistId) return;
     const handlePointerDown = (e: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-setlist-more-menu]')) {
         setOpenMoreMenuSetlistId(null);
         setConfirmDeleteId(null);
       }
@@ -770,9 +860,182 @@ export const SetlistsView: React.FC = () => {
               directorName: canManageSetlists ? null : setlist.directorName,
               isEventLinked,
               primaryAssignment,
-              weekdayShort: dateBadge?.weekdayShort,
               validSongCount
             });
+
+            const renderMoreActionsControl = (extraClassName = '') => (
+              <div
+                data-setlist-more-menu={setlist.id}
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                className={`relative shrink-0 ${extraClassName}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMoreMenuSetlistId((prev) => (prev === setlist.id ? null : setlist.id));
+                    setConfirmDeleteId(null);
+                  }}
+                  aria-expanded={isRowMenuOpen}
+                  aria-label="Plus d'actions"
+                  title="Plus d'actions"
+                  className="h-8 w-8 rounded-md bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
+
+                {isRowMenuOpen && (
+                  <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1.5 z-30">
+                    {canManageSetlists && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMoreMenuSetlistId(null);
+                          handleOpenEditInfo(setlist);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                        <span>Modifier les infos</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMoreMenuSetlistId(null);
+                        setPdfModalSetlist(setlist);
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                      <span>Partager / Export PDF</span>
+                    </button>
+
+                    {isEventLinked && primaryAssignment && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMoreMenuSetlistId(null);
+                          handleOpenInPlanning(primaryAssignment.id);
+                        }}
+                        title={`Ouvrir « ${primaryAssignment.title} » dans le Planning`}
+                        className="w-full px-3 py-2 text-left text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                        <span>Ouvrir dans le Planning</span>
+                      </button>
+                    )}
+
+                    {canManageSetlists && isEventLinked && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMoreMenuSetlistId(null);
+                            handleOpenLinkEventModal(setlist);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <Link2 className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                          <span>Connecter à un autre événement</span>
+                        </button>
+                        {primaryAssignment && !isPrimaryRepetition && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMoreMenuSetlistId(null);
+                              void unlinkSetlistFromAssignment(setlist.id, primaryAssignment.id);
+                            }}
+                            title="Délier la setlist de cet événement (la setlist reste conservée)"
+                            className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <Link2Off className="w-3.5 h-3.5 shrink-0" />
+                            <span>Délier de l'événement</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {canManageSetlists && !isEventLinked && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMoreMenuSetlistId(null);
+                            handleOpenLinkEventModal(setlist);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <Link2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                          <span>Lier à un événement</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMoreMenuSetlistId(null);
+                            handleOpenCreateEventModal(setlist);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <CalendarPlus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                          <span>Créer un événement</span>
+                        </button>
+                      </>
+                    )}
+
+                    {canManageSetlists && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMoreMenuSetlistId(null);
+                            void handleDuplicate(setlist);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                          <span>Dupliquer en setlist libre</span>
+                        </button>
+
+                        <div className="mt-1 pt-1 border-t border-slate-200/80 dark:border-[#24242C]">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (confirmDeleteId === setlist.id) {
+                                await deleteSetlist(setlist.id);
+                                setConfirmDeleteId(null);
+                                setOpenMoreMenuSetlistId(null);
+                                setExpandedSetlistId(null);
+                              } else {
+                                setConfirmDeleteId(setlist.id);
+                              }
+                            }}
+                            className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2.5 cursor-pointer transition-colors ${
+                              confirmDeleteId === setlist.id
+                                ? 'bg-rose-600 text-white font-semibold'
+                                : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                            }`}
+                          >
+                            {confirmDeleteId === setlist.id ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 shrink-0" />
+                                <span>Confirmer la suppression</span>
+                              </>
+                            ) : (
+                              <>
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Supprimer la setlist</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
 
             return (
               <div
@@ -833,41 +1096,20 @@ export const SetlistsView: React.FC = () => {
                         {setlist.name}
                       </h3>
 
-                      <div className="flex flex-wrap items-center gap-x-1.5 sm:gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-600 dark:text-gray-400 tabular-nums">
-                        {rowMetaSegments.map((segment, segIdx) => (
-                          <React.Fragment key={`${segment}-${segIdx}`}>
-                            {segIdx > 0 && <span aria-hidden="true">·</span>}
-                            <span className="truncate">{segment}</span>
-                          </React.Fragment>
-                        ))}
-                        {canManageSetlists && (
-                          <>
-                            {rowMetaSegments.length > 0 && <span aria-hidden="true">·</span>}
-                            <span
-                              onClick={(e) => e.stopPropagation()}
-                              onKeyDown={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 min-w-0 max-w-full"
-                            >
-                              <span className="text-slate-500 dark:text-gray-400 shrink-0">Dir.</span>
-                              <PlanningLeadMemberSelect
-                                valueUid={setlist.directorUid}
-                                valueName={setlist.directorName}
-                                users={allUsers}
-                                availabilitiesForDate={availabilitiesForDate}
-                                emptyLabel="Aucune"
-                                ariaLabel="Direction de la setlist"
-                                onChange={(next) =>
-                                  void updateSetlist(setlist.id, {
-                                    directorUid: next.uid,
-                                    directorName: next.name
-                                  })
-                                }
-                                className="h-[22px] max-w-[105px] sm:max-w-[165px] bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] rounded px-1 sm:px-1.5 py-0 text-[11px] sm:text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer truncate"
-                              />
-                            </span>
-                          </>
-                        )}
-                      </div>
+                      <SetlistRowMetaLine
+                        segments={rowMetaSegments}
+                        canManageSetlists={canManageSetlists}
+                        directorUid={setlist.directorUid}
+                        directorName={setlist.directorName}
+                        users={allUsers}
+                        availabilitiesForDate={availabilitiesForDate}
+                        onDirectorChange={(next) =>
+                          void updateSetlist(setlist.id, {
+                            directorUid: next.uid,
+                            directorName: next.name
+                          })
+                        }
+                      />
                     </div>
                   </div>
 
@@ -884,184 +1126,14 @@ export const SetlistsView: React.FC = () => {
                         onKeyDown={(e) => e.stopPropagation()}
                         aria-label="Ajouter des chants"
                         title="Ajouter des chants"
-                        className="h-8 w-8 sm:w-auto sm:px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        className="hidden sm:inline-flex h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5 shrink-0" />
-                        <span className="hidden sm:inline">Chants</span>
+                        <span>Chants</span>
                       </button>
                     )}
 
-                    <div
-                      ref={isRowMenuOpen ? moreMenuRef : null}
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => e.stopPropagation()}
-                      className="relative shrink-0"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenMoreMenuSetlistId((prev) => (prev === setlist.id ? null : setlist.id));
-                          setConfirmDeleteId(null);
-                        }}
-                        aria-expanded={isRowMenuOpen}
-                        aria-label="Plus d'actions"
-                        title="Plus d'actions"
-                        className="h-8 w-8 rounded-md bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors"
-                      >
-                        <MoreHorizontal className="w-4 h-4" />
-                      </button>
-
-                      {isRowMenuOpen && (
-                        <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1.5 z-30">
-                          {canManageSetlists && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMoreMenuSetlistId(null);
-                                handleOpenEditInfo(setlist);
-                              }}
-                              className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                              <span>Modifier les infos</span>
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMoreMenuSetlistId(null);
-                              setPdfModalSetlist(setlist);
-                            }}
-                            className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                          >
-                            <Share2 className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                            <span>Partager / Export PDF</span>
-                          </button>
-
-                          {isEventLinked && primaryAssignment && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMoreMenuSetlistId(null);
-                                handleOpenInPlanning(primaryAssignment.id);
-                              }}
-                              title={`Ouvrir « ${primaryAssignment.title} » dans le Planning`}
-                              className="w-full px-3 py-2 text-left text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                            >
-                              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-                              <span>Ouvrir dans le Planning</span>
-                            </button>
-                          )}
-
-                          {canManageSetlists && isEventLinked && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMoreMenuSetlistId(null);
-                                  handleOpenLinkEventModal(setlist);
-                                }}
-                                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                              >
-                                <Link2 className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                                <span>Connecter à un autre événement</span>
-                              </button>
-                              {primaryAssignment && !isPrimaryRepetition && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMoreMenuSetlistId(null);
-                                    void unlinkSetlistFromAssignment(setlist.id, primaryAssignment.id);
-                                  }}
-                                  title="Délier la setlist de cet événement (la setlist reste conservée)"
-                                  className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 flex items-center gap-2.5 cursor-pointer"
-                                >
-                                  <Link2Off className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Délier de l'événement</span>
-                                </button>
-                              )}
-                            </>
-                          )}
-
-                          {canManageSetlists && !isEventLinked && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMoreMenuSetlistId(null);
-                                  handleOpenLinkEventModal(setlist);
-                                }}
-                                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                              >
-                                <Link2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                                <span>Lier à un événement</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMoreMenuSetlistId(null);
-                                  handleOpenCreateEventModal(setlist);
-                                }}
-                                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                              >
-                                <CalendarPlus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                                <span>Créer un événement</span>
-                              </button>
-                            </>
-                          )}
-
-                          {canManageSetlists && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMoreMenuSetlistId(null);
-                                  void handleDuplicate(setlist);
-                                }}
-                                className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
-                              >
-                                <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                                <span>Dupliquer en setlist libre</span>
-                              </button>
-
-                              <div className="mt-1 pt-1 border-t border-slate-200/80 dark:border-[#24242C]">
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    if (confirmDeleteId === setlist.id) {
-                                      await deleteSetlist(setlist.id);
-                                      setConfirmDeleteId(null);
-                                      setOpenMoreMenuSetlistId(null);
-                                      setExpandedSetlistId(null);
-                                    } else {
-                                      setConfirmDeleteId(setlist.id);
-                                    }
-                                  }}
-                                  className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                    confirmDeleteId === setlist.id
-                                      ? 'bg-rose-600 text-white font-semibold'
-                                      : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
-                                  }`}
-                                >
-                                  {confirmDeleteId === setlist.id ? (
-                                    <>
-                                      <Check className="w-3.5 h-3.5 shrink-0" />
-                                      <span>Confirmer la suppression</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                      <span>Supprimer la setlist</span>
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    {renderMoreActionsControl('hidden sm:block')}
 
                     {canLaunchRowLive && (
                       <button
@@ -1074,10 +1146,9 @@ export const SetlistsView: React.FC = () => {
                         onKeyDown={(e) => e.stopPropagation()}
                         title="Lancer le Mode Live"
                         aria-label={`Lancer ${setlist.name} en Mode Live`}
-                        className="h-8 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        className="h-8 w-8 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                       >
-                        <Play className="w-3 h-3 fill-current shrink-0" />
-                        <span>Live</span>
+                        <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                       </button>
                     )}
 
@@ -1091,7 +1162,7 @@ export const SetlistsView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Inline Accordion Drawer — Optional Notes/Secondary Events + Songs */}
+                {/* Inline Accordion Drawer — Mobile Actions + Optional Notes/Secondary Events + Songs */}
                 {isExpanded && (() => {
                   const trimmedNotes = setlist.notes?.trim() || '';
                   const secondaryAssignments = linkedAssignments.filter(
@@ -1101,6 +1172,26 @@ export const SetlistsView: React.FC = () => {
 
                   return (
                     <div className="border-t border-slate-200/70 dark:border-[#222226] px-3.5 sm:px-4 pt-2 pb-2 space-y-2">
+                      {/* Mobile-only action bar inside expanded drawer */}
+                      <div className="flex sm:hidden items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-[#1E1E24]">
+                        {canManageSetlists && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMoreMenuSetlistId(null);
+                              setConfirmDeleteId(null);
+                              setAddSongsTargetId(setlist.id);
+                            }}
+                            aria-label="Ajouter des chants"
+                            title="Ajouter des chants"
+                            className="h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                            <span>Chants</span>
+                          </button>
+                        )}
+                        {renderMoreActionsControl('ml-auto')}
+                      </div>
 
                       {/* Optional Notes */}
                       {trimmedNotes && (
@@ -1176,7 +1267,6 @@ export const SetlistsView: React.FC = () => {
                         <SetlistSongsPanel
                           setlist={setlist}
                           onLaunchLive={handleLaunchLive}
-                          readOnly={!canManageSetlists}
                           hideLaunchLive
                           hideHeaderMeta
                           hideSongSearch

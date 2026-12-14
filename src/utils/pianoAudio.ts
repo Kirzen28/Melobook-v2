@@ -1,6 +1,13 @@
 // Web Audio API engine & music theory helpers for Mini Piano
+import type { PianoNoteDisplayMode } from '../types';
+import { NOTATION_SYSTEM_OPTIONS } from './chordUtils';
 
 export type TimbreType = 'acoustic' | 'pure';
+
+export const PIANO_DISPLAY_OPTIONS: Array<{ value: PianoNoteDisplayMode; label: string }> = [
+  ...NOTATION_SYSTEM_OPTIONS,
+  { value: 'none', label: 'Masqué' },
+];
 
 export interface ActiveNoteInfo {
   midi: number;
@@ -76,10 +83,94 @@ export function midiToNoteInfo(midi: number): ActiveNoteInfo {
   };
 }
 
-export function detectChord(midiList: number[]): string | null {
+const ROMAN_MAJOR_DEGREES = ['I', 'bII', 'ii', 'bIII', 'iii', 'IV', '#IV', 'V', 'bVI', 'vi', 'bVII', 'vii°'];
+const ROMAN_MINOR_DEGREES = ['i', 'bII', 'ii°', 'bIII', 'III', 'iv', '#iv', 'v', 'bVI', 'VI', 'bVII', 'VII'];
+const NASHVILLE_MAJOR_DEGREES = ['1', 'b2', '2m', 'b3', '3m', '4', '#4', '5', 'b6', '6m', 'b7', '7°'];
+const NASHVILLE_MINOR_DEGREES = ['1m', 'b2', '2°', 'b3', '3', '4m', '#4', '5m', 'b6', '6', 'b7', '7'];
+
+export function formatPianoKeyLabel(
+  pitchClass: number,
+  mode: PianoNoteDisplayMode,
+  selectedRoot: number | null = null,
+  selectedScaleId: string = 'major'
+): string {
+  if (mode === 'none') return '';
+  const normPitch = ((pitchClass % 12) + 12) % 12;
+  if (mode === 'standard') return NOTE_NAMES_ANGLO[normPitch];
+  if (mode === 'latin') return NOTE_NAMES_LATIN[normPitch];
+
+  // Romain / Nashville: fallback to Do majeur (tonic = 0) when no tonality is selected
+  const tonic = selectedRoot !== null ? ((selectedRoot % 12) + 12) % 12 : 0;
+  const isMinor = selectedRoot !== null && selectedScaleId.startsWith('minor');
+  const interval = ((normPitch - tonic) % 12 + 12) % 12;
+
+  if (mode === 'roman') {
+    return isMinor ? ROMAN_MINOR_DEGREES[interval] : ROMAN_MAJOR_DEGREES[interval];
+  }
+  return isMinor ? NASHVILLE_MINOR_DEGREES[interval] : NASHVILLE_MAJOR_DEGREES[interval];
+}
+
+export function formatPianoTonalityLabel(
+  root: number | null,
+  isMinor: boolean,
+  mode: PianoNoteDisplayMode,
+  pair?: { latin: string; anglo: string }
+): string {
+  if (root === null) return 'Aucune';
+  const normRoot = ((root % 12) + 12) % 12;
+  const latinBase = pair?.latin ?? NOTE_NAMES_LATIN[normRoot];
+  const angloBase = pair?.anglo ?? NOTE_NAMES_ANGLO[normRoot];
+  const latinFull = isMinor ? `${latinBase}m` : latinBase;
+  const angloFull = isMinor ? `${angloBase}m` : angloBase;
+
+  switch (mode) {
+    case 'standard':
+      return angloFull;
+    case 'latin':
+      return latinFull;
+    case 'roman':
+      return `${latinFull} (${isMinor ? 'i' : 'I'})`;
+    case 'nashville':
+      return `${latinFull} (${isMinor ? '1m' : '1'})`;
+    case 'none':
+    default:
+      return `${latinFull} • ${angloFull}`;
+  }
+}
+
+export function formatSinglePitchByMode(
+  pitchClass: number,
+  mode: PianoNoteDisplayMode,
+  selectedRoot: number | null = null,
+  selectedScaleId: string = 'major'
+): string {
+  const norm = ((pitchClass % 12) + 12) % 12;
+  if (mode === 'standard') return NOTE_NAMES_ANGLO[norm];
+  if (mode === 'latin' || mode === 'none') return NOTE_NAMES_LATIN[norm];
+  const degree = formatPianoKeyLabel(norm, mode, selectedRoot, selectedScaleId);
+  return `${degree} (${NOTE_NAMES_LATIN[norm]})`;
+}
+
+export function detectChord(
+  midiList: number[],
+  mode: PianoNoteDisplayMode = 'latin',
+  selectedRoot: number | null = null,
+  selectedScaleId: string = 'major'
+): string | null {
   if (midiList.length === 0) return null;
   if (midiList.length === 1) {
     const info = midiToNoteInfo(midiList[0]);
+    const pitchClass = ((midiList[0] % 12) + 12) % 12;
+    if (mode === 'standard') {
+      return `${info.anglo} • ${info.freq} Hz`;
+    }
+    if (mode === 'latin') {
+      return `${info.latin} • ${info.freq} Hz`;
+    }
+    if (mode === 'roman' || mode === 'nashville') {
+      const degree = formatPianoKeyLabel(pitchClass, mode, selectedRoot, selectedScaleId);
+      return `${degree} — ${info.latin} (${info.anglo}) • ${info.freq} Hz`;
+    }
     return `${info.anglo} (${info.latin}) • ${info.freq} Hz`;
   }
 
@@ -101,8 +192,8 @@ export function detectChord(midiList: number[]): string | null {
       10: 'Septième mineure',
       11: 'Septième majeure',
     };
-    const rootName = NOTE_NAMES_LATIN[pitchClasses[0]];
-    const secondName = NOTE_NAMES_LATIN[pitchClasses[1]];
+    const rootName = formatSinglePitchByMode(pitchClasses[0], mode, selectedRoot, selectedScaleId);
+    const secondName = formatSinglePitchByMode(pitchClasses[1], mode, selectedRoot, selectedScaleId);
     return `${intervalNames[diff] || 'Intervalle'} (${rootName} - ${secondName})`;
   }
 
@@ -114,21 +205,30 @@ export function detectChord(midiList: number[]): string | null {
 
     const rootAnglo = NOTE_NAMES_ANGLO[root];
     const rootLatin = NOTE_NAMES_LATIN[root];
+    const rootPrimary =
+      mode === 'standard'
+        ? rootAnglo
+        : mode === 'roman' || mode === 'nashville'
+          ? `${formatPianoKeyLabel(root, mode, selectedRoot, selectedScaleId)} (${rootLatin})`
+          : rootLatin;
+    const rootSecondary = mode === 'standard' ? rootLatin : rootAnglo;
 
-    if (pattern === '0,4,7') return `${rootLatin} Majeur (${rootAnglo})`;
-    if (pattern === '0,3,7') return `${rootLatin} Mineur (${rootAnglo}m)`;
-    if (pattern === '0,4,7,10') return `${rootLatin} 7ème (${rootAnglo}7)`;
-    if (pattern === '0,4,7,11') return `${rootLatin} Majeur 7 (${rootAnglo}maj7)`;
-    if (pattern === '0,3,7,10') return `${rootLatin} Mineur 7 (${rootAnglo}m7)`;
-    if (pattern === '0,5,7') return `${rootLatin} Sus4 (${rootAnglo}sus4)`;
-    if (pattern === '0,2,7') return `${rootLatin} Sus2 (${rootAnglo}sus2)`;
-    if (pattern === '0,3,6') return `${rootLatin} Diminué (${rootAnglo}dim)`;
-    if (pattern === '0,4,8') return `${rootLatin} Augmenté (${rootAnglo}aug)`;
-    if (pattern === '0,4,7,9') return `${rootLatin} 6ème (${rootAnglo}6)`;
+    if (pattern === '0,4,7') return `${rootPrimary} Majeur (${rootSecondary})`;
+    if (pattern === '0,3,7') return `${rootPrimary} Mineur (${rootSecondary}m)`;
+    if (pattern === '0,4,7,10') return `${rootPrimary} 7ème (${rootSecondary}7)`;
+    if (pattern === '0,4,7,11') return `${rootPrimary} Majeur 7 (${rootSecondary}maj7)`;
+    if (pattern === '0,3,7,10') return `${rootPrimary} Mineur 7 (${rootSecondary}m7)`;
+    if (pattern === '0,5,7') return `${rootPrimary} Sus4 (${rootSecondary}sus4)`;
+    if (pattern === '0,2,7') return `${rootPrimary} Sus2 (${rootSecondary}sus2)`;
+    if (pattern === '0,3,6') return `${rootPrimary} Diminué (${rootSecondary}dim)`;
+    if (pattern === '0,4,8') return `${rootPrimary} Augmenté (${rootSecondary}aug)`;
+    if (pattern === '0,4,7,9') return `${rootPrimary} 6ème (${rootSecondary}6)`;
   }
 
   // Default notes display
-  const noteNames = pitchClasses.map(p => NOTE_NAMES_LATIN[p]).join(' - ');
+  const noteNames = pitchClasses
+    .map(p => formatSinglePitchByMode(p, mode, selectedRoot, selectedScaleId))
+    .join(' - ');
   return `Notes : ${noteNames}`;
 }
 

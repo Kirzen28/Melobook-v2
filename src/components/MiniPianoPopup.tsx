@@ -16,15 +16,16 @@ import {
   Settings
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import type { PianoNoteDisplayMode } from '../types';
 import { 
   pianoAudio, 
   TimbreType, 
-  TONALITIES, 
   SCALES, 
   KEY_SIGNATURES,
-  NOTE_NAMES_ANGLO, 
-  NOTE_NAMES_LATIN, 
+  PIANO_DISPLAY_OPTIONS,
   detectChord,
+  formatPianoKeyLabel,
+  formatPianoTonalityLabel,
   midiToNoteInfo,
   ActiveNoteInfo
 } from '../utils/pianoAudio';
@@ -49,40 +50,46 @@ const BLACK_KEY_OFFSETS = [
   { pitch: 10, anglo: 'A#', latin: 'La#', whiteIndexBefore: 5 },
 ];
 
-const MAJOR_KEY_CHOICES = [
-  { root: 0, label: 'Do • C' },
-  { root: 1, label: 'Do# • C#' },
-  { root: 1, label: 'Réb • Db' },
-  { root: 2, label: 'Ré • D' },
-  { root: 3, label: 'Mib • Eb' },
-  { root: 4, label: 'Mi • E' },
-  { root: 5, label: 'Fa • F' },
-  { root: 6, label: 'Fa# • F#' },
-  { root: 6, label: 'Solb • Gb' },
-  { root: 7, label: 'Sol • G' },
-  { root: 8, label: 'Lab • Ab' },
-  { root: 9, label: 'La • A' },
-  { root: 10, label: 'Sib • Bb' },
-  { root: 11, label: 'Si • B' },
+interface KeyChoicePair {
+  root: number;
+  latin: string;
+  anglo: string;
+}
+
+const MAJOR_KEY_CHOICES: KeyChoicePair[] = [
+  { root: 0, latin: 'Do', anglo: 'C' },
+  { root: 1, latin: 'Do#', anglo: 'C#' },
+  { root: 1, latin: 'Réb', anglo: 'Db' },
+  { root: 2, latin: 'Ré', anglo: 'D' },
+  { root: 3, latin: 'Mib', anglo: 'Eb' },
+  { root: 4, latin: 'Mi', anglo: 'E' },
+  { root: 5, latin: 'Fa', anglo: 'F' },
+  { root: 6, latin: 'Fa#', anglo: 'F#' },
+  { root: 6, latin: 'Solb', anglo: 'Gb' },
+  { root: 7, latin: 'Sol', anglo: 'G' },
+  { root: 8, latin: 'Lab', anglo: 'Ab' },
+  { root: 9, latin: 'La', anglo: 'A' },
+  { root: 10, latin: 'Sib', anglo: 'Bb' },
+  { root: 11, latin: 'Si', anglo: 'B' },
 ];
 
-const MINOR_KEY_CHOICES = [
-  { root: 0, label: 'Dom • Cm' },
-  { root: 1, label: 'Dom# • C#m' },
-  { root: 2, label: 'Rém • Dm' },
-  { root: 3, label: 'Mibm • Ebm' },
-  { root: 4, label: 'Mim • Em' },
-  { root: 5, label: 'Fam • Fm' },
-  { root: 6, label: 'Fam# • F#m' },
-  { root: 7, label: 'Solm • Gm' },
-  { root: 8, label: 'Labm • Abm' },
-  { root: 9, label: 'Lam • Am' },
-  { root: 10, label: 'Sibm • Bbm' },
-  { root: 11, label: 'Sim • Bm' },
+const MINOR_KEY_CHOICES: KeyChoicePair[] = [
+  { root: 0, latin: 'Do', anglo: 'C' },
+  { root: 1, latin: 'Do#', anglo: 'C#' },
+  { root: 2, latin: 'Ré', anglo: 'D' },
+  { root: 3, latin: 'Mib', anglo: 'Eb' },
+  { root: 4, latin: 'Mi', anglo: 'E' },
+  { root: 5, latin: 'Fa', anglo: 'F' },
+  { root: 6, latin: 'Fa#', anglo: 'F#' },
+  { root: 7, latin: 'Sol', anglo: 'G' },
+  { root: 8, latin: 'Lab', anglo: 'Ab' },
+  { root: 9, latin: 'La', anglo: 'A' },
+  { root: 10, latin: 'Sib', anglo: 'Bb' },
+  { root: 11, latin: 'Si', anglo: 'B' },
 ];
 
 export const MiniPianoPopup: React.FC = () => {
-  const { isPianoOpen, setIsPianoOpen } = useApp();
+  const { isPianoOpen, setIsPianoOpen, pianoNoteDisplay, setPianoNoteDisplay } = useApp();
 
   // Responsive default octaves based on screen size and orientation
   const [numOctaves, setNumOctaves] = useState<number>(() => {
@@ -103,13 +110,11 @@ export const MiniPianoPopup: React.FC = () => {
   const [timbre, setTimbre] = useState<TimbreType>('acoustic');
   const [isSustainOn, setIsSustainOn] = useState<boolean>(false);
 
-  // Label display mode: 'latin' (Do, Ré), 'anglo' (C, D), 'none'
-  const [labelMode, setLabelMode] = useState<'latin' | 'anglo' | 'none'>('latin');
-
   // Tonality / Scale finder state
   const [isTheoryOpen, setIsTheoryOpen] = useState(false);
   const [selectedRoot, setSelectedRoot] = useState<number | null>(null);
   const [selectedScaleId, setSelectedScaleId] = useState<string>('major');
+  const [selectedKeyPair, setSelectedKeyPair] = useState<KeyChoicePair | null>(null);
 
   // Currently pressed keys (set of MIDI numbers)
   const [pressedMidis, setPressedMidis] = useState<Set<number>>(new Set());
@@ -138,13 +143,13 @@ export const MiniPianoPopup: React.FC = () => {
   }, []);
 
   const currentKeyDisplay = useMemo(() => {
-    if (selectedRoot === null) return 'Aucune';
-    const latin = NOTE_NAMES_LATIN[selectedRoot];
-    if (selectedScaleId === 'minor_nat') {
-      return `${latin}m`;
-    }
-    return latin;
-  }, [selectedRoot, selectedScaleId]);
+    return formatPianoTonalityLabel(
+      selectedRoot,
+      selectedScaleId === 'minor_nat',
+      pianoNoteDisplay,
+      selectedKeyPair ?? undefined
+    );
+  }, [selectedRoot, selectedScaleId, pianoNoteDisplay, selectedKeyPair]);
 
   // Adapt on orientation / resize changes
   useEffect(() => {
@@ -347,19 +352,28 @@ export const MiniPianoPopup: React.FC = () => {
   const readoutText = useMemo(() => {
     if (pressedMidis.size > 0) {
       const arr: number[] = Array.from(pressedMidis);
-      return detectChord(arr);
+      return detectChord(arr, pianoNoteDisplay, selectedRoot, selectedScaleId);
     }
     if (lastPlayedNote) {
+      const pitchClass = ((lastPlayedNote.midi % 12) + 12) % 12;
+      if (pianoNoteDisplay === 'standard') {
+        return `${lastPlayedNote.anglo} • ${lastPlayedNote.freq} Hz`;
+      }
+      if (pianoNoteDisplay === 'latin') {
+        return `${lastPlayedNote.latin} • ${lastPlayedNote.freq} Hz`;
+      }
+      if (pianoNoteDisplay === 'roman' || pianoNoteDisplay === 'nashville') {
+        const degree = formatPianoKeyLabel(pitchClass, pianoNoteDisplay, selectedRoot, selectedScaleId);
+        return `${degree} — ${lastPlayedNote.latin} (${lastPlayedNote.anglo}) • ${lastPlayedNote.freq} Hz`;
+      }
       return `${lastPlayedNote.anglo} — ${lastPlayedNote.latin} • ${lastPlayedNote.freq} Hz`;
     }
     if (selectedRoot !== null) {
-      const rAnglo = NOTE_NAMES_ANGLO[selectedRoot];
-      const rLatin = NOTE_NAMES_LATIN[selectedRoot];
       const isMinor = selectedScaleId === 'minor_nat';
-      return `Tonalité active : ${rLatin}${isMinor ? 'm' : ''} — ${rAnglo}${isMinor ? 'm' : ''} • ${isMinor ? 'Mineur' : 'Majeur'}`;
+      return `Tonalité active : ${currentKeyDisplay} • ${isMinor ? 'Mineur' : 'Majeur'}`;
     }
     return 'Touchez les touches pour entendre les notes et accords';
-  }, [pressedMidis, lastPlayedNote, selectedRoot, selectedScaleId]);
+  }, [pressedMidis, lastPlayedNote, selectedRoot, selectedScaleId, pianoNoteDisplay, currentKeyDisplay]);
 
   return (
     <AnimatePresence>
@@ -384,7 +398,7 @@ export const MiniPianoPopup: React.FC = () => {
             className="h-[360px] sm:h-[400px] max-h-[72vh] w-full max-w-xl md:max-w-2xl lg:max-w-3xl bg-white dark:bg-[#0E0E12] text-slate-900 dark:text-[#E0E0E0] rounded-2xl border border-slate-300 dark:border-[#2D2D36] shadow-2xl flex flex-col select-none touch-none relative"
           >
         {/* 1. Header Toolbar */}
-      <header className="shrink-0 px-3 py-2 sm:px-4 sm:py-2.5 bg-slate-50 dark:bg-[#141418] border-b border-slate-200 dark:border-[#24242C] flex items-center justify-between gap-2 flex-wrap text-xs shadow-md z-30">
+      <header className="relative sm:static shrink-0 px-3 py-2 sm:px-4 sm:py-2.5 bg-slate-50 dark:bg-[#141418] border-b border-slate-200 dark:border-[#24242C] flex items-center justify-between gap-2 flex-wrap text-xs shadow-md z-30">
         {/* Left: Branding & Octave navigation */}
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
           <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white tracking-wide">
@@ -423,7 +437,7 @@ export const MiniPianoPopup: React.FC = () => {
         {/* Right: Tonalité (même affichage que dans un chant), Sustain, Réglages, Close */}
         <div className="flex items-center gap-1.5 sm:gap-2 ml-auto flex-wrap">
           {/* Tonalité : Identique à l'affichage dans un chant */}
-          <div className="relative" ref={keyMenuRef}>
+          <div className="sm:relative" ref={keyMenuRef}>
             <button
               type="button"
               onClick={() => {
@@ -445,9 +459,9 @@ export const MiniPianoPopup: React.FC = () => {
 
             {showKeyMenu && (
               <div 
-                className="absolute right-0 top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
+                className="absolute left-2 right-2 mx-auto top-full mt-1.5 z-50 w-72 max-w-[calc(100%-16px)] sm:left-auto sm:right-0 sm:mx-0 sm:max-w-[calc(100vw-24px)] max-h-[min(320px,62dvh)] flex flex-col bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
               >
-                <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 pb-2 mb-2 border-b border-slate-300 dark:border-[#282830] flex items-center justify-between">
+                <div className="shrink-0 text-[11px] font-semibold text-slate-600 dark:text-gray-400 pb-2 mb-2 border-b border-slate-300 dark:border-[#282830] flex items-center justify-between">
                   <span>Choisir la tonalité</span>
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono">
@@ -457,6 +471,7 @@ export const MiniPianoPopup: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setSelectedRoot(null);
+                        setSelectedKeyPair(null);
                         setShowKeyMenu(false);
                       }}
                       className={`text-[10px] px-2 py-0.5 rounded font-semibold cursor-pointer transition-colors ${
@@ -470,22 +485,27 @@ export const MiniPianoPopup: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-2 gap-2 text-xs min-h-0 flex-1">
                   {/* Colonne Gauche : Majeur */}
-                  <div>
-                    <div className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider px-1 pb-1 mb-1 border-b border-slate-300 dark:border-[#282830] text-center">
+                  <div className="flex flex-col min-h-0">
+                    <div className="shrink-0 text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider px-1 pb-1 mb-1 border-b border-slate-300 dark:border-[#282830] text-center">
                       Majeur
                     </div>
-                    <div className="grid grid-cols-1 gap-1 max-h-56 overflow-y-auto pr-0.5 custom-scrollbar">
+                    <div className="grid grid-cols-1 gap-1 max-h-56 flex-1 min-h-0 overflow-y-auto pr-0.5 custom-scrollbar">
                       {MAJOR_KEY_CHOICES.map((item, idx) => {
-                        const isSelected = selectedRoot === item.root && selectedScaleId === 'major';
+                        const isSelected =
+                          selectedRoot === item.root &&
+                          selectedScaleId === 'major' &&
+                          (!selectedKeyPair || selectedKeyPair.anglo === item.anglo);
+                        const itemLabel = formatPianoTonalityLabel(item.root, false, pianoNoteDisplay, item);
                         return (
                           <button
-                            key={`maj-${idx}-${item.label}`}
+                            key={`maj-${idx}-${item.anglo}`}
                             type="button"
                             onClick={() => {
                               setSelectedRoot(item.root);
                               setSelectedScaleId('major');
+                              setSelectedKeyPair(item);
                               setShowKeyMenu(false);
                             }}
                             className={`w-full py-1 px-2 rounded-md font-mono font-bold text-xs transition-colors flex items-center justify-between cursor-pointer ${
@@ -494,7 +514,7 @@ export const MiniPianoPopup: React.FC = () => {
                                 : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#25252D] hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
-                            <span>{item.label}</span>
+                            <span>{itemLabel}</span>
                             {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                           </button>
                         );
@@ -503,20 +523,25 @@ export const MiniPianoPopup: React.FC = () => {
                   </div>
 
                   {/* Colonne Droite : Mineur */}
-                  <div className="border-l border-slate-300 dark:border-[#282830] pl-2">
-                    <div className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider px-1 pb-1 mb-1 border-b border-slate-300 dark:border-[#282830] text-center">
+                  <div className="border-l border-slate-300 dark:border-[#282830] pl-2 flex flex-col min-h-0">
+                    <div className="shrink-0 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider px-1 pb-1 mb-1 border-b border-slate-300 dark:border-[#282830] text-center">
                       Mineur
                     </div>
-                    <div className="grid grid-cols-1 gap-1 max-h-56 overflow-y-auto pr-0.5 custom-scrollbar">
+                    <div className="grid grid-cols-1 gap-1 max-h-56 flex-1 min-h-0 overflow-y-auto pr-0.5 custom-scrollbar">
                       {MINOR_KEY_CHOICES.map((item, idx) => {
-                        const isSelected = selectedRoot === item.root && selectedScaleId === 'minor_nat';
+                        const isSelected =
+                          selectedRoot === item.root &&
+                          selectedScaleId === 'minor_nat' &&
+                          (!selectedKeyPair || selectedKeyPair.anglo === item.anglo);
+                        const itemLabel = formatPianoTonalityLabel(item.root, true, pianoNoteDisplay, item);
                         return (
                           <button
-                            key={`min-${idx}-${item.label}`}
+                            key={`min-${idx}-${item.anglo}`}
                             type="button"
                             onClick={() => {
                               setSelectedRoot(item.root);
                               setSelectedScaleId('minor_nat');
+                              setSelectedKeyPair(item);
                               setShowKeyMenu(false);
                             }}
                             className={`w-full py-1 px-2 rounded-md font-mono font-bold text-xs transition-colors flex items-center justify-between cursor-pointer ${
@@ -525,7 +550,7 @@ export const MiniPianoPopup: React.FC = () => {
                                 : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#25252D] hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
-                            <span>{item.label}</span>
+                            <span>{itemLabel}</span>
                             {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                           </button>
                         );
@@ -643,45 +668,32 @@ export const MiniPianoPopup: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 3. Notes sur les touches */}
+                {/* 3. Affichage des notes (identique au réglage Notation d'un chant) */}
                 <div>
-                  <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 mb-1.5 flex items-center justify-between">
-                    <span>Notes sur les touches</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1 bg-[#EDF1F5] dark:bg-[#1A1A20] p-1 rounded-xl border border-slate-300 dark:border-[#2A2A34]">
-                    <button
-                      type="button"
-                      onClick={() => setLabelMode('latin')}
-                      className={`py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-center ${
-                        labelMode === 'latin'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#252530]'
-                      }`}
+                  <label
+                    htmlFor="select-piano-note-display"
+                    className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 mb-1.5 block"
+                  >
+                    Affichage des notes
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="select-piano-note-display"
+                      value={pianoNoteDisplay}
+                      onChange={(e) => void setPianoNoteDisplay(e.target.value as PianoNoteDisplayMode)}
+                      className="w-full h-8 bg-[#EDF1F5] dark:bg-[#1A1A20] border border-slate-300 dark:border-[#2A2A34] hover:border-blue-500/60 rounded-xl pl-3 pr-8 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer transition-colors appearance-none"
                     >
-                      Do, Ré
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLabelMode('anglo')}
-                      className={`py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-center ${
-                        labelMode === 'anglo'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#252530]'
-                      }`}
-                    >
-                      C, D
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLabelMode('none')}
-                      className={`py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-center ${
-                        labelMode === 'none'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#252530]'
-                      }`}
-                    >
-                      Masqué
-                    </button>
+                      {PIANO_DISPLAY_OPTIONS.map((opt) => (
+                        <option
+                          key={opt.value}
+                          value={opt.value}
+                          className="bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white"
+                        >
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
                   </div>
                 </div>
 
@@ -818,10 +830,10 @@ export const MiniPianoPopup: React.FC = () => {
                   )}
 
                   {/* Key Note Label */}
-                  {labelMode !== 'none' && (
+                  {pianoNoteDisplay !== 'none' && (
                     <div className="text-center pointer-events-none select-none">
                       <span className={`block font-bold text-xs sm:text-base leading-none ${isPressed ? 'text-blue-900' : isRoot ? 'text-amber-900 font-extrabold' : 'text-gray-900'}`}>
-                        {labelMode === 'latin' ? key.latin : key.anglo}
+                        {formatPianoKeyLabel(key.pitch, pianoNoteDisplay, selectedRoot, selectedScaleId)}
                       </span>
                       <span className="text-[10px] sm:text-xs text-gray-500 font-mono leading-tight mt-0.5">
                         {key.octave}
@@ -898,9 +910,9 @@ export const MiniPianoPopup: React.FC = () => {
                 )}
 
                 {/* Black key label */}
-                {labelMode !== 'none' && (
+                {pianoNoteDisplay !== 'none' && (
                   <span className="text-[10px] sm:text-xs font-bold tracking-tight pointer-events-none select-none">
-                    {labelMode === 'latin' ? key.latin : key.anglo}
+                    {formatPianoKeyLabel(key.pitch, pianoNoteDisplay, selectedRoot, selectedScaleId)}
                   </span>
                 )}
               </div>

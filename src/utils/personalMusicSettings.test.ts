@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import {
+  canUserManageSetlistMusic,
   detectSetlistKeyChanges,
   getPersonalSongStorageKey,
+  getSetlistRowKeyState,
   normalizePersonalKeyValue,
   sanitizePersonalKeys,
 } from './personalMusicSettings';
+import { transposeChord } from './chordUtils';
 import type { Setlist, Song } from '../types';
 
 // 1. Key normalization & sanitization
@@ -106,4 +109,88 @@ const reconnectRes = detectSetlistKeyChanges({
 assert.equal(reconnectRes.changesToReset.length, 1);
 assert.equal(reconnectRes.changesToReset[0].newKey, 'A');
 
+// 6. Resetting override back to catalog key (key deleted, keyUpdatedAt bumped) triggers member reset
+const resetToCatalogSetlist: Setlist = {
+  ...baseSetlist,
+  songOverrides: {
+    song1: { keyUpdatedAt: 3000, keyUpdatedByUid: 'dir1' },
+  },
+};
+const resetRes = detectSetlistKeyChanges({
+  prevSetlists: [updatedSetlist],
+  nextSetlists: [resetToCatalogSetlist],
+  songs,
+  personalCapos: { 'setlist:set1:song1': 1 },
+  personalKeys: { 'setlist:set1:song1': 'Bb' },
+  seenKeyVersions: { 'setlist:set1:song1': 2000 },
+  currentUid: 'musician1',
+  hasBaseline: true,
+});
+assert.equal(resetRes.changesToReset.length, 1);
+assert.equal(resetRes.changesToReset[0].newKey, 'G');
+
+// 7. Setlist musical direction permissions (director allowed even without canManageSetlists)
+assert.equal(
+  canUserManageSetlistMusic({
+    isGuest: false,
+    canManageSetlists: false,
+    currentUserUid: 'dir1',
+    directorUid: 'dir1',
+  }),
+  true
+);
+assert.equal(
+  canUserManageSetlistMusic({
+    isGuest: false,
+    canManageSetlists: false,
+    currentUserUid: 'member1',
+    directorUid: 'dir1',
+  }),
+  false
+);
+assert.equal(
+  canUserManageSetlistMusic({
+    isGuest: true,
+    canManageSetlists: true,
+    currentUserUid: 'dir1',
+    directorUid: 'dir1',
+  }),
+  false
+);
+assert.equal(
+  canUserManageSetlistMusic({
+    isGuest: false,
+    canManageSetlists: true,
+    currentUserUid: 'dir1',
+    directorUid: 'dir1',
+    readOnly: true,
+  }),
+  false
+);
+
+// 8. Row key divergence indicator state
+const divergedRow = getSetlistRowKeyState({
+  setlist: updatedSetlist,
+  song: songs[0],
+  personalKeys: { 'setlist:set1:song1': 'C', 'song:song1': 'D' },
+  notation: 'standard',
+  formatKey: transposeChord,
+});
+assert.equal(divergedRow.rawSetlistKey, 'A');
+assert.equal(divergedRow.setlistKeyDisplay, 'A');
+assert.equal(divergedRow.personalKeyDisplay, 'C');
+assert.equal(divergedRow.isPersonalKeyOverridden, true);
+assert.equal(divergedRow.hasSetlistOverride, true);
+
+const matchingRow = getSetlistRowKeyState({
+  setlist: updatedSetlist,
+  song: songs[0],
+  personalKeys: { 'setlist:set1:song1': 'A' },
+  notation: 'latin',
+  formatKey: transposeChord,
+});
+assert.equal(matchingRow.isPersonalKeyOverridden, false);
+assert.equal(matchingRow.setlistKeyDisplay, 'La');
+
 console.log('personalMusicSettings.test.ts passed');
+

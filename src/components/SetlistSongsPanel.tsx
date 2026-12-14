@@ -5,21 +5,28 @@ import {
   FileText,
   GripVertical,
   ListMusic,
+  Music2,
   Play,
   Plus,
+  RotateCcw,
   Search,
   UserCheck,
   X
 } from 'lucide-react';
-import { Setlist, Song } from '../types';
+import { NotationSystem, Setlist, Song } from '../types';
 import { useApp } from '../context/AppContext';
 import {
-  getSongDuration,
+  resolveSongDurationInfo,
   stripParentheses,
   transposeChord
 } from '../utils/chordUtils';
+import {
+  canUserManageSetlistMusic,
+  getSetlistRowKeyState as computeSetlistRowKeyState
+} from '../utils/personalMusicSettings';
 import { buildSongLeadOverridePatch, resolveSetlistSongLead } from '../utils/planningUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
+import { KeySelectorKeypad, parseKey } from './KeySelectorKeypad';
 import { PlanningLeadMemberSelect } from './PlanningLogisticsControls';
 
 interface SetlistSongsPanelProps {
@@ -30,6 +37,7 @@ interface SetlistSongsPanelProps {
   hideLaunchLive?: boolean;
   hideHeaderMeta?: boolean;
   hideSongSearch?: boolean;
+  variant?: 'default' | 'deroule';
 }
 
 export interface SetlistEntry {
@@ -51,20 +59,15 @@ export function hasSongOrderChanged(prevSongs: Song[], nextEntries: SetlistEntry
   return prevSongs.some((song, idx) => song.id !== nextEntries[idx]?.song.id);
 }
 
-export function canUserSelectSetlistLeads(params: {
-  isGuest: boolean;
-  canManageSetlists: boolean;
-  currentUserUid?: string | null;
-  directorUid?: string | null;
-  readOnly?: boolean;
-}): boolean {
-  if (params.readOnly || params.isGuest) return false;
-  if (params.canManageSetlists) return true;
-  return Boolean(
-    params.currentUserUid &&
-      params.directorUid &&
-      params.currentUserUid === params.directorUid
-  );
+export const canUserSelectSetlistLeads = canUserManageSetlistMusic;
+
+export function getSetlistRowKeyState(params: {
+  setlist: Pick<Setlist, 'id' | 'songOverrides'>;
+  song: Pick<Song, 'id' | 'key'>;
+  personalKeys: Record<string, string>;
+  notation: NotationSystem;
+}) {
+  return computeSetlistRowKeyState({ ...params, formatKey: transposeChord });
 }
 
 export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
@@ -74,7 +77,8 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   readOnly = false,
   hideLaunchLive = false,
   hideHeaderMeta = false,
-  hideSongSearch = false
+  hideSongSearch = false,
+  variant = 'default'
 }) => {
   const {
     songs,
@@ -85,6 +89,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
     canManageSetlists,
     canAccessStage,
     stageSettings,
+    personalKeys,
     currentUser,
     isGuest
   } = useApp();
@@ -97,6 +102,52 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
     directorUid: setlist.directorUid,
     readOnly
   });
+  const allowManageSetlistKeys = allowSelectLeads;
+
+  const [editingKeyTarget, setEditingKeyTarget] = useState<{
+    entryKey: string;
+    songId: string;
+    anchorEl: HTMLButtonElement;
+  } | null>(null);
+  const [keyPopoverStyle, setKeyPopoverStyle] = useState<React.CSSProperties>({});
+
+  const computeFixedKeyPopoverPos = (btn: HTMLButtonElement) => {
+    const rect = btn.getBoundingClientRect();
+    const width = Math.min(325, window.innerWidth - 24);
+    let left = rect.left;
+    if (left + width > window.innerWidth - 12) {
+      left = window.innerWidth - 12 - width;
+    }
+    if (left < 12) left = 12;
+    const estimatedHeight = 255;
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const top =
+      spaceBelow >= estimatedHeight || rect.top < estimatedHeight
+        ? Math.min(window.innerHeight - estimatedHeight - 12, rect.bottom + 6)
+        : Math.max(12, rect.top - estimatedHeight - 6);
+    return {
+      top: `${Math.max(12, top)}px`,
+      left: `${left}px`,
+      width: `${width}px`,
+    };
+  };
+
+  useEffect(() => {
+    if (!editingKeyTarget) return;
+    const update = () => setKeyPopoverStyle(computeFixedKeyPopoverPos(editingKeyTarget.anchorEl));
+    update();
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEditingKeyTarget(null);
+    };
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [editingKeyTarget]);
 
   const [songQuery, setSongQuery] = useState('');
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
@@ -105,6 +156,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   useEffect(() => {
     setSongQuery('');
     setDraggingKey(null);
+    setEditingKeyTarget(null);
     isDraggingRef.current = false;
   }, [setlist.id]);
 
@@ -178,11 +230,19 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   const hasDirector = Boolean(setlist.directorUid || setlist.directorName?.trim());
   const trimmedNotes = setlist.notes?.trim() || '';
 
+  const isDeroule = variant === 'deroule';
+
   return (
     <>
       {/* Direction & Setlist Notes Rows */}
       {!hideHeaderMeta && (allowReorderAndRemove || hasDirector) && (
-        <div className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+        <div
+          className={
+            isDeroule
+              ? 'px-3.5 sm:px-4 py-2 bg-slate-50/80 dark:bg-[#141419] border-b border-slate-200/70 dark:border-[#22222B] flex items-center justify-between gap-3 flex-wrap'
+              : 'px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap'
+          }
+        >
           <span className="text-xs font-medium text-slate-600 dark:text-gray-400 inline-flex items-center gap-1.5 shrink-0">
             <UserCheck className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500" />
             <span>Direction</span>
@@ -213,7 +273,13 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
       )}
 
       {!hideHeaderMeta && trimmedNotes && (
-        <div className="px-3.5 sm:px-4 py-2.5 flex items-start gap-2">
+        <div
+          className={
+            isDeroule
+              ? 'px-3.5 sm:px-4 py-2 bg-slate-50/50 dark:bg-[#141419]/60 border-b border-slate-200/70 dark:border-[#22222B] flex items-start gap-2'
+              : 'px-3.5 sm:px-4 py-2.5 flex items-start gap-2'
+          }
+        >
           <FileText className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 shrink-0 mt-0.5" />
           <p className="text-xs text-slate-600 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
             {trimmedNotes}
@@ -264,7 +330,15 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
         <>
           {/* Quick filter input when setlist has 5+ songs */}
           {!hideSongSearch && resolvedSongs.length >= 5 && (
-            <div className={hideHeaderMeta ? 'py-2' : 'px-3.5 sm:px-4 py-2.5'}>
+            <div
+              className={
+                hideHeaderMeta
+                  ? 'py-2'
+                  : isDeroule
+                    ? 'px-3.5 sm:px-4 py-2 border-b border-slate-100 dark:border-[#1E1E26]'
+                    : 'px-3.5 sm:px-4 py-2.5'
+              }
+            >
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -319,7 +393,9 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               className={`${
                 hideHeaderMeta
                   ? 'divide-y divide-slate-100 dark:divide-[#1E1E24] -mx-2.5 sm:-mx-3'
-                  : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A]'
+                  : isDeroule
+                    ? 'rounded-b-xl bg-white dark:bg-[#101014] divide-y divide-slate-100 dark:divide-[#1C1C23] py-1'
+                    : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A]'
               } ${
                 draggingKey ? 'overflow-visible' : 'overflow-hidden'
               }`}
@@ -328,20 +404,29 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                 <SortableSetlistRow
                   key={entry.entryKey}
                   entry={entry}
+                  entryKey={entry.entryKey}
                   idx={idx}
                   totalCount={orderedEntries.length}
                   setlist={setlist}
                   notation={stageSettings.notation}
+                  personalKeys={personalKeys}
                   allowReorderAndRemove={allowReorderAndRemove}
                   allowSelectLeads={allowSelectLeads}
+                  allowManageSetlistKeys={allowManageSetlistKeys}
                   isFiltering={isFiltering}
                   isDragging={draggingKey === entry.entryKey}
                   canAccessStage={canAccessStage}
                   hasDirector={hasDirector}
                   allUsers={allUsers}
                   availabilitiesForDate={availabilitiesForDate}
+                  variant={variant}
                   onLaunchLive={onLaunchLive}
                   onRemoveSong={handleRemoveSong}
+                  onOpenKeyEditor={(eKey, sId, anchorEl) =>
+                    setEditingKeyTarget((prev) =>
+                      prev?.entryKey === eKey ? null : { entryKey: eKey, songId: sId, anchorEl }
+                    )
+                  }
                   onUpdateLead={(songId, next) =>
                     void updateSetlistSongOverride(
                       setlist.id,
@@ -359,26 +444,37 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               className={
                 hideHeaderMeta
                   ? 'divide-y divide-slate-100 dark:divide-[#1E1E24] -mx-2.5 sm:-mx-3 overflow-hidden'
-                  : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A] overflow-hidden'
+                  : isDeroule
+                    ? 'rounded-b-xl bg-white dark:bg-[#101014] divide-y divide-slate-100 dark:divide-[#1C1C23] py-1 overflow-hidden'
+                    : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A] overflow-hidden'
               }
             >
               {filteredEntries.map(({ entryKey, song, idx }) => (
                 <div key={entryKey} className="transition-colors">
                   <SetlistRowContent
                     song={song}
+                    entryKey={entryKey}
                     idx={idx}
                     totalCount={resolvedSongs.length}
                     setlist={setlist}
                     notation={stageSettings.notation}
+                    personalKeys={personalKeys}
                     allowReorderAndRemove={allowReorderAndRemove}
                     allowSelectLeads={allowSelectLeads}
+                    allowManageSetlistKeys={allowManageSetlistKeys}
                     isFiltering={isFiltering}
                     canAccessStage={canAccessStage}
                     hasDirector={hasDirector}
                     allUsers={allUsers}
                     availabilitiesForDate={availabilitiesForDate}
+                    variant={variant}
                     onLaunchLive={onLaunchLive}
                     onRemoveSong={handleRemoveSong}
+                    onOpenKeyEditor={(eKey, sId, anchorEl) =>
+                      setEditingKeyTarget((prev) =>
+                        prev?.entryKey === eKey ? null : { entryKey: eKey, songId: sId, anchorEl }
+                      )
+                    }
                     onUpdateLead={(songId, next) =>
                       void updateSetlistSongOverride(
                         setlist.id,
@@ -391,6 +487,63 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               ))}
             </div>
           )}
+
+          {allowManageSetlistKeys && editingKeyTarget && (() => {
+            const targetSong = songsById.get(editingKeyTarget.songId);
+            if (!targetSong) return null;
+            const targetOverride = setlist.songOverrides?.[targetSong.id];
+            const currentSetlistRawKey = targetOverride?.key || targetSong.key || 'C';
+            const catalogKeyDisplay = targetSong.key
+              ? transposeChord(targetSong.key, 0, stageSettings.notation)
+              : '';
+            const modeLock = targetSong.key
+              ? (parseKey(targetSong.key).isMinor ? 'minor' : 'major')
+              : 'both';
+            const hasOverrideDiff = Boolean(
+              targetOverride?.key && targetSong.key && targetOverride.key !== targetSong.key
+            );
+            return (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setEditingKeyTarget(null)}
+                />
+                <div
+                  style={keyPopoverStyle}
+                  onClick={(e) => e.stopPropagation()}
+                  className="fixed z-50 w-[295px] sm:w-[325px] max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2E] rounded-xl shadow-2xl p-2.5 box-border"
+                >
+                  <KeySelectorKeypad
+                    currentKey={currentSetlistRawKey}
+                    onKeyChange={(newKey) =>
+                      void updateSetlistSongOverride(setlist.id, targetSong.id, { key: newKey })
+                    }
+                    onClose={() => setEditingKeyTarget(null)}
+                    modeLock={modeLock}
+                    title="Tonalité setlist :"
+                    className="!w-full !bg-transparent !border-0 !shadow-none !p-0 !rounded-none"
+                  />
+                  <div className="mt-2 pt-2 border-t border-slate-200 dark:border-white/10 space-y-1.5">
+                    <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
+                      Définit la tonalité pour tous et réinitialise les tonalités et capos perso.
+                    </p>
+                    {hasOverrideDiff && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void updateSetlistSongOverride(setlist.id, targetSong.id, { key: null })
+                        }
+                        className="w-full py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#27272E] border border-slate-200 dark:border-[#32323A] text-slate-700 dark:text-gray-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3 shrink-0" />
+                        <span>Rétablir la tonalité du chant ({catalogKeyDisplay})</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
         </>
       )}
     </>
@@ -398,19 +551,24 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
 };
 
 interface SetlistRowSharedProps {
+  entryKey: string;
   idx: number;
   totalCount: number;
   setlist: Setlist;
-  notation: 'en' | 'fr';
+  notation: NotationSystem;
+  personalKeys: Record<string, string>;
   allowReorderAndRemove: boolean;
   allowSelectLeads: boolean;
+  allowManageSetlistKeys: boolean;
   isFiltering: boolean;
   canAccessStage: boolean;
   hasDirector: boolean;
   allUsers: ReturnType<typeof useApp>['allUsers'];
   availabilitiesForDate: ReturnType<typeof useApp>['planningAvailabilities'];
+  variant?: 'default' | 'deroule';
   onLaunchLive: (setlist: Setlist, startIndex?: number) => void;
   onRemoveSong: (songId: string) => void;
+  onOpenKeyEditor: (entryKey: string, songId: string, anchorEl: HTMLButtonElement) => void;
   onUpdateLead: (songId: string, next: { uid: string | null; name: string | null }) => void;
 }
 
@@ -470,55 +628,132 @@ interface SetlistRowContentProps extends SetlistRowSharedProps {
 
 const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
   song,
+  entryKey,
   idx,
   totalCount,
   setlist,
   notation,
+  personalKeys,
   allowReorderAndRemove,
   allowSelectLeads,
+  allowManageSetlistKeys,
   isFiltering,
   canAccessStage,
   hasDirector,
   allUsers,
   availabilitiesForDate,
+  variant = 'default',
   onLaunchLive,
   onRemoveSong,
+  onOpenKeyEditor,
   onUpdateLead,
   dragHandlePointerDown
 }) => {
+  const isDeroule = variant === 'deroule';
   const override = setlist.songOverrides?.[song.id];
-  const rawKey = override?.key || song.key;
-  const offset = override?.key ? 0 : (override?.transposeOffset ?? 0);
-  const effectiveKey = rawKey ? transposeChord(rawKey, offset, notation) : '';
+  const keyState = getSetlistRowKeyState({ setlist, song, personalKeys, notation });
   const effectiveTempo = override?.tempo ?? song.bpm ?? song.tempo;
-  const effectiveDuration = override?.duration || getSongDuration(song);
+  const durationInfo = resolveSongDurationInfo(song, override?.duration);
   const cleanTitle = stripParentheses(song.title) || song.title;
   const resolvedLead = resolveSetlistSongLead(setlist, song.id);
   const hasExplicitLead = !resolvedLead.isInherited && Boolean(resolvedLead.name);
   const canDrag = Boolean(dragHandlePointerDown) && !isFiltering && totalCount > 1;
 
   const subtitleParts: React.ReactNode[] = [];
-  if (effectiveKey) {
+  if (keyState.isPersonalKeyOverridden) {
+    const badgeContent = (
+      <>
+        <span className="font-mono font-bold">{keyState.personalKeyDisplay}</span>
+        <span className="text-[10px] font-sans font-medium opacity-90">
+          {keyState.setlistKeyDisplay ? (
+            <>
+              · Setlist : <span className="font-mono font-semibold">{keyState.setlistKeyDisplay}</span>
+            </>
+          ) : (
+            '· Perso'
+          )}
+        </span>
+      </>
+    );
+    if (allowManageSetlistKeys) {
+      subtitleParts.push(
+        <button
+          key="key"
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenKeyEditor(entryKey, song.id, e.currentTarget);
+          }}
+          title={`Votre tonalité : ${keyState.personalKeyDisplay}${keyState.setlistKeyDisplay ? ` (Setlist : ${keyState.setlistKeyDisplay})` : ''} · Cliquer pour définir la tonalité de la setlist`}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 dark:bg-amber-500/20 border border-amber-500/60 text-amber-800 dark:text-amber-200 font-semibold whitespace-nowrap cursor-pointer hover:bg-amber-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 transition-colors"
+        >
+          {badgeContent}
+          <ChevronDown className="w-3 h-3 opacity-80 shrink-0" />
+        </button>
+      );
+    } else {
+      subtitleParts.push(
+        <span
+          key="key"
+          title={`Votre tonalité : ${keyState.personalKeyDisplay}${keyState.setlistKeyDisplay ? ` (Setlist : ${keyState.setlistKeyDisplay})` : ''}`}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 dark:bg-amber-500/20 border border-amber-500/60 text-amber-800 dark:text-amber-200 font-semibold whitespace-nowrap"
+        >
+          {badgeContent}
+        </span>
+      );
+    }
+  } else if (allowManageSetlistKeys) {
+    subtitleParts.push(
+      <button
+        key="key"
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenKeyEditor(entryKey, song.id, e.currentTarget);
+        }}
+        title={`Définir la tonalité pour « ${cleanTitle} » dans cette setlist`}
+        aria-label={`Tonalité de la setlist pour ${cleanTitle} : ${keyState.setlistKeyDisplay || 'non définie'}`}
+        className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 border border-slate-200/80 dark:border-[#272732] bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer whitespace-nowrap ${
+          keyState.hasSetlistOverride
+            ? 'text-blue-600 dark:text-blue-400 font-semibold border-blue-500/35 dark:border-blue-400/30'
+            : keyState.setlistKeyDisplay
+              ? 'text-slate-700 dark:text-gray-200 font-semibold'
+              : 'text-slate-400 dark:text-gray-500'
+        }`}
+      >
+        <span className="font-mono">{keyState.setlistKeyDisplay || 'Ton.'}</span>
+        <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
+      </button>
+    );
+  } else if (keyState.setlistKeyDisplay) {
     subtitleParts.push(
       <span key="key" className="font-mono font-semibold text-slate-700 dark:text-gray-200">
-        {effectiveKey}
+        {keyState.setlistKeyDisplay}
       </span>
     );
   }
   if (effectiveTempo) {
     subtitleParts.push(<span key="tempo">{effectiveTempo} BPM</span>);
   }
-  if (effectiveDuration) {
-    subtitleParts.push(<span key="duration">{effectiveDuration}</span>);
+  if (durationInfo.duration) {
+    subtitleParts.push(
+      <span
+        key="duration"
+        title={durationInfo.isDefault ? `Durée par défaut : ${durationInfo.duration} (non définie)` : `Durée : ${durationInfo.duration}`}
+        className={`font-mono tabular-nums ${durationInfo.isDefault ? 'text-amber-600 dark:text-amber-400 font-medium' : ''}`}
+      >
+        {durationInfo.duration}
+      </span>
+    );
   }
   if (allowSelectLeads) {
     subtitleParts.push(
       <span
         key="lead"
         onClick={(e) => e.stopPropagation()}
-        className={`relative inline-flex items-center gap-0.5 rounded px-1 -mx-1 py-0.5 hover:bg-slate-100 dark:hover:bg-[#23232C] focus-within:ring-2 focus-within:ring-blue-500/60 transition-colors ${
+        className={`relative inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 border border-slate-200/80 dark:border-[#272732] bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] focus-within:ring-2 focus-within:ring-blue-500/60 transition-colors ${
           hasExplicitLead
-            ? 'text-blue-600 dark:text-blue-400 font-medium'
+            ? 'text-blue-600 dark:text-blue-400 font-medium border-blue-500/35 dark:border-blue-400/30'
             : resolvedLead.name
               ? 'text-slate-600 dark:text-gray-300'
               : 'text-slate-400 dark:text-gray-500'
@@ -555,7 +790,13 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
   }
 
   return (
-    <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2.5 hover:bg-slate-50/80 dark:hover:bg-[#1B1B22] group">
+    <div
+      className={
+        isDeroule
+          ? 'flex items-center gap-1.5 pl-4 sm:pl-5 pr-2.5 sm:pr-3 py-2 hover:bg-slate-50/90 dark:hover:bg-[#17171D] group transition-colors'
+          : 'flex items-center gap-1.5 px-2.5 sm:px-3 py-2.5 hover:bg-slate-50/80 dark:hover:bg-[#1B1B22] group'
+      }
+    >
       {allowReorderAndRemove && (
         <button
           type="button"
@@ -585,15 +826,28 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
         <button
           type="button"
           onClick={() => onLaunchLive(setlist, idx)}
-          className="w-full min-w-0 flex items-center gap-2.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md py-0.5"
+          className="w-full min-w-0 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md py-0.5"
           title={`Ouvrir « ${cleanTitle} » en mode Live`}
         >
-          <span className="w-6 text-right shrink-0 text-[11px] font-mono tabular-nums font-semibold text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-            {String(idx + 1).padStart(2, '0')}
-          </span>
+          {isDeroule ? (
+            <span className="inline-flex items-center gap-1 shrink-0 text-[11px] font-mono tabular-nums text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+              <Music2 className="w-3 h-3 shrink-0 opacity-80" />
+              <span>{idx + 1}.</span>
+            </span>
+          ) : (
+            <span className="w-6 text-right shrink-0 text-[11px] font-mono tabular-nums font-semibold text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+              {String(idx + 1).padStart(2, '0')}
+            </span>
+          )}
 
           <span className="min-w-0 flex-1 flex items-baseline gap-1.5">
-            <span className="text-[13px] font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate transition-colors">
+            <span
+              className={
+                isDeroule
+                  ? 'text-[12.5px] font-medium text-slate-800 dark:text-gray-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate transition-colors'
+                  : 'text-[13px] font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate transition-colors'
+              }
+            >
               {cleanTitle}
             </span>
             {song.artist && (
@@ -610,7 +864,11 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
         </button>
 
         {subtitleParts.length > 0 && (
-          <div className="pl-[34px] text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap tabular-nums">
+          <div
+            className={`${
+              isDeroule ? 'pl-9' : 'pl-[34px]'
+            } text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap tabular-nums`}
+          >
             {subtitleParts.map((part, pIdx) => (
               <React.Fragment key={pIdx}>
                 {pIdx > 0 && <span aria-hidden="true">·</span>}
@@ -629,7 +887,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
             onClick={() => onLaunchLive(setlist, idx)}
             aria-label={`Lancer ${cleanTitle}`}
             title="Lancer ce chant"
-            className="p-1.5 rounded-lg text-slate-400 dark:text-gray-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-all cursor-pointer"
+            className="p-1.5 rounded-lg border border-transparent hover:border-emerald-500/30 text-slate-400 dark:text-gray-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-all cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
           </button>
@@ -641,7 +899,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
             onClick={() => onRemoveSong(song.id)}
             aria-label={`Retirer « ${cleanTitle} » de la setlist`}
             title="Retirer de la setlist"
-            className="p-1.5 rounded-lg text-slate-400 dark:text-gray-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-all cursor-pointer"
+            className="p-1.5 rounded-lg border border-transparent hover:border-rose-500/30 text-slate-400 dark:text-gray-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-all cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>

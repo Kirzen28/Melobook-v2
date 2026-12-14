@@ -3,6 +3,8 @@ import {
   collectionGroup,
   deleteDoc,
   doc,
+  getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -20,7 +22,8 @@ import {
   DEFAULT_ROADMAP_FEATURES,
   sanitizeRoadmapComment,
   sanitizeRoadmapFeatureName,
-  sanitizeRoadmapInput
+  sanitizeRoadmapInput,
+  toDateSafe
 } from '../utils/roadmapUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 
@@ -69,6 +72,41 @@ export const subscribeRoadmapItems = (
       }
     }
   );
+};
+
+export const fetchLiveRoadmapItems = async (maxItems = 60): Promise<RoadmapItem[]> => {
+  const path = 'roadmap_items';
+  try {
+    const q = query(collection(db, path), where('status', '==', 'live'), limit(maxItems));
+    const snapshot = await getDocs(q);
+    const items: RoadmapItem[] = snapshot.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        title: String(data.title || ''),
+        description: String(data.description || ''),
+        category: data.category === 'bug' ? 'bug' : 'idea',
+        status: 'live',
+        featureId: typeof data.featureId === 'string' && data.featureId ? data.featureId : null,
+        featureName: typeof data.featureName === 'string' && data.featureName ? data.featureName : null,
+        images: Array.isArray(data.images) ? data.images : [],
+        authorId: String(data.authorId || ''),
+        authorName: formatMemberDisplayName(String(data.authorName || ''), 'Utilisateur'),
+        likesCount: typeof data.likesCount === 'number' ? data.likesCount : 0,
+        commentsCount: typeof data.commentsCount === 'number' ? data.commentsCount : 0,
+        lastCommentId: data.lastCommentId || null,
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt
+      };
+    });
+    return items.sort((a, b) => {
+      const aMs = (toDateSafe(a.updatedAt) || toDateSafe(a.createdAt))?.getTime() || 0;
+      const bMs = (toDateSafe(b.updatedAt) || toDateSafe(b.createdAt))?.getTime() || 0;
+      return bMs - aMs;
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
 };
 
 export const subscribeUserRoadmapLikes = (

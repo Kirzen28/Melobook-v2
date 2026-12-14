@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Bug,
   Check,
   CheckCircle2,
   DownloadCloud,
+  Lightbulb,
+  Loader2,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Trash2,
@@ -15,21 +19,26 @@ import {
   X,
   Zap
 } from 'lucide-react';
-import { ChangelogCategory, ChangelogEntry } from '../types';
+import { ChangelogCategory, ChangelogEntry, RoadmapItem } from '../types';
 import { useApp } from '../context/AppContext';
 import {
   CHANGELOG_SUMMARY_MAX,
   CHANGELOG_TITLE_MAX,
   CHANGELOG_VERSION_MAX,
+  computeNextSemverVersion,
   formatChangelogDate,
+  getLatestChangelogEntry,
   INITIAL_CHANGELOG_ENTRIES,
-  mergeChangelogEntries
+  mergeChangelogEntries,
+  selectDefaultRoadmapItemsForRelease
 } from '../utils/changelogUtils';
 import {
   deleteChangelogEntry,
   saveChangelogEntry,
   subscribeChangelogEntries
 } from '../services/changelogService';
+import { fetchLiveRoadmapItems } from '../services/roadmapService';
+import { formatRoadmapDate } from '../utils/roadmapUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 
 type CategoryFilter = 'all' | ChangelogCategory;
@@ -67,6 +76,8 @@ export const ChangelogView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [modalStep, setModalStep] = useState<'form' | 'generate'>('form');
+  const [generatedFromAi, setGeneratedFromAi] = useState(false);
   const [editingEntry, setEditingEntry] = useState<ChangelogEntry | null>(null);
   const [formVersion, setFormVersion] = useState('');
   const [formDate, setFormDate] = useState(getTodayIso());
@@ -77,6 +88,16 @@ export const ChangelogView: React.FC = () => {
   const [formFixes, setFormFixes] = useState('');
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  // AI Generator state
+  const [liveRoadmapItems, setLiveRoadmapItems] = useState<RoadmapItem[]>([]);
+  const [loadingRoadmap, setLoadingRoadmap] = useState(false);
+  const [roadmapLoadError, setRoadmapLoadError] = useState('');
+  const [selectedRoadmapIds, setSelectedRoadmapIds] = useState<Set<string>>(new Set());
+  const [generatorNotes, setGeneratorNotes] = useState('');
+  const [bumpMode, setBumpMode] = useState<'auto' | 'major'>('auto');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generatorError, setGeneratorError] = useState('');
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -104,15 +125,20 @@ export const ChangelogView: React.FC = () => {
   useEffect(() => {
     if (!isModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSaving) setIsModalOpen(false);
+      if (e.key === 'Escape' && !isSaving && !isGenerating) setIsModalOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isModalOpen, isSaving]);
+  }, [isModalOpen, isSaving, isGenerating]);
 
   const mergedEntries = useMemo(
     () => mergeChangelogEntries(remoteEntries, INITIAL_CHANGELOG_ENTRIES),
     [remoteEntries]
+  );
+
+  const latestChangelogEntry = useMemo(
+    () => getLatestChangelogEntry(mergedEntries),
+    [mergedEntries]
   );
 
   const filteredEntries = useMemo(() => {
@@ -139,6 +165,8 @@ export const ChangelogView: React.FC = () => {
 
   const openCreateModal = () => {
     setEditingEntry(null);
+    setModalStep('form');
+    setGeneratedFromAi(false);
     setFormVersion('');
     setFormDate(getTodayIso());
     setFormTitle('');
@@ -150,8 +178,111 @@ export const ChangelogView: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  const openGenerateModal = async () => {
+    setEditingEntry(null);
+    setModalStep('generate');
+    setGeneratedFromAi(false);
+    setGeneratorError('');
+    setRoadmapLoadError('');
+    setGeneratorNotes('');
+    setBumpMode('auto');
+    setIsModalOpen(true);
+    setLoadingRoadmap(true);
+    try {
+      const items = await fetchLiveRoadmapItems(60);
+      setLiveRoadmapItems(items);
+      const preselected = selectDefaultRoadmapItemsForRelease(items, latestChangelogEntry);
+      setSelectedRoadmapIds(new Set(preselected));
+    } catch {
+      setLiveRoadmapItems([]);
+      setSelectedRoadmapIds(new Set());
+      setRoadmapLoadError('Impossible de charger les tickets Roadmap. Vous pouvez saisir vos notes ci-dessous.');
+    } finally {
+      setLoadingRoadmap(false);
+    }
+  };
+
+  const toggleRoadmapSelection = (id: string) => {
+    setSelectedRoadmapIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleGenerateDraft = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageChangelog || isGenerating) return;
+
+    const selectedItems = liveRoadmapItems.filter((item) => selectedRoadmapIds.has(item.id));
+    if (selectedItems.length === 0 && !generatorNotes.trim()) {
+      setGeneratorError('Sélectionnez au moins un ticket Roadmap ou saisissez quelques notes.');
+      return;
+    }
+
+    setGeneratorError('');
+    setIsGenerating(true);
+    try {
+      const response = await fetch('/api/generate-changelog', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          latestVersion: latestChangelogEntry?.version || '',
+          notes: generatorNotes.trim(),
+          roadmapItems: selectedItems.map((item) => ({
+            category: item.category,
+            featureName: item.featureName || '',
+            title: item.title,
+            description: item.description
+          }))
+        })
+      });
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload?.ok || !payload?.draft) {
+        throw new Error(payload?.error || 'Impossible de générer le brouillon de mise à jour.');
+      }
+
+      const draft = payload.draft as {
+        title: string;
+        summary?: string;
+        features: string[];
+        improvements: string[];
+        fixes: string[];
+      };
+
+      const nextVersion = computeNextSemverVersion(
+        latestChangelogEntry?.version,
+        {
+          features: draft.features || [],
+          improvements: draft.improvements || [],
+          fixes: draft.fixes || []
+        },
+        bumpMode
+      );
+
+      setFormVersion(nextVersion);
+      setFormDate(getTodayIso());
+      setFormTitle(draft.title || '');
+      setFormSummary(draft.summary || '');
+      setFormFeatures((draft.features || []).join('\n'));
+      setFormImprovements((draft.improvements || []).join('\n'));
+      setFormFixes((draft.fixes || []).join('\n'));
+      setFormError('');
+      setGeneratedFromAi(true);
+      setModalStep('form');
+    } catch (err: any) {
+      setGeneratorError(err?.message || 'Erreur lors de la génération automatique.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   const openEditModal = (entry: ChangelogEntry) => {
     setEditingEntry(entry);
+    setModalStep('form');
+    setGeneratedFromAi(false);
     setFormVersion(entry.version);
     setFormDate(entry.releaseDate || getTodayIso());
     setFormTitle(entry.title);
@@ -224,14 +355,24 @@ export const ChangelogView: React.FC = () => {
         </p>
 
         {canManageChangelog && (
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Publier une version</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={openGenerateModal}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>Générer une mise à jour</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#26262B] border border-slate-300 dark:border-[#333] text-slate-800 dark:text-gray-200 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Publier manuellement</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -488,156 +629,380 @@ export const ChangelogView: React.FC = () => {
         </div>
       )}
 
-      {/* Admin Publish / Edit Modal */}
+      {/* Admin Publish / Edit / Generate Modal */}
       <AnimatePresence>
         {isModalOpen && canManageChangelog && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => !isSaving && setIsModalOpen(false)}
+            onClick={() => !isSaving && !isGenerating && setIsModalOpen(false)}
           >
             <motion.div
               {...MODAL_PANEL_MOTION}
               onClick={(e) => e.stopPropagation()}
               className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
             >
-              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {editingEntry ? `Modifier ${editingEntry.version}` : 'Publier une note de version'}
-                </h3>
+              <div className="px-4 py-3.5 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {modalStep === 'generate'
+                      ? 'Générer une note de version'
+                      : editingEntry
+                        ? `Modifier ${editingEntry.version}`
+                        : generatedFromAi
+                          ? 'Relire la publication générée'
+                          : 'Publier une note de version'}
+                  </h3>
+                  {modalStep === 'generate' && latestChangelogEntry && (
+                    <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5 flex items-center gap-1.5">
+                      <span>Dernière version</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums font-semibold text-slate-700 dark:text-gray-300">
+                        {latestChangelogEntry.version}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        {formatChangelogDate(latestChangelogEntry.releaseDate)}
+                      </span>
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
-                  disabled={isSaving}
+                  disabled={isSaving || isGenerating}
                   onClick={() => setIsModalOpen(false)}
                   aria-label="Fermer"
-                  className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer disabled:opacity-40"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-4 space-y-3">
-                {formError && (
-                  <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400">
-                    {formError}
-                  </div>
-                )}
+              {modalStep === 'generate' ? (
+                <form onSubmit={handleGenerateDraft} className="flex-1 overflow-y-auto p-4 space-y-4">
+                  {generatorError && (
+                    <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400">
+                      {generatorError}
+                    </div>
+                  )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Step 1: Roadmap Live Tickets */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-slate-800 dark:text-gray-200">
+                        Tickets Roadmap « En ligne » à inclure
+                      </label>
+                      {liveRoadmapItems.length > 0 && (
+                        <div className="flex items-center gap-3 text-[11px]">
+                          <span className="tabular-nums text-slate-500 dark:text-gray-400">
+                            {selectedRoadmapIds.size}/{liveRoadmapItems.length} sélectionné{selectedRoadmapIds.size > 1 ? 's' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedRoadmapIds(
+                                selectedRoadmapIds.size === liveRoadmapItems.length
+                                  ? new Set()
+                                  : new Set(liveRoadmapItems.map((i) => i.id))
+                              )
+                            }
+                            className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-medium whitespace-nowrap"
+                          >
+                            {selectedRoadmapIds.size === liveRoadmapItems.length
+                              ? 'Tout décocher'
+                              : 'Tout cocher'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {loadingRoadmap ? (
+                      <div className="border border-slate-200 dark:border-[#222224] rounded-lg p-3 space-y-2 animate-pulse">
+                        <div className="h-4 w-3/4 bg-slate-200 dark:bg-[#1F1F26] rounded" />
+                        <div className="h-4 w-2/3 bg-slate-200 dark:bg-[#1F1F26] rounded" />
+                      </div>
+                    ) : roadmapLoadError ? (
+                      <div className="px-3 py-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300">
+                        {roadmapLoadError}
+                      </div>
+                    ) : liveRoadmapItems.length === 0 ? (
+                      <div className="px-3 py-3 rounded-lg border border-dashed border-slate-300 dark:border-[#2A2A32] text-xs text-slate-500 dark:text-gray-400">
+                        Aucun ticket au statut « En ligne » trouvé. Saisissez vos notes ci-dessous pour générer la mise à jour.
+                      </div>
+                    ) : (
+                      <div className="border border-slate-200 dark:border-[#222224] rounded-lg max-h-48 overflow-y-auto divide-y divide-slate-200/80 dark:divide-[#202026]">
+                        {liveRoadmapItems.map((item) => {
+                          const checked = selectedRoadmapIds.has(item.id);
+                          const isBug = item.category === 'bug';
+                          return (
+                            <label
+                              key={item.id}
+                              className="flex items-start gap-2.5 px-3 py-2 hover:bg-slate-50 dark:hover:bg-[#16161A] cursor-pointer transition-colors"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleRoadmapSelection(item.id)}
+                                className="mt-0.5 rounded border-slate-300 dark:border-[#3A3A44] text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
+                              />
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="text-xs font-medium text-slate-900 dark:text-gray-100 leading-snug">
+                                  {item.title}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-gray-400">
+                                  <span className={`inline-flex items-center gap-1 font-medium ${isBug ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`}>
+                                    {isBug ? <Bug className="w-3 h-3 shrink-0" /> : <Lightbulb className="w-3 h-3 shrink-0" />}
+                                    <span>{isBug ? 'Correction' : 'Idée'}</span>
+                                  </span>
+                                  {item.featureName && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="truncate max-w-[180px]">{item.featureName}</span>
+                                    </>
+                                  )}
+                                  <span aria-hidden="true">·</span>
+                                  <span className="tabular-nums">
+                                    {formatRoadmapDate(item.updatedAt || item.createdAt)}
+                                  </span>
+                                </div>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Step 2: Free Notes */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-800 dark:text-gray-200 mb-1">
+                      Notes complémentaires ou mots-clés
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={generatorNotes}
+                      onChange={(e) => setGeneratorNotes(e.target.value)}
+                      placeholder="Ex: Fix alignement boutons zoom taille du texte, optimisation temps de chargement setlist, nouveau mode compact..."
+                      maxLength={4000}
+                      className={inputCls}
+                    />
+                  </div>
+
+                  {/* Step 3: SemVer Increment Mode */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-semibold text-slate-800 dark:text-gray-200">
+                        Numérotation SemVer
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-gray-400">
+                        {bumpMode === 'auto'
+                          ? 'Correctif (+0.0.1) si corrections seules, Mineure (+0.1.0) sinon.'
+                          : 'Force un saut de version majeure (+1.0.0).'}
+                      </p>
+                    </div>
+                    <div className="inline-flex items-center p-1 bg-slate-200/70 dark:bg-[#141417] border border-slate-200 dark:border-[#222224] rounded-lg shrink-0 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => setBumpMode('auto')}
+                        className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                          bumpMode === 'auto'
+                            ? 'bg-white dark:bg-[#222228] text-slate-900 dark:text-white shadow-sm'
+                            : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        Auto (SemVer)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBumpMode('major')}
+                        className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                          bumpMode === 'major'
+                            ? 'bg-white dark:bg-[#222228] text-slate-900 dark:text-white shadow-sm'
+                            : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        Majeure (+1.0.0)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200 dark:border-[#222224] flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      disabled={isGenerating}
+                      onClick={() => setModalStep('form')}
+                      className="text-xs text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white cursor-pointer disabled:opacity-40"
+                    >
+                      Saisie manuelle
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isGenerating}
+                        onClick={() => setIsModalOpen(false)}
+                        className="px-3 py-1.5 rounded-lg text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer disabled:opacity-40"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isGenerating || (selectedRoadmapIds.size === 0 && !generatorNotes.trim())}
+                        className="inline-flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      >
+                        {isGenerating ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            <span>Génération...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                            <span>Générer le brouillon</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-4 space-y-3">
+                  {formError && (
+                    <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400">
+                      {formError}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                        Version *
+                      </label>
+                      <input
+                        type="text"
+                        value={formVersion}
+                        onChange={(e) => setFormVersion(e.target.value)}
+                        placeholder="ex: v2.5.0"
+                        maxLength={CHANGELOG_VERSION_MAX}
+                        required
+                        className={`${inputCls} font-mono tabular-nums`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
+                        Date de publication *
+                      </label>
+                      <input
+                        type="date"
+                        value={formDate}
+                        onChange={(e) => setFormDate(e.target.value)}
+                        required
+                        className={`${inputCls} tabular-nums`}
+                      />
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                      Version *
+                      Titre de la version *
                     </label>
                     <input
                       type="text"
-                      value={formVersion}
-                      onChange={(e) => setFormVersion(e.target.value)}
-                      placeholder="ex: v2.5.0"
-                      maxLength={CHANGELOG_VERSION_MAX}
+                      value={formTitle}
+                      onChange={(e) => setFormTitle(e.target.value)}
+                      placeholder="ex: Nouveaux filtres de planning et mode hors-ligne"
+                      maxLength={CHANGELOG_TITLE_MAX}
                       required
                       className={inputCls}
                     />
                   </div>
+
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                      Date de publication *
-                    </label>
-                    <input
-                      type="date"
-                      value={formDate}
-                      onChange={(e) => setFormDate(e.target.value)}
-                      required
-                      className={`${inputCls} tabular-nums`}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                    Titre de la version *
-                  </label>
-                  <input
-                    type="text"
-                    value={formTitle}
-                    onChange={(e) => setFormTitle(e.target.value)}
-                    placeholder="ex: Nouveaux filtres de planning et mode hors-ligne"
-                    maxLength={CHANGELOG_TITLE_MAX}
-                    required
-                    className={inputCls}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
-                    Résumé (optionnel)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={formSummary}
-                    onChange={(e) => setFormSummary(e.target.value)}
-                    placeholder="Présentation courte des évolutions de cette version..."
-                    maxLength={CHANGELOG_SUMMARY_MAX}
-                    className={inputCls}
-                  />
-                </div>
-
-                <div className="pt-2 border-t border-slate-200 dark:border-[#222224] space-y-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-blue-600 dark:text-blue-400 mb-1">
-                      Nouveautés (1 ligne par élément)
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={formFeatures}
-                      onChange={(e) => setFormFeatures(e.target.value)}
-                      placeholder="Ajout du bouton ..."
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mb-1">
-                      Améliorations (1 ligne par élément)
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={formImprovements}
-                      onChange={(e) => setFormImprovements(e.target.value)}
-                      placeholder="Meilleure lisibilité de ..."
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-amber-600 dark:text-amber-400 mb-1">
-                      Corrections (1 ligne par élément)
+                      Résumé (optionnel)
                     </label>
                     <textarea
                       rows={2}
-                      value={formFixes}
-                      onChange={(e) => setFormFixes(e.target.value)}
-                      placeholder="Correction de ..."
+                      value={formSummary}
+                      onChange={(e) => setFormSummary(e.target.value)}
+                      placeholder="Présentation courte des évolutions de cette version..."
+                      maxLength={CHANGELOG_SUMMARY_MAX}
                       className={inputCls}
                     />
                   </div>
-                </div>
 
-                <div className="pt-2 flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    disabled={isSaving}
-                    onClick={() => setIsModalOpen(false)}
-                    className="px-3 py-1.5 rounded-lg text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                  >
-                    Annuler
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSaving}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSaving ? 'Enregistrement...' : editingEntry ? 'Enregistrer' : 'Publier'}
-                  </button>
-                </div>
-              </form>
+                  <div className="pt-2 border-t border-slate-200 dark:border-[#222224] space-y-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-blue-600 dark:text-blue-400 mb-1">
+                        Nouveautés (1 ligne par élément)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={formFeatures}
+                        onChange={(e) => setFormFeatures(e.target.value)}
+                        placeholder="Ajout du bouton ..."
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mb-1">
+                        Améliorations (1 ligne par élément)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={formImprovements}
+                        onChange={(e) => setFormImprovements(e.target.value)}
+                        placeholder="Meilleure lisibilité de ..."
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-amber-600 dark:text-amber-400 mb-1">
+                        Corrections (1 ligne par élément)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={formFixes}
+                        onChange={(e) => setFormFixes(e.target.value)}
+                        placeholder="Correction de ..."
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pt-2 flex items-center justify-between gap-2">
+                    <div>
+                      {generatedFromAi && !editingEntry && (
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => setModalStep('generate')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <span>Régénérer</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => setIsModalOpen(false)}
+                        className="px-3 py-1.5 rounded-lg text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isSaving}
+                        className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      >
+                        {isSaving ? 'Enregistrement...' : editingEntry ? 'Enregistrer' : 'Publier'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
             </motion.div>
           </motion.div>
         )}

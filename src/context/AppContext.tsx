@@ -37,7 +37,8 @@ import {
   AvailabilityRequestScope,
   ChangelogEntry,
   MemberNotificationItem,
-  PlanningSlotStatus
+  PlanningSlotStatus,
+  PianoNoteDisplayMode
 } from '../types';
 import { subscribeChangelogEntries } from '../services/changelogService';
 import { buildMemberNotifications } from '../utils/dashboardUtils';
@@ -81,9 +82,11 @@ import {
   detectSetlistKeyChanges,
   getPersonalKeysCacheKey,
   getPersonalSongStorageKey,
+  getPianoNoteDisplayCacheKey,
   getSeenSetlistKeyVersionsCacheKey,
   normalizePersonalKeyValue,
   sanitizePersonalKeys,
+  sanitizePianoNoteDisplay,
   sanitizeSeenSetlistKeyVersions
 } from '../utils/personalMusicSettings';
 import {
@@ -134,7 +137,7 @@ import {
   handleFirestoreError
 } from '../firebase';
 import { onAuthStateChanged, updateProfile, User as FirebaseUser } from 'firebase/auth';
-import { getSongDuration, calculateSongAutoDuration, fetchYouTubeDuration, getYouTubeVideoId } from '../utils/chordUtils';
+import { fetchYouTubeDuration, getYouTubeVideoId } from '../utils/chordUtils';
 import { detectSongLanguage } from '../utils/languageUtils';
 import { 
   registerServiceWorker, 
@@ -438,6 +441,8 @@ interface AppContextType {
   setPersonalCapo: (capoKey: string, fret: number) => Promise<void>;
   personalKeys: Record<string, string>;
   setPersonalKey: (storageKey: string, keyValue: string | null) => Promise<void>;
+  pianoNoteDisplay: PianoNoteDisplayMode;
+  setPianoNoteDisplay: (mode: PianoNoteDisplayMode) => Promise<void>;
 
   // Gestion de planning & Équipes unifiées
   planningTeams: PlanningTeam[];
@@ -550,6 +555,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     canAccessProjection: true,
     canAccessGroupsView: true,
     canManageSongs: false,
+    canManageSetlists: false,
     canAccessSettings: true
   });
 
@@ -899,6 +905,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     personalKeysRef.current = personalKeys;
   }, [personalKeys]);
 
+  const [pianoNoteDisplay, setPianoNoteDisplayState] = useState<PianoNoteDisplayMode>('latin');
+  const pianoNoteDisplayRef = useRef<PianoNoteDisplayMode>('latin');
+  useEffect(() => {
+    pianoNoteDisplayRef.current = pianoNoteDisplay;
+  }, [pianoNoteDisplay]);
+
   const seenKeyVersionsRef = useRef<Record<string, number>>({});
 
   const persistSeenKeyVersions = useCallback((nextSeen: Record<string, number>, uidOverride?: string | null) => {
@@ -927,12 +939,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPersonalCapos({});
       personalKeysRef.current = {};
       setPersonalKeys({});
+      pianoNoteDisplayRef.current = 'latin';
+      setPianoNoteDisplayState('latin');
       seenKeyVersionsRef.current = {};
       return;
     }
 
     const cacheKey = getPersonalCaposCacheKey(uid, isGuest, currentGroup?.id);
     const keysCacheKey = getPersonalKeysCacheKey(uid, isGuest, currentGroup?.id);
+    const pianoDisplayCacheKey = getPianoNoteDisplayCacheKey(uid, isGuest, currentGroup?.id);
     const seenCacheKey = getSeenSetlistKeyVersionsCacheKey(uid, isGuest, currentGroup?.id);
     if (typeof window !== 'undefined') {
       try {
@@ -974,6 +989,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {
         seenKeyVersionsRef.current = {};
       }
+
+      try {
+        const cachedPianoDisplay = localStorage.getItem(pianoDisplayCacheKey);
+        const initialPianoDisplay = cachedPianoDisplay
+          ? sanitizePianoNoteDisplay(cachedPianoDisplay)
+          : sanitizePianoNoteDisplay(currentUser?.pianoNoteDisplay);
+        pianoNoteDisplayRef.current = initialPianoDisplay;
+        setPianoNoteDisplayState(initialPianoDisplay);
+      } catch {
+        const fallbackPianoDisplay = sanitizePianoNoteDisplay(currentUser?.pianoNoteDisplay);
+        pianoNoteDisplayRef.current = fallbackPianoDisplay;
+        setPianoNoteDisplayState(fallbackPianoDisplay);
+      }
     }
 
     if (!uid || isGuest) return;
@@ -1000,6 +1028,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (typeof window !== 'undefined') {
             try {
               localStorage.setItem(keysCacheKey, JSON.stringify(remoteKeys));
+            } catch {}
+          }
+        }
+
+        if (data && 'pianoNoteDisplay' in data) {
+          const remotePianoDisplay = sanitizePianoNoteDisplay(data.pianoNoteDisplay);
+          pianoNoteDisplayRef.current = remotePianoDisplay;
+          setPianoNoteDisplayState(remotePianoDisplay);
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.setItem(pianoDisplayCacheKey, remotePianoDisplay);
             } catch {}
           }
         }
@@ -1137,6 +1176,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
   }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id, recordSeenKeyVersion]);
+
+  const setPianoNoteDisplay = useCallback(async (mode: PianoNoteDisplayMode): Promise<void> => {
+    const normalized = sanitizePianoNoteDisplay(mode);
+    pianoNoteDisplayRef.current = normalized;
+    setPianoNoteDisplayState(normalized);
+
+    const uid = !isGuest ? (currentUser?.uid || auth.currentUser?.uid) : null;
+    const cacheKey = getPianoNoteDisplayCacheKey(uid, isGuest, currentGroup?.id);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(cacheKey, normalized);
+      } catch {}
+    }
+
+    if (!uid || isGuest) return;
+
+    setCurrentUser(prev => prev && prev.uid === uid ? { ...prev, pianoNoteDisplay: normalized } : prev);
+
+    const userRef = doc(db, 'users', uid);
+    try {
+      await updateDoc(userRef, {
+        pianoNoteDisplay: normalized,
+        updatedAt: serverTimestamp()
+      });
+    } catch (err: any) {
+      if (err?.code === 'not-found') {
+        try {
+          const baseUser = stripUndefined({
+            uid,
+            email: currentUser?.email || auth.currentUser?.email || '',
+            displayName: currentUser?.displayName || auth.currentUser?.displayName || 'Musicien',
+            currentGroupId: currentGroup?.id || currentUser?.currentGroupId || null,
+            role: currentUser?.role || 'member',
+            personalCapos: personalCaposRef.current,
+            personalKeys: personalKeysRef.current,
+            pianoNoteDisplay: normalized
+          });
+          await setDoc(userRef, {
+            ...baseUser,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        } catch (setErr: any) {
+          if (setErr?.code === 'permission-denied') {
+            handleFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
+          }
+          console.warn('Piano note display fallback save note:', setErr);
+        }
+      } else if (err?.code === 'permission-denied') {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+      } else {
+        console.warn('Piano note display sync note:', err);
+      }
+    }
+  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id]);
 
   const resetPersonalModulationsForKeys = useCallback(async (storageKeys: string[]): Promise<void> => {
     if (!storageKeys || storageKeys.length === 0) return;
@@ -1825,7 +1919,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               role: roleInGroup,
               accesses: accessesInGroup,
               personalCapos: sanitizePersonalCapos(data.personalCapos),
-              personalKeys: sanitizePersonalKeys(data.personalKeys)
+              personalKeys: sanitizePersonalKeys(data.personalKeys),
+              pianoNoteDisplay: data.pianoNoteDisplay ? sanitizePianoNoteDisplay(data.pianoNoteDisplay) : undefined
             });
             if (!snap || !snap.exists()) {
               setDoc(userRef, {
@@ -1905,6 +2000,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         personalCaposRef.current = {};
         setPersonalKeys({});
         personalKeysRef.current = {};
+        pianoNoteDisplayRef.current = 'latin';
+        setPianoNoteDisplayState('latin');
         seenKeyVersionsRef.current = {};
         setNeedsLibraryOnboarding(false);
         setAllGroups([]);
@@ -2687,12 +2784,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       snapshot.forEach((d) => {
         const raw = { ...d.data(), id: d.id, groupId: targetGroupId } as Song;
         if (deletedIds.has(raw.id)) return;
-        const resolvedDuration = raw.duration || getSongDuration(raw);
         const resolvedLanguage = (raw.language && raw.language.trim())
           ? raw.language
           : detectSongLanguage(raw.title, raw.contentChordPro || raw.content);
-        const withDuration = resolvedDuration ? { ...raw, duration: resolvedDuration } : raw;
-        loadedSongs.push({ ...withDuration, language: resolvedLanguage });
+        loadedSongs.push({ ...raw, language: resolvedLanguage });
       });
 
       songsRef.current = loadedSongs;
@@ -3323,17 +3418,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const resolvedBpm = toFiniteInt(songData.bpm) ?? toFiniteInt(songData.tempo);
     const resolvedTimeSig = toSafeStr(songData.timeSignature, 20);
+    const resolvedYoutubeUrl = toSafeStr(songData.youtubeUrl, 1000);
+    const hasValidYoutube = Boolean(resolvedYoutubeUrl && getYouTubeVideoId(resolvedYoutubeUrl));
     const explicitDuration = toSafeStr(songData.duration, 32);
+    const cleanExplicitDuration = (explicitDuration && explicitDuration.trim().toLowerCase() !== 'auto')
+      ? explicitDuration.trim()
+      : undefined;
     const hasExplicitCustomDuration = Boolean(
-      explicitDuration &&
-      explicitDuration.trim().toLowerCase() !== 'auto' &&
+      cleanExplicitDuration &&
       songData.durationMode !== 'auto'
     );
     const resolvedDurationMode: 'auto' | 'custom' = hasExplicitCustomDuration ? 'custom' : 'auto';
     const resolvedDuration = hasExplicitCustomDuration
-      ? explicitDuration
-      : calculateSongAutoDuration(safeChordPro, resolvedBpm || 100, resolvedTimeSig || '4/4').formatted;
-    const resolvedYoutubeUrl = toSafeStr(songData.youtubeUrl, 1000);
+      ? cleanExplicitDuration
+      : (hasValidYoutube ? cleanExplicitDuration : undefined);
 
     const newSong: Song = stripUndefined({
       id: newId,
@@ -3946,9 +4044,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateSetlistSongOverride = useCallback(async (setlistId: string, songId: string, override: Partial<SetlistSongOverride>) => {
     if (blockIfGuest()) return;
-    const latestSetlist = setlistsRef.current.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
+    const prevSetlistsSnapshot = setlistsRef.current;
+    const latestSetlist = prevSetlistsSnapshot.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
     const groupId = latestSetlist?.groupId || currentGroup?.id;
     if (!groupId) return;
+
+    const activeUid = currentUser?.uid || auth.currentUser?.uid || null;
+    const isSetlistDirector = Boolean(activeUid && latestSetlist?.directorUid && latestSetlist.directorUid === activeUid);
+    if (!permissionsRef.current.canManageSetlists && !isSetlistDirector) {
+      showNotification({ title: 'Action réservée au responsable ou directeur de la setlist', type: 'error' });
+      return;
+    }
 
     const cleanOverride: Partial<SetlistSongOverride> = { ...override };
     if ('leadUid' in cleanOverride) {
@@ -3960,10 +4066,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const storageKey = getPersonalSongStorageKey(songId, setlistId);
     const isKeyOverrideChange = 'key' in cleanOverride;
-    if (isKeyOverrideChange && cleanOverride.key) {
+    if (isKeyOverrideChange) {
+      const normalizedKey = cleanOverride.key ? normalizePersonalKeyValue(cleanOverride.key) : null;
+      cleanOverride.key = normalizedKey;
       const nowTs = Date.now();
       cleanOverride.keyUpdatedAt = nowTs;
-      cleanOverride.keyUpdatedByUid = currentUser?.uid || auth.currentUser?.uid || null;
+      cleanOverride.keyUpdatedByUid = activeUid;
       cleanOverride.keyUpdatedByName = currentUser?.displayName || null;
       recordSeenKeyVersion(storageKey, nowTs);
     }
@@ -3972,6 +4080,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nextEntry: SetlistSongOverride = { ...(currentOverrides[songId] || {}), ...cleanOverride };
       if (nextEntry.leadUid === null) delete nextEntry.leadUid;
       if (nextEntry.leadName === null) delete nextEntry.leadName;
+      if (nextEntry.key === null || nextEntry.key === '') delete nextEntry.key;
+      if (isKeyOverrideChange) delete nextEntry.transposeOffset;
       if ('sectionRepeats' in cleanOverride && (!cleanOverride.sectionRepeats || Object.keys(cleanOverride.sectionRepeats).length === 0)) {
         delete nextEntry.sectionRepeats;
       }
@@ -3979,13 +4089,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (Object.keys(nextEntry).length === 0) {
         delete newOverrides[songId];
       } else {
-        newOverrides[songId] = nextEntry;
+        newOverrides[songId] = stripUndefined(nextEntry);
       }
       return newOverrides;
     };
 
     const updatedOverrides = buildMergedOverrides(latestSetlist?.songOverrides || {});
-    setlistsRef.current = setlistsRef.current.map(st =>
+    setlistsRef.current = prevSetlistsSnapshot.map(st =>
       st.id === setlistId ? { ...st, songOverrides: updatedOverrides } : st
     );
     setSetlists(prev => prev.map(st =>
@@ -4010,17 +4120,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       const docRef = doc(db, 'groups', groupId, 'setlists', setlistId);
-      await updateDoc(docRef, { songOverrides: updatedOverrides });
-    } catch (e) {
+      await updateDoc(docRef, { songOverrides: stripUndefined(updatedOverrides) });
+    } catch (e: any) {
+      if (e?.code === 'permission-denied') {
+        setlistsRef.current = prevSetlistsSnapshot;
+        setSetlists(prevSetlistsSnapshot);
+        if (selectedSetlist?.id === setlistId && latestSetlist) {
+          setSelectedSetlist(latestSetlist);
+        }
+        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${setlistId}`);
+        return;
+      }
       console.warn('Updated setlist song override locally:', e);
     }
   }, [setlists, currentGroup?.id, selectedSetlist?.id, currentUser?.uid, currentUser?.displayName, showNotification, recordSeenKeyVersion, resetPersonalModulationsForKeys]);
 
   const removeSetlistSongOverride = useCallback(async (setlistId: string, songId: string) => {
     if (blockIfGuest()) return;
-    const latestSetlist = setlistsRef.current.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
+    const prevSetlistsSnapshot = setlistsRef.current;
+    const latestSetlist = prevSetlistsSnapshot.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
     const groupId = latestSetlist?.groupId || currentGroup?.id;
     if (!groupId) return;
+
+    const activeUid = currentUser?.uid || auth.currentUser?.uid || null;
+    const isSetlistDirector = Boolean(activeUid && latestSetlist?.directorUid && latestSetlist.directorUid === activeUid);
+    if (!permissionsRef.current.canManageSetlists && !isSetlistDirector) {
+      showNotification({ title: 'Action réservée au responsable ou directeur de la setlist', type: 'error' });
+      return;
+    }
 
     const hadKeyOverride = Boolean(latestSetlist?.songOverrides?.[songId]?.key);
     const storageKey = getPersonalSongStorageKey(songId, setlistId);
@@ -4031,7 +4158,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const updatedOverrides: Record<string, SetlistSongOverride> = { ...(latestSetlist?.songOverrides || {}) };
     delete updatedOverrides[songId];
 
-    setlistsRef.current = setlistsRef.current.map(st =>
+    setlistsRef.current = prevSetlistsSnapshot.map(st =>
       st.id === setlistId ? { ...st, songOverrides: updatedOverrides } : st
     );
 
@@ -4059,11 +4186,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       const docRef = doc(db, 'groups', groupId, 'setlists', setlistId);
-      await updateDoc(docRef, { songOverrides: updatedOverrides });
-    } catch (e) {
+      await updateDoc(docRef, { songOverrides: stripUndefined(updatedOverrides) });
+    } catch (e: any) {
+      if (e?.code === 'permission-denied') {
+        setlistsRef.current = prevSetlistsSnapshot;
+        setSetlists(prevSetlistsSnapshot);
+        if (selectedSetlist?.id === setlistId && latestSetlist) {
+          setSelectedSetlist(latestSetlist);
+        }
+        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${setlistId}`);
+        return;
+      }
       console.warn('Removed setlist song override locally:', e);
     }
-  }, [setlists, currentGroup?.id, selectedSetlist?.id, showNotification, recordSeenKeyVersion, resetPersonalModulationsForKeys]);
+  }, [setlists, currentGroup?.id, selectedSetlist?.id, currentUser?.uid, showNotification, recordSeenKeyVersion, resetPersonalModulationsForKeys]);
 
   // Setlist History Actions (scopées dans /groups/{groupId}/setlist_history)
   const recordSetlistHistory = useCallback(async (recordData: Omit<SetlistHistoryRecord, 'id' | 'groupId' | 'createdAt'>) => {
@@ -6131,6 +6267,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     canAccessProjection,
     canAccessGroupsView,
     canManageSongs,
+    canManageSetlists,
     canAccessSettings
   };
 
@@ -6523,6 +6660,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPersonalCapo,
       personalKeys,
       setPersonalKey,
+      pianoNoteDisplay,
+      setPianoNoteDisplay,
       planningTeams,
       planningLocations,
       planningAvailabilities,

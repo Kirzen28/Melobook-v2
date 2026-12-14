@@ -1,5 +1,5 @@
 import { PlanningAssignment, PlanningMoment, PlanningSlot, Setlist, Song } from '../types';
-import { formatSetlistDuration, parseDurationToSeconds } from './chordUtils';
+import { formatSetlistDuration, resolveSongDurationInfo } from './chordUtils';
 import {
   isValidIsoDate,
   normalizePlanningEventType,
@@ -116,7 +116,7 @@ export function buildSetlistEventSummary(params: {
     if (!song) continue;
     validSongCount += 1;
     const overrideDuration = setlist.songOverrides?.[songId]?.duration;
-    totalDurationSeconds += parseDurationToSeconds(overrideDuration || song.duration);
+    totalDurationSeconds += resolveSongDurationInfo(song, overrideDuration).seconds;
   }
 
   const effectiveDate =

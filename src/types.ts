@@ -6,6 +6,8 @@ export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'error';
 
 export type NotationSystem = 'standard' | 'latin' | 'roman' | 'nashville';
 
+export type PianoNoteDisplayMode = NotationSystem | 'none';
+
 export type VocalArrangementType = 'Unisson' | 'Lead' | '2e voix' | '3e voix';
 
 export type VocalGender = 'male' | 'female';
@@ -33,6 +35,7 @@ export interface UserProfile {
   vocalProfile?: VocalProfile | null;
   personalCapos?: Record<string, number>;
   personalKeys?: Record<string, string>;
+  pianoNoteDisplay?: PianoNoteDisplayMode;
   createdAt?: any;
 }
 
@@ -84,7 +87,7 @@ export interface Song {
 }
 
 export interface SetlistSongOverride {
-  key?: string;
+  key?: string | null;
   tempo?: number;
   bpm?: number;
   capo?: number;

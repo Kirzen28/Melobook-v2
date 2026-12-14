@@ -9,11 +9,12 @@ import {
   updateSectionRepeatInChordPro,
   updateSectionMetaInChordPro,
   getVocalBadgeStyle,
-  getSongDuration,
+  DEFAULT_SONG_DURATION,
+  DEFAULT_SONG_DURATION_SECONDS,
+  resolveSongDurationInfo,
   parseDurationToSeconds,
   formatSecondsToMinutes,
   formatDurationToMMSS,
-  calculateSongAutoDuration,
   LATIN_NOTES,
   getSemitoneDifference,
   transposeChordProText,
@@ -506,10 +507,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const hasPersonalKey = Boolean(personalKey && personalKey !== defaultBaseKey);
   const effectiveBaseKey = personalKey || defaultBaseKey;
   const effectiveTempo = setlistOverride?.bpm || setlistOverride?.tempo || song?.bpm || song?.tempo || parsedData?.tempo || 120;
-  const rawDuration = setlistOverride?.duration
-    || getSongDuration(song ? { ...song, tempo: effectiveTempo, bpm: effectiveTempo } : null)
-    || '03:30';
-  const effectiveDuration = useMemo(() => formatDurationToMMSS(rawDuration), [rawDuration]);
+  const durationInfo = useMemo(
+    () => resolveSongDurationInfo(song, setlistOverride?.duration),
+    [song, setlistOverride?.duration]
+  );
+  const effectiveDuration = durationInfo.duration;
+  const isDefaultDuration = durationInfo.isDefault;
   const effectiveCcli = (song?.ccli || parsedData?.ccli || '').trim();
   const effectiveCopyright = (song?.copyright || parsedData?.copyright || '').trim();
   const effectiveYoutubeUrl = (song?.youtubeUrl || parsedData?.youtubeUrl || '').trim();
@@ -521,14 +524,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   // Durée du chant en secondes pour le calcul du défilement automatique
   const songDurationSeconds = useMemo(() => {
-    const parsedSec = parseDurationToSeconds(effectiveDuration);
-    if (parsedSec && parsedSec > 0) return parsedSec;
-    if (song?.contentChordPro) {
-      const autoCalc = calculateSongAutoDuration(song.contentChordPro, effectiveTempo, song?.timeSignature);
-      if (autoCalc && autoCalc.seconds > 0) return autoCalc.seconds;
-    }
-    return 210; // 3 min 30 s par défaut
-  }, [effectiveDuration, song?.contentChordPro, effectiveTempo, song?.timeSignature]);
+    return durationInfo.seconds || DEFAULT_SONG_DURATION_SECONDS;
+  }, [durationInfo.seconds]);
 
   const handleToggleAutoScroll = useCallback(() => {
     const nextState = !stageSettings.isAutoScrolling;
@@ -612,16 +609,24 @@ export const SongReader: React.FC<SongReaderProps> = ({
   }, [parsedData, visualChordTransposeSemitones, stageSettings.notation]);
 
   // Local inline duration, tempo, key & notes state
-  const [inlineDurationValue, setInlineDurationValue] = useState<string>('03:30');
+  const [inlineDurationValue, setInlineDurationValue] = useState<string>(DEFAULT_SONG_DURATION);
   const [inlineTempoValue, setInlineTempoValue] = useState<string>('120');
   const [showKeyMenu, setShowKeyMenu] = useState(false);
-  const canEditSharedKey = Boolean(song && (isSetlistMode ? (currentSetlist && canManageSetlists) : canManageSongs));
+  const isSetlistDirector = Boolean(
+    !isGuest &&
+    isSetlistMode &&
+    currentSetlist &&
+    currentUser?.uid &&
+    currentSetlist.directorUid === currentUser.uid
+  );
+  const canManageSetlistKeys = Boolean(isSetlistMode && currentSetlist && (canManageSetlists || isSetlistDirector));
+  const canEditSharedKey = Boolean(song && (isSetlistMode ? canManageSetlistKeys : canManageSongs));
   const [keyEditScope, setKeyEditScope] = useState<'personal' | 'shared'>(() =>
-    (isSetlistMode && canManageSetlists) ? 'shared' : 'personal'
+    canManageSetlistKeys ? 'shared' : 'personal'
   );
   useEffect(() => {
-    setKeyEditScope((isSetlistMode && canManageSetlists && !isGuest) ? 'shared' : 'personal');
-  }, [isSetlistMode, canManageSetlists, isGuest, song?.id]);
+    setKeyEditScope((canManageSetlistKeys && !isGuest) ? 'shared' : 'personal');
+  }, [canManageSetlistKeys, isGuest, song?.id]);
   const [showCapoMenu, setShowCapoMenu] = useState(false);
   const [showTempoMenu, setShowTempoMenu] = useState(false);
   const [showZoomMenu, setShowZoomMenu] = useState(false);
@@ -747,21 +752,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
         if (ytDur?.formatted) {
           updates.duration = ytDur.formatted;
           updates.durationMode = 'auto';
-        } else if (song.durationMode !== 'custom' || !song.duration) {
-          updates.duration = calculateSongAutoDuration(
-            updates.contentChordPro || song.contentChordPro,
-            effectiveTempo,
-            song.timeSignature
-          ).formatted;
-          updates.durationMode = 'auto';
         }
-      } else if (!clean && song.durationMode !== 'custom') {
-        updates.duration = calculateSongAutoDuration(
-          updates.contentChordPro || song.contentChordPro,
-          effectiveTempo,
-          song.timeSignature
-        ).formatted;
-        updates.durationMode = 'auto';
+      } else if (!clean && song.durationMode === 'auto') {
+        updates.duration = '';
       }
       await updateSong(song.id, updates);
       setYoutubeInputUrl(clean);
@@ -936,7 +929,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   const handleSetDurationCustom = async (newDuration: string) => {
     if (!song) return;
-    const formatted = formatDurationToMMSS(newDuration.trim() || '03:30');
+    const formatted = formatDurationToMMSS(newDuration.trim() || DEFAULT_SONG_DURATION);
     setInlineDurationValue(formatted);
     if (isSetlistMode && currentSetlist) {
       await updateSetlistSongOverride(currentSetlist.id, song.id, { duration: formatted });
@@ -958,13 +951,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const handleEstimateAutoDuration = async () => {
     if (!parsedData || !song) return;
     const ytDur = effectiveYoutubeUrl ? await fetchYouTubeDuration(effectiveYoutubeUrl) : null;
-    const formatted = ytDur?.formatted
-      || calculateSongAutoDuration(song.contentChordPro, effectiveTempo, song.timeSignature).formatted;
-    setInlineDurationValue(formatted);
+    const nextDuration = ytDur?.formatted || '';
+    setInlineDurationValue(nextDuration || DEFAULT_SONG_DURATION);
     if (isSetlistMode && currentSetlist) {
-      await updateSetlistSongOverride(currentSetlist.id, song.id, { duration: formatted });
+      await updateSetlistSongOverride(currentSetlist.id, song.id, { duration: nextDuration || DEFAULT_SONG_DURATION });
     } else {
-      await updateSong(song.id, { duration: formatted, durationMode: 'auto' });
+      await updateSong(song.id, { duration: nextDuration, durationMode: 'auto' });
     }
   };
 
@@ -992,7 +984,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       return;
     }
 
-    if (isSetlistMode && currentSetlist && canManageSetlists) {
+    if (isSetlistMode && currentSetlist && (canManageSetlists || isSetlistDirector)) {
       await updateSetlistSongOverride(currentSetlist.id, song.id, { key: targetKey });
       showFeedbackToast(`Tonalité de la setlist définie sur ${targetKey} pour tous (capo réinitialisé)`);
     } else if (canManageSongs && !isSetlistMode) {
@@ -2446,38 +2438,38 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       <div className="text-xs font-bold text-slate-800 dark:text-gray-200">Taille du texte</div>
                     </div>
                   </div>
-                  <div className="inline-flex items-center p-0.5 rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] gap-1 shadow-inner">
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] gap-1 shadow-inner shrink-0">
                     <button
                       type="button"
                       onClick={() => handleSetZoomPercentage(zoomPercentage - 10)}
                       disabled={zoomPercentage <= 60}
-                      className="w-6 h-6 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C24] hover:bg-slate-200 dark:hover:bg-[#282834] flex items-center justify-center text-slate-700 dark:text-gray-300 disabled:opacity-30 transition-colors cursor-pointer"
+                      className="w-6 h-6 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C24] hover:bg-slate-200 dark:hover:bg-[#282834] flex items-center justify-center text-slate-700 dark:text-gray-300 disabled:opacity-30 disabled:cursor-default transition-colors cursor-pointer shrink-0"
                       title="Réduire (-10%)"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="font-mono font-bold text-blue-600 dark:text-blue-400 text-xs w-9 text-center">
+                    <span className="font-mono font-bold tabular-nums text-blue-600 dark:text-blue-400 text-xs w-9 text-center shrink-0">
                       {zoomPercentage}%
                     </span>
                     <button
                       type="button"
                       onClick={() => handleSetZoomPercentage(zoomPercentage + 10)}
                       disabled={zoomPercentage >= 180}
-                      className="w-6 h-6 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C24] hover:bg-slate-200 dark:hover:bg-[#282834] flex items-center justify-center text-slate-700 dark:text-gray-300 disabled:opacity-30 transition-colors cursor-pointer"
+                      className="w-6 h-6 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C24] hover:bg-slate-200 dark:hover:bg-[#282834] flex items-center justify-center text-slate-700 dark:text-gray-300 disabled:opacity-30 disabled:cursor-default transition-colors cursor-pointer shrink-0"
                       title="Agrandir (+10%)"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
-                    {zoomPercentage !== 100 && (
-                      <button
-                        type="button"
-                        onClick={handleResetZoom}
-                        className="text-[9px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 px-1 py-0.5 rounded hover:bg-blue-100 dark:hover:bg-blue-950/40 transition-colors"
-                        title="Rétablir à 100%"
-                      >
-                        100%
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={handleResetZoom}
+                      disabled={zoomPercentage === 100}
+                      className="w-6 h-6 rounded-md bg-blue-500/10 dark:bg-blue-500/15 hover:bg-blue-500/20 dark:hover:bg-blue-500/25 disabled:bg-transparent disabled:hover:bg-transparent flex items-center justify-center text-blue-600 dark:text-blue-400 disabled:text-slate-400 dark:disabled:text-gray-500 disabled:opacity-30 disabled:cursor-default transition-colors cursor-pointer shrink-0"
+                      title="Rétablir à 100%"
+                      aria-label="Rétablir à 100%"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 
@@ -2895,9 +2887,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 </div>
               )}
               {effectiveDuration && (
-                <div className="flex items-center gap-1">
+                <div
+                  className="flex items-center gap-1"
+                  title={isDefaultDuration ? `Durée par défaut : ${effectiveDuration} (non définie)` : `Durée : ${effectiveDuration}`}
+                >
                   <span className="font-semibold text-neutral-500 uppercase text-[10px] tracking-wider">Durée :</span>
-                  <span className="font-mono font-bold text-black">{effectiveDuration}</span>
+                  <span className={`font-mono tabular-nums font-bold ${isDefaultDuration ? 'text-amber-700' : 'text-black'}`}>{effectiveDuration}</span>
                 </div>
               )}
               {effectiveSongLeadName && (
@@ -3231,15 +3226,19 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   );
                 })()}
 
-                  {/* Durée estimée : icône + valeur (sans libellé texte) */}
+                  {/* Durée : icône + valeur (sans libellé texte) */}
                   {metaVis.duration && (
                     <div
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300 shadow-xs shrink-0"
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border shadow-xs shrink-0 ${
+                        isDefaultDuration
+                          ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-400/50 dark:border-amber-500/40 text-amber-700 dark:text-amber-400'
+                          : 'bg-slate-50 dark:bg-[#18181C] border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300'
+                      }`}
                       style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
-                      title={`Durée estimée : ${effectiveDuration}`}
+                      title={isDefaultDuration ? `Durée par défaut : ${effectiveDuration} (non définie)` : `Durée : ${effectiveDuration}`}
                     >
-                      <Clock className="w-3 h-3 text-cyan-700 dark:text-cyan-400 shrink-0" />
-                      <span className="text-cyan-700 dark:text-cyan-300 font-bold font-mono tabular-nums text-[11px] leading-none">
+                      <Clock className={`w-3 h-3 shrink-0 ${isDefaultDuration ? 'text-amber-600 dark:text-amber-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                      <span className={`font-bold font-mono tabular-nums text-[11px] leading-none ${isDefaultDuration ? 'text-amber-600 dark:text-amber-400' : 'text-cyan-700 dark:text-cyan-300'}`}>
                         {effectiveDuration}
                       </span>
                     </div>
@@ -3334,23 +3333,28 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       setKeyPopoverStyle(calculatePopoverPos(keyButtonRef.current, 325));
                     }
                   }}
-                  className={`min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
+                  className={`min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all cursor-pointer whitespace-nowrap ${
                     showKeyMenu
                       ? 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-blue-500 text-slate-900 dark:text-white ring-1 ring-blue-500/40'
                       : hasPersonalKey
-                        ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-500/50 text-amber-800 dark:text-amber-300'
+                        ? 'bg-amber-500/15 dark:bg-amber-500/20 border-amber-500/70 text-amber-800 dark:text-amber-200 ring-1 ring-amber-500/25'
                         : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-200 dark:border-[#242428] hover:border-blue-500/40 text-slate-700 dark:text-gray-300'
                   }`}
                   style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
                   title={
                     hasPersonalKey
-                      ? `Tonalité personnelle : ${baseKeyDisplay} (Groupe : ${defaultBaseKeyDisplay})`
+                      ? `Tonalité personnelle : ${baseKeyDisplay} (${isSetlistMode ? 'Setlist' : 'Répertoire'} : ${defaultBaseKeyDisplay})`
                       : 'Cliquer pour choisir la tonalité'
                   }
-                  aria-label={`Tonalité ${baseKeyDisplay}`}
+                  aria-label={`Tonalité ${baseKeyDisplay}${hasPersonalKey ? `, ${isSetlistMode ? 'Setlist' : 'Répertoire'} ${defaultBaseKeyDisplay}` : ''}`}
                 >
                   <Music className={`w-3.5 h-3.5 shrink-0 ${hasPersonalKey ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`} style={{ width: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px`, height: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px` }} />
-                  <span className={`font-bold font-mono ${hasPersonalKey ? 'text-amber-700 dark:text-amber-300' : 'text-blue-600 dark:text-blue-400'}`} style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>{baseKeyDisplay}</span>
+                  <span className={`font-bold font-mono ${hasPersonalKey ? 'text-amber-800 dark:text-amber-200' : 'text-blue-600 dark:text-blue-400'}`} style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>{baseKeyDisplay}</span>
+                  {hasPersonalKey && (
+                    <span className="text-[10px] font-sans font-semibold text-amber-700/90 dark:text-amber-300/90 whitespace-nowrap">
+                      · {isSetlistMode ? 'Setlist' : 'Répert.'} : <span className="font-mono">{defaultBaseKeyDisplay}</span>
+                    </span>
+                  )}
                   <ChevronDown className={`w-3 h-3 transition-transform ${hasPersonalKey ? 'text-amber-600 dark:text-amber-400/80' : 'text-blue-600 dark:text-blue-400/80'} ${showKeyMenu ? 'rotate-180' : ''}`} style={{ width: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px`, height: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px` }} />
                 </button>
 
@@ -3397,7 +3401,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                             <User className="w-3 h-3 shrink-0" />
                             <span>Transposition personnelle</span>
                           </span>
-                          <span>Groupe : <strong className="font-mono text-slate-800 dark:text-gray-200">{defaultBaseKeyDisplay}</strong></span>
+                          <span>{isSetlistMode ? 'Setlist' : 'Répertoire'} : <strong className="font-mono text-slate-800 dark:text-gray-200">{defaultBaseKeyDisplay}</strong></span>
                         </div>
                       )}
 
@@ -3424,6 +3428,19 @@ export const SongReader: React.FC<SongReaderProps> = ({
                               ? 'Affichage personnel sur cet appareil uniquement.'
                               : 'Sauvegardé sur votre compte sans modifier la tonalité du groupe.')}
                         </p>
+                        {canEditSharedKey && keyEditScope === 'shared' && isSetlistMode && currentSetlist && setlistOverride?.key && setlistOverride.key !== catalogBaseKey && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await updateSetlistSongOverride(currentSetlist.id, song.id, { key: null });
+                              showFeedbackToast(`Tonalité setlist rétablie sur le catalogue (${catalogBaseKey})`);
+                            }}
+                            className="w-full py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#27272E] border border-slate-200 dark:border-[#32323A] text-slate-700 dark:text-gray-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3 shrink-0" />
+                            <span>Rétablir la tonalité du chant ({catalogBaseKey})</span>
+                          </button>
+                        )}
                         {hasPersonalKey && (
                           <button
                             type="button"
@@ -3435,7 +3452,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                             className="w-full py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <RotateCcw className="w-3 h-3 shrink-0" />
-                            <span>Revenir à la tonalité du groupe ({defaultBaseKeyDisplay})</span>
+                            <span>Revenir à la tonalité {isSetlistMode ? 'de la setlist' : 'du répertoire'} ({defaultBaseKeyDisplay})</span>
                           </button>
                         )}
                       </div>

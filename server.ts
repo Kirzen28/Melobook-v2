@@ -2,7 +2,8 @@ import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
-import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
+import { createGeminiFreeTierClient, formatGeminiError, GeminiFreeTierClient } from './server/geminiHelper';
 import { searchShirSongs, getShirSongDetail } from './server/shirService';
 import { searchUltimateGuitar, getUltimateGuitarSongDetail } from './server/ultimateGuitarService';
 import { searchWorshipTogether, getWorshipTogetherSongDetail } from './server/worshipTogetherService';
@@ -14,7 +15,8 @@ import { getYouTubeVideoId, formatDurationToMMSS } from './src/utils/chordUtils'
 dotenv.config();
 
 let aiClient: GoogleGenAI | null = null;
-function getAIClient(): GoogleGenAI | null {
+let geminiFreeClient: GeminiFreeTierClient | null = null;
+function getGeminiFreeClient(): GeminiFreeTierClient | null {
   if (!aiClient && process.env.GEMINI_API_KEY) {
     aiClient = new GoogleGenAI({
       apiKey: process.env.GEMINI_API_KEY,
@@ -25,7 +27,10 @@ function getAIClient(): GoogleGenAI | null {
       },
     });
   }
-  return aiClient;
+  if (aiClient && !geminiFreeClient) {
+    geminiFreeClient = createGeminiFreeTierClient(aiClient);
+  }
+  return geminiFreeClient;
 }
 
 async function startServer() {
@@ -496,8 +501,8 @@ async function startServer() {
       }
 
       // 3. Fallback to AI musicological search for other custom sources if configured
-      const ai = getAIClient();
-      if (!ai) {
+      const gemini = getGeminiFreeClient();
+      if (!gemini) {
         return res.json({ results: [] });
       }
 
@@ -520,25 +525,10 @@ Renvoie UNIQUEMENT les vrais chants existants de cet artiste ou avec ce titre au
 ]
 Ne JAMAIS inventer de faux titres. Réponds uniquement avec un tableau JSON valide.`;
 
-      const candidateModels = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
-      let rawText = '';
-
-      for (const modelName of candidateModels) {
-        try {
-          const response = await ai.models.generateContent({
-            model: modelName,
-            contents: prompt,
-            config: {
-              temperature: 0.1,
-              responseMimeType: 'application/json'
-            }
-          });
-          rawText = response.text || '[]';
-          if (rawText) break;
-        } catch {
-          // Try next model if quota or busy
-        }
-      }
+      const rawText = await gemini.generateJsonText({
+        taskKey: 'external-search',
+        prompt
+      });
 
       let results: any[] = [];
       try {
@@ -557,7 +547,8 @@ Ne JAMAIS inventer de faux titres. Réponds uniquement avec un tableau JSON vali
       return res.json({ results: Array.isArray(results) ? results : [] });
     } catch (error: any) {
       console.error('Erreur API external-search:', error);
-      return res.status(500).json({ error: error.message || 'Erreur lors de la recherche en ligne' });
+      const formatted = formatGeminiError(error);
+      return res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -573,9 +564,9 @@ Ne JAMAIS inventer de faux titres. Réponds uniquement avec un tableau JSON vali
         return res.status(400).json({ error: 'Aucune parole à traduire.' });
       }
 
-      const ai = getAIClient();
-      if (!ai) {
-        return res.status(500).json({ error: 'Clé API Gemini non configurée sur le serveur.' });
+      const gemini = getGeminiFreeClient();
+      if (!gemini) {
+        return res.status(500).json({ error: 'Clé API Gemini non configurée dans Settings > Secrets.' });
       }
 
       const sanitizedBlocks = blocks.map((b: any, idx: number) => ({
@@ -596,65 +587,37 @@ Règles strictes :
 Blocs à traduire :
 ${JSON.stringify(sanitizedBlocks)}`;
 
-      const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
-      let rawText = '';
-      let lastErr: any = null;
-
-      for (const modelName of candidateModels) {
-        try {
-          const config: any = {
-            systemInstruction:
-              'Tu es un traducteur spécialisé en chants chrétiens, louange et cantiques. Tu réponds uniquement en JSON conforme au schéma demandé, en respectant exactement le nombre de blocs et le nombre de lignes par bloc.',
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                translatedTitle: {
-                  type: Type.STRING,
-                  description: 'Titre du chant traduit dans la langue cible.'
-                },
-                blocks: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      index: { type: Type.INTEGER },
-                      sectionTitle: { type: Type.STRING },
-                      lines: {
-                        type: Type.ARRAY,
-                        items: { type: Type.STRING }
-                      }
-                    },
-                    required: ['sectionTitle', 'lines']
+      const rawText = await gemini.generateJsonText({
+        taskKey: 'translate-lyrics',
+        prompt,
+        systemInstruction:
+          'Tu es un traducteur spécialisé en chants chrétiens, louange et cantiques. Tu réponds uniquement en JSON conforme au schéma demandé, en respectant exactement le nombre de blocs et le nombre de lignes par bloc.',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            translatedTitle: {
+              type: Type.STRING,
+              description: 'Titre du chant traduit dans la langue cible.'
+            },
+            blocks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  index: { type: Type.INTEGER },
+                  sectionTitle: { type: Type.STRING },
+                  lines: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING }
                   }
-                }
-              },
-              required: ['translatedTitle', 'blocks']
+                },
+                required: ['sectionTitle', 'lines']
+              }
             }
-          };
-
-          if (modelName === 'gemini-4-hydrogen') {
-            config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-          }
-
-          const response = await ai.models.generateContent({
-            model: modelName,
-            contents: prompt,
-            config
-          });
-          rawText = response.text || '';
-          if (rawText) break;
-        } catch (err: any) {
-          lastErr = err;
-          // Retry with next free-tier model on transient/quota errors
+          },
+          required: ['translatedTitle', 'blocks']
         }
-      }
-
-      if (!rawText) {
-        const status = lastErr?.status || 500;
-        const msg = lastErr?.message || 'Échec de la traduction IA Gemini.';
-        return res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
-      }
+      });
 
       let parsed: any;
       try {
@@ -690,8 +653,8 @@ ${JSON.stringify(sanitizedBlocks)}`;
       });
     } catch (err: any) {
       console.error('Erreur /api/translate-lyrics:', err);
-      const status = err?.status && err.status >= 400 && err.status < 600 ? err.status : 500;
-      return res.status(status).json({ error: err?.message || 'Erreur serveur lors de la traduction.' });
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -714,9 +677,9 @@ ${JSON.stringify(sanitizedBlocks)}`;
         return res.status(400).json({ error: 'Les blocs du chant lié sont requis.' });
       }
 
-      const ai = getAIClient();
-      if (!ai) {
-        return res.status(500).json({ error: 'Clé API Gemini non configurée sur le serveur.' });
+      const gemini = getGeminiFreeClient();
+      if (!gemini) {
+        return res.status(500).json({ error: 'Clé API Gemini non configurée dans Settings > Secrets.' });
       }
 
       const sanitizedPrimary = primaryBlocks.map((b: any, idx: number) => ({
@@ -754,60 +717,33 @@ ${JSON.stringify(sanitizedPrimary)}
 Chant lié (source des paroles à réaligner) :
 ${JSON.stringify(sanitizedSecondary)}`;
 
-      const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
-      let rawText = '';
-      let lastErr: any = null;
-
-      for (const modelName of candidateModels) {
-        try {
-          const config: any = {
-            systemInstruction:
-              'Tu es un spécialiste de l’alignement bilingue de chants chrétiens. Tu réponds uniquement en JSON conforme au schéma demandé, en conservant exactement le nombre de blocs et le nombre exact de lignes par bloc du chant principal.',
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                blocks: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      index: { type: Type.INTEGER },
-                      sectionTitle: { type: Type.STRING },
-                      lines: {
-                        type: Type.ARRAY,
-                        items: { type: Type.STRING }
-                      }
-                    },
-                    required: ['index', 'sectionTitle', 'lines']
+      const rawText = await gemini.generateJsonText({
+        taskKey: 'align-linked-lyrics',
+        prompt,
+        systemInstruction:
+          'Tu es un spécialiste de l’alignement bilingue de chants chrétiens. Tu réponds uniquement en JSON conforme au schéma demandé, en conservant exactement le nombre de blocs et le nombre exact de lignes par bloc du chant principal.',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            blocks: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  index: { type: Type.INTEGER },
+                  sectionTitle: { type: Type.STRING },
+                  lines: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING }
                   }
-                }
-              },
-              required: ['blocks']
+                },
+                required: ['index', 'sectionTitle', 'lines']
+              }
             }
-          };
-
-          if (modelName === 'gemini-4-hydrogen') {
-            config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-          }
-
-          const response = await ai.models.generateContent({
-            model: modelName,
-            contents: prompt,
-            config
-          });
-          rawText = response.text || '';
-          if (rawText) break;
-        } catch (err: any) {
-          lastErr = err;
+          },
+          required: ['blocks']
         }
-      }
-
-      if (!rawText) {
-        const status = lastErr?.status || 500;
-        const msg = lastErr?.message || 'Échec de l’alignement IA Gemini.';
-        return res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
-      }
+      });
 
       let parsed: any;
       try {
@@ -842,8 +778,128 @@ ${JSON.stringify(sanitizedSecondary)}`;
       });
     } catch (err: any) {
       console.error('Erreur /api/align-linked-lyrics:', err);
-      const status = err?.status && err.status >= 400 && err.status < 600 ? err.status : 500;
-      return res.status(status).json({ error: err?.message || 'Erreur serveur lors de l’alignement.' });
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Génération automatique de note de version (Nouveautés, Améliorations, Corrections) par IA
+  app.post('/api/generate-changelog', async (req, res) => {
+    try {
+      const { roadmapItems, notes, latestVersion } = req.body || {};
+
+      const cleanItems = (Array.isArray(roadmapItems) ? roadmapItems : [])
+        .slice(0, 30)
+        .map((item: any) => ({
+          category: item?.category === 'bug' ? 'bug' : 'idea',
+          featureName: typeof item?.featureName === 'string' ? item.featureName.trim().slice(0, 80) : '',
+          title: typeof item?.title === 'string' ? item.title.trim().slice(0, 160) : '',
+          description: typeof item?.description === 'string' ? item.description.trim().slice(0, 600) : ''
+        }))
+        .filter((item) => item.title.length > 0 || item.description.length > 0);
+
+      const cleanNotes = typeof notes === 'string' ? notes.trim().slice(0, 4000) : '';
+      const cleanLatestVersion = typeof latestVersion === 'string' ? latestVersion.trim().slice(0, 40) : '';
+
+      if (cleanItems.length === 0 && !cleanNotes) {
+        return res.status(400).json({
+          error: 'Sélectionnez au moins un ticket Roadmap ou saisissez quelques notes pour générer la publication.'
+        });
+      }
+
+      const gemini = getGeminiFreeClient();
+      if (!gemini) {
+        return res.status(500).json({ error: 'Clé API Gemini non configurée dans Settings > Secrets.' });
+      }
+
+      const prompt = `Tu rédiges la prochaine note de version de l'application Melobook (gestion de répertoire musical, planning de répétitions et projection scénique).
+${cleanLatestVersion ? `Dernière version publiée : ${cleanLatestVersion}\n` : ''}
+Sources fournies par l'administrateur :
+1) Tickets Roadmap & Bugs terminés inclus :
+${cleanItems.length > 0 ? JSON.stringify(cleanItems, null, 2) : 'Aucun ticket sélectionné.'}
+
+2) Notes libres / précisions de l'administrateur :
+${cleanNotes || 'Aucune note complémentaire.'}
+
+Consignes strictes :
+- Rédige tout en français naturel, clair et positif pour les utilisateurs finaux (musiciens, chantres, responsables, techniciens régie) — sans jargon technique interne ni identifiants de tickets.
+- "title" : un titre court et percutant résumant les évolutions majeures (max 120 caractères).
+- "summary" : un court paragraphe introductif d'une ou deux phrases (max 300 caractères).
+- Classe chaque changement dans la bonne liste (1 phrase concise par puce, sans puce ni tiret en début de chaîne, max 220 caractères par ligne) :
+  * "features" (Nouveautés) : nouvelles fonctionnalités ou nouveaux écrans/outils ajoutés.
+  * "improvements" (Améliorations) : optimisations d'ergonomie, de rapidité, d'affichage ou de flux existants.
+  * "fixes" (Corrections) : bugs corrigés (y compris les tickets de catégorie "bug").
+- Ne duplique pas un même point entre deux catégories et n'invente rien qui ne soit présent dans les sources fournies.
+- Il doit y avoir au moins 1 élément non vide au total dans features, improvements ou fixes.`;
+
+      const rawText = await gemini.generateJsonText({
+        taskKey: 'generate-changelog',
+        prompt,
+        systemInstruction:
+          'Tu es un responsable produit rédigeant des notes de version claires et structurées en français. Tu réponds uniquement en JSON valide conforme au schéma fourni.',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            summary: { type: Type.STRING },
+            features: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            improvements: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            fixes: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            }
+          },
+          required: ['title', 'summary', 'features', 'improvements', 'fixes']
+        }
+      });
+
+      let parsed: any;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        const match = rawText.match(/\{[\s\S]*\}/);
+        if (!match) {
+          return res.status(502).json({ error: 'Réponse JSON invalide du modèle de génération.' });
+        }
+        parsed = JSON.parse(match[0]);
+      }
+
+      const cleanList = (arr: unknown): string[] =>
+        (Array.isArray(arr) ? arr : [])
+          .map((item) => String(item ?? '').replace(/^\s*[-•*]\s*/, '').trim().slice(0, 300))
+          .filter((item) => item.length > 0)
+          .slice(0, 30);
+
+      const features = cleanList(parsed?.features);
+      const improvements = cleanList(parsed?.improvements);
+      const fixes = cleanList(parsed?.fixes);
+
+      if (features.length + improvements.length + fixes.length === 0) {
+        return res.status(502).json({
+          error: "L'IA n'a extrait aucun changement exploitable. Ajoutez quelques précisions dans vos notes."
+        });
+      }
+
+      return res.json({
+        ok: true,
+        draft: {
+          title: String(parsed?.title || 'Mise à jour Melobook').trim().slice(0, 160),
+          summary: String(parsed?.summary || '').trim().slice(0, 1000),
+          features,
+          improvements,
+          fixes
+        }
+      });
+    } catch (err: any) {
+      console.error('Erreur /api/generate-changelog:', err);
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message });
     }
   });
 

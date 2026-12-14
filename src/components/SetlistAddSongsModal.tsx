@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Song, Setlist } from '../types';
-import { getSongDuration, stripParentheses } from '../utils/chordUtils';
+import { resolveSongDurationInfo, stripParentheses } from '../utils/chordUtils';
 import { 
   DEFAULT_CATEGORY_SUGGESTIONS, 
   getCustomCategories, 
@@ -1274,7 +1274,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
             <div className="grid grid-cols-1 gap-2 w-full">
               {filteredSongs.map((song) => {
                 const isInSetlist = setlist.songIds.includes(song.id);
-                const songDur = getSongDuration(song);
+                const songDurInfo = resolveSongDurationInfo(song);
 
                 return (
                   <div
@@ -1386,10 +1386,17 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
                         )}
 
                         {/* Duration Badge */}
-                        {songDur && (
-                          <span className="px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/50 border border-cyan-500/30 text-cyan-700 dark:text-cyan-300 text-[9px] font-medium font-mono hidden sm:flex items-center gap-1 shadow-xs">
-                            <Clock className="w-2.5 h-2.5 text-cyan-700 dark:text-cyan-400" />
-                            <span>{songDur}</span>
+                        {songDurInfo.duration && (
+                          <span
+                            title={songDurInfo.isDefault ? `Durée par défaut : ${songDurInfo.duration} (non définie)` : `Durée : ${songDurInfo.duration}`}
+                            className={`px-1.5 py-0.5 rounded border text-[9px] font-medium font-mono tabular-nums hidden sm:flex items-center gap-1 shadow-xs ${
+                              songDurInfo.isDefault
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500/35 text-amber-700 dark:text-amber-400'
+                                : 'bg-cyan-50 dark:bg-cyan-950/50 border-cyan-500/30 text-cyan-700 dark:text-cyan-300'
+                            }`}
+                          >
+                            <Clock className={`w-2.5 h-2.5 ${songDurInfo.isDefault ? 'text-amber-600 dark:text-amber-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                            <span>{songDurInfo.duration}</span>
                           </span>
                         )}
                       </div>

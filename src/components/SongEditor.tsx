@@ -9,7 +9,8 @@ import {
   formatSecondsToMinutes, 
   parseDurationToSeconds,
   formatDurationToMMSS,
-  calculateSongAutoDuration,
+  DEFAULT_SONG_DURATION,
+  resolveSongDurationInfo,
   fetchYouTubeDuration,
   getYouTubeVideoId,
   normalizeYouTubeUrl
@@ -211,14 +212,8 @@ export const SongEditor: React.FC = () => {
     selectedSong?.durationMode === 'custom' && selectedSong?.duration ? 'custom' : 'auto'
   );
   const [duration, setDuration] = useState(() => {
-    if (selectedSong?.duration && selectedSong.duration !== 'auto') {
-      return formatDurationToMMSS(selectedSong.duration);
-    }
-    return calculateSongAutoDuration(
-      selectedSong?.contentChordPro || SAMPLE_TEMPLATE,
-      selectedSong?.bpm || selectedSong?.tempo || 100,
-      selectedSong?.timeSignature || '4/4'
-    ).formatted;
+    if (!selectedSong) return DEFAULT_SONG_DURATION;
+    return resolveSongDurationInfo(selectedSong).duration;
   });
   const ytDurationUrlRef = useRef<string>('');
   const [capo, setCapo] = useState<number>(selectedSong?.capo || 0);
@@ -604,15 +599,7 @@ export const SongEditor: React.FC = () => {
       setTimeSignature(selectedSong.timeSignature || '4/4');
       const songDurationMode: 'auto' | 'custom' = (selectedSong.durationMode === 'custom' && selectedSong.duration) ? 'custom' : 'auto';
       setDurationMode(songDurationMode);
-      setDuration(
-        selectedSong.duration && selectedSong.duration !== 'auto'
-          ? formatDurationToMMSS(selectedSong.duration)
-          : calculateSongAutoDuration(
-              selectedSong.contentChordPro || selectedSong.content || '',
-              songBpm,
-              selectedSong.timeSignature || '4/4'
-            ).formatted
-      );
+      setDuration(resolveSongDurationInfo(selectedSong).duration);
       setCapo(selectedSong.capo || 0);
       
       const detected = detectSongLanguageWithConfidence(selectedSong.title, selectedSong.contentChordPro || selectedSong.content);
@@ -648,7 +635,7 @@ export const SongEditor: React.FC = () => {
       setBpm(100);
       setTimeSignature('4/4');
       setDurationMode('auto');
-      setDuration(calculateSongAutoDuration(SAMPLE_TEMPLATE, 100, '4/4').formatted);
+      setDuration(DEFAULT_SONG_DURATION);
       ytDurationUrlRef.current = '';
       setCapo(0);
       setCcli('');
@@ -674,6 +661,9 @@ export const SongEditor: React.FC = () => {
     const cleanYt = normalizeYouTubeUrl(youtubeUrl);
     if (!cleanYt || !getYouTubeVideoId(cleanYt)) {
       ytDurationUrlRef.current = '';
+      if (durationMode === 'auto') {
+        setDuration(DEFAULT_SONG_DURATION);
+      }
       return;
     }
     if (durationMode !== 'auto') return;
@@ -688,6 +678,7 @@ export const SongEditor: React.FC = () => {
         setDuration(ytDur.formatted);
       } else {
         ytDurationUrlRef.current = '';
+        setDuration(DEFAULT_SONG_DURATION);
       }
     }, 400);
 
@@ -696,17 +687,6 @@ export const SongEditor: React.FC = () => {
       window.clearTimeout(timer);
     };
   }, [youtubeUrl, durationMode]);
-
-  // Auto-estimate duration from tempo & structure when no YouTube duration overrides it
-  useEffect(() => {
-    if (durationMode !== 'auto') return;
-    const cleanYt = normalizeYouTubeUrl(youtubeUrl);
-    if (cleanYt && getYouTubeVideoId(cleanYt) && ytDurationUrlRef.current === cleanYt) return;
-
-    const previewChordPro = visualSectionsToChordPro(visualSections);
-    const estimated = calculateSongAutoDuration(previewChordPro, Number(bpm || tempo) || 100, timeSignature).formatted;
-    setDuration(prev => (prev === estimated ? prev : estimated));
-  }, [durationMode, youtubeUrl, visualSections, bpm, tempo, timeSignature]);
 
   // Extract all chords present in the current visual sections
   const songChords = useMemo(() => {
@@ -1109,8 +1089,19 @@ export const SongEditor: React.FC = () => {
       youtubeUrl: cleanYoutubeUrl
     }));
 
-    let resolvedDuration = formatDurationToMMSS(duration.trim() || '03:30');
-    if (durationMode === 'auto') {
+    let resolvedDurationMode: 'auto' | 'custom' = durationMode;
+    let resolvedDuration: string | undefined;
+
+    if (durationMode === 'custom') {
+      const parsedFormatted = duration.trim() ? formatDurationToMMSS(duration.trim()) : '';
+      if (parsedFormatted && parsedFormatted !== '00:00') {
+        resolvedDuration = parsedFormatted;
+      } else {
+        resolvedDurationMode = 'auto';
+      }
+    }
+
+    if (resolvedDurationMode === 'auto') {
       if (cleanYoutubeUrl && getYouTubeVideoId(cleanYoutubeUrl)) {
         if (ytDurationUrlRef.current === cleanYoutubeUrl && duration.trim()) {
           resolvedDuration = formatDurationToMMSS(duration);
@@ -1119,14 +1110,10 @@ export const SongEditor: React.FC = () => {
           if (ytDur?.formatted) {
             ytDurationUrlRef.current = cleanYoutubeUrl;
             resolvedDuration = ytDur.formatted;
-          } else {
-            resolvedDuration = calculateSongAutoDuration(baseChordPro, resolvedBpm, timeSignature).formatted;
           }
         }
-      } else {
-        resolvedDuration = calculateSongAutoDuration(baseChordPro, resolvedBpm, timeSignature).formatted;
       }
-      setDuration(resolvedDuration);
+      setDuration(resolvedDuration || DEFAULT_SONG_DURATION);
     }
 
     // Ensure ChordPro content is up to date from visual sections
@@ -1146,8 +1133,8 @@ export const SongEditor: React.FC = () => {
       tempo: resolvedBpm,
       bpm: resolvedBpm,
       timeSignature,
-      duration: resolvedDuration,
-      durationMode,
+      duration: resolvedDuration || '',
+      durationMode: resolvedDurationMode,
       capo: Number(capo) || 0,
       ccli: ccli.trim(),
       copyright: copyright.trim(),
@@ -1739,57 +1726,94 @@ export const SongEditor: React.FC = () => {
               </div>
 
               {/* Durée */}
-              <div>
-                <div className="flex items-center justify-center gap-1.5 mb-1.5">
-                  <label className="text-xs sm:text-[13px] font-semibold text-slate-700 dark:text-gray-300">
-                    Durée
-                  </label>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setDurationMode('auto');
-                      const cleanYt = normalizeYouTubeUrl(youtubeUrl);
-                      if (cleanYt && getYouTubeVideoId(cleanYt)) {
-                        const ytDur = await fetchYouTubeDuration(cleanYt);
-                        if (ytDur?.formatted) {
-                          ytDurationUrlRef.current = cleanYt;
-                          setDuration(ytDur.formatted);
-                          return;
+              {(() => {
+                const cleanYt = normalizeYouTubeUrl(youtubeUrl);
+                const hasValidYt = Boolean(cleanYt && getYouTubeVideoId(cleanYt));
+                const hasYtDuration = durationMode === 'auto' && hasValidYt && ytDurationUrlRef.current === cleanYt;
+                const isDefaultState = durationMode === 'auto' && !hasYtDuration;
+                return (
+                  <div>
+                    <div className="flex items-center justify-center gap-1.5 mb-1.5">
+                      <label className="text-xs sm:text-[13px] font-semibold text-slate-700 dark:text-gray-300">
+                        Durée
+                      </label>
+                      {hasValidYt ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setDurationMode('auto');
+                            const ytDur = await fetchYouTubeDuration(cleanYt);
+                            if (ytDur?.formatted) {
+                              ytDurationUrlRef.current = cleanYt;
+                              setDuration(ytDur.formatted);
+                            } else {
+                              ytDurationUrlRef.current = '';
+                              setDuration(DEFAULT_SONG_DURATION);
+                            }
+                          }}
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
+                            hasYtDuration
+                              ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                              : 'bg-[#EDF1F5] dark:bg-[#1A1A1E] border-slate-300 dark:border-[#33333A] text-slate-600 dark:text-gray-400 hover:text-cyan-800 dark:hover:text-cyan-300 hover:border-cyan-500/40'
+                          }`}
+                          title="Récupérer la durée depuis le lien YouTube"
+                        >
+                          YouTube
+                        </button>
+                      ) : durationMode === 'custom' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDurationMode('auto');
+                            ytDurationUrlRef.current = '';
+                            setDuration(DEFAULT_SONG_DURATION);
+                          }}
+                          className="text-[10px] font-bold px-1.5 py-0.5 rounded border bg-[#EDF1F5] dark:bg-[#1A1A1E] border-slate-300 dark:border-[#33333A] text-slate-600 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300 hover:border-amber-500/40 transition-colors cursor-pointer"
+                          title="Revenir à la durée par défaut (04:00)"
+                        >
+                          Défaut
+                        </button>
+                      ) : (
+                        <span
+                          className="text-[10px] font-semibold text-amber-600 dark:text-amber-400"
+                          title="Durée par défaut (non définie)"
+                        >
+                          Par défaut
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      placeholder={DEFAULT_SONG_DURATION}
+                      value={duration}
+                      title={isDefaultState ? `Durée par défaut : ${DEFAULT_SONG_DURATION} (non définie)` : 'Durée du chant (MM:SS)'}
+                      onChange={(e) => {
+                        setDurationMode('custom');
+                        setDuration(e.target.value);
+                      }}
+                      onBlur={() => {
+                        if (duration.trim()) {
+                          const formatted = formatDurationToMMSS(duration);
+                          if (formatted !== '00:00') {
+                            setDuration(formatted);
+                          } else {
+                            setDurationMode('auto');
+                            setDuration(DEFAULT_SONG_DURATION);
+                          }
+                        } else {
+                          setDurationMode('auto');
+                          setDuration(DEFAULT_SONG_DURATION);
                         }
-                      }
-                      ytDurationUrlRef.current = '';
-                      setDuration(calculateSongAutoDuration(visualSectionsToChordPro(visualSections), Number(bpm || tempo) || 100, timeSignature).formatted);
-                    }}
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
-                      durationMode === 'auto'
-                        ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
-                        : 'bg-[#EDF1F5] dark:bg-[#1A1A1E] border-slate-300 dark:border-[#33333A] text-slate-600 dark:text-gray-400 hover:text-cyan-800 dark:hover:text-cyan-300 hover:border-cyan-500/40'
-                    }`}
-                    title={durationMode === 'auto'
-                      ? 'Durée calculée automatiquement (YouTube ou tempo + structure)'
-                      : 'Recalculer automatiquement selon YouTube ou tempo + structure'}
-                  >
-                    Auto
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  placeholder="03:30"
-                  value={duration}
-                  onChange={(e) => {
-                    setDurationMode('custom');
-                    setDuration(e.target.value);
-                  }}
-                  onBlur={() => {
-                    if (duration.trim()) {
-                      setDuration(formatDurationToMMSS(duration));
-                    } else {
-                      setDurationMode('auto');
-                    }
-                  }}
-                  className="w-full h-10 bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#33333A] hover:border-slate-400 dark:hover:border-[#4B4B55] focus:border-cyan-400 rounded-xl px-2 text-sm text-cyan-700 dark:text-cyan-300 font-mono font-bold focus:outline-none focus:ring-1 focus:ring-cyan-400/30 text-center transition-all shadow-2xs"
-                />
-              </div>
+                      }}
+                      className={`w-full h-10 bg-[#EDF1F5] dark:bg-[#1A1A1E] border hover:border-slate-400 dark:hover:border-[#4B4B55] rounded-xl px-2 text-sm font-mono tabular-nums font-bold focus:outline-none focus:ring-1 text-center transition-all shadow-2xs ${
+                        isDefaultState
+                          ? 'border-amber-500/40 focus:border-amber-500 text-amber-600 dark:text-amber-400 focus:ring-amber-400/30'
+                          : 'border-slate-300 dark:border-[#33333A] focus:border-cyan-400 text-cyan-700 dark:text-cyan-300 focus:ring-cyan-400/30'
+                      }`}
+                    />
+                  </div>
+                );
+              })()}
             </div>
           </div>
 

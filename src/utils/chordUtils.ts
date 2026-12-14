@@ -1763,20 +1763,43 @@ export function formatDurationToMMSS(duration?: string | number | { duration?: s
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 }
 
+export const DEFAULT_SONG_DURATION = '04:00';
+export const DEFAULT_SONG_DURATION_SECONDS = 240;
+
+export interface SongDurationInfo {
+  duration: string;
+  isDefault: boolean;
+  seconds: number;
+}
+
 /**
- * Extract or resolve duration from song object or its ChordPro text formatted as MM:SS.
- * Falls back to tempo & structure estimation when no custom duration is set.
+ * Resolve song duration and whether it is an undefined default fallback ('04:00').
+ * Preserves explicit custom durations, ChordPro {duration:} tags, and YouTube-fetched durations.
+ * Never estimates duration from tempo or structure.
  */
-export function getSongDuration(song?: { 
-  duration?: string; 
-  durationMode?: 'auto' | 'custom';
-  youtubeUrl?: string;
-  contentChordPro?: string;
-  tempo?: number;
-  bpm?: number;
-  timeSignature?: string;
-} | null): string {
-  if (!song) return '';
+export function resolveSongDurationInfo(
+  song?: {
+    duration?: string;
+    durationMode?: 'auto' | 'custom';
+    youtubeUrl?: string;
+    contentChordPro?: string;
+  } | null,
+  overrideDuration?: string
+): SongDurationInfo {
+  if (overrideDuration && overrideDuration.trim() && overrideDuration.trim().toLowerCase() !== 'auto') {
+    const secs = parseDurationToSeconds(overrideDuration);
+    if (secs > 0) {
+      return { duration: formatDurationToMMSS(secs), isDefault: false, seconds: secs };
+    }
+  }
+
+  if (!song) {
+    return {
+      duration: DEFAULT_SONG_DURATION,
+      isDefault: true,
+      seconds: DEFAULT_SONG_DURATION_SECONDS
+    };
+  }
 
   const hasValidYoutube = Boolean(song.youtubeUrl && getYouTubeVideoId(song.youtubeUrl));
   const rawField = (song.duration && song.duration.trim() && song.duration.trim().toLowerCase() !== 'auto')
@@ -1785,13 +1808,16 @@ export function getSongDuration(song?: {
 
   if (song.durationMode === 'auto') {
     if (hasValidYoutube && rawField) {
-      return formatDurationToMMSS(rawField);
+      const secs = parseDurationToSeconds(rawField);
+      if (secs > 0) {
+        return { duration: formatDurationToMMSS(secs), isDefault: false, seconds: secs };
+      }
     }
-    return calculateSongAutoDuration(
-      song.contentChordPro,
-      song.bpm || song.tempo,
-      song.timeSignature
-    ).formatted;
+    return {
+      duration: DEFAULT_SONG_DURATION,
+      isDefault: true,
+      seconds: DEFAULT_SONG_DURATION_SECONDS
+    };
   }
 
   let raw = rawField;
@@ -1803,14 +1829,49 @@ export function getSongDuration(song?: {
   }
 
   if (raw) {
-    return formatDurationToMMSS(raw);
+    const secs = parseDurationToSeconds(raw);
+    if (secs > 0) {
+      return { duration: formatDurationToMMSS(secs), isDefault: false, seconds: secs };
+    }
   }
 
-  return calculateSongAutoDuration(
-    song.contentChordPro,
-    song.bpm || song.tempo,
-    song.timeSignature
-  ).formatted;
+  return {
+    duration: DEFAULT_SONG_DURATION,
+    isDefault: true,
+    seconds: DEFAULT_SONG_DURATION_SECONDS
+  };
+}
+
+/**
+ * Extract or resolve duration from song object or its ChordPro text formatted as MM:SS.
+ * Falls back to DEFAULT_SONG_DURATION ('04:00') when no duration is defined.
+ */
+export function getSongDuration(song?: { 
+  duration?: string; 
+  durationMode?: 'auto' | 'custom';
+  youtubeUrl?: string;
+  contentChordPro?: string;
+  tempo?: number;
+  bpm?: number;
+  timeSignature?: string;
+} | null): string {
+  if (!song) return '';
+  return resolveSongDurationInfo(song).duration;
+}
+
+/**
+ * Check if a song falls back to the default undefined duration ('04:00').
+ */
+export function isSongDurationDefault(
+  song?: {
+    duration?: string;
+    durationMode?: 'auto' | 'custom';
+    youtubeUrl?: string;
+    contentChordPro?: string;
+  } | null,
+  overrideDuration?: string
+): boolean {
+  return resolveSongDurationInfo(song, overrideDuration).isDefault;
 }
 
 /**

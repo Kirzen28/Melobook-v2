@@ -1,4 +1,4 @@
-import type { Setlist, Song } from '../types';
+import type { NotationSystem, PianoNoteDisplayMode, Setlist, Song } from '../types';
 
 const VALID_KEY_REGEX = /^[A-Ga-g][#b]?(?:m|min|maj|M)?$/;
 
@@ -55,6 +55,22 @@ export function getSeenSetlistKeyVersionsCacheKey(uid?: string | null, guest = f
     return `melobook_seen_setlist_keys_guest_${groupId || 'default'}`;
   }
   return `melobook_seen_setlist_keys_${uid}`;
+}
+
+export const PIANO_NOTE_DISPLAY_MODES: readonly PianoNoteDisplayMode[] = ['standard', 'latin', 'roman', 'nashville', 'none'];
+
+export function sanitizePianoNoteDisplay(raw: unknown, fallback: PianoNoteDisplayMode = 'latin'): PianoNoteDisplayMode {
+  if (typeof raw === 'string' && (PIANO_NOTE_DISPLAY_MODES as readonly string[]).includes(raw)) {
+    return raw as PianoNoteDisplayMode;
+  }
+  return fallback;
+}
+
+export function getPianoNoteDisplayCacheKey(uid?: string | null, guest = false, groupId?: string | null): string {
+  if (guest || !uid) {
+    return `melobook_piano_note_display_guest_${groupId || 'default'}`;
+  }
+  return `melobook_piano_note_display_${uid}`;
 }
 
 export function sanitizeSeenSetlistKeyVersions(raw: unknown): Record<string, number> {
@@ -183,3 +199,49 @@ export function detectSetlistKeyChanges(params: {
 
   return { changesToReset, nextSeenKeyVersions: nextSeen };
 }
+
+export function canUserManageSetlistMusic(params: {
+  isGuest: boolean;
+  canManageSetlists: boolean;
+  currentUserUid?: string | null;
+  directorUid?: string | null;
+  readOnly?: boolean;
+}): boolean {
+  if (params.readOnly || params.isGuest) return false;
+  if (params.canManageSetlists) return true;
+  return Boolean(
+    params.currentUserUid &&
+      params.directorUid &&
+      params.currentUserUid === params.directorUid
+  );
+}
+
+export function getSetlistRowKeyState(params: {
+  setlist: Pick<Setlist, 'id' | 'songOverrides'>;
+  song: Pick<Song, 'id' | 'key'>;
+  personalKeys: Record<string, string>;
+  notation: NotationSystem;
+  formatKey: (key: string, offset: number, notation: NotationSystem) => string;
+}) {
+  const { setlist, song, personalKeys, notation, formatKey } = params;
+  const override = setlist.songOverrides?.[song.id];
+  const rawSetlistKey = override?.key || song.key || '';
+  const offset = override?.key ? 0 : (override?.transposeOffset ?? 0);
+  const setlistKeyDisplay = rawSetlistKey ? formatKey(rawSetlistKey, offset, notation) : '';
+  const catalogKeyDisplay = song.key ? formatKey(song.key, 0, notation) : '';
+  const storageKey = getPersonalSongStorageKey(song.id, setlist.id);
+  const rawPersonalKey = personalKeys[storageKey] || '';
+  const personalKeyDisplay = rawPersonalKey ? formatKey(rawPersonalKey, 0, notation) : '';
+  const isPersonalKeyOverridden = Boolean(rawPersonalKey && rawPersonalKey !== rawSetlistKey);
+  const hasSetlistOverride = Boolean(override?.key && (!song.key || override.key !== song.key));
+  return {
+    rawSetlistKey,
+    setlistKeyDisplay,
+    catalogKeyDisplay,
+    rawPersonalKey,
+    personalKeyDisplay,
+    isPersonalKeyOverridden,
+    hasSetlistOverride,
+  };
+}
+

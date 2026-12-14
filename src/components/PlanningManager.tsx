@@ -4524,7 +4524,10 @@ export const PlanningManager: React.FC = () => {
                         !activeTarget.assignment?.recurrenceId &&
                         activeTarget.hasValidDate;
                       const canDeleteSeries = Boolean(activeTarget.assignment?.recurrenceId);
-                      const canDeleteSingle = Boolean(!activeTarget.setlist && activeTarget.assignment);
+                      const canDeleteSingle = Boolean(
+                        !canDeleteSeries &&
+                          (activeTarget.assignment || (activeTarget.setlist && canManageSetlists))
+                      );
                       const headerLinkedRehearsals =
                         activeTarget.eventType === 'louange'
                           ? rehearsalsByParentId.get(activeTarget.id) || []
@@ -4537,16 +4540,17 @@ export const PlanningManager: React.FC = () => {
                               type="button"
                               onClick={() => {
                                 setIsEventSwitcherOpen(false);
+                                setConfirmDeletePlanId(null);
                                 setIsDrawerMenuOpen(v => !v);
                               }}
                               aria-expanded={isDrawerMenuOpen}
                               aria-haspopup="menu"
                               aria-label="Plus d'actions"
                               title="Plus d'actions"
-                              className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                              className={`p-2 rounded-lg border transition-colors cursor-pointer ${
                                 isDrawerMenuOpen
-                                  ? 'bg-slate-100 dark:bg-[#1C1C22] text-slate-900 dark:text-white'
-                                  : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22]'
+                                  ? 'bg-slate-100 dark:bg-[#22222B] border-slate-300 dark:border-[#3A3A48] text-slate-900 dark:text-white'
+                                  : 'bg-slate-50/80 dark:bg-[#18181E] border-slate-200/80 dark:border-[#2C2C38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222B]'
                               }`}
                             >
                               <MoreHorizontal className="w-4 h-4" />
@@ -4664,14 +4668,51 @@ export const PlanningManager: React.FC = () => {
                                           role="menuitem"
                                           onClick={async () => {
                                             if (confirmDeletePlanId === activeTarget.id) {
+                                              const linkedRehearsalIds = new Set(
+                                                headerLinkedRehearsals
+                                                  .map(r => r.assignment?.id)
+                                                  .filter((id): id is string => Boolean(id))
+                                              );
+                                              const attachedSetlistIds = new Set<string>();
+                                              if (activeTarget.setlist?.id) {
+                                                attachedSetlistIds.add(activeTarget.setlist.id);
+                                              }
+                                              for (const entry of sanitizeDerouleSetlistMoments(activeTarget.assignment?.moments)) {
+                                                if (entry.setlistId) attachedSetlistIds.add(entry.setlistId);
+                                              }
+
                                               if (activeTarget.assignment?.id) {
                                                 await deletePlanningAssignment(activeTarget.assignment.id);
-                                              } else if (activeTarget.id) {
-                                                await deletePlanningAssignment(activeTarget.id);
                                               }
-                                              if (activeTarget.setlist?.id && canManageSetlists) {
-                                                await deleteSetlist(activeTarget.setlist.id);
+
+                                              if (canManageSetlists && attachedSetlistIds.size > 0) {
+                                                for (const stId of attachedSetlistIds) {
+                                                  const isUsedElsewhere = planningAssignments.some(
+                                                    a =>
+                                                      a.id !== activeTarget.assignment?.id &&
+                                                      !linkedRehearsalIds.has(a.id) &&
+                                                      (a.setlistId === stId ||
+                                                        sanitizeDerouleSetlistMoments(a.moments).some(
+                                                          m => m.setlistId === stId
+                                                        ))
+                                                  );
+                                                  if (isUsedElsewhere) continue;
+                                                  const st = setlistsById.get(stId);
+                                                  if (!st) continue;
+                                                  const isEmptySetlist =
+                                                    st.songIds.length === 0 && !st.notes?.trim();
+                                                  if (isEmptySetlist) {
+                                                    await deleteSetlist(st.id);
+                                                  } else if (
+                                                    st.date &&
+                                                    (!activeTarget.hasValidDate || st.date === activeTarget.date)
+                                                  ) {
+                                                    // Keep non-empty setlists in library while removing date so deleted event does not reappear
+                                                    await updateSetlist(st.id, { date: '' }, { silent: true });
+                                                  }
+                                                }
                                               }
+
                                               setConfirmDeletePlanId(null);
                                               setIsDrawerMenuOpen(false);
                                               setIsDayDrawerOpen(false);

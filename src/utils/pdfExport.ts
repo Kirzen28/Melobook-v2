@@ -5,9 +5,9 @@ import {
   transposeChord, 
   ParsedSongData, 
   ParsedSection,
-  parseDurationToSeconds,
   formatSetlistDuration,
   getSongDuration,
+  resolveSongDurationInfo,
   isChordGridToken
 } from './chordUtils';
 import { resolveSetlistSongLead } from './planningUtils';
@@ -149,7 +149,7 @@ export async function generateSetlistPdf(
     doc.setFontSize(10);
     doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
     
-    const totalDurationSecs = setlistSongs.reduce((acc, s) => acc + parseDurationToSeconds(s), 0);
+    const totalDurationSecs = setlistSongs.reduce((acc, s) => acc + resolveSongDurationInfo(s).seconds, 0);
     const dateText = `Date : ${setlist.date || 'Non définie'}`;
     const countText = `${setlistSongs.length} Chants`;
     const durText = totalDurationSecs > 0 ? `   •   Durée : ${formatSetlistDuration(totalDurationSecs)}` : '';

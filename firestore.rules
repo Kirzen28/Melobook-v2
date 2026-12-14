@@ -199,7 +199,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'currentGroupId', 'role'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'personalKeys', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'personalKeys', 'pianoNoteDisplay', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.email is string && data.email.size() <= 256
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
@@ -209,7 +209,8 @@ service cloud.firestore {
         && data.role in ['admin', 'leader', 'member', 'editor', 'viewer']
         && (!('accesses' in data) || isValidAccessList(data.accesses))
         && (!('personalCapos' in data) || (data.personalCapos is map && data.personalCapos.size() <= 1000))
-        && (!('personalKeys' in data) || (data.personalKeys is map && data.personalKeys.size() <= 1000));
+        && (!('personalKeys' in data) || (data.personalKeys is map && data.personalKeys.size() <= 1000))
+        && (!('pianoNoteDisplay' in data) || data.pianoNoteDisplay == null || data.pianoNoteDisplay in ['standard', 'latin', 'roman', 'nashville', 'none']);
     }
 
     function isValidGroup(data) {

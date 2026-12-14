@@ -15,6 +15,7 @@
         "accesses": { "type": "array" },
         "personalCapos": { "type": "object" },
         "personalKeys": { "type": "object" },
+        "pianoNoteDisplay": { "type": "string", "enum": ["standard", "latin", "roman", "nashville", "none"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

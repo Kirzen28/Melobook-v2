@@ -69,7 +69,7 @@ import {
   normalizePlanningEventType,
   resolvePlanningLocationAddress
 } from '../utils/planningUtils';
-import { formatSetlistDuration, parseDurationToSeconds } from '../utils/chordUtils';
+import { formatSetlistDuration, resolveSongDurationInfo } from '../utils/chordUtils';
 import { formatMemberDisplayName, splitMemberNameParts } from '../utils/memberNameUtils';
 import { formatAccessSummary } from '../utils/accessUtils';
 import { formatVocalProfileSummary } from '../utils/vocalRangeUtils';
@@ -840,7 +840,7 @@ export const MemberDashboard: React.FC = () => {
                 const totalDurationSecs = setlist
                   ? setlist.songIds.reduce((sum, sid) => {
                       const s = songs.find((item) => item.id === sid);
-                      return sum + parseDurationToSeconds(s);
+                      return sum + (s ? resolveSongDurationInfo(s).seconds : 0);
                     }, 0)
                   : 0;
 

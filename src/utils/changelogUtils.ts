@@ -1,4 +1,5 @@
-import { ChangelogEntry } from '../types';
+import { ChangelogEntry, RoadmapItem } from '../types';
+import { toDateSafe } from './roadmapUtils';
 
 // Synced with firebase-blueprint.json & firestore.rules
 export const CHANGELOG_VERSION_MAX = 40;
@@ -72,6 +73,103 @@ export const INITIAL_CHANGELOG_ENTRIES: ChangelogEntry[] = [
 
 export const normalizeChangelogVersionKey = (version: string): string =>
   version.trim().toLowerCase().replace(/^v/, '');
+
+export interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+}
+
+export const parseSemver = (version: string): ParsedSemver | null => {
+  const match = /^\s*v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?\s*$/i.exec(version || '');
+  if (!match) return null;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = match[3] !== undefined ? Number(match[3]) : 0;
+  if (!Number.isFinite(major) || !Number.isFinite(minor) || !Number.isFinite(patch)) return null;
+  return { major, minor, patch };
+};
+
+export const compareSemver = (a: ParsedSemver, b: ParsedSemver): number => {
+  if (a.major !== b.major) return a.major - b.major;
+  if (a.minor !== b.minor) return a.minor - b.minor;
+  return a.patch - b.patch;
+};
+
+export const getLatestChangelogEntry = (
+  entries: ReadonlyArray<ChangelogEntry>
+): ChangelogEntry | null => {
+  if (entries.length === 0) return null;
+  let best = entries[0];
+  let bestSemver = parseSemver(best.version);
+
+  for (let i = 1; i < entries.length; i++) {
+    const candidate = entries[i];
+    const candidateSemver = parseSemver(candidate.version);
+    if (candidateSemver && bestSemver) {
+      if (compareSemver(candidateSemver, bestSemver) > 0) {
+        best = candidate;
+        bestSemver = candidateSemver;
+      }
+    } else if (candidateSemver && !bestSemver) {
+      best = candidate;
+      bestSemver = candidateSemver;
+    } else if (!candidateSemver && !bestSemver) {
+      if ((candidate.releaseDate || '').localeCompare(best.releaseDate || '') > 0) {
+        best = candidate;
+      }
+    }
+  }
+  return best;
+};
+
+export const computeNextSemverVersion = (
+  latestVersion: string | null | undefined,
+  content: {
+    features: ReadonlyArray<string>;
+    improvements: ReadonlyArray<string>;
+    fixes: ReadonlyArray<string>;
+  },
+  bumpOverride: 'auto' | 'major' = 'auto'
+): string => {
+  const parsed = latestVersion ? parseSemver(latestVersion) : null;
+  if (!parsed) {
+    return bumpOverride === 'major' ? 'v1.0.0' : 'v1.0.0';
+  }
+  if (bumpOverride === 'major') {
+    return `v${parsed.major + 1}.0.0`;
+  }
+  if (content.features.length > 0 || content.improvements.length > 0) {
+    return `v${parsed.major}.${parsed.minor + 1}.0`;
+  }
+  return `v${parsed.major}.${parsed.minor}.${parsed.patch + 1}`;
+};
+
+export const selectDefaultRoadmapItemsForRelease = (
+  liveItems: ReadonlyArray<RoadmapItem>,
+  latestEntry: ChangelogEntry | null
+): string[] => {
+  if (liveItems.length === 0) return [];
+  if (!latestEntry) return liveItems.map((item) => item.id);
+
+  const entryUpdatedDate = toDateSafe(latestEntry.updatedAt) || toDateSafe(latestEntry.createdAt);
+  const cutoffMs = entryUpdatedDate ? entryUpdatedDate.getTime() : null;
+  const lastReleaseDate = latestEntry.releaseDate || '';
+
+  return liveItems
+    .filter((item) => {
+      const itemDate = toDateSafe(item.updatedAt) || toDateSafe(item.createdAt);
+      if (!itemDate) return false;
+      if (cutoffMs !== null && !latestEntry.isSeed) {
+        return itemDate.getTime() > cutoffMs;
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(lastReleaseDate)) {
+        return itemDate.toISOString().slice(0, 10) > lastReleaseDate;
+      }
+      return true;
+    })
+    .map((item) => item.id);
+};
 
 export const buildChangelogEntryId = (version: string): string => {
   const slug = version

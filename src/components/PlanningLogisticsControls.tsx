@@ -55,7 +55,7 @@ import {
   sortMembersByAvailability,
   togglePreferredPlanningPole
 } from '../utils/planningUtils';
-import { formatSetlistDuration, parseDurationToSeconds } from '../utils/chordUtils';
+import { formatSetlistDuration, resolveSongDurationInfo } from '../utils/chordUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
@@ -1732,7 +1732,7 @@ export const PlanningDerouleSetlistsEditor: React.FC<PlanningDerouleSetlistsEdit
         const song = songsById?.get(sid);
         if (song) {
           songCount += 1;
-          totalSeconds += parseDurationToSeconds(song.duration);
+          totalSeconds += resolveSongDurationInfo(song).seconds;
         } else if (!songsById) {
           songCount += 1;
         }
@@ -1896,9 +1896,11 @@ export const PlanningDerouleSetlistsEditor: React.FC<PlanningDerouleSetlistsEdit
           as="div"
           values={localEntries}
           onReorder={handleReorder}
-          className={`divide-y divide-slate-200 dark:divide-[#24242C] border border-slate-200 dark:border-[#25252E] rounded-xl bg-white dark:bg-[#141418] ${
-            draggingId ? 'overflow-visible' : 'overflow-visible'
-          }`}
+          className={
+            compact
+              ? 'divide-y divide-slate-200 dark:divide-[#24242C] border border-slate-200 dark:border-[#25252E] rounded-xl bg-white dark:bg-[#141418] overflow-visible'
+              : 'space-y-3 overflow-visible'
+          }
         >
           {localEntries.map((entry, idx) => {
             const linkedSetlist = entry.setlistId ? setlistsById.get(entry.setlistId) : undefined;
@@ -2045,7 +2047,7 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
     : 0;
 
   const totalSeconds = useMemo(
-    () => resolvedSongs.reduce((acc, s) => acc + parseDurationToSeconds(s.duration), 0),
+    () => resolvedSongs.reduce((acc, s) => acc + resolveSongDurationInfo(s).seconds, 0),
     [resolvedSongs]
   );
   const durationLabel = totalSeconds > 0 ? formatSetlistDuration(totalSeconds) : null;
@@ -2067,12 +2069,26 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       className={
-        isDragging
-          ? 'relative z-20 bg-white dark:bg-[#1C1C23] shadow-lg ring-1 ring-blue-500/40 rounded-lg'
-          : 'transition-colors'
+        compact
+          ? isDragging
+            ? 'relative z-20 bg-white dark:bg-[#1C1C23] shadow-lg ring-1 ring-blue-500/40 rounded-lg'
+            : 'transition-colors'
+          : isDragging
+            ? 'relative z-20 rounded-xl border border-blue-500/60 bg-white dark:bg-[#181820] shadow-xl ring-1 ring-blue-500/40'
+            : 'rounded-xl border border-slate-200/90 dark:border-[#292934] bg-white dark:bg-[#101014] shadow-xs transition-colors'
       }
     >
-      <div className={compact ? 'px-2.5 py-2 flex items-center justify-between gap-2' : 'px-3 py-2.5'}>
+      <div
+        className={
+          compact
+            ? 'px-2.5 py-2 flex items-center justify-between gap-2'
+            : `px-3 py-2.5 bg-slate-100/85 dark:bg-[#1B1B23] ${
+                isExpanded
+                  ? 'rounded-t-xl border-b border-slate-200/90 dark:border-[#272732]'
+                  : 'rounded-xl'
+              }`
+        }
+      >
         {compact ? (
           <>
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2159,10 +2175,10 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
                     onClick={(e) => e.stopPropagation()}
                     aria-label={`Réorganiser « ${title} » par glisser-déposer`}
                     title="Glisser pour réorganiser"
-                    className={`mt-0.5 p-0.5 -ml-1 rounded shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    className={`mt-0.5 p-1 -ml-1 rounded-md shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       canDrag
-                        ? 'text-slate-300 dark:text-gray-600 hover:text-slate-600 dark:hover:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#23232C] cursor-grab active:cursor-grabbing touch-none'
-                        : 'text-slate-200 dark:text-gray-700 opacity-50 cursor-not-allowed'
+                        ? 'text-slate-400 dark:text-gray-500 hover:text-slate-700 dark:hover:text-gray-200 hover:bg-white/70 dark:hover:bg-[#262632] cursor-grab active:cursor-grabbing touch-none'
+                        : 'text-slate-300 dark:text-gray-700 opacity-50 cursor-not-allowed'
                     }`}
                   >
                     <GripVertical className="w-3.5 h-3.5" />
@@ -2173,23 +2189,24 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
                   type="button"
                   onClick={onToggleExpand}
                   aria-expanded={isExpanded}
-                  className="min-w-0 flex-1 text-left space-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                  className="min-w-0 flex-1 text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono text-[11px] font-semibold text-slate-400 dark:text-gray-500 tabular-nums shrink-0">
-                      {String(idx + 1).padStart(2, '0')}
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-600/12 dark:bg-blue-500/15 border border-blue-600/25 dark:border-blue-400/25 text-blue-700 dark:text-blue-300 text-[10px] font-semibold tracking-tight shrink-0 tabular-nums whitespace-nowrap">
+                      <ListMusic className="w-3 h-3 shrink-0" />
+                      <span>Setlist {String(idx + 1).padStart(2, '0')}</span>
                     </span>
                     {entry.startTime && (
                       <span className="font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400 tabular-nums shrink-0">
                         {entry.startTime}
                       </span>
                     )}
-                    <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                    <span className="text-[13.5px] font-bold text-slate-900 dark:text-white truncate">
                       {title}
                     </span>
                   </div>
 
-                  <div className="pl-6 text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap tabular-nums">
+                  <div className="text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap tabular-nums">
                     {directorLabel ? (
                       <span className="text-slate-700 dark:text-gray-300 font-medium truncate">
                         Dir. {directorLabel}
@@ -2211,7 +2228,7 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {linkedSetlist && canAccessStage && songCount > 0 && onLaunchLive && (
                   <button
                     type="button"
@@ -2219,7 +2236,7 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
                       e.stopPropagation();
                       onLaunchLive(linkedSetlist, 0);
                     }}
-                    className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
                   >
                     <Play className="w-3 h-3 fill-current" />
                     <span>Live</span>
@@ -2231,7 +2248,7 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
                   onClick={onToggleExpand}
                   aria-label={isExpanded ? `Replier « ${title} »` : `Déplier « ${title} »`}
                   title={isExpanded ? 'Replier' : 'Voir les chants'}
-                  className="p-1.5 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222A] cursor-pointer transition-colors"
+                  className="p-1.5 rounded-lg border border-slate-200/80 dark:border-[#2C2C38] bg-white/80 dark:bg-[#14141A] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#22222C] cursor-pointer transition-colors"
                 >
                   <ChevronDown
                     className={`w-3.5 h-3.5 transition-transform duration-150 ${
@@ -2251,7 +2268,7 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
                       aria-haspopup="menu"
                       aria-expanded={menuOpen}
                       aria-label={`Actions pour « ${title} »`}
-                      className="p-1.5 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222A] cursor-pointer transition-colors"
+                      className="p-1.5 rounded-lg border border-slate-200/80 dark:border-[#2C2C38] bg-white/80 dark:bg-[#14141A] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#22222C] cursor-pointer transition-colors"
                     >
                       <MoreHorizontal className="w-3.5 h-3.5" />
                     </button>
@@ -2422,15 +2439,16 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
       </div>
 
       {!compact && isExpanded && (
-        <div className="border-t border-slate-200 dark:border-[#24242C] bg-[#F8FAFC]/60 dark:bg-[#111114]/70 divide-y divide-slate-200 dark:divide-[#24242C]">
+        <div className="rounded-b-xl bg-white dark:bg-[#101014]">
           {linkedSetlist ? (
             <SetlistSongsPanel
               setlist={linkedSetlist}
               onLaunchLive={(st, songIdx) => onLaunchLive?.(st, songIdx)}
               onOpenAddSongs={canEditSetlists ? onOpenAddSongs : undefined}
-              readOnly={readOnly || !canEditSetlists}
+              readOnly={readOnly}
               hideLaunchLive={true}
               hideHeaderMeta={false}
+              variant="deroule"
             />
           ) : (
             <div className="px-4 py-4 text-center space-y-2">

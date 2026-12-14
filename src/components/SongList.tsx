@@ -4,14 +4,12 @@ import { useApp } from '../context/AppContext';
 import { Song, Setlist } from '../types';
 import { POPOVER_MOTION, SHEET_PANEL_MOTION } from '../utils/motionPresets';
 import {
-  parseDurationToSeconds,
   formatSetlistDuration,
-  getSongDuration,
+  resolveSongDurationInfo,
   stripParentheses,
   getYouTubeEmbedUrl,
   getSpotifyEmbedUrl,
   fetchYouTubeDuration,
-  calculateSongAutoDuration,
   normalizeYouTubeUrl,
   getYouTubeVideoId,
   syncYoutubeDirectiveInChordPro
@@ -285,13 +283,8 @@ export const SongList: React.FC = () => {
           updates.duration = ytDur.formatted;
           updates.durationMode = 'auto';
         }
-      } else if (!url && quickMediaSong.durationMode !== 'custom') {
-        updates.duration = calculateSongAutoDuration(
-          updates.contentChordPro || quickMediaSong.contentChordPro,
-          quickMediaSong.bpm || quickMediaSong.tempo,
-          quickMediaSong.timeSignature
-        ).formatted;
-        updates.durationMode = 'auto';
+      } else if (!url && quickMediaSong.durationMode === 'auto') {
+        updates.duration = '';
       }
       await updateSong(quickMediaSong.id, updates);
       setQuickMediaSong(prev => prev ? { ...prev, ...updates } : null);
@@ -375,13 +368,8 @@ export const SongList: React.FC = () => {
           updates.duration = ytDur.formatted;
           updates.durationMode = 'auto';
         }
-      } else if (!cleanYt && audioLinkSong.durationMode !== 'custom') {
-        updates.duration = calculateSongAutoDuration(
-          updates.contentChordPro || audioLinkSong.contentChordPro,
-          audioLinkSong.bpm || audioLinkSong.tempo,
-          audioLinkSong.timeSignature
-        ).formatted;
-        updates.durationMode = 'auto';
+      } else if (!cleanYt && audioLinkSong.durationMode === 'auto') {
+        updates.duration = '';
       }
       await updateSong(audioLinkSong.id, updates);
       showNotification('Liens multimédias enregistrés');
@@ -823,7 +811,7 @@ export const SongList: React.FC = () => {
         return (a.title || '').localeCompare(b.title || '', 'fr', { sensitivity: 'base' });
       }
       if (sortBy === 'tempo') return (a.tempo || 0) - (b.tempo || 0);
-      if (sortBy === 'duration') return parseDurationToSeconds(b) - parseDurationToSeconds(a);
+      if (sortBy === 'duration') return resolveSongDurationInfo(b).seconds - resolveSongDurationInfo(a).seconds;
       if (sortBy === 'recent') return toSortableDateString(b.createdAt).localeCompare(toSortableDateString(a.createdAt));
       return 0;
     });
@@ -1733,15 +1721,25 @@ export const SongList: React.FC = () => {
                   <span>{song.tempo || song.bpm} BPM</span>
                 </>
               ) : null}
-              {getSongDuration(song) ? (
-                <>
-                  <span className="text-slate-500 dark:text-gray-600">•</span>
-                  <span className="inline-flex items-center gap-1 text-cyan-700 dark:text-cyan-400 font-mono font-medium">
-                    <Clock className="w-2.5 h-2.5 text-cyan-700 dark:text-cyan-400" />
-                    {getSongDuration(song)}
-                  </span>
-                </>
-              ) : null}
+              {(() => {
+                const durInfo = resolveSongDurationInfo(song);
+                return (
+                  <>
+                    <span className="text-slate-500 dark:text-gray-600">•</span>
+                    <span
+                      title={durInfo.isDefault ? `Durée par défaut : ${durInfo.duration} (non définie)` : `Durée : ${durInfo.duration}`}
+                      className={`inline-flex items-center gap-1 font-mono tabular-nums font-medium ${
+                        durInfo.isDefault
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-cyan-700 dark:text-cyan-400'
+                      }`}
+                    >
+                      <Clock className={`w-2.5 h-2.5 ${durInfo.isDefault ? 'text-amber-600 dark:text-amber-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                      {durInfo.duration}
+                    </span>
+                  </>
+                );
+              })()}
               {songCardMetadata.showAlbum !== false && song.album ? (
                 <>
                   <span className="text-slate-500 dark:text-gray-600">•</span>
@@ -3441,7 +3439,7 @@ export const SongList: React.FC = () => {
                               {(() => {
                                 const totalSecs = st.songIds.reduce((tot, sId) => {
                                   const targetSong = songs.find(s => s.id === sId);
-                                  return tot + parseDurationToSeconds(targetSong?.duration);
+                                  return targetSong ? tot + resolveSongDurationInfo(targetSong, st.songOverrides?.[sId]?.duration).seconds : tot;
                                 }, 0);
                                 return totalSecs > 0 ? (
                                   <>
@@ -4625,7 +4623,7 @@ export const SongList: React.FC = () => {
                               {(() => {
                                 const totalSecs = (st.songIds || []).reduce((tot, sId) => {
                                   const targetSong = songs.find(s => s.id === sId);
-                                  return tot + parseDurationToSeconds(targetSong?.duration);
+                                  return targetSong ? tot + resolveSongDurationInfo(targetSong, st.songOverrides?.[sId]?.duration).seconds : tot;
                                 }, 0);
                                 return totalSecs > 0 ? (
                                   <>
@@ -5417,13 +5415,8 @@ export const SongList: React.FC = () => {
                                 updates.contentChordPro = synced;
                               }
                             }
-                            if (quickMediaSong.durationMode !== 'custom') {
-                              updates.duration = calculateSongAutoDuration(
-                                updates.contentChordPro || quickMediaSong.contentChordPro,
-                                quickMediaSong.bpm || quickMediaSong.tempo,
-                                quickMediaSong.timeSignature
-                              ).formatted;
-                              updates.durationMode = 'auto';
+                            if (quickMediaSong.durationMode === 'auto') {
+                              updates.duration = '';
                             }
                             await updateSong(quickMediaSong.id, updates);
                             setQuickMediaSong(prev => prev ? { ...prev, ...updates } : null);

@@ -43,6 +43,7 @@ import { sendEmailVerification } from '../firebase';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { RoadmapFormModal } from './RoadmapFormModal';
 import { RoadmapDetailModal } from './RoadmapDetailModal';
+import { AppSelect } from './AppSelect';
 import { RoadmapFeaturesModal } from './RoadmapFeaturesModal';
 
 const COLUMN_ICONS: Record<RoadmapStatus, React.FC<{ className?: string }>> = {
@@ -562,20 +563,22 @@ export const RoadmapView: React.FC = () => {
           </div>
 
           {/* Feature filter */}
-          <select
-            aria-label="Filtrer par fonctionnalité"
+          <AppSelect
+            ariaLabel="Filtrer par fonctionnalité"
             value={featureFilter}
-            onChange={(e) => setFeatureFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer max-w-[210px] truncate"
-          >
-            <option value="all">Toutes les fonctionnalités</option>
-            {availableFeatures.map((feat) => (
-              <option key={feat.id} value={feat.id}>
-                {feat.name}
-              </option>
-            ))}
-            <option value="__none__">Non précisée</option>
-          </select>
+            onChange={setFeatureFilter}
+            className="w-full sm:w-auto sm:min-w-[190px] sm:max-w-[230px]"
+            menuMinWidth={210}
+            options={[
+              { value: 'all', label: 'Toutes les fonctionnalités' },
+              ...availableFeatures.map((feat) => ({
+                value: feat.id,
+                label: feat.name
+              })),
+              { value: '__none__', label: 'Non précisée' }
+            ]}
+            triggerClassName="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] hover:border-slate-300 dark:hover:border-[#323236] text-xs font-medium text-slate-800 dark:text-gray-200"
+          />
 
           {/* Sort segmented control */}
           <div className="inline-flex items-center gap-1 p-1 bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl">

@@ -6,11 +6,13 @@ import {
   Copy,
   Edit3,
   GripVertical,
+  Link2,
   Minus,
-  MoreVertical,
+  MoreHorizontal,
   Plus,
   Repeat,
   Trash2,
+  Unlink2,
   X,
 } from 'lucide-react';
 import {
@@ -35,6 +37,9 @@ interface SongStructureViewProps {
   onUpdateSection: (updated: VisualSection) => void;
   onDuplicateSection: (sectionId: string) => void;
   onDuplicateExistingAt: (sourceSectionId: string, afterIndex?: number) => void;
+  onLinkSection: (sectionId: string) => void;
+  onLinkExistingAt: (sourceSectionId: string, afterIndex?: number) => void;
+  onUnlinkSection: (sectionId: string) => void;
   onAddNewSection: (
     type: VisualSection['type'],
     customTitle?: string,
@@ -57,6 +62,9 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
   onUpdateSection,
   onDuplicateSection,
   onDuplicateExistingAt,
+  onLinkSection,
+  onLinkExistingAt,
+  onUnlinkSection,
   onAddNewSection,
   onDeleteSection,
   onEditSection,
@@ -126,6 +134,15 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
     });
   };
 
+  const linkGroupMembers = new Map<string, string[]>();
+  sections.forEach((s) => {
+    if (s.linkGroupId) {
+      const list = linkGroupMembers.get(s.linkGroupId) || [];
+      list.push(s.id);
+      linkGroupMembers.set(s.linkGroupId, list);
+    }
+  });
+
   return (
     <div className="space-y-2">
       {sections.map((sec, idx) => {
@@ -138,6 +155,11 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
         const isActionMenuOpen = openActionMenuId === sec.id;
         const repeatCount = sec.repeat || 1;
         const displayTitle = sec.title?.trim() || SECTION_TYPES_CONFIG[sec.type]?.label || sec.type || 'Section';
+        const linkedPeers = sec.linkGroupId ? (linkGroupMembers.get(sec.linkGroupId) || []) : [];
+        const isLinked = linkedPeers.length > 1;
+        const linkPos = isLinked ? linkedPeers.indexOf(sec.id) + 1 : 0;
+        const isLinkedSource = isLinked && linkPos === 1;
+        const isLinkedOccurrence = isLinked && linkPos > 1;
 
         return (
           <React.Fragment key={sec.id}>
@@ -150,8 +172,13 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
               style={{
                 zIndex: isActionMenuOpen ? sections.length + 60 : sections.length - idx,
                 borderLeftColor: secColor,
-                borderColor: isDropTarget ? '#3b82f6' : `${secColor}38`,
-                backgroundColor: `${secColor}0E`,
+                borderColor: isDropTarget ? '#3b82f6' : `${secColor}48`,
+                backgroundColor: `${secColor}10`,
+                borderStyle: isDragging
+                  ? 'dashed'
+                  : isLinkedOccurrence
+                    ? 'dashed dashed dashed solid'
+                    : undefined,
               }}
               className={`group relative focus-within:z-[60] flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 px-3 py-2.5 rounded-xl border border-l-[5px] transition-all duration-150 ${
                 isDragging
@@ -195,6 +222,25 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
                     >
                       {displayTitle}
                     </span>
+                    {isLinked && (
+                      <span
+                        style={{
+                          color: secColor,
+                          borderColor: isLinkedOccurrence ? `${secColor}85` : `${secColor}55`,
+                          backgroundColor: `${secColor}14`,
+                          borderStyle: isLinkedOccurrence ? 'dashed' : 'solid',
+                        }}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-bold tabular-nums shrink-0"
+                        title={
+                          isLinkedSource
+                            ? 'Section originale : porte la définition ChordPro et synchronise ses rappels'
+                            : 'Rappel synchronisé : toute modification ici met à jour l\'originale et les autres rappels'
+                        }
+                      >
+                        <Link2 className="w-2.5 h-2.5" />
+                        <span>{isLinkedSource ? 'Originale' : 'Rappel'} {linkPos}/{linkedPeers.length}</span>
+                      </span>
+                    )}
                   </span>
 
                   <span className="text-[11px] sm:text-xs text-slate-600 dark:text-gray-400 truncate min-w-0">
@@ -224,7 +270,7 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
                         : 'bg-white/85 dark:bg-[#18181C] border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#23232B]'
                     }`}
                   >
-                    <MoreVertical className="w-4 h-4" />
+                    <MoreHorizontal className="w-4 h-4" />
                   </button>
 
                   {isActionMenuOpen && (
@@ -264,14 +310,42 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          onDuplicateSection(sec.id);
+                          onLinkSection(sec.id);
                           setOpenActionMenuId(null);
                         }}
                         className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-500/10 cursor-pointer text-left"
                       >
-                        <Copy className="w-3.5 h-3.5 shrink-0" />
-                        <span>Dupliquer en dessous</span>
+                        <Link2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Rappeler en dessous (synchro)</span>
                       </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onDuplicateSection(sec.id);
+                          setOpenActionMenuId(null);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-white/[0.07] cursor-pointer text-left"
+                      >
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
+                        <span>Dupliquer en dessous (libre)</span>
+                      </button>
+
+                      {isLinked && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            onUnlinkSection(sec.id);
+                            setOpenActionMenuId(null);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 cursor-pointer text-left"
+                        >
+                          <Unlink2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Détacher du rappel</span>
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -392,9 +466,31 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => onLinkSection(sec.id)}
+                    className="p-1.5 rounded-lg bg-white/80 dark:bg-[#18181C] hover:bg-blue-500/15 border border-slate-200 dark:border-white/10 hover:border-blue-500/40 text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
+                    title="Créer un rappel synchronisé en dessous (édition liée)"
+                    aria-label="Rappeler la section"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                  </button>
+
+                  {isLinked && (
+                    <button
+                      type="button"
+                      onClick={() => onUnlinkSection(sec.id)}
+                      className="p-1.5 rounded-lg bg-white/80 dark:bg-[#18181C] hover:bg-amber-500/15 border border-slate-200 dark:border-white/10 hover:border-amber-500/40 text-slate-700 dark:text-gray-300 hover:text-amber-700 dark:hover:text-amber-300 transition-colors cursor-pointer"
+                      title="Détacher ce rappel pour l'éditer indépendamment"
+                      aria-label="Détacher le rappel"
+                    >
+                      <Unlink2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
                     onClick={() => onDuplicateSection(sec.id)}
                     className="p-1.5 rounded-lg bg-white/80 dark:bg-[#18181C] hover:bg-blue-500/15 border border-slate-200 dark:border-white/10 hover:border-blue-500/40 text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
-                    title="Dupliquer cette section juste en dessous"
+                    title="Dupliquer indépendamment juste en dessous"
                     aria-label="Dupliquer la section"
                   >
                     <Copy className="w-3.5 h-3.5" />
@@ -452,51 +548,69 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
                 </button>
 
                 {isInsertOpen && (
-                  <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-[80] w-72 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2 max-h-80 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100">
+                  <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-[80] w-80 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2 max-h-88 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100">
                     <div className="flex items-center justify-between px-2 py-1 border-b border-slate-200 dark:border-white/10 mb-1.5">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
-                        Dupliquer un bloc existant
+                        Rappeler ou dupliquer un bloc
                       </span>
                       <button
                         type="button"
                         onClick={() => setActiveInsertAfterIndex(null)}
-                        className="text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                        className="p-1 rounded-md bg-slate-100 dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                         aria-label="Fermer"
                       >
                         <X className="w-3 h-3" />
                       </button>
                     </div>
 
-                    <div className="space-y-0.5 mb-2">
+                    <div className="space-y-1 mb-2">
                       {sections.map((src, srcIdx) => {
                         const srcColor = getSectionColor(src.type, displaySettings?.sectionColors || {});
                         const srcTitle = src.title?.trim() || SECTION_TYPES_CONFIG[src.type]?.label || src.type;
                         return (
-                          <button
+                          <div
                             key={src.id}
-                            type="button"
-                            onClick={() => {
-                              onDuplicateExistingAt(src.id, idx);
-                              setActiveInsertAfterIndex(null);
-                            }}
-                            className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs hover:bg-slate-100 dark:hover:bg-white/[0.06] text-left transition-colors cursor-pointer"
+                            className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg border border-slate-200/70 dark:border-white/5 bg-slate-50/70 dark:bg-white/[0.02]"
                           >
-                            <span className="flex items-center gap-2 min-w-0">
+                            <span className="flex items-center gap-1.5 min-w-0">
                               <span
                                 className="w-2 h-2 rounded-full shrink-0"
                                 style={{ backgroundColor: srcColor }}
                               />
-                              <span className="font-semibold text-slate-800 dark:text-gray-200 truncate">
+                              <span className="text-xs font-semibold text-slate-800 dark:text-gray-200 truncate">
                                 {srcTitle}
                               </span>
                               <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
                                 #{srcIdx + 1}
                               </span>
                             </span>
-                            <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
-                              + Copier
-                            </span>
-                          </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onLinkExistingAt(src.id, idx);
+                                  setActiveInsertAfterIndex(null);
+                                }}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-white dark:bg-[#1C1C22] hover:bg-blue-500/15 border border-slate-200 dark:border-white/10 hover:border-blue-500/40 text-slate-700 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer whitespace-nowrap"
+                                title="Insérer un rappel synchronisé"
+                              >
+                                <Link2 className="w-2.5 h-2.5" />
+                                <span>Rappeler</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDuplicateExistingAt(src.id, idx);
+                                  setActiveInsertAfterIndex(null);
+                                }}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-white dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#272730] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-300 transition-colors cursor-pointer whitespace-nowrap"
+                                title="Copier indépendamment"
+                              >
+                                <Copy className="w-2.5 h-2.5" />
+                                <span>Copier</span>
+                              </button>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>

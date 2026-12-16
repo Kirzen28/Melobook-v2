@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Check, Info, AlertTriangle, AlertCircle } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { useNotificationActions, useNotificationState } from '../context/NotificationContext';
 import { AppNotification } from '../types';
 
 interface ToastItemProps {
@@ -9,7 +9,7 @@ interface ToastItemProps {
   onDismiss: (id: string) => void;
 }
 
-const ToastItem: React.FC<ToastItemProps> = ({ notification, onDismiss }) => {
+const ToastItem: React.FC<ToastItemProps> = React.memo(({ notification, onDismiss }) => {
   const duration = notification.duration ?? 2200;
 
   useEffect(() => {
@@ -68,10 +68,11 @@ const ToastItem: React.FC<ToastItemProps> = ({ notification, onDismiss }) => {
       )}
     </motion.div>
   );
-};
+});
 
-export const SnackbarNotification: React.FC = () => {
-  const { notifications, dismissNotification } = useApp();
+export const SnackbarNotification: React.FC = React.memo(() => {
+  const notifications = useNotificationState();
+  const { dismissNotification } = useNotificationActions();
 
   return (
     <aside
@@ -89,4 +90,4 @@ export const SnackbarNotification: React.FC = () => {
       </AnimatePresence>
     </aside>
   );
-};
+});

@@ -2,7 +2,7 @@
 <html lang="fr" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Melobook</title>
     
     <!-- Anti-cache meta headers for hard refresh in desktop browsers -->
@@ -94,23 +94,29 @@
 
     <!-- PWA & Mobile Web App Meta -->
     <meta name="description" content="Application PWA complète de gestion de chants et de setlists au format ChordPro pour musiciens et groupes, avec mode scène, transposition en temps réel, auto-scroll et synchronisation." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Melobook" />
     <meta property="og:title" content="Melobook" />
     <meta property="og:description" content="Application PWA complète de gestion de chants et de setlists au format ChordPro pour musiciens et groupes, avec mode scène, transposition en temps réel, auto-scroll et synchronisation." />
     <meta name="theme-color" content="#090d16" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Melobook" />
-    <link rel="apple-touch-icon" href="/icon.svg?v=20261124-01" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261124-01" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261124-01" />
     <link rel="manifest" href="/manifest.json?v=20261124-01" />
 
     <!-- Google Fonts: Plus Jakarta Sans (UI) & JetBrains Mono (Chords/Lyrics) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet">
-    <meta property="og:image" content="https://bolt.new/static/og_default.png">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:image" content="https://bolt.new/static/og_default.png">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet"></noscript>
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Melobook" />
+    <meta name="twitter:description" content="Application PWA complète de gestion de chants et de setlists au format ChordPro pour musiciens et groupes, avec mode scène, transposition en temps réel, auto-scroll et synchronisation." />
+    <meta name="twitter:image" content="/pwa-512x512.png" />
     <style>
       html, body { background-color: var(--app-bg-light, #F4F6F9); color: #0F172A; margin: 0; }
       html.dark, html.dark body { background-color: var(--app-bg-dark, #0A0A0B); color: #E0E0E0; }

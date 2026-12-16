@@ -23,6 +23,7 @@ import {
   isMainAppAdmin,
   resolveRoadmapItemFeatureName
 } from '../utils/roadmapUtils';
+import { AppSelect } from './AppSelect';
 import {
   addRoadmapComment,
   deleteRoadmapComment,
@@ -322,19 +323,21 @@ export const RoadmapDetailModal: React.FC<RoadmapDetailModalProps> = ({
                 <label htmlFor="detail-status-select" className="text-xs text-slate-600 dark:text-gray-400">
                   Statut :
                 </label>
-                <select
+                <AppSelect
                   id="detail-status-select"
                   value={item.status}
                   disabled={isUpdatingStatus}
-                  onChange={(e) => handleStatusChange(e.target.value as RoadmapStatus)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E36] text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  {ROADMAP_COLUMNS.map((col) => (
-                    <option key={col.id} value={col.id}>
-                      {col.label}
-                    </option>
-                  ))}
-                </select>
+                  ariaLabel="Statut"
+                  className="min-w-[140px]"
+                  menuAlign="right"
+                  menuMinWidth={165}
+                  onChange={(val) => handleStatusChange(val as RoadmapStatus)}
+                  options={ROADMAP_COLUMNS.map((col) => ({
+                    value: col.id,
+                    label: col.label
+                  }))}
+                  triggerClassName="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E36] hover:border-slate-400 dark:hover:border-[#3E3E48] text-xs font-medium text-slate-900 dark:text-white"
+                />
               </div>
             )}
           </div>

@@ -330,7 +330,9 @@ export interface ParsedSection {
   timeSignature?: string;
   transposeOffset?: number;
   isChorusRecall?: boolean;
+  isSectionRecall?: boolean;
   recallLabel?: string;
+  recallType?: string;
   gridShape?: GridShape;
   lines: ParsedLine[];
 }
@@ -587,6 +589,10 @@ function isEndSectionTag(tag: string): boolean {
   return END_SECTION_TAGS.has(tag) || tag.startsWith('end_of_');
 }
 
+export function isRecallDirectiveTag(tag: string): boolean {
+  return tag === 'recall' || tag === 'section_recall' || tag === 'repeat_section';
+}
+
 export function detectSectionTypeFromTitle(title: string): { type: ParsedSection['type']; isKnown: boolean } {
   const lowerVal = (title || '').trim().toLowerCase();
   if (!lowerVal) return { type: 'general', isKnown: false };
@@ -638,6 +644,7 @@ export function parseChordProSectionValue(rawValue: string): {
   vocals: string[];
   vocal?: string;
   repeat?: number;
+  type?: string;
 } {
   const trimmed = (rawValue || '').trim();
   if (!trimmed) return { label: '', vocals: [] };
@@ -648,6 +655,7 @@ export function parseChordProSectionValue(rawValue: string): {
   let hasAttributes = false;
   let label = '';
   let repeat: number | undefined;
+  let sectionType: string | undefined;
   const vocals: string[] = [];
 
   while ((match = attrRegex.exec(trimmed)) !== null) {
@@ -656,6 +664,8 @@ export function parseChordProSectionValue(rawValue: string): {
     const val = (match[2] ?? match[3] ?? match[4] ?? '').trim();
     if (key === 'label' || key === 'title' || key === 'name') {
       label = val;
+    } else if (key === 'type' || key === 'kind') {
+      sectionType = val;
     } else if (key === 'repeat' || key === 'rep') {
       const n = parseInt(val, 10);
       if (!isNaN(n) && n > 0) repeat = n;
@@ -671,7 +681,8 @@ export function parseChordProSectionValue(rawValue: string): {
       label: legacy.cleanTitle || label,
       vocals: mergedVocals,
       vocal: mergedVocals.length > 0 ? mergedVocals.join(', ') : undefined,
-      repeat: repeat || (legacy.repeat > 1 ? legacy.repeat : undefined)
+      repeat: repeat || (legacy.repeat > 1 ? legacy.repeat : undefined),
+      type: sectionType
     };
   }
 
@@ -1023,8 +1034,8 @@ export function updateSectionMetaInChordPro(
       const tag = (colonIndex !== -1 ? directive.slice(0, colonIndex) : directive).trim().toLowerCase();
       const val = colonIndex !== -1 ? directive.slice(colonIndex + 1).trim() : '';
 
-      if (isStartSectionTag(tag) || tag === 'chorus') {
-        inExplicitBlock = tag !== 'chorus';
+      if (isStartSectionTag(tag) || tag === 'chorus' || isRecallDirectiveTag(tag)) {
+        inExplicitBlock = tag !== 'chorus' && !isRecallDirectiveTag(tag);
         currentSectionIdx++;
         if (currentSectionIdx === targetSectionIndex) {
           sectionHeaderLineIdx = i;
@@ -1068,6 +1079,24 @@ export function updateSectionMetaInChordPro(
       return rawLines.join('\n');
     }
 
+    if (tagLower === 'chorus' || isRecallDirectiveTag(tagLower)) {
+      const attrs: string[] = [];
+      if (finalTitle) {
+        attrs.push(`label="${finalTitle.replace(/"/g, '\\"')}"`);
+      }
+      if (isRecallDirectiveTag(tagLower) && currentMeta.type) {
+        attrs.push(`type="${currentMeta.type.replace(/"/g, '\\"')}"`);
+      }
+      if (finalRepeat > 1) {
+        attrs.push(`repeat="${finalRepeat}"`);
+      }
+      if (finalVocals.length > 0) {
+        attrs.push(`vocal="${finalVocals.join(', ').replace(/"/g, '\\"')}"`);
+      }
+      rawLines[sectionHeaderLineIdx] = attrs.length > 0 ? `{${tag}: ${attrs.join(' ')}}` : `{${tag}}`;
+      return rawLines.join('\n');
+    }
+
     // Normalized ChordPro v6 header + dedicated {repeat:} and {vocal:} inside block
     rawLines[sectionHeaderLineIdx] = `{${tag}: label="${resolvedTitle.replace(/"/g, '\\"')}"}`;
 
@@ -1080,7 +1109,7 @@ export function updateSectionMetaInChordPro(
           const colIdx = dir.indexOf(':');
           const t = (colIdx !== -1 ? dir.slice(0, colIdx) : dir).trim().toLowerCase();
 
-          if (isStartSectionTag(t) || isEndSectionTag(t) || t === 'chorus') {
+          if (isStartSectionTag(t) || isEndSectionTag(t) || t === 'chorus' || isRecallDirectiveTag(t)) {
             break;
           }
           if (options.newVocals !== undefined && ['vocal', 'voix', 'arrangement', 'arrangement_vocal', 'vocal_arrangement'].includes(t)) {
@@ -1095,13 +1124,11 @@ export function updateSectionMetaInChordPro(
         j++;
       }
 
-      if (tagLower !== 'chorus') {
-        const toInsert: string[] = [];
-        if (finalRepeat > 1) toInsert.push(`{repeat: ${finalRepeat}}`);
-        if (finalVocals.length > 0) toInsert.push(`{vocal: ${finalVocals.join(', ')}}`);
-        if (toInsert.length > 0) {
-          rawLines.splice(sectionHeaderLineIdx + 1, 0, ...toInsert);
-        }
+      const toInsert: string[] = [];
+      if (finalRepeat > 1) toInsert.push(`{repeat: ${finalRepeat}}`);
+      if (finalVocals.length > 0) toInsert.push(`{vocal: ${finalVocals.join(', ')}}`);
+      if (toInsert.length > 0) {
+        rawLines.splice(sectionHeaderLineIdx + 1, 0, ...toInsert);
       }
     }
 
@@ -1244,12 +1271,15 @@ export function parseChordPro(chordProText: string): ParsedSongData {
     const hasScopedMeta =
       currentSection.lines.length > 0 ||
       Boolean(currentSection.title && inExplicitBlock) ||
-      Boolean(currentSection.isChorusRecall);
+      Boolean(currentSection.isChorusRecall) ||
+      Boolean(currentSection.isSectionRecall);
     if (!hasScopedMeta) return;
 
     sections.push(currentSection);
-    if (currentSection.type === 'chorus' && !currentSection.isChorusRecall && currentSection.lines.length > 0) {
-      definedChoruses.push(currentSection);
+    if (!currentSection.isChorusRecall && !currentSection.isSectionRecall) {
+      if (currentSection.type === 'chorus' && currentSection.lines.length > 0) {
+        definedChoruses.push(currentSection);
+      }
     }
   };
 
@@ -1343,33 +1373,31 @@ export function parseChordPro(chordProText: string): ParsedSongData {
       } else if (tag === 'repeat' || tag === 'repetition' || tag === 'rep' || tag === 'fois') {
         const parsedRep = parseInt(value, 10);
         if (parsedRep > 0) currentSection.repeat = parsedRep;
-      } else if (tag === 'chorus') {
-        // Short chorus recall {chorus} or {chorus: label="Refrain"}
+      } else if (tag === 'chorus' || isRecallDirectiveTag(tag)) {
+        // Short chorus recall {chorus} or generic section recall {recall: label="Couplet 1" type="verse"}
         hasStartedBody = true;
         finalizeCurrentSection();
         inExplicitBlock = false;
 
+        const isChorusTag = tag === 'chorus';
         const attr = parseChordProSectionValue(value);
-        const targetLabel = (attr.label || '').trim().toLowerCase();
-        const matchedChorus = targetLabel
-          ? ([...definedChoruses].reverse().find(c => (c.title || '').trim().toLowerCase() === targetLabel) || definedChoruses[definedChoruses.length - 1])
-          : definedChoruses[definedChoruses.length - 1];
-
-        const recalledLines = matchedChorus
-          ? cloneParsedLines(matchedChorus.lines)
-          : [{ type: 'comment_italic' as const, items: [], comment: 'Rappel du refrain' }];
+        const inferredType = isChorusTag
+          ? 'chorus'
+          : (attr.type || (attr.label ? detectSectionTypeFromTitle(attr.label).type : 'general'));
 
         const recallSection: ParsedSection = {
-          title: attr.label || matchedChorus?.title || 'Refrain',
-          type: 'chorus',
-          blockKind: 'chorus_recall',
-          isChorusRecall: true,
-          recallLabel: attr.label || matchedChorus?.title || 'Refrain',
-          vocals: attr.vocals.length > 0 ? attr.vocals : matchedChorus?.vocals,
-          vocal: attr.vocal || matchedChorus?.vocal,
-          repeat: attr.repeat || matchedChorus?.repeat,
+          title: attr.label || (isChorusTag ? 'Refrain' : 'Section'),
+          type: inferredType,
+          blockKind: isChorusTag ? 'chorus_recall' : undefined,
+          isChorusRecall: isChorusTag,
+          isSectionRecall: true,
+          recallLabel: attr.label || (isChorusTag ? 'Refrain' : undefined),
+          recallType: attr.type,
+          vocals: attr.vocals.length > 0 ? attr.vocals : undefined,
+          vocal: attr.vocal,
+          repeat: attr.repeat,
           transposeOffset: globalTransposeOffset !== 0 ? globalTransposeOffset : undefined,
-          lines: recalledLines
+          lines: []
         };
 
         sections.push(recallSection);
@@ -1504,6 +1532,71 @@ export function parseChordPro(chordProText: string): ParsedSongData {
   }
 
   finalizeCurrentSection();
+
+  // Pass 2: resolve {chorus} and {recall} references against defined sections
+  for (let idx = 0; idx < sections.length; idx++) {
+    const sec = sections[idx];
+    if (!sec.isSectionRecall && !sec.isChorusRecall) continue;
+
+    const targetLabel = (sec.recallLabel || sec.title || '').trim().toLowerCase();
+    const targetType = (sec.recallType || sec.type || '').trim().toLowerCase();
+    const priorNonRecall = sections.slice(0, idx).filter(s => !s.isSectionRecall && !s.isChorusRecall);
+    const allNonRecall = sections.filter(s => !s.isSectionRecall && !s.isChorusRecall);
+
+    const findMatch = (pool: ParsedSection[]): ParsedSection | undefined => {
+      if (sec.isChorusRecall && !sec.recallType) {
+        const choruses = pool.filter(s => s.type === 'chorus' && s.lines.length > 0);
+        if (targetLabel) {
+          const exact = [...choruses].reverse().find(c => (c.title || '').trim().toLowerCase() === targetLabel);
+          if (exact) return exact;
+        }
+        return choruses[choruses.length - 1] || definedChoruses[definedChoruses.length - 1];
+      }
+
+      if (targetLabel && targetType) {
+        const exactWithType = [...pool].reverse().find(
+          s => (s.title || '').trim().toLowerCase() === targetLabel && (s.type || '').toLowerCase() === targetType
+        );
+        if (exactWithType) return exactWithType;
+      }
+      if (targetLabel) {
+        const exactByLabel = [...pool].reverse().find(s => (s.title || '').trim().toLowerCase() === targetLabel);
+        if (exactByLabel) return exactByLabel;
+      }
+      if (targetType && targetType !== 'general') {
+        const byType = [...pool].reverse().find(s => (s.type || '').toLowerCase() === targetType);
+        if (byType) return byType;
+      }
+      return undefined;
+    };
+
+    const matched = findMatch(priorNonRecall) || findMatch(allNonRecall);
+
+    if (matched) {
+      sec.title = matched.title || sec.title;
+      sec.type = matched.type;
+      sec.recallLabel = matched.title || sec.recallLabel;
+      sec.blockKind = matched.blockKind;
+      sec.gridShape = matched.gridShape;
+      sec.key = matched.key;
+      sec.tempo = matched.tempo;
+      sec.timeSignature = matched.timeSignature;
+      sec.transposeOffset = matched.transposeOffset ?? sec.transposeOffset;
+      sec.lines = cloneParsedLines(matched.lines);
+      if (!sec.vocals || sec.vocals.length === 0) {
+        sec.vocals = matched.vocals ? [...matched.vocals] : undefined;
+        sec.vocal = matched.vocal;
+      }
+      if (!sec.repeat) {
+        sec.repeat = matched.repeat;
+      }
+    } else if (sec.isChorusRecall) {
+      sec.blockKind = 'chorus_recall';
+      sec.lines = [{ type: 'comment_italic', items: [], comment: 'Rappel du refrain' }];
+    } else {
+      sec.lines = [{ type: 'comment_italic', items: [], comment: `Rappel : ${sec.recallLabel || sec.title || 'Section'}` }];
+    }
+  }
 
   return {
     title,

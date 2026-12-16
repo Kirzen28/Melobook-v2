@@ -6,6 +6,7 @@ import {
   ChevronDown,
   X
 } from 'lucide-react';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 interface SetlistDatePickerModalProps {
   isOpen: boolean;
@@ -385,16 +386,7 @@ export const SetlistDatePickerModal: React.FC<SetlistDatePickerModalProps> = ({
 }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
+  useModalEscape(isOpen, onClose, isSubmitting);
 
   if (!isOpen) return null;
 
@@ -411,6 +403,9 @@ export const SetlistDatePickerModal: React.FC<SetlistDatePickerModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Choisir la date pour ${setlistTitle}`}
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
       onClick={() => {
         if (!isSubmitting) onClose();
@@ -437,10 +432,10 @@ export const SetlistDatePickerModal: React.FC<SetlistDatePickerModalProps> = ({
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="p-1 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1E202B] transition-colors shrink-0 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] -mr-2 -my-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1E202B] transition-colors shrink-0 cursor-pointer"
                 aria-label="Fermer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           }

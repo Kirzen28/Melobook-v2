@@ -20,6 +20,7 @@ import {
   saveHiddenCategories 
 } from '../utils/categoryUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 interface CategoryManagerModalProps {
   isOpen: boolean;
@@ -46,22 +47,17 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const [isDeletingWithSongs, setIsDeletingWithSongs] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'info' } | null>(null);
 
-  // Close on Escape
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (deletingCategory) {
-          setDeletingCategory(null);
-        } else {
-          onClose();
-        }
+  useModalEscape(
+    isOpen,
+    () => {
+      if (deletingCategory) {
+        setDeletingCategory(null);
+      } else {
+        onClose();
       }
-    };
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, deletingCategory, onClose]);
+    },
+    isDeletingWithSongs
+  );
 
   // Aggregate all unique categories and song count
   const allCategories = useMemo(() => {
@@ -193,26 +189,35 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="category-manager-modal-title"
+      onClick={() => {
+        if (!isDeletingWithSongs) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+    >
       <div 
         className="bg-white dark:bg-[#111113] border border-slate-300 dark:border-[#2A2A2D] rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="px-4 py-3.5 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between bg-slate-50 dark:bg-[#151518]">
-          <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-1.5 rounded-lg bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 shrink-0">
               <Tag className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Gestion des Catégories</h3>
-              <p className="text-[11px] text-slate-600 dark:text-gray-400">Créer, filtrer ou retirer des catégories de votre répertoire</p>
+            <div className="min-w-0">
+              <h3 id="category-manager-modal-title" className="font-bold text-sm text-slate-900 dark:text-white truncate">Gestion des Catégories</h3>
+              <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate">Créer, filtrer ou retirer des catégories de votre répertoire</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#222226] transition-colors"
+            aria-label="Fermer la gestion des catégories"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#222226] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

@@ -14,6 +14,7 @@ import {
 import { AccessPermission, UserRole } from '../types';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
 import { ACCESS_DEFINITIONS, ACCESS_ORDER, legacyRoleToAccesses } from '../utils/accessUtils';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 export interface RoleMatrixModalProps {
   isOpen: boolean;
@@ -196,15 +197,7 @@ export const RoleMatrixModal: React.FC<RoleMatrixModalProps> = ({
     return [];
   }, [currentAccesses, currentRole]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
-    }
-  }, [isOpen, onClose]);
+  useModalEscape(isOpen, onClose);
 
   const categories = useMemo(() => {
     const set = new Set(PERMISSION_DATA.map(p => p.category));
@@ -258,19 +251,25 @@ export const RoleMatrixModal: React.FC<RoleMatrixModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="role-matrix-modal-title"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+    >
       <div
         className="w-full max-w-6xl max-h-[92vh] flex flex-col bg-white dark:bg-[#111116] border border-slate-300 dark:border-[#2A2A38] rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 text-slate-900 dark:text-[#E0E0E0]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-4 sm:p-6 border-b border-slate-200 dark:border-[#242430] bg-slate-50 dark:bg-[#14141B] flex items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
               <Shield className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                <h2 id="role-matrix-modal-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                   Tableau Comparatif des Accès Cumulables
                 </h2>
                 {activeAccesses.length > 0 && (
@@ -288,7 +287,7 @@ export const RoleMatrixModal: React.FC<RoleMatrixModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202C] transition-colors cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202C] transition-colors cursor-pointer shrink-0"
             aria-label="Fermer"
           >
             <X className="w-5 h-5" />

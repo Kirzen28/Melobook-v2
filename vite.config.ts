@@ -61,6 +61,24 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('firebase')) return 'vendor-firebase';
+            if (id.includes('jspdf')) return 'vendor-pdf';
+            if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+            if (id.includes('motion')) return 'vendor-motion';
+            if (id.includes('@ffmpeg')) return 'vendor-ffmpeg';
+            if (id.includes('chordsheetjs')) return 'vendor-chordsheet';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            return 'vendor-core';
+          },
+        },
+      },
+    },
     server: {
       host: '0.0.0.0',
       port: 3000,

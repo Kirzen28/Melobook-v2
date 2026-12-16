@@ -8,6 +8,8 @@ import {
   syncTranslationWithSourceSong
 } from '../utils/aiTranslationUtils';
 import { PRESET_LANGUAGES, getLanguageMeta } from '../utils/languageUtils';
+import { useModalEscape } from '../hooks/useModalEscape';
+import { AppSelect } from './AppSelect';
 import {
   Sparkles,
   Languages,
@@ -101,6 +103,8 @@ export const AiTranslationModal: React.FC<AiTranslationModalProps> = ({
     setBlocks(extractSongBlocksForTranslation(song));
     setIsEditMode(initialEditMode);
   }, [isOpen, song, existingAiTranslation, existingLinkedSong, existingAlignedBlocks, initialEditMode]);
+
+  useModalEscape(isOpen, onClose, isTranslating || isSavingLibrary);
 
   if (!isOpen) return null;
 
@@ -210,8 +214,10 @@ export const AiTranslationModal: React.FC<AiTranslationModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ai-translation-modal-title"
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
-      onClick={onClose}
     >
       <div
         className="w-full max-w-4xl bg-slate-50 dark:bg-[#14141A] border border-slate-300 dark:border-[#2B2B38] rounded-2xl shadow-2xl flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150 overflow-hidden"
@@ -225,7 +231,7 @@ export const AiTranslationModal: React.FC<AiTranslationModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                <h3 id="ai-translation-modal-title" className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                   Traduction IA & Édition
                 </h3>
                 <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${sourceLangMeta.badgeClass}`}>
@@ -244,7 +250,8 @@ export const AiTranslationModal: React.FC<AiTranslationModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#242430] transition-colors cursor-pointer shrink-0"
+            aria-label="Fermer la fenêtre de traduction"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#242430] transition-colors cursor-pointer shrink-0"
             title="Fermer"
           >
             <X className="w-4 h-4" />
@@ -257,25 +264,25 @@ export const AiTranslationModal: React.FC<AiTranslationModalProps> = ({
             <label htmlFor="ai-target-lang" className="text-xs font-semibold text-slate-700 dark:text-gray-300">
               Traduire en :
             </label>
-            <select
+            <AppSelect
               id="ai-target-lang"
               value={
                 PRESET_LANGUAGES.some((l) => l.name === targetLanguage)
                   ? targetLanguage
                   : 'Autre'
               }
-              onChange={(e) => {
-                const val = e.target.value;
+              onChange={(val) => {
                 if (val !== 'Autre') setTargetLanguage(val);
               }}
-              className="bg-[#EDF1F5] dark:bg-[#1C1C26] border border-slate-300 dark:border-[#303042] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500 cursor-pointer font-medium"
-            >
-              {PRESET_LANGUAGES.filter((l) => l.code !== 'OTHER').map((lang) => (
-                <option key={lang.code} value={lang.name} className="bg-slate-50 dark:bg-[#14141A]">
-                  {lang.name} ({lang.code})
-                </option>
-              ))}
-            </select>
+              ariaLabel="Langue cible"
+              className="min-w-[165px]"
+              menuMinWidth={190}
+              options={PRESET_LANGUAGES.filter((l) => l.code !== 'OTHER').map((lang) => ({
+                value: lang.name,
+                label: `${lang.name} (${lang.code})`
+              }))}
+              triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#1C1C26] border border-slate-300 dark:border-[#303042] hover:border-slate-400 dark:hover:border-[#404056] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white font-medium"
+            />
 
             <button
               type="button"

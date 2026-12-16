@@ -10,6 +10,7 @@ import {
   QrCode
 } from 'lucide-react';
 import { extractShareTargetFromQr, ShareTargetFromQr } from '../utils/guestCodeParser';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 interface GuestQrScannerModalProps {
   isOpen: boolean;
@@ -233,6 +234,13 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
     }
   };
 
+  const handleClose = useCallback(() => {
+    stopCamera();
+    onClose();
+  }, [stopCamera, onClose]);
+
+  useModalEscape(isOpen, handleClose);
+
   if (!isOpen) return null;
 
   return (
@@ -241,8 +249,12 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isMember ? "Scanner un QR code d'invitation" : "Scanner le QR code d'une bibliothèque"}
+      onClick={handleClose}
     >
-      <div className="w-full max-w-md bg-white dark:bg-[#121215] border border-slate-300 dark:border-[#282832] rounded-2xl overflow-hidden shadow-2xl">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-white dark:bg-[#121215] border border-slate-300 dark:border-[#282832] rounded-2xl overflow-hidden shadow-2xl"
+      >
         {/* Header */}
         <div className="px-4 py-3.5 bg-slate-50 dark:bg-[#16161B] border-b border-slate-200 dark:border-[#24242E] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -251,12 +263,12 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
               {isMember ? "Scanner le QR code d'une bibliothèque" : "Scanner le QR code d'une bibliothèque"}
             </h3>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {cameraState === 'active' && (
               <button
                 type="button"
                 onClick={() => setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'))}
-                className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A35] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#30303C] transition-colors cursor-pointer"
+                className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A35] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#30303C] flex items-center justify-center transition-colors cursor-pointer"
                 title="Changer de caméra"
                 aria-label="Changer de caméra"
               >
@@ -265,11 +277,8 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
             )}
             <button
               type="button"
-              onClick={() => {
-                stopCamera();
-                onClose();
-              }}
-              className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A35] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#30303C] transition-colors cursor-pointer"
+              onClick={handleClose}
+              className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A35] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#30303C] flex items-center justify-center transition-colors cursor-pointer"
               aria-label="Fermer le scanner"
             >
               <X className="w-4 h-4" />

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
 import { Song, Setlist } from '../types';
@@ -19,6 +19,8 @@ import { SongImportModal } from './SongImportModal';
 import { SetlistPdfModal } from './SetlistPdfModal';
 import { LanguageVersionModal } from './LanguageVersionModal';
 import { VoiceSearchControl } from './VoiceSearchControl';
+import { SongListCard } from './SongListCard';
+import { SongAlphabetRail } from './SongAlphabetRail';
 import { PRESET_LANGUAGES, getLanguageMeta, detectSongLanguage } from '../utils/languageUtils';
 import { 
   DEFAULT_CATEGORY_SUGGESTIONS, 
@@ -54,7 +56,6 @@ import {
   Sparkles,
   RotateCcw,
   Pen,
-  LayoutGrid,
   List,
   FileDown,
   FileText,
@@ -71,8 +72,7 @@ import {
   Radio,
   ExternalLink,
   Minimize2,
-  Maximize2,
-  MoreVertical
+  Maximize2
 } from 'lucide-react';
 
 const toSortableDateString = (val: unknown): string => {
@@ -158,13 +158,9 @@ export const SongList: React.FC = () => {
     localStorage.setItem('songbook_view_mode', mode);
   };
 
-  // Active letter indicator, scrubber loupe & A-Z grid modal state
-  const [activeLetter, setActiveLetter] = useState<string>('A');
+  // A-Z grid modal state (rail activeLetter/scrubbingInfo isolated in SongAlphabetRail)
+  const [gridActiveLetter, setGridActiveLetter] = useState<string>('A');
   const [isAlphabetGridOpen, setIsAlphabetGridOpen] = useState(false);
-  const [scrubbingInfo, setScrubbingInfo] = useState<{ letter: string; topPercent: number } | null>(null);
-  const alphabetRailRef = useRef<HTMLDivElement | null>(null);
-  const isMouseScrubbingRef = useRef(false);
-  const lastScrubbedLetterRef = useRef<string | null>(null);
 
   // Alphabet letters
   const ALL_LETTERS = useMemo(() => [
@@ -197,6 +193,9 @@ export const SongList: React.FC = () => {
   // Multi-select mode state
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
   const [selectedSongIds, setSelectedSongIds] = useState<string[]>([]);
+  const selectedSongIdsSet = useMemo(() => new Set(selectedSongIds), [selectedSongIds]);
+  const isMultiSelectModeRef = useRef(isMultiSelectMode);
+  isMultiSelectModeRef.current = isMultiSelectMode;
 
   // Multi-select modal states for Category assignment
   const [isAssignCategoryModalOpen, setIsAssignCategoryModalOpen] = useState(false);
@@ -249,7 +248,7 @@ export const SongList: React.FC = () => {
   } | null>(null);
   const [isFloatingPlayerMinimized, setIsFloatingPlayerMinimized] = useState(false);
 
-  const handleOpenQuickMediaPopup = (song: Song) => {
+  const handleOpenQuickMediaPopup = useCallback((song: Song) => {
     setQuickMediaSong(song);
     setQuickYoutubeInput(song.youtubeUrl || '');
     setQuickSpotifyInput(song.spotifyUrl || '');
@@ -260,7 +259,7 @@ export const SongList: React.FC = () => {
     } else {
       setActiveQuickEditSource(null);
     }
-  };
+  }, []);
 
   const handleSaveYoutubeLink = async () => {
     if (!quickMediaSong) return;
@@ -868,111 +867,31 @@ export const SongList: React.FC = () => {
     return counts;
   }, [alphabeticalGroups]);
 
-  // Scroll listener to update active letter when scrolling in alphabetical view
-  useEffect(() => {
-    if (effectiveViewMode !== 'alphabetical' || alphabeticalGroups.length === 0) return;
-
-    const handleScroll = () => {
-      const headerOffset = 140;
-      const sections = document.querySelectorAll<HTMLElement>('[data-letter-section]');
-      let current = '';
-
-      sections.forEach(sec => {
-        const rect = sec.getBoundingClientRect();
-        if (rect.top <= headerOffset) {
-          const l = sec.getAttribute('data-letter-section');
-          if (l) current = l;
-        }
-      });
-
-      if (current) {
-        setActiveLetter(prev => prev !== current ? current : prev);
-      } else if (sections.length > 0) {
-        const first = sections[0].getAttribute('data-letter-section');
-        if (first) setActiveLetter(prev => prev !== first ? first : prev);
-      }
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, [effectiveViewMode, alphabeticalGroups]);
-
   // Scroll to a target letter (instant during continuous scrub, smooth on click)
-  const scrollToLetter = (letter: string, behavior: ScrollBehavior = 'smooth') => {
+  const scrollToLetter = useCallback((letter: string, behavior: ScrollBehavior = 'smooth') => {
     const elem = document.getElementById(`section-letter-${letter}`);
     if (elem) {
       const yOffset = -90;
       const y = elem.getBoundingClientRect().top + window.pageYOffset + yOffset;
       window.scrollTo({ top: y, behavior });
-      setActiveLetter(letter);
     }
-  };
+  }, []);
 
-  // Resolve letter geometrically along the alphabet rail for jitter-free scrubbing
-  const resolveLetterAtClientY = (clientY: number) => {
-    const rail = alphabetRailRef.current;
-    if (!rail) return;
-    const rect = rail.getBoundingClientRect();
-    if (rect.height <= 0) return;
-    const ratio = Math.min(0.9999, Math.max(0, (clientY - rect.top) / rect.height));
-    const index = Math.floor(ratio * ALL_LETTERS.length);
-    const letter = ALL_LETTERS[index];
-    if (!letter) return;
-    const topPercent = ((index + 0.5) / ALL_LETTERS.length) * 100;
-    setScrubbingInfo({ letter, topPercent });
-    if (availableLettersSet.has(letter) && lastScrubbedLetterRef.current !== letter) {
-      lastScrubbedLetterRef.current = letter;
-      scrollToLetter(letter, 'auto');
-    }
-  };
+  const handleOpenAlphabetGrid = useCallback((letter: string) => {
+    setGridActiveLetter(letter);
+    setIsAlphabetGridOpen(true);
+  }, []);
 
-  // Global mouse-drag scrubber listeners for laptop/desktop
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isMouseScrubbingRef.current) return;
-      resolveLetterAtClientY(e.clientY);
-    };
-    const handleMouseUp = () => {
-      if (!isMouseScrubbingRef.current) return;
-      isMouseScrubbingRef.current = false;
-      lastScrubbedLetterRef.current = null;
-      setScrubbingInfo(null);
-    };
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-  }, [ALL_LETTERS, availableLettersSet]);
-
-  const handleScrubberTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches[0]) {
-      resolveLetterAtClientY(e.touches[0].clientY);
-    }
-  };
-
-  const handleScrubberTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches[0]) {
-      resolveLetterAtClientY(e.touches[0].clientY);
-    }
-  };
-
-  const handleScrubberTouchEnd = () => {
-    lastScrubbedLetterRef.current = null;
-    setScrubbingInfo(null);
-  };
-
-  const handleOpenStage = (song: Song) => {
+  const handleOpenStage = useCallback((song: Song) => {
     setSelectedSong(song);
     setActiveTab('stage');
-  };
+  }, [setSelectedSong, setActiveTab]);
 
-  const handleEditSong = (song: Song) => {
+  const handleEditSong = useCallback((song: Song) => {
     setSelectedSong(song);
     setEditorReturnTarget(null);
     setActiveTab('editor');
-  };
+  }, [setSelectedSong, setEditorReturnTarget, setActiveTab]);
 
   const handleCreateNewSong = () => {
     setSelectedSong(null);
@@ -1070,8 +989,15 @@ export const SongList: React.FC = () => {
   const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
   const lastTouchTimeRef = useRef(0);
 
-  const startLongPress = (songId: string, clientX: number, clientY: number) => {
-    if (isMultiSelectMode) return;
+  const cancelLongPress = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  const startLongPress = useCallback((songId: string, clientX: number, clientY: number) => {
+    if (isMultiSelectModeRef.current) return;
     isLongPressTriggeredRef.current = false;
     touchStartPosRef.current = { x: clientX, y: clientY };
     if (longPressTimerRef.current) {
@@ -1089,53 +1015,48 @@ export const SongList: React.FC = () => {
         }
       }
     }, 450);
-  };
+  }, []);
 
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
-
-  const handleTouchStart = (songId: string, e: React.TouchEvent) => {
+  const handleTouchStart = useCallback((songId: string, e: React.TouchEvent) => {
     lastTouchTimeRef.current = Date.now();
     if (e.touches.length > 0) {
       startLongPress(songId, e.touches[0].clientX, e.touches[0].clientY);
     }
-  };
+  }, [startLongPress]);
 
-  const handleTouchMove = (e: React.TouchEvent) => {
+  const handleTouchMove = useCallback((e: React.TouchEvent) => {
     if (!longPressTimerRef.current || !touchStartPosRef.current || e.touches.length === 0) return;
     const dx = Math.abs(e.touches[0].clientX - touchStartPosRef.current.x);
     const dy = Math.abs(e.touches[0].clientY - touchStartPosRef.current.y);
     if (dx > 10 || dy > 10) {
       cancelLongPress();
     }
-  };
+  }, [cancelLongPress]);
 
-  const handleMouseDown = (songId: string, e: React.MouseEvent) => {
+  const handleMouseDown = useCallback((songId: string, e: React.MouseEvent) => {
     // Avoid double trigger if mouse event immediately follows touch
     if (Date.now() - lastTouchTimeRef.current < 800) return;
     startLongPress(songId, e.clientX, e.clientY);
-  };
+  }, [startLongPress]);
 
-  const handleMouseMove = (e: React.MouseEvent) => {
+  const handleMouseMove = useCallback((e: React.MouseEvent) => {
     if (!longPressTimerRef.current || !touchStartPosRef.current) return;
     const dx = Math.abs(e.clientX - touchStartPosRef.current.x);
     const dy = Math.abs(e.clientY - touchStartPosRef.current.y);
     if (dx > 10 || dy > 10) {
       cancelLongPress();
     }
-  };
+  }, [cancelLongPress]);
 
-  const toggleSongSelection = (songId: string) => {
-    const next = selectedSongIds.includes(songId)
-      ? selectedSongIds.filter(id => id !== songId)
-      : [...selectedSongIds, songId];
-    setSelectedSongIds(next);
-    setIsMultiSelectMode(next.length > 0);
-  };
+  const toggleSongSelection = useCallback((songId: string) => {
+    setSelectedSongIds(prev => {
+      const next = prev.includes(songId)
+        ? prev.filter(id => id !== songId)
+        : [...prev, songId];
+      setIsMultiSelectMode(next.length > 0);
+      return next;
+    });
+  }, []);
 
   const toggleSelectAll = () => {
     if (selectedSongIds.length === filteredSongs.length && filteredSongs.length > 0) {
@@ -1147,21 +1068,29 @@ export const SongList: React.FC = () => {
     }
   };
 
-  const handleCardClick = (song: Song, e: React.MouseEvent) => {
+  const handleCardClick = useCallback((song: Song, e: React.MouseEvent) => {
     if (isLongPressTriggeredRef.current) {
       isLongPressTriggeredRef.current = false;
       e.preventDefault();
       e.stopPropagation();
       return;
     }
-    if (isMultiSelectMode) {
+    if (isMultiSelectModeRef.current) {
       e.preventDefault();
       e.stopPropagation();
       toggleSongSelection(song.id);
       return;
     }
     handleOpenStage(song);
-  };
+  }, [toggleSongSelection, handleOpenStage]);
+
+  const handleToggleMobileActions = useCallback((songId: string) => {
+    setOpenMobileActionsSongId(prev => prev === songId ? null : songId);
+  }, []);
+
+  const handleCloseMobileActions = useCallback(() => {
+    setOpenMobileActionsSongId(null);
+  }, []);
 
   // Filter categories for the multi-assign category modal
   const filteredMultiCategories = useMemo(() => {
@@ -1644,274 +1573,31 @@ export const SongList: React.FC = () => {
     }, 2000);
   };
 
-  // Reusable unified Song Card Renderer
-  const renderSongCard = (song: Song) => {
-    const isSelected = selectedSongIds.includes(song.id);
-    const showSelectionCheckbox = isMultiSelectMode || isSelected;
+  const showAlbumMetadata = songCardMetadata.showAlbum !== false;
 
-    return (
-      <div
-        key={song.id}
-        id={`song-card-${song.id}`}
-        onTouchStart={(e) => handleTouchStart(song.id, e)}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={cancelLongPress}
-        onTouchCancel={cancelLongPress}
-        onMouseDown={(e) => handleMouseDown(song.id, e)}
-        onMouseMove={handleMouseMove}
-        onMouseUp={cancelLongPress}
-        onMouseLeave={cancelLongPress}
-        onClick={(e) => handleCardClick(song, e)}
-        className={`group/card relative border rounded-lg p-2.5 sm:p-3 transition-all duration-150 flex items-center cursor-pointer shadow-xs hover:shadow-md select-none w-full ${
-          openMobileActionsSongId === song.id ? 'z-30' : 'hover:-translate-y-0.5'
-        } ${
-          isSelected
-            ? 'bg-blue-50 dark:bg-blue-950/30 border-blue-500 ring-2 ring-blue-500/40 shadow-blue-900/20'
-            : 'bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#151518] border-slate-200 dark:border-[#222224] hover:border-blue-500/40'
-        }`}
-      >
-        {/* Checkbox hidden at rest; shown in multi-select mode, on mobile long-press, or on desktop pointer hover */}
-        <button
-          type="button"
-          tabIndex={showSelectionCheckbox ? 0 : -1}
-          aria-hidden={!showSelectionCheckbox}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleSongSelection(song.id);
-          }}
-          className={`h-5 rounded flex items-center justify-center transition-all duration-150 shrink-0 min-w-0 overflow-hidden ${
-            showSelectionCheckbox
-              ? 'w-5 mr-2.5 sm:mr-3 border opacity-100 pointer-events-auto cursor-pointer'
-              : 'w-0 mr-0 border-0 p-0 opacity-0 pointer-events-none [@media(hover:hover)]:md:group-hover/card:w-5 [@media(hover:hover)]:md:group-hover/card:mr-2.5 sm:[@media(hover:hover)]:md:group-hover/card:mr-3 [@media(hover:hover)]:md:group-hover/card:border [@media(hover:hover)]:md:group-hover/card:opacity-100 [@media(hover:hover)]:md:group-hover/card:pointer-events-auto [@media(hover:hover)]:md:group-hover/card:cursor-pointer'
-          } ${
-            isSelected
-              ? 'bg-blue-600 border-blue-500 text-white shadow-xs ring-2 ring-blue-500/30'
-              : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] border-slate-300 dark:border-[#444] text-transparent hover:border-blue-400 hover:bg-slate-200/70 dark:hover:bg-[#252528]'
-          }`}
-          title={isSelected ? "Désélectionner ce chant" : "Sélectionner ce chant"}
-          aria-label={isSelected ? "Désélectionner ce chant" : "Sélectionner ce chant"}
-        >
-          <Check className={`w-3.5 h-3.5 stroke-[2.5] shrink-0 transition-all duration-150 ${isSelected ? 'opacity-100 scale-100' : 'opacity-0 scale-75 hover:opacity-40 text-blue-600 dark:text-blue-400'}`} />
-        </button>
-
-        {/* Div unique alignant le titre, l'artiste, les badges et les boutons */}
-        <div className="flex items-center justify-between gap-2.5 sm:gap-3 min-w-0 flex-1">
-          {/* Title, Artist & Metadata */}
-          <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-            <div className="min-w-0 flex items-center gap-1.5">
-              <h3 
-                className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-800 dark:group-hover:text-blue-400 transition-colors truncate leading-snug"
-                title={stripParentheses(song.title)}
-              >
-                {stripParentheses(song.title)}
-              </h3>
-              <span
-                className="text-[11px] sm:text-xs font-normal text-slate-600 dark:text-gray-400 truncate"
-                title={song.artist || 'Auteur inconnu'}
-              >
-                — {song.artist || 'Auteur inconnu'}
-              </span>
-            </div>
-
-            <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate flex items-center gap-1.5 flex-wrap">
-              <span>Tonalité : <strong className="text-blue-600 dark:text-blue-400">{song.key || '—'}</strong></span>
-              {(song.tempo || song.bpm) ? (
-                <>
-                  <span className="text-slate-500 dark:text-gray-600">•</span>
-                  <span>{song.tempo || song.bpm} BPM</span>
-                </>
-              ) : null}
-              {(() => {
-                const durInfo = resolveSongDurationInfo(song);
-                return (
-                  <>
-                    <span className="text-slate-500 dark:text-gray-600">•</span>
-                    <span
-                      title={durInfo.isDefault ? `Durée par défaut : ${durInfo.duration} (non définie)` : `Durée : ${durInfo.duration}`}
-                      className={`inline-flex items-center gap-1 font-mono tabular-nums font-medium ${
-                        durInfo.isDefault
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-cyan-700 dark:text-cyan-400'
-                      }`}
-                    >
-                      <Clock className={`w-2.5 h-2.5 ${durInfo.isDefault ? 'text-amber-600 dark:text-amber-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
-                      {durInfo.duration}
-                    </span>
-                  </>
-                );
-              })()}
-              {songCardMetadata.showAlbum !== false && song.album ? (
-                <>
-                  <span className="text-slate-500 dark:text-gray-600">•</span>
-                  <span className="truncate" title={`Album : ${song.album}`}>
-                    {song.album}
-                  </span>
-                </>
-              ) : null}
-            </p>
-          </div>
-
-          {/* Badges et boutons d'action directement alignés sur la même ligne */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-
-
-            {/* Buttons in the right corner */}
-            <div className="flex items-center shrink-0">
-              {/* Mobile (< md): bouton trois petits points */}
-              <div
-                className="relative md:hidden"
-                data-song-actions-menu
-                onTouchStart={(e) => e.stopPropagation()}
-                onMouseDown={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    if (isMultiSelectMode) return;
-                    e.stopPropagation();
-                    setOpenMobileActionsSongId(prev => prev === song.id ? null : song.id);
-                  }}
-                  className={`p-1.5 rounded border transition-colors flex items-center justify-center cursor-pointer ${
-                    openMobileActionsSongId === song.id
-                      ? 'bg-blue-600 text-white border-blue-500 shadow-xs'
-                      : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#28282C]'
-                  }`}
-                  title="Actions du chant"
-                  aria-label="Actions du chant"
-                  aria-expanded={openMobileActionsSongId === song.id}
-                  aria-haspopup="menu"
-                >
-                  <MoreVertical className="w-4 h-4" />
-                </button>
-
-                <AnimatePresence>
-                  {openMobileActionsSongId === song.id && (
-                    <motion.div
-                      {...POPOVER_MOTION}
-                      role="menu"
-                      className="absolute right-0 top-full mt-1.5 w-48 bg-white dark:bg-[#141416] border border-slate-300 dark:border-[#2E2E36] rounded-lg shadow-2xl py-1 z-40 text-xs origin-top-right"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMobileActionsSongId(null);
-                          handleOpenQuickMediaPopup(song);
-                        }}
-                        className="w-full text-left px-3 py-2 flex items-center gap-2.5 text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1F1F24] transition-colors cursor-pointer"
-                      >
-                        <Play className={`w-3.5 h-3.5 shrink-0 ${
-                          (song.youtubeUrl || song.spotifyUrl)
-                            ? 'text-blue-600 dark:text-blue-400 fill-blue-400/20'
-                            : 'text-slate-600 dark:text-gray-400'
-                        }`} />
-                        <span className="truncate">
-                          {song.youtubeUrl || song.spotifyUrl ? 'Écouter (YouTube / Spotify)' : 'Écouter le chant'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMobileActionsSongId(null);
-                          setSongToExportPdf(song);
-                        }}
-                        className="w-full text-left px-3 py-2 flex items-center gap-2.5 text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1F1F24] transition-colors cursor-pointer"
-                      >
-                        <Share2 className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                        <span>Partager / PDF</span>
-                      </button>
-
-                      {canManageSongs && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpenMobileActionsSongId(null);
-                            handleEditSong(song);
-                          }}
-                          className="w-full text-left px-3 py-2 flex items-center gap-2.5 text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1F1F24] transition-colors cursor-pointer"
-                        >
-                          <FileEdit className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                          <span>Éditer le chant</span>
-                        </button>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              {/* Desktop / Tablette (>= md): boutons en ligne */}
-              <div className="hidden md:flex items-center gap-1 shrink-0">
-                {/* Bouton Lecteur YouTube / Spotify harmonisé */}
-                <button
-                  type="button"
-                  id={`btn-media-player-${song.id}`}
-                  onClick={(e) => {
-                    if (isMultiSelectMode) return;
-                    e.stopPropagation();
-                    handleOpenQuickMediaPopup(song);
-                  }}
-                  className={`p-1 sm:p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] transition-colors flex items-center justify-center cursor-pointer group ${
-                    (song.youtubeUrl || song.spotifyUrl)
-                      ? 'hover:bg-blue-500/15 text-slate-700 dark:text-gray-300 hover:text-blue-800 dark:hover:text-blue-300 hover:border-blue-500/50'
-                      : 'hover:bg-slate-200 dark:hover:bg-[#28282C] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 hover:border-slate-400 dark:hover:border-gray-500'
-                  }`}
-                  title={
-                    song.youtubeUrl || song.spotifyUrl
-                      ? `Lecteurs (${[song.youtubeUrl && 'YouTube', song.spotifyUrl && 'Spotify'].filter(Boolean).join(', ')})`
-                      : "Écouter le chant (lecteurs YouTube / Spotify)"
-                  }
-                  aria-label="Lecteurs multimédias"
-                >
-                  <Play className={`w-3.5 h-3.5 group-hover:scale-110 transition-transform ${
-                    (song.youtubeUrl || song.spotifyUrl)
-                      ? 'text-blue-600 dark:text-blue-400 fill-blue-400/20'
-                      : 'text-slate-600 dark:text-gray-400'
-                  }`} />
-                </button>
-
-                {/* Share & PDF Export button */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    if (isMultiSelectMode) return;
-                    e.stopPropagation();
-                    setSongToExportPdf(song);
-                  }}
-                  className="p-1 sm:p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-blue-500/15 text-slate-700 dark:text-gray-300 hover:text-blue-800 dark:hover:text-blue-300 border border-slate-300 dark:border-[#333] hover:border-blue-500/50 transition-colors flex items-center justify-center cursor-pointer group"
-                  title={isMultiSelectMode ? undefined : "Partager (QR code, lien ou PDF)"}
-                  aria-label="Partager"
-                >
-                  <Share2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform" />
-                </button>
-
-                {canManageSongs && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      if (isMultiSelectMode) return;
-                      e.stopPropagation();
-                      handleEditSong(song);
-                    }}
-                    className="p-1 sm:p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-amber-500/15 text-slate-700 dark:text-gray-300 hover:text-amber-800 dark:hover:text-amber-300 border border-slate-300 dark:border-[#333] hover:border-amber-500/50 transition-colors flex items-center justify-center cursor-pointer group"
-                    title={isMultiSelectMode ? undefined : "Éditer le chant"}
-                    aria-label="Éditer le chant"
-                  >
-                    <FileEdit className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 group-hover:scale-110 transition-transform" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const renderSongCard = (song: Song) => (
+    <SongListCard
+      key={song.id}
+      song={song}
+      isSelected={selectedSongIdsSet.has(song.id)}
+      isMultiSelectMode={isMultiSelectMode}
+      isMobileActionsOpen={openMobileActionsSongId === song.id}
+      showAlbum={showAlbumMetadata}
+      canManageSongs={canManageSongs}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onCancelLongPress={cancelLongPress}
+      onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onCardClick={handleCardClick}
+      onToggleSelection={toggleSongSelection}
+      onToggleMobileActions={handleToggleMobileActions}
+      onCloseMobileActions={handleCloseMobileActions}
+      onOpenQuickMedia={handleOpenQuickMediaPopup}
+      onExportPdf={setSongToExportPdf}
+      onEditSong={handleEditSong}
+    />
+  );
 
   // Open import modal for specific option
   const handleOpenImport = (source: 'search' | 'file' | 'chordpro' | 'shir' | 'webchords' = 'search') => {
@@ -1923,9 +1609,17 @@ export const SongList: React.FC = () => {
   return (
     <div className="max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0]">
       
-      {/* Header Actions: Multi-select toggle + Nouveau Chant Dropdown */}
-      <div className="flex items-center justify-end gap-2 flex-wrap mb-4">
-        <div className="flex items-center gap-2 flex-wrap">
+      {/* Header Actions: Song Counter (left) + Multi-select toggle & Nouveau Chant (right) */}
+      <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-4">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-xs text-slate-500 dark:text-gray-400 tabular-nums whitespace-nowrap">
+            {filteredSongs.length !== songs.length
+              ? `${filteredSongs.length} / ${songs.length} ${songs.length > 1 ? 'chants' : 'chant'}`
+              : `${filteredSongs.length} ${filteredSongs.length > 1 ? 'chants' : 'chant'}`}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap shrink-0 ml-auto">
           <button
             type="button"
             id="header-toggle-multiselect-btn"
@@ -1938,7 +1632,7 @@ export const SongList: React.FC = () => {
               }
             }}
             aria-pressed={isMultiSelectMode}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold text-xs border shadow-xs transition-all active:scale-95 cursor-pointer ${
+            className={`h-8 flex items-center gap-1.5 px-2.5 sm:px-3 rounded-md font-semibold text-xs border shadow-xs transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer ${
               isMultiSelectMode
                 ? 'bg-blue-600/15 dark:bg-blue-500/20 border-blue-500/50 text-blue-700 dark:text-blue-300 hover:bg-blue-600/25'
                 : 'bg-white dark:bg-[#161618] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#222226]'
@@ -1947,30 +1641,32 @@ export const SongList: React.FC = () => {
           >
             {isMultiSelectMode ? (
               <>
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5 shrink-0" />
                 <span>Fermer</span>
               </>
             ) : (
               <>
-                <CheckSquare className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <CheckSquare className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                 <span>Sélectionner</span>
               </>
             )}
           </button>
 
           {canManageSongs && (
-            <div className="relative" ref={importDropdownRef}>
+            <div className="relative shrink-0" ref={importDropdownRef}>
               <button
                 type="button"
                 onClick={() => setIsImportDropdownOpen(prev => !prev)}
                 aria-expanded={isImportDropdownOpen}
                 aria-haspopup="menu"
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 cursor-pointer"
+                className="h-8 flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
                 title="Créer ou importer un chant"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Nouveau Chant</span>
-                <ChevronDown className={`w-3.5 h-3.5 ml-0.5 transition-transform ${isImportDropdownOpen ? 'rotate-180' : ''}`} />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Nouveau<span className="hidden min-[400px]:inline"> Chant</span>
+                </span>
+                <ChevronDown className={`w-3.5 h-3.5 ml-0.5 shrink-0 transition-transform ${isImportDropdownOpen ? 'rotate-180' : ''}`} />
               </button>
 
               {/* Nouveau Chant Dropdown Menu */}
@@ -1979,7 +1675,7 @@ export const SongList: React.FC = () => {
                   <motion.div
                     {...POPOVER_MOTION}
                     role="menu"
-                    className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-80 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#333] rounded-lg shadow-2xl z-30 py-1.5 text-xs origin-top-right"
+                    className="absolute right-0 mt-1.5 w-80 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#333] rounded-lg shadow-2xl z-30 py-1.5 text-xs origin-top-right"
                   >
                   <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-400 border-b border-slate-200 dark:border-[#222224]">
                     Ajouter un chant
@@ -2805,89 +2501,17 @@ export const SongList: React.FC = () => {
       ) : (
         /* Vue Liste - Une seule chanson par ligne maximum */
         <div className="relative">
-          {/* Sleek Alphabet Rail with Scrub Loupe & A-Z Grid Trigger */}
+          {/* Sleek Alphabet Rail isolated in SongAlphabetRail (zero SongList re-renders on scroll/scrub) */}
           {(sortBy === 'title' || sortBy === 'artist') && !searchQuery.trim() && (
-            <div
-              className="fixed right-1.5 sm:right-3 lg:right-[max(1rem,calc((100vw-56rem)/2-3rem))] top-1/2 -translate-y-1/2 z-30 flex items-center select-none pointer-events-auto"
-              aria-label="Barre alphabétique"
-            >
-              {/* Glass/Minimalist Vertical Rail */}
-              <div
-                className={`relative flex flex-col items-center py-1.5 px-1 rounded-2xl transition-all duration-150 border max-h-[78dvh] ${
-                  scrubbingInfo
-                    ? 'bg-white/95 dark:bg-[#141416]/95 backdrop-blur-md border-slate-200 dark:border-white/15 shadow-xl'
-                    : 'bg-white/75 dark:bg-[#111112]/75 sm:bg-transparent sm:dark:bg-transparent backdrop-blur-xs sm:backdrop-blur-none border-slate-200/70 dark:border-white/10 sm:border-transparent hover:bg-white/90 dark:hover:bg-[#141416]/90 hover:backdrop-blur-md hover:border-slate-200 dark:hover:border-white/10 hover:shadow-lg'
-                }`}
-              >
-                {/* Quick A-Z Grid Trigger */}
-                <button
-                  type="button"
-                  onClick={() => setIsAlphabetGridOpen(true)}
-                  className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg flex items-center justify-center text-slate-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 mb-1 transition-colors cursor-pointer shrink-0"
-                  title="Ouvrir la grille A–Z"
-                  aria-label="Ouvrir la grille A–Z"
-                >
-                  <LayoutGrid className="w-3 h-3" />
-                </button>
-
-                {/* Scrubbable A-Z Track */}
-                <div
-                  ref={alphabetRailRef}
-                  onTouchStart={handleScrubberTouchStart}
-                  onTouchMove={handleScrubberTouchMove}
-                  onTouchEnd={handleScrubberTouchEnd}
-                  onTouchCancel={handleScrubberTouchEnd}
-                  onMouseDown={(e) => {
-                    isMouseScrubbingRef.current = true;
-                    resolveLetterAtClientY(e.clientY);
-                  }}
-                  className="relative touch-none flex flex-col items-center justify-between flex-1 min-h-0 w-full cursor-ns-resize"
-                >
-                  {/* Floating Loupe Indicator during Touch/Mouse Scrub */}
-                  {scrubbingInfo && (
-                    <div
-                      style={{ top: `${scrubbingInfo.topPercent}%` }}
-                      className={`absolute right-full mr-3 -translate-y-1/2 w-12 h-12 rounded-2xl flex flex-col items-center justify-center shadow-2xl border pointer-events-none transition-transform duration-75 ${
-                        availableLettersSet.has(scrubbingInfo.letter)
-                          ? 'bg-blue-600 border-blue-500 text-white'
-                          : 'bg-slate-800/95 dark:bg-[#1C1C21]/95 border-slate-700 text-slate-300'
-                      }`}
-                    >
-                      <span className="text-xl font-black leading-none">{scrubbingInfo.letter}</span>
-                      {availableLettersSet.has(scrubbingInfo.letter) && (
-                        <span className="text-[9px] font-mono tabular-nums opacity-85 mt-0.5 leading-none">
-                          {letterSongCounts.get(scrubbingInfo.letter) ?? 0}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {ALL_LETTERS.map((letter) => {
-                    const hasSongs = availableLettersSet.has(letter);
-                    const isActive = (scrubbingInfo?.letter ?? activeLetter) === letter;
-                    return (
-                      <button
-                        key={letter}
-                        type="button"
-                        data-letter={letter}
-                        onClick={() => hasSongs && scrollToLetter(letter)}
-                        disabled={!hasSongs}
-                        className={`w-5 sm:w-6 h-[15px] sm:h-[19px] rounded-md text-[9.5px] sm:text-[10.5px] leading-none font-semibold flex items-center justify-center transition-all duration-100 ${
-                          isActive
-                            ? 'bg-blue-600 text-white font-bold shadow-xs scale-110 z-10'
-                            : hasSongs
-                              ? 'text-slate-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 cursor-pointer'
-                              : 'text-slate-400/45 dark:text-gray-600/45 cursor-default'
-                        }`}
-                        title={hasSongs ? `${letter} (${letterSongCounts.get(letter) ?? 0})` : `Aucun chant en ${letter}`}
-                      >
-                        {letter}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+            <SongAlphabetRail
+              letters={ALL_LETTERS}
+              availableLettersSet={availableLettersSet}
+              letterSongCounts={letterSongCounts}
+              isAlphabeticalMode={effectiveViewMode === 'alphabetical'}
+              hasAlphabetGroups={alphabeticalGroups.length > 0}
+              onScrollToLetter={scrollToLetter}
+              onOpenAlphabetGrid={handleOpenAlphabetGrid}
+            />
           )}
 
           {/* Single-Column List of Chants - Une chanson par ligne maximum */}
@@ -2898,14 +2522,14 @@ export const SongList: React.FC = () => {
                   key={group.letter}
                   id={`section-letter-${group.letter}`}
                   data-letter-section={group.letter}
-                  className="scroll-mt-24"
+                  className="scroll-mt-24 [content-visibility:auto] [contain-intrinsic-size:auto_220px]"
                 >
                   {/* Sticky Letter Header */}
                   <div className="sticky top-16 z-20 py-1.5 px-3 bg-[#F4F6F9]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#222224] flex items-center justify-between mb-2 rounded-lg">
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setIsAlphabetGridOpen(true)}
+                        onClick={() => handleOpenAlphabetGrid(group.letter)}
                         className="w-7 h-7 rounded-md bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-black text-sm flex items-center justify-center shadow-xs transition-all cursor-pointer"
                         title="Ouvrir la grille A–Z"
                         aria-label={`Lettre ${group.letter} — ouvrir la grille alphabétique`}
@@ -3731,7 +3355,7 @@ export const SongList: React.FC = () => {
                 {ALL_LETTERS.map((letter) => {
                   const count = letterSongCounts.get(letter) ?? 0;
                   const hasSongs = count > 0;
-                  const isActive = activeLetter === letter;
+                  const isActive = gridActiveLetter === letter;
                   return (
                     <button
                       key={letter}

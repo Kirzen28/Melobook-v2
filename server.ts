@@ -11,6 +11,13 @@ import { searchLaCuerda, getLaCuerdaSongDetail } from './server/laCuerdaService'
 import { searchCifraClub, getCifraClubSongDetail } from './server/cifraClubService';
 import { decodeHtmlEntities } from './src/utils/htmlEntities';
 import { getYouTubeVideoId, formatDurationToMMSS } from './src/utils/chordUtils';
+import { PresentationMediaCache } from './server/mediaStore';
+import {
+  decodeOpenGraphImageBuffer,
+  getServerOpenGraphConfig,
+  injectOpenGraphHtml,
+  invalidateOpenGraphCache
+} from './server/openGraphService';
 
 dotenv.config();
 
@@ -53,6 +60,31 @@ async function startServer() {
     res.json({ status: 'ok', serverTime: new Date().toISOString() });
   });
 
+  // Dynamic Open Graph endpoints for social crawlers
+  app.post('/api/open-graph/refresh', (_req, res) => {
+    invalidateOpenGraphCache();
+    res.json({ ok: true });
+  });
+
+  app.get('/api/og-image', async (_req, res) => {
+    try {
+      const ogConfig = await getServerOpenGraphConfig();
+      const decoded = decodeOpenGraphImageBuffer(ogConfig);
+      if (decoded) {
+        res.setHeader('Content-Type', decoded.mimeType);
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Length', String(decoded.buffer.length));
+        return res.send(decoded.buffer);
+      }
+      const fallbackPath = path.resolve(process.cwd(), 'public', 'pwa-512x512.png');
+      return res.sendFile(fallbackPath);
+    } catch {
+      const fallbackPath = path.resolve(process.cwd(), 'public', 'pwa-512x512.png');
+      return res.sendFile(fallbackPath);
+    }
+  });
+
   // Presentation State Sync (Brave & cross-window resilient)
   let latestPresentationState: any = null;
 
@@ -68,8 +100,12 @@ async function startServer() {
   });
 
   // Temporary in-memory media store for local files and Drive media projected across windows/screens
-  const presentationMediaStore = new Map<string, { buffer: Buffer; mimeType: string }>();
-  const MAX_PRESENTATION_MEDIA_ITEMS = 24;
+  // Bounded by item count, global byte budget (150 MB), and 6h TTL to prevent server OOM on long régie sessions
+  const presentationMediaStore = new PresentationMediaCache({
+    maxItems: 24,
+    maxTotalBytes: 150 * 1024 * 1024,
+    ttlMs: 6 * 60 * 60 * 1000,
+  });
 
   app.post(
     '/api/presentation-media',
@@ -84,11 +120,7 @@ async function startServer() {
       const mimeType = allowedPrefix ? rawMime : 'application/octet-stream';
 
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-      if (presentationMediaStore.size >= MAX_PRESENTATION_MEDIA_ITEMS) {
-        const oldestKey = presentationMediaStore.keys().next().value;
-        if (oldestKey) presentationMediaStore.delete(oldestKey);
-      }
-      presentationMediaStore.set(id, { buffer: body, mimeType });
+      presentationMediaStore.set(id, body, mimeType);
       return res.json({ ok: true, id, url: `/api/presentation-media/${id}` });
     }
   );
@@ -139,11 +171,7 @@ async function startServer() {
       const mimeType = allowedPrefix ? rawMime : 'application/octet-stream';
 
       const id = `drv-${fileId}-${Date.now()}`;
-      if (presentationMediaStore.size >= MAX_PRESENTATION_MEDIA_ITEMS) {
-        const oldestKey = presentationMediaStore.keys().next().value;
-        if (oldestKey) presentationMediaStore.delete(oldestKey);
-      }
-      presentationMediaStore.set(id, { buffer, mimeType });
+      presentationMediaStore.set(id, buffer, mimeType);
       return res.json({ ok: true, id, url: `/api/presentation-media/${id}`, mimeType });
     } catch (err: any) {
       console.error('Erreur /api/drive/cache-media:', err);
@@ -924,11 +952,40 @@ Consignes strictes :
       server: { middlewareMode: true },
       appType: 'spa',
     });
+
+    app.use(async (req, res, next) => {
+      const isHtmlRoute =
+        req.method === 'GET' &&
+        !req.path.startsWith('/api/') &&
+        !req.path.startsWith('/@') &&
+        !req.path.startsWith('/src/') &&
+        !req.path.startsWith('/node_modules/') &&
+        !path.extname(req.path);
+
+      if (!isHtmlRoute) return next();
+
+      try {
+        const indexPath = path.resolve(process.cwd(), 'index.html');
+        const fsPromises = await import('fs/promises');
+        const rawHtml = await fsPromises.readFile(indexPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const ogConfig = await getServerOpenGraphConfig();
+        const finalHtml = injectOpenGraphHtml(transformed, ogConfig, req);
+        res.status(200);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+        return res.send(finalHtml);
+      } catch (err) {
+        return next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     const noStoreFiles = new Set(['index.html', 'sw.js', 'version.json', 'manifest.json']);
     app.use(express.static(distPath, {
+      index: false,
       setHeaders: (res, filePath) => {
         if (noStoreFiles.has(path.basename(filePath))) {
           res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
@@ -937,11 +994,20 @@ Consignes strictes :
         }
       }
     }));
-    app.get('*', (_req, res) => {
+    app.get('*', async (req, res) => {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
-      res.sendFile(path.join(distPath, 'index.html'));
+      try {
+        const fsPromises = await import('fs/promises');
+        const rawHtml = await fsPromises.readFile(path.join(distPath, 'index.html'), 'utf-8');
+        const ogConfig = await getServerOpenGraphConfig();
+        const finalHtml = injectOpenGraphHtml(rawHtml, ogConfig, req);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.send(finalHtml);
+      } catch {
+        return res.sendFile(path.join(distPath, 'index.html'));
+      }
     });
   }
 

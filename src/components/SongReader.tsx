@@ -32,6 +32,7 @@ import {
 } from '../utils/chordUtils';
 import { cacheSongInWorker } from '../utils/pwaCache';
 import { getSectionColor, getSectionBorderStyles, getReadableChordColor } from '../utils/displayDefaults';
+import { computeScrollMetrics } from '../utils/scrollProgress';
 import { 
   requestFullscreenSafe, 
   exitFullscreenSafe, 
@@ -42,6 +43,7 @@ import { MidiStatusIndicator } from './MidiStatusIndicator';
 import { useMidi } from '../context/MidiContext';
 import { VocalArrangementSelector } from './editor/VocalArrangementSelector';
 import { KeySelectorKeypad } from './KeySelectorKeypad';
+import { AppSelect } from './AppSelect';
 import { metronomeAudio } from '../utils/metronomeAudio';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
 import { resolveSetlistSongLead } from '../utils/planningUtils';
@@ -101,8 +103,13 @@ import {
   Share2,
   User,
   Users,
-  RotateCcw
+  RotateCcw,
+  Keyboard,
+  Sun
 } from 'lucide-react';
+import { useWakeLock } from '../hooks/useWakeLock';
+import { shouldIgnoreShortcutEvent } from '../utils/keyboardShortcuts';
+import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { getPersonalSongStorageKey } from '../utils/personalMusicSettings';
 import { 
   buildPresentationSlides, 
@@ -227,14 +234,30 @@ export const SongReader: React.FC<SongReaderProps> = ({
   useEffect(() => {
     setShowYoutubeConfig(false);
     setYoutubeConfigError(null);
+    setShowBackToTop(false);
+    if (scrollProgressBarRef.current) {
+      scrollProgressBarRef.current.style.transform = 'scaleX(0)';
+    }
   }, [song?.id]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSettingsDrawer, setShowSettingsDrawer] = useState(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showPdfModal, setShowPdfModal] = useState(false);
   const [showLanguageModal, setShowLanguageModal] = useState(false);
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  const scrollProgressBarRef = useRef<HTMLDivElement>(null);
+
+  const updateScrollProgressUI = useCallback((scrollTop: number, scrollHeight: number, clientHeight: number) => {
+    const metrics = computeScrollMetrics(scrollTop, scrollHeight, clientHeight);
+    if (scrollProgressBarRef.current) {
+      scrollProgressBarRef.current.style.transform = `scaleX(${metrics.ratio})`;
+    }
+    setShowBackToTop(prev => (prev === metrics.shouldShowBackToTop ? prev : metrics.shouldShowBackToTop));
+  }, []);
+
+  const wakeLock = useWakeLock(stageSettings.keepScreenAwake !== false);
 
   // Interactive Chord Library Modal State
   const [chordModalData, setChordModalData] = useState<{
@@ -1022,7 +1045,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
     song && (isSetlistMode && currentSetlist ? canManageSetlists : canManageSongs)
   );
 
-  const handleUpdateSectionRepeat = async (sectionIdx: number, newRepeat: number) => {
+  const handleUpdateSectionRepeat = useCallback(async (sectionIdx: number, newRepeat: number) => {
     if (!song || !canEditSectionRepeats) return;
     const clampedRepeat = clampSectionRepeat(newRepeat);
     const catalogRepeat = parsedData?.sections?.[sectionIdx]?.repeat || 1;
@@ -1042,17 +1065,17 @@ export const SongReader: React.FC<SongReaderProps> = ({
         setSelectedSong({ ...selectedSong, contentChordPro: updatedContent });
       }
     }
-  };
+  }, [song, canEditSectionRepeats, parsedData?.sections, isSetlistMode, currentSetlist, setlistOverride?.sectionRepeats, updateSetlistSongOverride, updateSong, selectedSong, setSelectedSong]);
 
   // Section Vocals Handler
-  const handleUpdateSectionVocals = async (sectionIdx: number, newVocals: string[]) => {
+  const handleUpdateSectionVocals = useCallback(async (sectionIdx: number, newVocals: string[]) => {
     if (!song || !canManageSongs) return;
     const updatedContent = updateSectionMetaInChordPro(song.contentChordPro, sectionIdx, { newVocals });
     await updateSong(song.id, { contentChordPro: updatedContent });
     if (selectedSong && selectedSong.id === song.id) {
       setSelectedSong({ ...selectedSong, contentChordPro: updatedContent });
     }
-  };
+  }, [song, canManageSongs, updateSong, selectedSong, setSelectedSong]);
 
   // Reset Overrides
   const handleResetOverridesToDefaults = async () => {
@@ -1332,8 +1355,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         containerRef.current.scrollTop = scrollPosRef.current;
 
         const currentTop = containerRef.current.scrollTop;
-        const progress = Math.min(100, Math.round((currentTop / totalScrollable) * 100)) || 0;
-        setScrollProgress(progress);
+        updateScrollProgressUI(currentTop, scrollHeight, clientHeight);
 
         // Détection arrivée en bas de page
         if (currentTop + clientHeight >= scrollHeight - 2) {
@@ -1353,26 +1375,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
         scrollAnimRef.current = null;
       }
     };
-  }, [stageSettings.isAutoScrolling, songDurationSeconds, scrollSpeedMultiplier, updateStageSettings]);
+  }, [stageSettings.isAutoScrolling, songDurationSeconds, scrollSpeedMultiplier, updateStageSettings, updateScrollProgressUI]);
 
   // Manual scroll progress tracker (ne pas écraser les sous-pixels pendant le défilement auto)
-  const handleScroll = () => {
+  const handleScroll = useCallback(() => {
     if (containerRef.current) {
       const { scrollTop, scrollHeight, clientHeight } = containerRef.current;
       if (!isAutoScrollingRef.current || Math.abs(scrollTop - scrollPosRef.current) > 25) {
         scrollPosRef.current = scrollTop;
       }
-      const totalScrollable = Math.max(1, scrollHeight - clientHeight);
-      const progress = Math.min(100, Math.round((scrollTop / totalScrollable) * 100)) || 0;
-      setScrollProgress(progress);
+      updateScrollProgressUI(scrollTop, scrollHeight, clientHeight);
     }
-  };
+  }, [updateScrollProgressUI]);
 
-  // Keyboard Shortcuts (Space, Up/Down, Left/Right, Page Turner pedals)
+  // Keyboard Shortcuts (Space, Up/Down, Left/Right, Page Turner pedals, F, R, +/-, M, ?)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore if typing in input
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) {
+      if (shouldIgnoreShortcutEvent(e)) {
         return;
       }
 
@@ -1390,14 +1409,58 @@ export const SongReader: React.FC<SongReaderProps> = ({
           onPrev();
         }
       } else if (e.key === 'm' || e.key === 'M') {
-        // Toggle chords
-        updateStageSettings({ showChords: !stageSettings.showChords });
+        e.preventDefault();
+        const nextShow = !stageSettings.showChords;
+        updateStageSettings({ showChords: nextShow });
+        showFeedbackToast(nextShow ? 'Accords affichés' : 'Accords masqués');
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        if (onToggleFullscreen) {
+          onToggleFullscreen();
+        } else {
+          toggleFullscreen();
+        }
+      } else if (e.key === 'r' || e.key === 'R' || e.key === 'Home') {
+        e.preventDefault();
+        if (containerRef.current) {
+          containerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+          scrollPosRef.current = 0;
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        showFeedbackToast('Retour en haut');
+      } else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+        e.preventDefault();
+        setScrollSpeedMultiplier((prev) => {
+          const next = Math.min(3, Number((prev + 0.25).toFixed(2)));
+          showFeedbackToast(`Vitesse auto-scroll : ${next}x`);
+          return next;
+        });
+      } else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+        e.preventDefault();
+        setScrollSpeedMultiplier((prev) => {
+          const next = Math.max(0.5, Number((prev - 0.25).toFixed(2)));
+          showFeedbackToast(`Vitesse auto-scroll : ${next}x`);
+          return next;
+        });
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShowShortcutsModal((prev) => !prev);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [stageSettings.isAutoScrolling, stageSettings.showChords, updateStageSettings, onNext, onPrev]);
+  }, [
+    handleToggleAutoScroll,
+    stageSettings.showChords,
+    updateStageSettings,
+    onNext,
+    onPrev,
+    onToggleFullscreen,
+    isFullscreen,
+    showFeedbackToast,
+  ]);
 
   // MIDI Remote Control Handlers for SongReader (Scroll & Navigation)
   useEffect(() => {
@@ -1532,7 +1595,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
     }
   };
 
-  const renderStrumGlyph = (step: StrumStep, stepIdx: number) => {
+  const effectiveTheme: 'dark' | 'light' = stageSettings.theme === 'light' ? 'light' : 'dark';
+
+  const renderStrumGlyph = useCallback((step: StrumStep, stepIdx: number) => {
     const isLightStroke = step.raw === 'd' || step.raw === 'u';
     const isAccented = step.type === 'down_accent' || step.type === 'up_accent';
 
@@ -1674,9 +1739,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
         𝄽
       </span>
     );
-  };
+  }, []);
 
-  const renderSectionLinesList = (
+  const renderSectionLinesList = useCallback((
     section: any,
     effectiveSectionOffset: number,
     linesSpacingClass: string,
@@ -1998,9 +2063,17 @@ export const SongReader: React.FC<SongReaderProps> = ({
         })}
       </div>
     );
-  };
+  }, [
+    displaySettings.chordColor,
+    displaySettings.typography.chordSize,
+    displaySettings.typography.lyricsSize,
+    effectiveTheme,
+    renderStrumGlyph,
+    stageSettings.notation,
+    stageSettings.showChords
+  ]);
 
-  const renderSongSections = (
+  const renderSongSections = useCallback((
     sectionsToRender: any[],
     semitonesOffset: number,
     isTranslatedCol: boolean,
@@ -2035,7 +2108,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         section.type && section.type !== 'general' ? section.type : ''
       );
 
-      const hasSectionMeta = Boolean(section.isChorusRecall || section.key || section.tempo || section.timeSignature || section.transposeOffset || section.gridShape?.raw);
+      const hasSectionMeta = Boolean(section.isChorusRecall || section.isSectionRecall || section.key || section.tempo || section.timeSignature || section.transposeOffset || section.gridShape?.raw);
       const isSectionHeaderVisible = metaVis.sectionHeaders !== false;
       const hasVisibleHeader = Boolean(
         (isSectionHeaderVisible && sectionTitle) ||
@@ -2084,7 +2157,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   </span>
                 ) : null}
 
-                {section.isChorusRecall && (
+                {(section.isChorusRecall || section.isSectionRecall) && (
                   <span className="text-[10px] font-medium uppercase tracking-wider text-blue-700 dark:text-blue-300/80 border border-blue-500/30 bg-blue-50 dark:bg-blue-950/30 px-1.5 py-0.5 rounded print:text-neutral-700 print:border-neutral-400">
                     Rappel
                   </span>
@@ -2129,7 +2202,47 @@ export const SongReader: React.FC<SongReaderProps> = ({
         </div>
       );
     });
-  };
+  }, [
+    canEditSectionRepeats,
+    canManageSongs,
+    catalogBaseKey,
+    currentSectionSpacing,
+    displaySettings.sectionBorders,
+    displaySettings.sectionColors,
+    displaySettings.typography?.headerSize,
+    handleUpdateSectionRepeat,
+    handleUpdateSectionVocals,
+    metaVis.sectionHeaders,
+    metaVis.vocalArrangement,
+    renderSectionLinesList,
+    setlistOverride?.sectionRepeats,
+    stageSettings.notation
+  ]);
+
+  const renderedMainSections = useMemo(() => {
+    if (!parsedData) return null;
+    return renderSongSections(parsedData.sections, visualChordTransposeSemitones, false);
+  }, [parsedData, renderSongSections, visualChordTransposeSemitones]);
+
+  const renderedBilingualOriginalSections = useMemo(() => {
+    if (!isBilingualMode || !parsedData) return null;
+    return renderSongSections(parsedData.sections, visualChordTransposeSemitones, false);
+  }, [isBilingualMode, parsedData, renderSongSections, visualChordTransposeSemitones]);
+
+  const translatedOffset = useMemo(() => {
+    if (!translatedSong || !parsedTranslatedData) return 0;
+    return ((getSemitoneDifference((parsedTranslatedData.key || translatedSong.key || catalogBaseKey), effectiveBaseKey) - effectiveCapo) % 12 + 12) % 12;
+  }, [translatedSong, parsedTranslatedData, catalogBaseKey, effectiveBaseKey, effectiveCapo]);
+
+  const renderedBilingualTranslatedSections = useMemo(() => {
+    if (!isBilingualMode || !translatedSong || !parsedTranslatedData) return null;
+    return renderSongSections(
+      parsedTranslatedData.sections,
+      translatedOffset,
+      true,
+      parsedTranslatedData.key || translatedSong.key || catalogBaseKey
+    );
+  }, [isBilingualMode, translatedSong, parsedTranslatedData, renderSongSections, translatedOffset, catalogBaseKey]);
 
   if (!song || !parsedData) {
     return (
@@ -2150,8 +2263,6 @@ export const SongReader: React.FC<SongReaderProps> = ({
   }
 
   // Theme backgrounds
-  const effectiveTheme: 'dark' | 'light' = stageSettings.theme === 'light' ? 'light' : 'dark';
-
   const themeClasses = effectiveTheme === 'light'
     ? 'bg-[#EDF1F5] dark:bg-[#F4F6F9] text-slate-900'
     : 'bg-[#F4F6F9] dark:bg-[#0A0A0B] text-slate-900 dark:text-[#E0E0E0]';
@@ -2179,11 +2290,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
         />
       )}
 
-      {/* Progress Bar for Auto-Scroll */}
+      {/* Progress Bar for Auto-Scroll (GPU-composited scaleX, zero React re-renders per frame) */}
       <div className="no-print w-full h-0.5 bg-[#EDF1F5] dark:bg-[#222224] overflow-hidden">
         <div 
-          className="h-full bg-blue-600 transition-all duration-150"
-          style={{ width: `${scrollProgress}%` }}
+          ref={scrollProgressBarRef}
+          className="h-full w-full origin-left bg-blue-600 will-change-transform"
+          style={{ transform: 'scaleX(0)' }}
         />
       </div>
 
@@ -2372,25 +2484,20 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       Notation
                     </label>
                   </div>
-                  <div className="relative shrink-0">
-                    <select
-                      id="select-song-notation"
-                      value={stageSettings.notation}
-                      onChange={(e) => updateStageSettings({ notation: e.target.value as NotationSystem })}
-                      className="h-7 bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] hover:border-blue-500/60 rounded-lg pl-2.5 pr-7 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer transition-colors appearance-none"
-                    >
-                      {NOTATION_SYSTEM_OPTIONS.map((opt) => (
-                        <option
-                          key={opt.value}
-                          value={opt.value}
-                          className="bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white"
-                        >
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
-                  </div>
+                  <AppSelect
+                    id="select-song-notation"
+                    value={stageSettings.notation}
+                    onChange={(val) => updateStageSettings({ notation: val as NotationSystem })}
+                    ariaLabel="Système de notation"
+                    className="shrink-0"
+                    menuAlign="right"
+                    menuMinWidth={185}
+                    options={NOTATION_SYSTEM_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label
+                    }))}
+                    triggerClassName="h-7 bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] hover:border-blue-500/60 rounded-lg px-2.5 text-xs font-semibold text-slate-900 dark:text-white"
+                  />
                 </div>
 
                 {/* Disposition (Colonnes) */}
@@ -2504,21 +2611,48 @@ export const SongReader: React.FC<SongReaderProps> = ({
                         ? 'bg-blue-600 hover:bg-blue-500 text-white border border-blue-500'
                         : 'bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#282830] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333]'
                     }`}
-                    title={effectiveIsFullscreen ? 'Quitter le plein écran' : 'Activer le plein écran'}
+                    title={effectiveIsFullscreen ? 'Quitter le plein écran (Touche F)' : 'Activer le plein écran (Touche F)'}
                     aria-label={effectiveIsFullscreen ? 'Quitter le plein écran' : 'Activer le plein écran'}
                     aria-pressed={effectiveIsFullscreen}
                   >
                     {effectiveIsFullscreen ? (
-                      <>
-                        <Minimize2 className="w-3.5 h-3.5" />
-                        <span>Quitter</span>
-                      </>
+                      <span>Quitter</span>
                     ) : (
-                      <>
-                        <Maximize2 className="w-3.5 h-3.5" />
-                        <span>Activer</span>
-                      </>
+                      <span>Activer</span>
                     )}
+                  </button>
+                </div>
+
+                {/* Maintien d'écran actif (Wake Lock) */}
+                <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                      stageSettings.keepScreenAwake !== false
+                        ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-slate-200/70 dark:bg-[#1F1F28] border border-slate-300 dark:border-[#30303C] text-slate-700 dark:text-gray-300'
+                    }`}>
+                      <Sun className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-slate-800 dark:text-gray-200">Écran toujours actif</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = stageSettings.keepScreenAwake === false;
+                      updateStageSettings({ keepScreenAwake: next });
+                      showFeedbackToast(next ? 'Maintien d’écran activé' : 'Maintien d’écran désactivé');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 shadow-xs active:scale-95 ${
+                      stageSettings.keepScreenAwake !== false
+                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500'
+                        : 'bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#282830] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333]'
+                    }`}
+                    aria-pressed={stageSettings.keepScreenAwake !== false}
+                    title={wakeLock.isSupported ? 'Empêcher la mise en veille de l’écran sur scène' : 'Non pris en charge sur ce navigateur'}
+                  >
+                    {stageSettings.keepScreenAwake !== false ? 'Actif' : 'Inactif'}
                   </button>
                 </div>
               </div>
@@ -3008,19 +3142,30 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   )}
 
                   {metaVis.actions && (
-                    <button
-                      type="button"
-                      onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
-                      className={`p-1.5 rounded-lg border transition-all shadow-xs cursor-pointer flex items-center justify-center ${
-                        showSettingsDrawer
-                          ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
-                          : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                      title="Ouvrir les options et réglages"
-                      aria-label="Options et réglages du chant"
-                    >
-                      <Settings2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowShortcutsModal(true)}
+                        className="hidden sm:flex p-1.5 rounded-lg border bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-all shadow-xs cursor-pointer items-center justify-center"
+                        title="Raccourcis clavier & pédales (Touche ?)"
+                        aria-label="Afficher les raccourcis clavier"
+                      >
+                        <Keyboard className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
+                        className={`p-1.5 rounded-lg border transition-all shadow-xs cursor-pointer flex items-center justify-center ${
+                          showSettingsDrawer
+                            ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
+                            : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                        title={wakeLock.isActive ? 'Options et réglages (écran maintenu actif)' : 'Ouvrir les options et réglages'}
+                        aria-label="Options et réglages du chant"
+                      >
+                        <Settings2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -3105,28 +3250,30 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                 </div>
 
                                 {canManageSongs ? (
-                                  <div className="relative mt-1">
-                                    <select
+                                  <div className="mt-1">
+                                    <AppSelect
                                       id="select-quick-song-language"
                                       value={song.language || 'Français'}
-                                      onChange={async (e) => {
-                                        const newLang = e.target.value;
+                                      ariaLabel="Langue du chant"
+                                      onChange={async (newLang) => {
                                         await updateSong(song.id, { language: newLang });
                                       }}
-                                      className="w-full h-8 bg-white dark:bg-[#121215] border border-slate-300 dark:border-[#333] hover:border-blue-500/60 rounded-lg px-2.5 pr-8 text-xs text-slate-900 dark:text-white font-medium focus:outline-none focus:border-blue-500 cursor-pointer transition-colors appearance-none"
-                                    >
-                                      {PRESET_LANGUAGES.map((lang) => (
-                                        <option key={lang.code} value={lang.name} className="bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white">
-                                          {lang.name} ({lang.code})
-                                        </option>
-                                      ))}
-                                      {song.language && !PRESET_LANGUAGES.some(p => p.name.toLowerCase() === song.language?.toLowerCase() || p.code.toLowerCase() === song.language?.toLowerCase()) && (
-                                        <option value={song.language} className="bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white">
-                                          {song.language} ({lMeta.code})
-                                        </option>
-                                      )}
-                                    </select>
-                                    <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                                      options={[
+                                        ...PRESET_LANGUAGES.map((lang) => ({
+                                          value: lang.name,
+                                          label: `${lang.name} (${lang.code})`
+                                        })),
+                                        ...(song.language &&
+                                        !PRESET_LANGUAGES.some(
+                                          p =>
+                                            p.name.toLowerCase() === song.language?.toLowerCase() ||
+                                            p.code.toLowerCase() === song.language?.toLowerCase()
+                                        )
+                                          ? [{ value: song.language, label: `${song.language} (${lMeta.code})` }]
+                                          : [])
+                                      ]}
+                                      triggerClassName="w-full h-8 bg-white dark:bg-[#121215] border border-slate-300 dark:border-[#333] hover:border-blue-500/60 rounded-lg px-2.5 text-xs text-slate-900 dark:text-white font-medium"
+                                    />
                                   </div>
                                 ) : (
                                   <div className="mt-1 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#25252D] text-[11px] text-slate-600 dark:text-gray-400 flex items-center justify-between">
@@ -3246,9 +3393,18 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 </div>
               </div>
 
-              {/* Right: Bouton Réglages */}
+              {/* Right: Bouton Raccourcis & Réglages */}
               {metaVis.actions && (
                 <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowShortcutsModal(true)}
+                    className="hidden sm:flex p-1.5 rounded-lg border bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-all shadow-xs cursor-pointer items-center justify-center"
+                    title="Raccourcis clavier & pédales (Touche ?)"
+                    aria-label="Afficher les raccourcis clavier"
+                  >
+                    <Keyboard className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
@@ -3257,7 +3413,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                         ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
                         : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
                     }`}
-                    title="Ouvrir les options et réglages du chant"
+                    title={wakeLock.isActive ? 'Options et réglages du chant (écran maintenu actif)' : 'Ouvrir les options et réglages du chant'}
                     aria-label="Options et réglages du chant"
                   >
                     <Settings2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -3618,11 +3774,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       <div className="flex items-center justify-between gap-1 mb-2.5">
                         <button
                           type="button"
-                          onClick={() => handleUpdateTempo(Math.max(30, effectiveTempo - 10))}
+                          onClick={() => handleUpdateTempo(Math.max(30, effectiveTempo - 5))}
                           className="px-2 py-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
-                          title="-10 BPM"
+                          title="-5 BPM"
                         >
-                          -10
+                          -5
                         </button>
                         <button
                           type="button"
@@ -3708,11 +3864,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleUpdateTempo(Math.min(260, effectiveTempo + 10))}
+                          onClick={() => handleUpdateTempo(Math.min(260, effectiveTempo + 5))}
                           className="px-2 py-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
-                          title="+10 BPM"
+                          title="+5 BPM"
                         >
-                          +10
+                          +5
                         </button>
                       </div>
 
@@ -3796,139 +3952,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
               rowGap: `${currentSectionSpacing}px` 
             }}
           >
-            {parsedData.sections.map((section, sIdx) => {
-              const secColor = getSectionColor(section.type, displaySettings.sectionColors);
-              const sectionRepeat = (setlistOverride?.sectionRepeats && setlistOverride.sectionRepeats[sIdx] !== undefined)
-                ? setlistOverride.sectionRepeats[sIdx]
-                : (section.repeat || 1);
-              const effectiveSectionOffset = visualChordTransposeSemitones + (section.transposeOffset || 0);
-
-              // Résolution robuste du nom de la section (ex: "Intro", "Couplet 1", "Refrain", "Pont", etc.)
-              const sectionTitle = (section.title && section.title.trim()) || (
-                section.type === 'verse' ? `Couplet ${sIdx + 1}` :
-                section.type === 'chorus' ? 'Refrain' :
-                section.type === 'bridge' ? 'Pont' :
-                section.type === 'pre_chorus' ? 'Pré-refrain' :
-                section.type === 'intro' ? 'Intro' :
-                section.type === 'outro' ? 'Outro' :
-                section.type === 'solo' ? 'Solo' :
-                section.type === 'interlude' ? 'Interlude' :
-                section.type === 'instrumental' ? 'Instrumental' :
-                section.type === 'tag' ? 'Tag' :
-                section.type === 'finale' ? 'Finale' :
-                section.type === 'grid' ? 'Grille' :
-                section.type === 'tab' ? 'Tablature' :
-                section.type && section.type !== 'general' ? section.type : ''
-              );
-
-              const hasSectionMeta = Boolean(section.isChorusRecall || section.key || section.tempo || section.timeSignature || section.transposeOffset || section.gridShape?.raw);
-              // Le nom des sections doit être visible
-              const isSectionHeaderVisible = metaVis.sectionHeaders !== false;
-              const hasVisibleHeader = Boolean(
-                (isSectionHeaderVisible && sectionTitle) ||
-                sectionRepeat > 1 ||
-                hasSectionMeta ||
-                (metaVis.vocalArrangement && (section.vocals?.length || section.vocal))
-              );
-
-              const isCompact = currentSectionSpacing <= 6;
-              const isUltraCompact = currentSectionSpacing <= 2;
-              const cardPaddingClass = !hasVisibleHeader
-                ? (isUltraCompact ? 'py-1.5 px-3 sm:py-2 sm:px-3.5' : isCompact ? 'py-2 px-3.5 sm:py-2.5 sm:px-4' : 'py-2.5 px-4')
-                : (isUltraCompact ? 'py-2 px-3 sm:py-2.5 sm:px-3.5' : isCompact ? 'py-2.5 px-3.5 sm:py-3 sm:px-4' : 'p-4');
-              const headerMarginClass = isUltraCompact 
-                ? 'mb-1.5' 
-                : isCompact 
-                ? 'mb-2' 
-                : 'mb-3';
-              const linesSpacingClass = isUltraCompact 
-                ? 'space-y-1.5' 
-                : isCompact 
-                ? 'space-y-2' 
-                : 'space-y-3';
-
-              return (
-                <div 
-                  key={sIdx}
-                  data-section-card="true"
-                  className={`rounded-lg ${cardPaddingClass} transition-all print:break-inside-avoid print:page-break-inside-avoid print:p-0 print:mb-3 print:bg-transparent print:border-none print:shadow-none`}
-                  style={getSectionBorderStyles(secColor, displaySettings.sectionBorders)}
-                >
-                  {/* Section Title Header & Vocal Arrangement Pastille & Repeat Badge (Lecture seule) */}
-                  {hasVisibleHeader && (
-                    <div className={`flex items-center justify-between gap-2 ${headerMarginClass} flex-wrap print:mb-1 print:gap-1.5`}>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {isSectionHeaderVisible && sectionTitle ? (
-                          <span
-                            className="inline-block font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border shadow-xs text-left select-none print:px-2 print:py-0.5 print:bg-neutral-100 print:text-neutral-900 print:border-neutral-300 print:text-[9.5pt] print:shadow-none"
-                            style={{
-                              fontSize: `${displaySettings.typography.headerSize}px`,
-                              color: secColor,
-                              borderColor: `${secColor}50`,
-                              backgroundColor: `${secColor}1C`
-                            }}
-                          >
-                            {sectionTitle}
-                          </span>
-                        ) : null}
-
-                        {section.isChorusRecall && (
-                          <span className="text-[10px] font-medium uppercase tracking-wider text-blue-700 dark:text-blue-300/80 border border-blue-500/30 bg-blue-50 dark:bg-blue-950/30 px-1.5 py-0.5 rounded print:text-neutral-700 print:border-neutral-400">
-                            Rappel
-                          </span>
-                        )}
-
-                        <SectionRepeatSelector
-                          repeat={sectionRepeat}
-                          catalogRepeat={section.repeat || 1}
-                          canEdit={canEditSectionRepeats}
-                          onChange={(nextRepeat) => handleUpdateSectionRepeat(sIdx, nextRepeat)}
-                          sectionTitle={sectionTitle || undefined}
-                          headerSize={displaySettings.typography?.headerSize || 12}
-                        />
-
-                        {(section.key || section.transposeOffset || section.tempo || section.timeSignature || section.gridShape?.raw) && (
-                          <span className="text-[11px] font-mono text-slate-700 dark:text-gray-300/90 print:text-neutral-700">
-                            {[
-                              section.gridShape?.raw ? `Grille ${section.gridShape.raw}` : '',
-                              section.key ? `Ton: ${transposeChord(section.key, visualChordTransposeSemitones, stageSettings.notation)}` : '',
-                              section.transposeOffset ? `${section.transposeOffset > 0 ? '+' : ''}${section.transposeOffset}t` : '',
-                              section.tempo ? `${section.tempo} BPM` : '',
-                              section.timeSignature || ''
-                            ].filter(Boolean).join(' · ')}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Pastilles Arrangement Vocal dans le coin supérieur droit */}
-                      {metaVis.vocalArrangement && (
-                        <div className="no-print flex items-center gap-1.5 flex-wrap ml-auto">
-                          <VocalArrangementSelector
-                            vocals={section.vocals || (section.vocal ? [section.vocal] : [])}
-                            onChange={(newVocals) => handleUpdateSectionVocals(sIdx, newVocals)}
-                            canEdit={canManageSongs}
-                            discreet={true}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Section Lines */}
-                  {renderSectionLinesList(
-                    section,
-                    effectiveSectionOffset,
-                    linesSpacingClass,
-                    false,
-                    transposeChord(
-                      section.key || catalogBaseKey,
-                      section.key ? visualChordTransposeSemitones : effectiveSectionOffset,
-                      'standard'
-                    )
-                  )}
-                </div>
-              );
-            })}
+            {renderedMainSections}
           </div>
         ) : (
           <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6 items-start">
@@ -3962,7 +3986,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   rowGap: `${currentSectionSpacing}px` 
                 }}
               >
-                {renderSongSections(parsedData.sections, visualChordTransposeSemitones, false)}
+                {renderedBilingualOriginalSections}
               </div>
             </div>
 
@@ -3990,21 +4014,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {linkedVersions.length > 1 && (
-                        <select
+                        <AppSelect
                           value={translatedSong.id}
-                          onChange={(e) => setSelectedTranslatedSongId(e.target.value)}
-                          className="bg-[#EDF1F5] dark:bg-[#1C1C26] border border-indigo-500/40 rounded-lg px-2 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-200 cursor-pointer focus:outline-none"
+                          onChange={setSelectedTranslatedSongId}
+                          ariaLabel="Changer de version traduite"
                           title="Changer de version traduite"
-                        >
-                          {linkedVersions.map((lv) => {
+                          className="max-w-[180px]"
+                          menuAlign="right"
+                          menuMinWidth={210}
+                          options={linkedVersions.map((lv) => {
                             const meta = getLanguageMeta(lv.language);
-                            return (
-                              <option key={lv.id} value={lv.id} className="bg-slate-50 dark:bg-[#141418] text-slate-900 dark:text-white">
-                                {meta.code} - {lv.title}
-                              </option>
-                            );
+                            return {
+                              value: lv.id,
+                              label: `${meta.code} - ${lv.title}`
+                            };
                           })}
-                        </select>
+                          triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#1C1C26] border border-indigo-500/40 hover:border-indigo-500/70 rounded-lg px-2 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-200"
+                        />
                       )}
 
                       <button
@@ -4034,12 +4060,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       rowGap: `${currentSectionSpacing}px` 
                     }}
                   >
-                    {renderSongSections(
-                      parsedTranslatedData.sections, 
-                      ((getSemitoneDifference((parsedTranslatedData.key || translatedSong.key || catalogBaseKey), effectiveBaseKey) - effectiveCapo) % 12 + 12) % 12, 
-                      true,
-                      parsedTranslatedData.key || translatedSong.key || catalogBaseKey
-                    )}
+                    {renderedBilingualTranslatedSections}
                   </div>
                 </>
               ) : (
@@ -4129,17 +4150,16 @@ export const SongReader: React.FC<SongReaderProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <div>
                             <label className="text-[10px] font-medium text-slate-600 dark:text-gray-400 block mb-1">Langue cible</label>
-                            <select
+                            <AppSelect
                               value={bilingualNewLang}
-                              onChange={(e) => setBilingualNewLang(e.target.value)}
-                              className="w-full bg-white dark:bg-[#111116] border border-slate-300 dark:border-[#333] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
-                            >
-                              {PRESET_LANGUAGES.filter(l => l.name.toLowerCase() !== song.language?.toLowerCase()).map((lang) => (
-                                <option key={lang.code} value={lang.name} className="bg-slate-50 dark:bg-[#141416]">
-                                  {lang.name} ({lang.code})
-                                </option>
-                              ))}
-                            </select>
+                              onChange={setBilingualNewLang}
+                              ariaLabel="Langue cible"
+                              options={PRESET_LANGUAGES.filter(l => l.name.toLowerCase() !== song.language?.toLowerCase()).map((lang) => ({
+                                value: lang.name,
+                                label: `${lang.name} (${lang.code})`
+                              }))}
+                              triggerClassName="w-full bg-white dark:bg-[#111116] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+                            />
                           </div>
                           <div>
                             <label className="text-[10px] font-medium text-slate-600 dark:text-gray-400 block mb-1">Titre de la nouvelle version</label>
@@ -4268,7 +4288,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       <div className={`no-print fixed right-4 z-40 flex items-center gap-2 transition-all ${
         (showFloatingAutoScroll || stageSettings.isAutoScrolling) ? 'bottom-16 sm:bottom-4' : 'bottom-4'
       }`}>
-        {scrollProgress > 15 && (
+        {showBackToTop && (
           <button
             onClick={() => {
               if (containerRef.current) containerRef.current.scrollTop = 0;
@@ -4441,17 +4461,16 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="text-[10px] font-medium text-slate-600 dark:text-gray-400 block mb-1">Langue cible</label>
-                      <select
+                      <AppSelect
                         value={bilingualNewLang}
-                        onChange={(e) => setBilingualNewLang(e.target.value)}
-                        className="w-full bg-white dark:bg-[#111116] border border-slate-300 dark:border-[#333] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500 cursor-pointer"
-                      >
-                        {PRESET_LANGUAGES.filter(l => l.name.toLowerCase() !== song.language?.toLowerCase()).map((lang) => (
-                          <option key={lang.code} value={lang.name} className="bg-slate-50 dark:bg-[#141416]">
-                            {lang.name} ({lang.code})
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setBilingualNewLang}
+                        ariaLabel="Langue cible"
+                        options={PRESET_LANGUAGES.filter(l => l.name.toLowerCase() !== song.language?.toLowerCase()).map((lang) => ({
+                          value: lang.name,
+                          label: `${lang.name} (${lang.code})`
+                        }))}
+                        triggerClassName="w-full bg-white dark:bg-[#111116] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+                      />
                     </div>
                     <div>
                       <label className="text-[10px] font-medium text-slate-600 dark:text-gray-400 block mb-1">Titre de la nouvelle version</label>
@@ -4886,6 +4905,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
         )
       )}
 
+      <KeyboardShortcutsModal
+        isOpen={showShortcutsModal}
+        onClose={() => setShowShortcutsModal(false)}
+        mode="stage"
+      />
     </div>
   );
 };

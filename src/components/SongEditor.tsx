@@ -31,6 +31,10 @@ import {
   getCustomSectionTypes,
   saveCustomSectionType,
   cloneVisualSection,
+  createLinkedSectionOccurrence,
+  syncLinkedSectionUpdate,
+  unlinkVisualSection,
+  cleanupOrphanLinkGroups,
   getSectionPreviewLine
 } from '../utils/visualEditorUtils';
 import { getSectionColor } from '../utils/displayDefaults';
@@ -39,6 +43,7 @@ import { SongStructureView } from './editor/SongStructureView';
 import { ChordPickerModal } from './editor/ChordPickerModal';
 import { KeySelectorKeypad } from './KeySelectorKeypad';
 import { LanguageVersionModal } from './LanguageVersionModal';
+import { AppSelect } from './AppSelect';
 import { 
   PRESET_LANGUAGES, 
   getLanguageMeta, 
@@ -85,7 +90,8 @@ import {
   Undo2,
   Disc,
   Layers,
-  Edit3
+  Edit3,
+  Link2
 } from 'lucide-react';
 
 const SAMPLE_TEMPLATE = `{title: Mon Nouveau Chant}
@@ -724,7 +730,7 @@ export const SongEditor: React.FC = () => {
     setIsLanguageManual(false);
   };
 
-  // Update a section in Visual Mode and sync ChordPro text
+  // Update a section in Visual Mode and sync ChordPro text (including bidirectional link groups)
   const handleUpdateSection = (updatedSection: VisualSection) => {
     const now = Date.now();
     if (now - lastTypingTimeRef.current > 1000) {
@@ -732,9 +738,7 @@ export const SongEditor: React.FC = () => {
     }
     lastTypingTimeRef.current = now;
 
-    const updatedSections = visualSections.map(sec => 
-      sec.id === updatedSection.id ? updatedSection : sec
-    );
+    const updatedSections = syncLinkedSectionUpdate(visualSections, updatedSection);
     setVisualSections(updatedSections);
     const newChordPro = visualSectionsToChordPro(updatedSections, buildChordProMetadata());
     setContentChordPro(newChordPro);
@@ -757,20 +761,27 @@ export const SongEditor: React.FC = () => {
     pushHistory(visualSections);
 
     let newSection: VisualSection;
+    let baseSections = [...visualSections];
     if (blockKind === 'chorus_recall') {
-      const targetChorus = visualSections.find(s => s.type === 'chorus' && !s.isChorusRecall && s.blockKind !== 'chorus_recall');
-      const recallLabel = targetChorus?.title || 'Refrain';
-      newSection = {
-        id: generateId('sec'),
-        type: 'chorus',
-        title: recallLabel,
-        blockKind: 'chorus_recall',
-        isChorusRecall: true,
-        recallLabel,
-        vocals: [],
-        repeat: 1,
-        lines: []
-      };
+      const targetChorus = baseSections.find(s => s.type === 'chorus' && !s.isChorusRecall && s.blockKind !== 'chorus_recall');
+      if (targetChorus) {
+        const { updatedSource, linkedSection } = createLinkedSectionOccurrence(targetChorus);
+        baseSections = baseSections.map(s => (s.id === updatedSource.id ? updatedSource : s));
+        newSection = linkedSection;
+      } else {
+        const recallLabel = 'Refrain';
+        newSection = {
+          id: generateId('sec'),
+          type: 'chorus',
+          title: recallLabel,
+          blockKind: 'chorus_recall',
+          isChorusRecall: true,
+          recallLabel,
+          vocals: [],
+          repeat: 1,
+          lines: []
+        };
+      }
     } else if (type === 'grid' || blockKind === 'grid') {
       const c1 = songChords[0] || 'C';
       const c2 = songChords[1] || 'G';
@@ -831,7 +842,7 @@ export const SongEditor: React.FC = () => {
       };
     }
 
-    const updated = [...visualSections];
+    const updated = baseSections;
     if (afterIndex !== undefined && afterIndex >= 0 && afterIndex < updated.length) {
       updated.splice(afterIndex + 1, 0, newSection);
     } else {
@@ -865,7 +876,7 @@ export const SongEditor: React.FC = () => {
     setContentChordPro(visualSectionsToChordPro(updated, buildChordProMetadata()));
   };
 
-  // Duplicate any existing section (e.g. Refrain, Couplet) at the end or after a chosen index
+  // Duplicate any existing section (e.g. Refrain, Couplet) at the end or after a chosen index (independent copy)
   const handleDuplicateExistingSection = (sourceSectionId: string, afterIndex?: number) => {
     const source = visualSections.find(s => s.id === sourceSectionId);
     if (!source) return;
@@ -880,7 +891,38 @@ export const SongEditor: React.FC = () => {
     }
     setVisualSections(updated);
     setContentChordPro(visualSectionsToChordPro(updated, buildChordProMetadata()));
-    showNotification(`« ${source.title || 'Section'} » dupliqué`, 'success');
+    showNotification(`« ${source.title || 'Section'} » dupliqué (indépendant)`, 'success');
+  };
+
+  // Link/repeat an existing section with bidirectional synchronization
+  const handleLinkExistingSection = (sourceSectionId: string, afterIndex?: number) => {
+    const sourceIndex = visualSections.findIndex(s => s.id === sourceSectionId);
+    if (sourceIndex === -1) return;
+    const source = visualSections[sourceIndex];
+    pushHistory(visualSections);
+
+    const { updatedSource, linkedSection } = createLinkedSectionOccurrence(source);
+    const updated = visualSections.map(s => (s.id === updatedSource.id ? updatedSource : s));
+    if (afterIndex !== undefined && afterIndex >= 0 && afterIndex < updated.length) {
+      updated.splice(afterIndex + 1, 0, linkedSection);
+    } else {
+      updated.push(linkedSection);
+    }
+    const normalized = cleanupOrphanLinkGroups(updated);
+    setVisualSections(normalized);
+    setContentChordPro(visualSectionsToChordPro(normalized, buildChordProMetadata()));
+    showNotification(`« ${source.title || 'Section'} » rappelée (édition synchronisée)`, 'success');
+  };
+
+  // Detach a linked recall section so it becomes independently editable
+  const handleUnlinkSection = (sectionId: string) => {
+    const target = visualSections.find(s => s.id === sectionId);
+    if (!target || !target.linkGroupId) return;
+    pushHistory(visualSections);
+    const updated = unlinkVisualSection(visualSections, sectionId);
+    setVisualSections(updated);
+    setContentChordPro(visualSectionsToChordPro(updated, buildChordProMetadata()));
+    showNotification(`Rappel « ${target.title || 'Section'} » détaché (copie indépendante)`, 'success');
   };
 
   // Jump from Structure View directly to a section card in Edition mode
@@ -938,7 +980,7 @@ export const SongEditor: React.FC = () => {
   // Delete a section
   const handleDeleteSection = (sectionId: string) => {
     pushHistory(visualSections);
-    const updated = visualSections.filter(s => s.id !== sectionId);
+    const updated = cleanupOrphanLinkGroups(visualSections.filter(s => s.id !== sectionId));
     setVisualSections(updated);
     setContentChordPro(visualSectionsToChordPro(updated, buildChordProMetadata()));
   };
@@ -950,8 +992,9 @@ export const SongEditor: React.FC = () => {
     const updated = [...visualSections];
     const [moved] = updated.splice(fromIndex, 1);
     updated.splice(toIndex, 0, moved);
-    setVisualSections(updated);
-    setContentChordPro(visualSectionsToChordPro(updated, buildChordProMetadata()));
+    const normalized = cleanupOrphanLinkGroups(updated);
+    setVisualSections(normalized);
+    setContentChordPro(visualSectionsToChordPro(normalized, buildChordProMetadata()));
   };
 
   // Drag and drop handlers
@@ -1003,31 +1046,25 @@ export const SongEditor: React.FC = () => {
   const handleSaveChordFromPicker = (newChord: string) => {
     const { sectionId, lineId, itemId, charOffset } = chordPickerState;
     if (!sectionId || !lineId) return;
+    const targetSection = visualSections.find(s => s.id === sectionId);
+    if (!targetSection) return;
     pushHistory(visualSections);
 
-    const updatedSections = visualSections.map(sec => {
-      if (sec.id !== sectionId) return sec;
+    const updatedLines = targetSection.lines.map(line => {
+      if (line.id !== lineId) return line;
 
-      const updatedLines = sec.lines.map(line => {
-        if (line.id !== lineId) return line;
+      if (itemId) {
+        const updatedItems = line.items.map(it => (it.id === itemId ? { ...it, chord: newChord } : it));
+        return { ...line, items: updatedItems };
+      } else if (charOffset !== undefined) {
+        return insertChordInLine(line, charOffset, newChord);
+      }
+      return line;
+    });
 
-        if (itemId) {
-          // Update existing item chord
-          const updatedItems = line.items.map(it => {
-            if (it.id === itemId) {
-              return { ...it, chord: newChord };
-            }
-            return it;
-          });
-          return { ...line, items: updatedItems };
-        } else if (charOffset !== undefined) {
-          // Insert at character offset
-          return insertChordInLine(line, charOffset, newChord);
-        }
-        return line;
-      });
-
-      return { ...sec, lines: updatedLines };
+    const updatedSections = syncLinkedSectionUpdate(visualSections, {
+      ...targetSection,
+      lines: updatedLines,
     });
 
     setVisualSections(updatedSections);
@@ -1038,25 +1075,20 @@ export const SongEditor: React.FC = () => {
   const handleDeleteChordFromPicker = () => {
     const { sectionId, lineId, itemId } = chordPickerState;
     if (!sectionId || !lineId || !itemId) return;
+    const targetSection = visualSections.find(s => s.id === sectionId);
+    if (!targetSection) return;
     pushHistory(visualSections);
 
-    const updatedSections = visualSections.map(sec => {
-      if (sec.id !== sectionId) return sec;
+    const updatedLines = targetSection.lines.map(line => {
+      if (line.id !== lineId) return line;
 
-      const updatedLines = sec.lines.map(line => {
-        if (line.id !== lineId) return line;
+      const updatedItems = line.items.map(it => (it.id === itemId ? { ...it, chord: '' } : it));
+      return { ...line, items: cleanUpLineItems(updatedItems) };
+    });
 
-        const updatedItems = line.items.map(it => {
-          if (it.id === itemId) {
-            return { ...it, chord: '' };
-          }
-          return it;
-        });
-
-        return { ...line, items: cleanUpLineItems(updatedItems) };
-      });
-
-      return { ...sec, lines: updatedLines };
+    const updatedSections = syncLinkedSectionUpdate(visualSections, {
+      ...targetSection,
+      lines: updatedLines,
     });
 
     setVisualSections(updatedSections);
@@ -1305,19 +1337,6 @@ export const SongEditor: React.FC = () => {
           <span className="relative z-10 leading-tight">Éditer les données</span>
         </button>
       </div>
-
-      {/* Accessible hidden select preserving exact selector compatibility */}
-      <select
-        value={key}
-        onChange={(e) => setKey(e.target.value)}
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
-      >
-        {['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B', 'Am', 'Em', 'Dm', 'Bm', 'F#m'].map(k => (
-          <option key={k} value={k}>{k}</option>
-        ))}
-      </select>
 
       {/* 1. PARTIE DONNÉES DU CHANT */}
       {editorSubTab === 'data' && (
@@ -1714,15 +1733,18 @@ export const SongEditor: React.FC = () => {
                 <label className="block text-xs sm:text-[13px] font-semibold text-slate-700 dark:text-gray-300 mb-1.5 text-center">
                   Signature rythmique
                 </label>
-                <select
+                <AppSelect
                   value={timeSignature}
-                  onChange={(e) => setTimeSignature(e.target.value)}
-                  className="w-full h-10 bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#33333A] hover:border-slate-400 dark:hover:border-[#4B4B55] focus:border-blue-500 rounded-xl px-2 text-sm text-emerald-600 dark:text-emerald-400 font-bold focus:outline-none focus:ring-1 focus:ring-blue-500/30 cursor-pointer text-center transition-all shadow-2xs"
-                >
-                  {['4/4', '3/4', '6/8', '2/4', '12/8', '5/4'].map(ts => (
-                    <option key={ts} value={ts} className="bg-white dark:bg-[#111112] text-slate-800 dark:text-gray-200">{ts}</option>
-                  ))}
-                </select>
+                  onChange={setTimeSignature}
+                  ariaLabel="Signature rythmique"
+                  menuMinWidth={110}
+                  labelClassName="tabular-nums mx-auto"
+                  options={['4/4', '3/4', '6/8', '2/4', '12/8', '5/4'].map(ts => ({
+                    value: ts,
+                    label: ts
+                  }))}
+                  triggerClassName="w-full h-10 bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#33333A] hover:border-slate-400 dark:hover:border-[#4B4B55] rounded-xl px-2.5 text-sm text-emerald-600 dark:text-emerald-400 font-bold shadow-2xs"
+                />
               </div>
 
               {/* Durée */}
@@ -1847,20 +1869,19 @@ export const SongEditor: React.FC = () => {
                   </div>
                 </div>
 
-                <select
+                <AppSelect
                   value={language}
-                  onChange={(e) => {
-                    setLanguage(e.target.value);
+                  onChange={(val) => {
+                    setLanguage(val);
                     setIsLanguageManual(true);
                   }}
-                  className="w-full h-10 bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#33333A] hover:border-slate-400 dark:hover:border-[#4B4B55] focus:border-blue-500 rounded-xl px-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500/30 cursor-pointer font-medium transition-all shadow-2xs"
-                >
-                  {PRESET_LANGUAGES.map(lang => (
-                    <option key={lang.code} value={lang.name} className="bg-white dark:bg-[#111112]">
-                      {lang.name}
-                    </option>
-                  ))}
-                </select>
+                  ariaLabel="Langue du chant"
+                  options={PRESET_LANGUAGES.map(lang => ({
+                    value: lang.name,
+                    label: lang.name
+                  }))}
+                  triggerClassName="w-full h-10 bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#33333A] hover:border-slate-400 dark:hover:border-[#4B4B55] rounded-xl px-3 text-sm text-slate-900 dark:text-white font-medium shadow-2xs"
+                />
 
                 {!isLanguageManual && detectedLangInfo && (
                   <p className="text-xs text-emerald-600 dark:text-emerald-400/90 mt-1.5 flex items-center gap-1.5">
@@ -2293,7 +2314,7 @@ export const SongEditor: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {/* Raccourci direct "+ Dupliquer existant" */}
+                  {/* Raccourci direct "Rappeler / Dupliquer" */}
                   <div className="relative" ref={duplicateDropdownRef}>
                     <button
                       type="button"
@@ -2303,32 +2324,30 @@ export const SongEditor: React.FC = () => {
                           ? 'bg-blue-600 border-blue-500 text-white'
                           : 'bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#25252E] border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-200'
                       }`}
-                      title="Dupliquer rapidement un refrain, couplet ou pont déjà présent"
+                      title="Rappeler (synchronisé) ou dupliquer (indépendant) une section existante"
                     >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>+ Dupliquer existant</span>
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Rappeler / Dupliquer</span>
                       <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isDuplicateExistingOpen ? 'rotate-180' : ''}`} />
                     </button>
 
                     {isDuplicateExistingOpen && (
-                      <div className="absolute right-0 top-full mt-1.5 z-50 w-72 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2E2E36] rounded-xl shadow-2xl p-1.5 max-h-80 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100">
-                        <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 border-b border-slate-200 dark:border-white/10 mb-1">
-                          Ajouter une copie en fin de chant
+                      <div className="absolute right-0 top-full mt-1.5 z-50 w-84 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2 max-h-88 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100">
+                        <div className="px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 border-b border-slate-200 dark:border-white/10 mb-1.5 flex items-center justify-between gap-2">
+                          <span>Réutiliser en fin de chant</span>
+                          <span className="text-[10px] font-medium normal-case text-slate-500 dark:text-gray-400">
+                            Rappeler = synchro · Copier = libre
+                          </span>
                         </div>
-                        <div className="space-y-0.5">
+                        <div className="space-y-1">
                           {visualSections.map((src, srcIdx) => {
                             const srcColor = getSectionColor(src.type, displaySettings?.sectionColors || {});
                             const srcTitle = src.title?.trim() || SECTION_TYPES_CONFIG[src.type]?.label || src.type;
                             const srcPreview = getSectionPreviewLine(src);
                             return (
-                              <button
+                              <div
                                 key={src.id}
-                                type="button"
-                                onClick={() => {
-                                  handleDuplicateExistingSection(src.id);
-                                  setIsDuplicateExistingOpen(false);
-                                }}
-                                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+                                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border border-slate-200/70 dark:border-white/5 bg-slate-50/70 dark:bg-white/[0.02]"
                               >
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5">
@@ -2342,15 +2361,43 @@ export const SongEditor: React.FC = () => {
                                     <span className="text-[10px] font-mono tabular-nums text-slate-400 shrink-0">
                                       #{srcIdx + 1}
                                     </span>
+                                    {src.linkGroupId && (
+                                      <span title="Rappel synchronisé" className="inline-flex items-center shrink-0">
+                                        <Link2 className="w-3 h-3 text-slate-500 dark:text-gray-400" />
+                                      </span>
+                                    )}
                                   </div>
                                   <p className="text-[11px] text-slate-500 dark:text-gray-400 truncate pl-3.5">
                                     {srcPreview}
                                   </p>
                                 </div>
-                                <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
-                                  + Copier
-                                </span>
-                              </button>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleLinkExistingSection(src.id);
+                                      setIsDuplicateExistingOpen(false);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-[#1C1C22] hover:bg-blue-500/15 border border-slate-200 dark:border-white/10 hover:border-blue-500/40 text-slate-700 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer whitespace-nowrap"
+                                    title="Insérer un rappel synchronisé (modifications partagées)"
+                                  >
+                                    <Link2 className="w-3 h-3" />
+                                    <span>Rappeler</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleDuplicateExistingSection(src.id);
+                                      setIsDuplicateExistingOpen(false);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-white dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#272730] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-300 transition-colors cursor-pointer whitespace-nowrap"
+                                    title="Créer une copie indépendante"
+                                  >
+                                    <Copy className="w-3 h-3" />
+                                    <span>Copier</span>
+                                  </button>
+                                </div>
+                              </div>
                             );
                           })}
                         </div>
@@ -2361,10 +2408,10 @@ export const SongEditor: React.FC = () => {
                               handleAddNewSection('chorus', 'Refrain', undefined, 'chorus_recall');
                               setIsDuplicateExistingOpen(false);
                             }}
-                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 transition-colors cursor-pointer"
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-300 transition-colors cursor-pointer"
                           >
                             <span>+ Rappel Refrain {'{chorus}'}</span>
-                            <span className="text-[10px] font-mono">lié</span>
+                            <span className="text-[10px] font-mono">synchro</span>
                           </button>
                         </div>
                       </div>
@@ -2400,6 +2447,12 @@ export const SongEditor: React.FC = () => {
                 onUpdateSection={handleUpdateSection}
                 onDuplicateSection={handleDuplicateSection}
                 onDuplicateExistingAt={handleDuplicateExistingSection}
+                onLinkSection={(secId) => {
+                  const idx = visualSections.findIndex(s => s.id === secId);
+                  handleLinkExistingSection(secId, idx !== -1 ? idx : undefined);
+                }}
+                onLinkExistingAt={handleLinkExistingSection}
+                onUnlinkSection={handleUnlinkSection}
                 onAddNewSection={handleAddNewSection}
                 onDeleteSection={handleDeleteSection}
                 onEditSection={handleEditSectionFromStructure}
@@ -2423,6 +2476,8 @@ export const SongEditor: React.FC = () => {
                         allSections={visualSections}
                         onUpdateSection={handleUpdateSection}
                         onDuplicateSection={handleDuplicateSection}
+                        onLinkSection={(secId) => handleLinkExistingSection(secId, sIdx)}
+                        onUnlinkSection={handleUnlinkSection}
                         onDeleteSection={handleDeleteSection}
                         onMoveSection={handleMoveSection}
                         onOpenChordPicker={handleOpenChordPicker}
@@ -2483,32 +2538,51 @@ export const SongEditor: React.FC = () => {
 
                             {visualSections.length > 0 && (
                               <div className="pb-1.5 mb-1.5 border-b border-slate-200 dark:border-[#25252D]">
-                                <div className="px-2 py-1 text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">
-                                  Dupliquer un bloc existant
+                                <div className="px-2 py-1 text-[10px] font-bold text-slate-600 dark:text-gray-300 uppercase tracking-wider flex items-center justify-between">
+                                  <span>Réutiliser un bloc existant</span>
+                                  <span className="font-medium normal-case text-slate-500 dark:text-gray-400">Rappeler / Copier</span>
                                 </div>
-                                <div className="space-y-0.5 max-h-32 overflow-y-auto custom-scrollbar">
+                                <div className="space-y-1 max-h-40 overflow-y-auto custom-scrollbar">
                                   {visualSections.map((src, srcIdx) => {
                                     const srcColor = getSectionColor(src.type, displaySettings?.sectionColors || {});
                                     const srcTitle = src.title?.trim() || SECTION_TYPES_CONFIG[src.type]?.label || src.type;
                                     return (
-                                      <button
+                                      <div
                                         key={src.id}
-                                        type="button"
-                                        onClick={() => {
-                                          handleDuplicateExistingSection(src.id, sIdx);
-                                          setActiveInsertSectionIndex(null);
-                                        }}
-                                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs hover:bg-slate-200/70 dark:hover:bg-[#232329] text-slate-800 dark:text-gray-200 transition-colors text-left cursor-pointer"
+                                        className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg border border-slate-200/70 dark:border-white/5 bg-white/70 dark:bg-white/[0.02]"
                                       >
-                                        <span className="flex items-center gap-2 min-w-0">
+                                        <span className="flex items-center gap-1.5 min-w-0">
                                           <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: srcColor }} />
-                                          <span className="font-semibold truncate">{srcTitle}</span>
-                                          <span className="text-[10px] font-mono tabular-nums text-slate-400">#{srcIdx + 1}</span>
+                                          <span className="text-xs font-semibold text-slate-800 dark:text-gray-200 truncate">{srcTitle}</span>
+                                          <span className="text-[10px] font-mono tabular-nums text-slate-400 shrink-0">#{srcIdx + 1}</span>
                                         </span>
-                                        <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
-                                          + Copier
-                                        </span>
-                                      </button>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              handleLinkExistingSection(src.id, sIdx);
+                                              setActiveInsertSectionIndex(null);
+                                            }}
+                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-[#1C1C22] hover:bg-blue-500/15 border border-slate-200 dark:border-white/10 hover:border-blue-500/40 text-slate-700 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer whitespace-nowrap"
+                                            title="Insérer un rappel synchronisé"
+                                          >
+                                            <Link2 className="w-2.5 h-2.5" />
+                                            <span>Rappeler</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              handleDuplicateExistingSection(src.id, sIdx);
+                                              setActiveInsertSectionIndex(null);
+                                            }}
+                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#272730] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-300 transition-colors cursor-pointer whitespace-nowrap"
+                                            title="Copier indépendamment"
+                                          >
+                                            <Copy className="w-2.5 h-2.5" />
+                                            <span>Copier</span>
+                                          </button>
+                                        </div>
+                                      </div>
                                     );
                                   })}
                                 </div>

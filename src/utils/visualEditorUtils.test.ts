@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import {
   chordProToVisualSections,
+  cleanupOrphanLinkGroups,
   cloneVisualSection,
   composeSectionTitle,
+  createLinkedSectionOccurrence,
   getSectionPreviewLine,
   parseSectionTitleNumber,
+  syncLinkedSectionUpdate,
+  unlinkVisualSection,
   visualSectionsToChordPro,
 } from './visualEditorUtils';
 
@@ -89,5 +93,63 @@ assert.equal(
   }),
   'Rappel {chorus} · Refrain'
 );
+
+// 7. Linked sections serialize as {chorus} / {recall} and round-trip with shared linkGroupId
+const { updatedSource: linkedVersePrimary, linkedSection: linkedVerseCopy } =
+  createLinkedSectionOccurrence(parsed[0]);
+const { updatedSource: linkedChorusPrimary, linkedSection: linkedChorusCopy } =
+  createLinkedSectionOccurrence(parsed[2]);
+linkedChorusCopy.repeat = 2;
+linkedChorusCopy.vocals = ['Tous'];
+
+const withLinks = [linkedVersePrimary, linkedChorusPrimary, linkedVerseCopy, linkedChorusCopy];
+const linkedChordPro = visualSectionsToChordPro(withLinks);
+assert.ok(linkedChordPro.includes('{recall: label="Couplet" type="verse"}'));
+assert.ok(linkedChordPro.includes('{chorus: repeat="2" vocal="Tous"}'));
+
+const reparsedLinks = chordProToVisualSections(linkedChordPro);
+assert.equal(reparsedLinks.length, 4);
+assert.ok(reparsedLinks[0].linkGroupId);
+assert.equal(reparsedLinks[0].linkGroupId, reparsedLinks[2].linkGroupId);
+assert.ok(reparsedLinks[1].linkGroupId);
+assert.equal(reparsedLinks[1].linkGroupId, reparsedLinks[3].linkGroupId);
+assert.equal(reparsedLinks[3].repeat, 2);
+assert.deepEqual(reparsedLinks[3].vocals, ['Tous']);
+assert.equal(reparsedLinks[2].lines[0].items[0].lyrics, 'Ligne un');
+
+// 8. Bidirectional sync updates all linked occurrences while keeping repeat/vocals independent
+const editedLinkedVerse = {
+  ...reparsedLinks[2],
+  title: 'Couplet A',
+  lines: [
+    {
+      ...reparsedLinks[2].lines[0],
+      items: [{ ...reparsedLinks[2].lines[0].items[0], chord: 'Em', lyrics: 'Nouveau texte' }],
+    },
+  ],
+};
+const synced = syncLinkedSectionUpdate(reparsedLinks, editedLinkedVerse);
+assert.equal(synced[0].title, 'Couplet A');
+assert.equal(synced[0].lines[0].items[0].chord, 'Em');
+assert.equal(synced[0].lines[0].items[0].lyrics, 'Nouveau texte');
+
+// Per-occurrence repeat change does NOT overwrite other occurrences
+const repeatOnly = syncLinkedSectionUpdate(synced, { ...synced[3], repeat: 4 });
+assert.equal(repeatOnly[1].repeat, 1);
+assert.equal(repeatOnly[3].repeat, 4);
+
+// 9. Unlinking detaches cleanly and cleans up single-member groups
+const unlinked = unlinkVisualSection(repeatOnly, repeatOnly[2].id);
+assert.equal(unlinked[2].linkGroupId, undefined);
+assert.equal(unlinked[0].linkGroupId, undefined);
+
+// 10. Deleting first occurrence of a 3-occurrence group promotes the next without losing content
+const { updatedSource: v1, linkedSection: v2 } = createLinkedSectionOccurrence(unlinked[0]);
+const { linkedSection: v3 } = createLinkedSectionOccurrence(v1);
+const afterDeleteFirst = cleanupOrphanLinkGroups([v2, v3]);
+assert.equal(afterDeleteFirst[0].isLinkedRecall, false);
+assert.equal(afterDeleteFirst[1].isLinkedRecall, true);
+assert.equal(afterDeleteFirst[0].linkGroupId, afterDeleteFirst[1].linkGroupId);
+assert.ok(visualSectionsToChordPro(afterDeleteFirst).includes('{start_of_verse: label="Couplet A"}'));
 
 console.log('visualEditorUtils.test.ts passed');

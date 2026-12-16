@@ -5,6 +5,8 @@ import { useApp } from '../context/AppContext';
 import { generateSetlistPdf, PdfExportOptions, DEFAULT_PDF_OPTIONS } from '../utils/pdfExport';
 import { parseChordPro, transposeChord, stripParentheses, NOTATION_SYSTEM_OPTIONS } from '../utils/chordUtils';
 import { resolveSetlistSongLead } from '../utils/planningUtils';
+import { useModalEscape } from '../hooks/useModalEscape';
+import { AppSelect } from './AppSelect';
 import {
   FileDown,
   X,
@@ -105,13 +107,7 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
     };
   }, [shareUrl, activeTab]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  useModalEscape(true, onClose, isGenerating || isSharing);
 
   const title = isSongMode
     ? songCount > 1
@@ -339,8 +335,13 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="setlist-pdf-modal-title"
       className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150"
-      onClick={onClose}
+      onClick={() => {
+        if (!isGenerating && !isSharing) onClose();
+      }}
     >
       <div
         className="bg-white dark:bg-[#121215] border border-slate-300 dark:border-[#282832] rounded-2xl w-full max-w-md shadow-2xl text-slate-900 dark:text-[#E0E0E0] my-auto overflow-hidden animate-in zoom-in-95 duration-150"
@@ -351,14 +352,14 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <Share2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
             <div className="min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">{title}</h3>
+              <h3 id="setlist-pdf-modal-title" className="text-sm font-bold text-slate-900 dark:text-white truncate">{title}</h3>
               <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate">{subtitle}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222A] transition-colors cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222A] transition-colors cursor-pointer shrink-0"
             aria-label="Fermer"
           >
             <X className="w-4 h-4" />
@@ -502,25 +503,17 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
                   <label htmlFor="select-pdf-notation" className="font-semibold text-slate-900 dark:text-white">
                     Système de notation
                   </label>
-                  <div className="relative shrink-0">
-                    <select
-                      id="select-pdf-notation"
-                      value={options.notation}
-                      onChange={(e) => setOptions(prev => ({ ...prev, notation: e.target.value as NotationSystem }))}
-                      className="h-7 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] hover:border-blue-500/60 rounded-md pl-2.5 pr-7 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer transition-colors appearance-none"
-                    >
-                      {NOTATION_SYSTEM_OPTIONS.map((opt) => (
-                        <option
-                          key={opt.value}
-                          value={opt.value}
-                          className="bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white"
-                        >
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
-                  </div>
+                  <AppSelect
+                    id="select-pdf-notation"
+                    value={options.notation}
+                    onChange={(val) => setOptions(prev => ({ ...prev, notation: val as NotationSystem }))}
+                    ariaLabel="Système de notation"
+                    className="shrink-0"
+                    menuAlign="right"
+                    menuMinWidth={190}
+                    options={NOTATION_SYSTEM_OPTIONS.map(opt => ({ value: opt.value, label: opt.label }))}
+                    triggerClassName="h-7 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] hover:border-blue-500/60 rounded-md px-2.5 text-xs font-semibold text-slate-900 dark:text-white"
+                  />
                 </div>
               )}
 

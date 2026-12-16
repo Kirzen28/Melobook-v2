@@ -4,7 +4,7 @@ import { RefreshCw, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { STAGE_EASE } from '../utils/motionPresets';
 
-export const UpdateBanner: React.FC = () => {
+export const UpdateBanner: React.FC = React.memo(() => {
   const {
     isUpdateAvailable,
     isUpdateDismissed,
@@ -59,7 +59,7 @@ export const UpdateBanner: React.FC = () => {
               disabled={isApplyingUpdate}
               aria-label="Fermer temporairement le bandeau de mise à jour"
               title="Fermer temporairement"
-              className="p-2 -mr-1.5 rounded-lg text-blue-700 dark:text-blue-300/80 hover:text-slate-900 dark:hover:text-white hover:bg-blue-500/20 transition-colors cursor-pointer shrink-0 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+              className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-lg text-blue-700 dark:text-blue-300/80 hover:text-slate-900 dark:hover:text-white hover:bg-blue-500/20 transition-colors cursor-pointer shrink-0 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
             >
               <X className="w-4 h-4" />
             </button>
@@ -68,4 +68,4 @@ export const UpdateBanner: React.FC = () => {
       )}
     </AnimatePresence>
   );
-};
+});

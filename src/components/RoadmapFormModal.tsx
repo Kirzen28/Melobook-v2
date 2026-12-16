@@ -10,6 +10,7 @@ import {
 import { createRoadmapItem, updateRoadmapItemContent } from '../services/roadmapService';
 import { useApp } from '../context/AppContext';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
+import { AppSelect } from './AppSelect';
 
 interface RoadmapFormModalProps {
   isOpen: boolean;
@@ -253,26 +254,26 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
                 </button>
               )}
             </div>
-            <select
+            <AppSelect
               id="roadmap-feature-select"
               value={featureId}
-              onChange={(e) => setFeatureId(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F9] dark:bg-[#0A0A0B] border border-slate-200 dark:border-[#222224] text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/40 cursor-pointer"
-            >
-              <option value="">Non précisée</option>
-              {editingItem?.featureId &&
+              onChange={setFeatureId}
+              ariaLabel="Fonctionnalité concernée"
+              size="md"
+              options={[
+                { value: '', label: 'Non précisée' },
+                ...(editingItem?.featureId &&
                 editingItem.featureName &&
-                !features.some((f) => f.id === editingItem.featureId) && (
-                  <option value={editingItem.featureId}>
-                    {editingItem.featureName} (archivée)
-                  </option>
-                )}
-              {features.map((feat) => (
-                <option key={feat.id} value={feat.id}>
-                  {feat.name}
-                </option>
-              ))}
-            </select>
+                !features.some((f) => f.id === editingItem.featureId)
+                  ? [{ value: editingItem.featureId, label: `${editingItem.featureName} (archivée)` }]
+                  : []),
+                ...features.map((feat) => ({
+                  value: feat.id,
+                  label: feat.name
+                }))
+              ]}
+              triggerClassName="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F6F9] dark:bg-[#0A0A0B] border border-slate-200 dark:border-[#222224] hover:border-slate-300 dark:hover:border-[#323236] text-sm text-slate-900 dark:text-white"
+            />
           </div>
 
           {/* Title */}

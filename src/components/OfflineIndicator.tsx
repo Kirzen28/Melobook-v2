@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
-import { WifiOff, Database } from 'lucide-react';
+import { WifiOff, Database, ChevronDown } from 'lucide-react';
 import { STAGE_EASE } from '../utils/motionPresets';
 
-export const OfflineIndicator: React.FC = () => {
+export const OfflineIndicator: React.FC = React.memo(() => {
   const { isOnline, songs } = useApp();
+  const [isCollapsed, setIsCollapsed] = useState(false);
 
   return (
     <AnimatePresence>
@@ -15,25 +16,46 @@ export const OfflineIndicator: React.FC = () => {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.96 }}
           transition={{ duration: 0.18, ease: STAGE_EASE }}
-          className="fixed bottom-4 left-4 z-50 flex items-center gap-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/90 border border-amber-500/50 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-amber-700 dark:text-amber-200 shadow-2xl"
+          className="fixed bottom-3 left-3 z-40"
           role="status"
           aria-live="polite"
         >
-          <span className="relative flex h-2.5 w-2.5 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
-          </span>
-          <div className="flex items-center gap-1.5">
-            <WifiOff className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300" />
-            <span>Mode Hors-ligne actif</span>
-          </div>
-          <span className="text-amber-500/60 font-mono text-[11px]">•</span>
-          <div className="flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300/90">
-            <Database className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-            <span>{songs.length} chants en cache (IndexedDB)</span>
-          </div>
+          {isCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setIsCollapsed(false)}
+              title="Mode hors-ligne actif — Cliquer pour afficher les détails"
+              aria-label="Afficher le statut hors-ligne"
+              className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-amber-50/95 dark:bg-amber-950/90 border border-amber-500/50 backdrop-blur-md text-xs font-medium text-amber-800 dark:text-amber-200 shadow-lg flex items-center gap-2 cursor-pointer"
+            >
+              <WifiOff className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
+              <span className="tabular-nums font-semibold">{songs.length}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 rounded-xl bg-amber-50/95 dark:bg-amber-950/90 border border-amber-500/50 backdrop-blur-md pl-3 pr-1.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-200 shadow-xl">
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <WifiOff className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 shrink-0" />
+                <span>Hors-ligne</span>
+              </div>
+              <span className="hidden sm:inline text-amber-500/60" aria-hidden="true">·</span>
+              <div className="hidden sm:flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300/90 whitespace-nowrap">
+                <Database className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span className="tabular-nums">{songs.length} chants en cache</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCollapsed(true)}
+                aria-label="Réduire l'indicateur hors-ligne"
+                title="Réduire"
+                className="min-h-[44px] min-w-[44px] -my-1 flex items-center justify-center rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 transition-colors cursor-pointer"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>
   );
-};
+});
+

@@ -399,12 +399,13 @@
     },
     "MemberSkillsConfig": {
       "title": "MemberSkillsConfig",
-      "description": "Global default instruments and vocal roles selectable across the app, managed exclusively by the Supreme Admin",
+      "description": "Global default instruments, vocal roles, and voice types selectable across the app, managed exclusively by the Supreme Admin",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64 },
         "instruments": { "type": "array" },
         "vocalRoles": { "type": "array" },
+        "voiceTypes": { "type": "array" },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -440,6 +441,36 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "momentTypes", "updatedBy", "updatedAt"]
+    },
+    "OpenGraphConfig": {
+      "title": "OpenGraphConfig",
+      "description": "Global Open Graph & social card configuration managed exclusively by the Supreme Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "twitterCard": { "type": "string", "enum": ["summary_large_image", "summary"] },
+        "imageMode": { "type": "string", "enum": ["default", "custom"] },
+        "imageAspectRatio": { "type": "string", "enum": ["1.91:1", "1:1"] },
+        "customImageDataUrl": { "type": "string", "maxLength": 480000 },
+        "imageVersion": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "siteName",
+        "title",
+        "description",
+        "twitterCard",
+        "imageMode",
+        "imageAspectRatio",
+        "imageVersion",
+        "updatedBy",
+        "updatedAt"
+      ]
     },
     "ChangelogEntry": {
       "title": "ChangelogEntry",
@@ -518,7 +549,7 @@
   "firestore": {
     "/app_config/{configId}": {
       "schema": "AppBrandingConfig",
-      "description": "Global application configuration (branding, default member skills, planning event types and moment types)"
+      "description": "Global application configuration (branding, Open Graph metadata, default member skills, planning event types and moment types)"
     },
     "/users/{userId}": {
       "schema": "UserProfile",

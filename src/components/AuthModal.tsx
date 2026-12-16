@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION, NAV_SPRING } from '../utils/motionPresets';
 import { formatFirstLastDisplayName, formatMemberDisplayName } from '../utils/memberNameUtils';
 import { useApp } from '../context/AppContext';
+import { useModalEscape } from '../hooks/useModalEscape';
 import {
   auth,
   signInWithEmailAndPassword,
@@ -49,6 +50,8 @@ export const AuthModal: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  useModalEscape(isAuthModalOpen, () => setIsAuthModalOpen(false), loading);
 
   // Render via AnimatePresence below so exit animates cleanly
 
@@ -145,8 +148,11 @@ export const AuthModal: React.FC = () => {
           exit={MODAL_BACKDROP_MOTION.exit}
           transition={MODAL_BACKDROP_MOTION.transition}
           onClick={(e) => {
-            if (e.target === e.currentTarget) setIsAuthModalOpen(false);
+            if (e.target === e.currentTarget && !loading) setIsAuthModalOpen(false);
           }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auth-modal-title"
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <motion.div
@@ -157,8 +163,10 @@ export const AuthModal: React.FC = () => {
             className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-md p-6 shadow-2xl relative text-slate-900 dark:text-[#E0E0E0] max-h-[92vh] overflow-y-auto"
           >
         <button
+          type="button"
           onClick={() => setIsAuthModalOpen(false)}
-          className="absolute right-4 top-4 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-1 rounded-md hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer"
+          aria-label="Fermer la fenêtre de connexion"
+          className="min-h-[44px] min-w-[44px] absolute right-2 top-2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center rounded-xl hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -167,7 +175,7 @@ export const AuthModal: React.FC = () => {
           <div className="w-10 h-10 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] flex items-center justify-center mx-auto mb-3 shadow-sm">
             <UserIcon className="w-5 h-5 text-blue-600 dark:text-blue-400" />
           </div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+          <h2 id="auth-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
             {mode === 'signin' && 'Changer de compte'}
             {mode === 'signup' && 'Créer un Nouveau Compte'}
             {mode === 'reset' && 'Mot de passe oublié'}

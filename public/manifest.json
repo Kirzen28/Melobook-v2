@@ -1,24 +1,36 @@
 {
-  "id": "/?v=20261008-02",
+  "id": "/",
   "short_name": "Melobook",
   "name": "Melobook - Chants & Setlists",
   "version": "2.4.0",
   "description": "Application progressive de gestion de partitions, chants ChordPro, transposition et setlists pour musiciens.",
   "icons": [
     {
-      "src": "/icon.svg?v=20261008-02",
-      "type": "image/svg+xml",
-      "sizes": "192x192 512x512",
+      "src": "/pwa-192x192.png",
+      "type": "image/png",
+      "sizes": "192x192",
       "purpose": "any"
     },
     {
-      "src": "/icon.svg?v=20261008-02",
-      "type": "image/svg+xml",
-      "sizes": "192x192 512x512",
+      "src": "/pwa-512x512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "type": "image/png",
+      "sizes": "512x512",
       "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
     }
   ],
-  "start_url": "/?v=20261008-02",
+  "start_url": "/",
   "scope": "/",
   "background_color": "#090d16",
   "theme_color": "#090d16",

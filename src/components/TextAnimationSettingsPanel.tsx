@@ -11,6 +11,7 @@ import {
   areTextAnimationsEqual
 } from '../utils/presentationUtils';
 import { AnimatedProjectionSlide, AnimatedTextLines } from './AnimatedProjectionText';
+import { AppSelect } from './AppSelect';
 
 interface TextAnimationSettingsPanelProps {
   config: PresentationTextAnimationConfig;
@@ -307,18 +308,13 @@ export const TextAnimationSettingsPanel: React.FC<TextAnimationSettingsPanelProp
             </span>
           </div>
 
-          <select
+          <AppSelect
             value={config.enterEffect}
-            onChange={(e) => updateField('enterEffect', e.target.value as TextAnimationEffect)}
-            aria-label="Animation d'entrée"
-            className="w-full bg-slate-50 dark:bg-[#121218] border border-slate-300 dark:border-[#2B2B3A] rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
-          >
-            {EFFECT_OPTIONS.map((ef) => (
-              <option key={ef.id} value={ef.id}>
-                {ef.label}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => updateField('enterEffect', val as TextAnimationEffect)}
+            ariaLabel="Animation d'entrée"
+            options={EFFECT_OPTIONS.map((ef) => ({ value: ef.id, label: ef.label }))}
+            triggerClassName="w-full bg-slate-50 dark:bg-[#121218] border border-slate-300 dark:border-[#2B2B3A] hover:border-slate-400 dark:hover:border-[#3B3B4A] rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-900 dark:text-white"
+          />
 
           <input
             type="range"
@@ -341,18 +337,13 @@ export const TextAnimationSettingsPanel: React.FC<TextAnimationSettingsPanelProp
             </span>
           </div>
 
-          <select
+          <AppSelect
             value={config.exitEffect}
-            onChange={(e) => updateField('exitEffect', e.target.value as TextAnimationEffect)}
-            aria-label="Animation de sortie"
-            className="w-full bg-slate-50 dark:bg-[#121218] border border-slate-300 dark:border-[#2B2B3A] rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
-          >
-            {EFFECT_OPTIONS.map((ef) => (
-              <option key={ef.id} value={ef.id}>
-                {ef.label}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => updateField('exitEffect', val as TextAnimationEffect)}
+            ariaLabel="Animation de sortie"
+            options={EFFECT_OPTIONS.map((ef) => ({ value: ef.id, label: ef.label }))}
+            triggerClassName="w-full bg-slate-50 dark:bg-[#121218] border border-slate-300 dark:border-[#2B2B3A] hover:border-slate-400 dark:hover:border-[#3B3B4A] rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-900 dark:text-white"
+          />
 
           <input
             type="range"

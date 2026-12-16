@@ -18,6 +18,7 @@ import {
 import { VocalGender, VocalProfile } from '../types';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { NOTE_NAMES_ANGLO, NOTE_NAMES_LATIN, pianoAudio } from '../utils/pianoAudio';
+import { useModalEscape } from '../hooks/useModalEscape';
 import {
   DEFAULT_PIANO_OCTAVE_BY_GENDER,
   DetectedPitchInfo,
@@ -139,6 +140,12 @@ export const VocalTessituraModal: React.FC<VocalTessituraModalProps> = ({
     setIsListening(false);
     setLivePitch(null);
   }, []);
+
+  useModalEscape(isOpen, () => {
+    stopListening();
+    pianoAudio.stopAll();
+    onClose();
+  });
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -427,7 +434,7 @@ export const VocalTessituraModal: React.FC<VocalTessituraModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer shrink-0"
                 aria-label="Fermer"
               >
                 <X className="w-4 h-4" />

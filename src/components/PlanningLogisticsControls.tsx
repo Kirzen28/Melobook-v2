@@ -60,6 +60,7 @@ import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
 import { SetlistSongsPanel } from './SetlistSongsPanel';
+import { AppSelect, AppSelectGroup, AppSelectOption } from './AppSelect';
 
 interface PlanningTimeSelectProps {
   value: string;
@@ -77,23 +78,24 @@ export const PlanningTimeSelect: React.FC<PlanningTimeSelectProps> = ({
   className = ''
 }) => {
   const options = buildTimeSelectOptions(value);
+  const selectOptions: AppSelectOption[] = [
+    { value: '', label: emptyLabel },
+    ...options.map(slot => ({ value: slot, label: slot }))
+  ];
   return (
-    <select
+    <AppSelect
       value={value}
-      onChange={(e) => onChange(e.target.value)}
-      aria-label={ariaLabel}
-      className={
+      onChange={onChange}
+      options={selectOptions}
+      ariaLabel={ariaLabel}
+      placeholder={emptyLabel}
+      menuMinWidth={140}
+      labelClassName="tabular-nums"
+      triggerClassName={
         className ||
-        'w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-blue-500 cursor-pointer'
+        'w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white'
       }
-    >
-      <option value="">{emptyLabel}</option>
-      {options.map(slot => (
-        <option key={slot} value={slot}>
-          {slot}
-        </option>
-      ))}
-    </select>
+    />
   );
 };
 
@@ -201,22 +203,23 @@ export const PlanningLocationSelector: React.FC<PlanningLocationSelectorProps> =
     }
   };
 
+  const locationOptions: AppSelectOption[] = [
+    { value: '', label: '— Choisir un lieu —' },
+    ...locations.map(loc => ({ value: loc.id, label: loc.name, searchText: loc.address || '' })),
+    { value: CUSTOM_LOCATION_SENTINEL, label: 'Autre lieu ponctuel…' }
+  ];
+
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-1.5">
-        <select
+        <AppSelect
           value={selectValue}
-          onChange={(e) => handleSelectChange(e.target.value)}
-          className={`${baseSelectCls} min-w-0 flex-1`}
-        >
-          <option value="">— Choisir un lieu —</option>
-          {locations.map(loc => (
-            <option key={loc.id} value={loc.id}>
-              {loc.name}
-            </option>
-          ))}
-          <option value={CUSTOM_LOCATION_SENTINEL}>Autre lieu ponctuel…</option>
-        </select>
+          onChange={handleSelectChange}
+          options={locationOptions}
+          ariaLabel="Choisir un lieu"
+          className="min-w-0 flex-1"
+          triggerClassName={baseSelectCls}
+        />
 
         {resolvedAddress && <PlanningDirectionsLink destination={resolvedAddress} compact={compact} />}
       </div>
@@ -845,13 +848,53 @@ export const PlanningLeadMemberSelect: React.FC<PlanningLeadMemberSelectProps> =
       ? `__custom__:${trimmedName}`
       : '';
 
+  const topOptions: AppSelectOption[] = [
+    ...((allowEmpty || !selectValue) ? [{ value: '', label: emptyLabel }] : []),
+    ...(!matchedUser && trimmedName
+      ? [{ value: `__custom__:${trimmedName}`, label: trimmedName }]
+      : [])
+  ];
+
+  const memberGroups: AppSelectGroup[] = [
+    ...(availableMembers.length > 0
+      ? [{
+          label: 'Disponibles',
+          options: availableMembers.map(({ user, availability }) => ({
+            value: user.uid,
+            label: formatMemberLeadOptionLabel(user, availability)
+          }))
+        }]
+      : []),
+    ...(otherMembers.length > 0
+      ? [{
+          label: 'Autres membres',
+          options: otherMembers.map(({ user, availability }) => ({
+            value: user.uid,
+            label: formatMemberLeadOptionLabel(user, availability)
+          }))
+        }]
+      : []),
+    ...(unavailableMembers.length > 0
+      ? [{
+          label: 'Absents',
+          options: unavailableMembers.map(({ user, availability }) => ({
+            value: user.uid,
+            label: formatMemberLeadOptionLabel(user, availability)
+          }))
+        }]
+      : [])
+  ];
+
   return (
-    <select
+    <AppSelect
       value={selectValue}
       disabled={disabled}
-      aria-label={ariaLabel}
-      onChange={(e) => {
-        const nextVal = e.target.value;
+      ariaLabel={ariaLabel}
+      placeholder={emptyLabel}
+      options={topOptions}
+      groups={memberGroups}
+      menuMinWidth={240}
+      onChange={(nextVal) => {
         if (!nextVal) {
           onChange({ uid: null, name: null });
           return;
@@ -864,45 +907,11 @@ export const PlanningLeadMemberSelect: React.FC<PlanningLeadMemberSelectProps> =
           name: formatMemberDisplayName(user.displayName || user.email, 'Membre')
         });
       }}
-      className={
+      triggerClassName={
         className ||
-        'w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/40 cursor-pointer disabled:opacity-60 disabled:cursor-default'
+        'w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white'
       }
-    >
-      {(allowEmpty || !selectValue) && (
-        <option value="">{emptyLabel}</option>
-      )}
-      {!matchedUser && trimmedName && (
-        <option value={`__custom__:${trimmedName}`}>{trimmedName}</option>
-      )}
-      {availableMembers.length > 0 && (
-        <optgroup label="Disponibles">
-          {availableMembers.map(({ user, availability }) => (
-            <option key={user.uid} value={user.uid}>
-              {formatMemberLeadOptionLabel(user, availability)}
-            </option>
-          ))}
-        </optgroup>
-      )}
-      {otherMembers.length > 0 && (
-        <optgroup label="Autres membres">
-          {otherMembers.map(({ user, availability }) => (
-            <option key={user.uid} value={user.uid}>
-              {formatMemberLeadOptionLabel(user, availability)}
-            </option>
-          ))}
-        </optgroup>
-      )}
-      {unavailableMembers.length > 0 && (
-        <optgroup label="Absents">
-          {unavailableMembers.map(({ user, availability }) => (
-            <option key={user.uid} value={user.uid}>
-              {formatMemberLeadOptionLabel(user, availability)}
-            </option>
-          ))}
-        </optgroup>
-      )}
-    </select>
+    />
   );
 };
 
@@ -2082,10 +2091,10 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
         className={
           compact
             ? 'px-2.5 py-2 flex items-center justify-between gap-2'
-            : `px-3 py-2.5 bg-slate-100/85 dark:bg-[#1B1B23] ${
+            : `px-3.5 py-3 bg-[#EDF1F5] dark:bg-[#1E202B] border-l-4 border-l-blue-600 dark:border-l-blue-500 ${
                 isExpanded
-                  ? 'rounded-t-xl border-b border-slate-200/90 dark:border-[#272732]'
-                  : 'rounded-xl'
+                  ? 'rounded-t-[11px] border-b border-slate-300/90 dark:border-[#2E3040]'
+                  : 'rounded-[11px]'
               }`
         }
       >
@@ -2157,127 +2166,104 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
           </>
         ) : (
           <div className="space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2 min-w-0 flex-1">
-                {showHandle && (
-                  <button
-                    type="button"
-                    disabled={!canDrag}
-                    onPointerDown={
-                      canDrag
-                        ? (e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            dragControls.start(e);
-                          }
-                        : undefined
-                    }
-                    onClick={(e) => e.stopPropagation()}
-                    aria-label={`Réorganiser « ${title} » par glisser-déposer`}
-                    title="Glisser pour réorganiser"
-                    className={`mt-0.5 p-1 -ml-1 rounded-md shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                      canDrag
-                        ? 'text-slate-400 dark:text-gray-500 hover:text-slate-700 dark:hover:text-gray-200 hover:bg-white/70 dark:hover:bg-[#262632] cursor-grab active:cursor-grabbing touch-none'
-                        : 'text-slate-300 dark:text-gray-700 opacity-50 cursor-not-allowed'
-                    }`}
-                  >
-                    <GripVertical className="w-3.5 h-3.5" />
-                  </button>
-                )}
-
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center sm:items-start gap-x-2 gap-y-2 sm:gap-y-1">
+            <div className="flex items-center gap-2 min-w-0">
+              {showHandle && (
                 <button
                   type="button"
-                  onClick={onToggleExpand}
-                  aria-expanded={isExpanded}
-                  className="min-w-0 flex-1 text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md"
+                  disabled={!canDrag}
+                  onPointerDown={
+                    canDrag
+                      ? (e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          dragControls.start(e);
+                        }
+                      : undefined
+                  }
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label={`Réorganiser « ${title} » par glisser-déposer`}
+                  title="Glisser pour réorganiser"
+                  className={`p-1 -ml-1 rounded-md border shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    canDrag
+                      ? 'border-slate-200/80 dark:border-[#2C2C38] bg-white/70 dark:bg-[#14141A] text-slate-500 dark:text-gray-400 hover:text-slate-800 dark:hover:text-gray-100 hover:bg-white dark:hover:bg-[#262632] cursor-grab active:cursor-grabbing touch-none'
+                      : 'border-transparent text-slate-300 dark:text-gray-700 opacity-50 cursor-not-allowed'
+                  }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-600/12 dark:bg-blue-500/15 border border-blue-600/25 dark:border-blue-400/25 text-blue-700 dark:text-blue-300 text-[10px] font-semibold tracking-tight shrink-0 tabular-nums whitespace-nowrap">
-                      <ListMusic className="w-3 h-3 shrink-0" />
-                      <span>Setlist {String(idx + 1).padStart(2, '0')}</span>
-                    </span>
-                    {entry.startTime && (
-                      <span className="font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400 tabular-nums shrink-0">
-                        {entry.startTime}
-                      </span>
-                    )}
-                    <span className="text-[13.5px] font-bold text-slate-900 dark:text-white truncate">
-                      {title}
-                    </span>
-                  </div>
-
-                  <div className="text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 flex-wrap tabular-nums">
-                    {directorLabel ? (
-                      <span className="text-slate-700 dark:text-gray-300 font-medium truncate">
-                        Dir. {directorLabel}
-                      </span>
-                    ) : (
-                      <span>Aucune direction</span>
-                    )}
-                    <span className="text-slate-300 dark:text-gray-600">·</span>
-                    <span>
-                      {songCount} {songCount > 1 ? 'chants' : 'chant'}
-                    </span>
-                    {durationLabel && (
-                      <>
-                        <span className="text-slate-300 dark:text-gray-600">·</span>
-                        <span className="font-mono">{durationLabel}</span>
-                      </>
-                    )}
-                  </div>
+                  <GripVertical className="w-3.5 h-3.5" />
                 </button>
-              </div>
+              )}
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                {linkedSetlist && canAccessStage && songCount > 0 && onLaunchLive && (
+              <button
+                type="button"
+                onClick={onToggleExpand}
+                aria-expanded={isExpanded}
+                className="min-w-0 flex-1 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md"
+              >
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-600/12 dark:bg-blue-500/20 border border-blue-600/30 dark:border-blue-400/35 text-blue-700 dark:text-blue-300 text-[10px] font-bold tracking-tight shrink-0 tabular-nums whitespace-nowrap">
+                  Setlist {String(idx + 1).padStart(2, '0')}
+                </span>
+                {entry.startTime && (
+                  <span className="font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400 tabular-nums shrink-0">
+                    {entry.startTime}
+                  </span>
+                )}
+                <span className="hidden sm:inline text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {title}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {linkedSetlist && canAccessStage && songCount > 0 && onLaunchLive && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onLaunchLive(linkedSetlist, 0);
+                  }}
+                  className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-500/30 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>Live</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onToggleExpand}
+                aria-label={isExpanded ? `Replier « ${title} »` : `Déplier « ${title} »`}
+                title={isExpanded ? 'Replier' : 'Voir les chants'}
+                className="h-7 w-7 rounded-lg border border-slate-200/80 dark:border-[#2C2C38] bg-white/80 dark:bg-[#14141A] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#22222C] inline-flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                    isExpanded ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {hasOverflowActions && (
+                <div ref={menuRef} className="relative">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onLaunchLive(linkedSetlist, 0);
+                      setMenuOpen((v) => !v);
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    aria-label={`Actions pour « ${title} »`}
+                    className="h-7 w-7 rounded-lg border border-slate-200/80 dark:border-[#2C2C38] bg-white/80 dark:bg-[#14141A] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#22222C] inline-flex items-center justify-center cursor-pointer transition-colors"
                   >
-                    <Play className="w-3 h-3 fill-current" />
-                    <span>Live</span>
+                    <MoreHorizontal className="w-3.5 h-3.5" />
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  onClick={onToggleExpand}
-                  aria-label={isExpanded ? `Replier « ${title} »` : `Déplier « ${title} »`}
-                  title={isExpanded ? 'Replier' : 'Voir les chants'}
-                  className="p-1.5 rounded-lg border border-slate-200/80 dark:border-[#2C2C38] bg-white/80 dark:bg-[#14141A] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#22222C] cursor-pointer transition-colors"
-                >
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                      isExpanded ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {hasOverflowActions && (
-                  <div ref={menuRef} className="relative">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setMenuOpen((v) => !v);
-                      }}
-                      aria-haspopup="menu"
-                      aria-expanded={menuOpen}
-                      aria-label={`Actions pour « ${title} »`}
-                      className="p-1.5 rounded-lg border border-slate-200/80 dark:border-[#2C2C38] bg-white/80 dark:bg-[#14141A] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#22222C] cursor-pointer transition-colors"
+                  {menuOpen && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 mt-1 w-52 bg-white dark:bg-[#16161B] border border-slate-200 dark:border-[#2A2A32] rounded-lg shadow-xl py-1 z-40 text-xs"
                     >
-                      <MoreHorizontal className="w-3.5 h-3.5" />
-                    </button>
-
-                    {menuOpen && (
-                      <div
-                        role="menu"
-                        className="absolute right-0 mt-1 w-52 bg-white dark:bg-[#16161B] border border-slate-200 dark:border-[#2A2A32] rounded-lg shadow-xl py-1 z-40 text-xs"
-                      >
                         {linkedSetlist && canEditSetlists && onOpenAddSongs && (
                           <button
                             type="button"
@@ -2390,12 +2376,50 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
                         )}
                       </div>
                     )}
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
-            {isEditingTime && canEdit && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              aria-expanded={isExpanded}
+              className={`col-span-2 sm:col-span-1 ${
+                showHandle ? 'sm:pl-7' : ''
+              } w-full text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md`}
+            >
+              <div className="sm:hidden text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                {title}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap tabular-nums">
+                {directorLabel ? (
+                  <span className="text-slate-700 dark:text-gray-300 font-medium truncate">
+                    Dir. {directorLabel}
+                  </span>
+                ) : (
+                  <span>Aucune direction</span>
+                )}
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span aria-hidden="true" className="text-slate-300 dark:text-gray-600">
+                    ·
+                  </span>
+                  <span>
+                    {songCount} {songCount > 1 ? 'chants' : 'chant'}
+                  </span>
+                </span>
+                {durationLabel && (
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <span aria-hidden="true" className="text-slate-300 dark:text-gray-600">
+                      ·
+                    </span>
+                    <span className="font-mono">{durationLabel}</span>
+                  </span>
+                )}
+              </div>
+            </button>
+          </div>
+
+          {isEditingTime && canEdit && (
               <div className="pl-6 flex items-center gap-2 pt-0.5">
                 <span className="text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
                   Horaire :

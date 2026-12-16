@@ -2660,10 +2660,18 @@ export const MemberDashboard: React.FC = () => {
         initialTab={skillsModalTab || 'instruments'}
         onClose={() => setSkillsModalTab(null)}
         onAfterSave={(mutation) => {
-          const synced = applySkillsMutationToProfile(draftInstruments, draftVocalRoles, mutation);
+          const synced = applySkillsMutationToProfile(
+            draftInstruments,
+            draftVocalRoles,
+            mutation,
+            draftVocalProfile
+          );
           if (synced.changed) {
             setDraftInstruments(synced.instruments);
             setDraftVocalRoles(synced.vocalRoles);
+            if (synced.vocalProfileChanged) {
+              setDraftVocalProfile(synced.vocalProfile);
+            }
           }
         }}
       />

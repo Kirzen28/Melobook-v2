@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
+import { AppSelect } from './AppSelect';
 import { 
   Users, 
   Library,
@@ -683,36 +684,34 @@ export const GroupManager: React.FC = () => {
           {/* Colonne gauche : Sélecteur + identité + partages */}
           <div className="flex-1 min-w-0 space-y-2.5">
             <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative inline-flex items-center min-w-[210px] max-w-full">
-                <Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 absolute left-3 pointer-events-none shrink-0" />
-                <select
-                  aria-label="Choisir la bibliothèque active"
+              <div className="min-w-[210px] max-w-full">
+                <AppSelect
+                  ariaLabel="Choisir la bibliothèque active"
                   value={currentGroup?.id || ''}
-                  onChange={(e) => {
-                    if (e.target.value) switchGroup(e.target.value);
-                  }}
                   disabled={groups.length === 0}
-                  className="appearance-none bg-slate-50 dark:bg-[#16161C] hover:bg-slate-200/70 dark:hover:bg-[#1C1C24] border border-slate-300 dark:border-[#2E2E3A] focus:border-blue-500 rounded-lg pl-8 pr-8 py-1.5 text-xs sm:text-sm font-bold text-slate-900 dark:text-white focus:outline-none transition-colors cursor-pointer max-w-full truncate"
-                >
-                  {groups.length === 0 ? (
-                    <option value="">Aucune bibliothèque</option>
-                  ) : (
-                    groups
-                      .filter(g => isSuperAdmin || !currentUser?.uid || g.ownerId === currentUser.uid || (g.members || []).includes(currentUser.uid))
-                      .map((g, index) => {
-                        const isOwner = Boolean(currentUser?.uid && g.ownerId === currentUser.uid);
-                        const isMember = Boolean(currentUser?.uid && (g.members || []).includes(currentUser.uid));
-                        const memberCount = (g.members || []).length;
-                        const roleSuffix = isOwner ? 'Propriétaire' : isMember ? 'Membre' : 'Supervision';
-                        return (
-                          <option key={g.id || `group-${index}`} value={g.id} className="bg-slate-50 dark:bg-[#141418] text-slate-900 dark:text-white">
-                            {g.name} ({roleSuffix} · {memberCount} membre{memberCount > 1 ? 's' : ''})
-                          </option>
-                        );
-                      })
-                  )}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute right-2.5 pointer-events-none shrink-0" />
+                  placeholder="Aucune bibliothèque"
+                  leftIcon={<Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />}
+                  onChange={(val) => {
+                    if (val) switchGroup(val);
+                  }}
+                  options={
+                    groups.length === 0
+                      ? [{ value: '', label: 'Aucune bibliothèque' }]
+                      : groups
+                          .filter(g => isSuperAdmin || !currentUser?.uid || g.ownerId === currentUser.uid || (g.members || []).includes(currentUser.uid))
+                          .map((g) => {
+                            const isOwner = Boolean(currentUser?.uid && g.ownerId === currentUser.uid);
+                            const isMember = Boolean(currentUser?.uid && (g.members || []).includes(currentUser.uid));
+                            const memberCount = (g.members || []).length;
+                            const roleSuffix = isOwner ? 'Propriétaire' : isMember ? 'Membre' : 'Supervision';
+                            return {
+                              value: g.id,
+                              label: `${g.name} (${roleSuffix} · ${memberCount} membre${memberCount > 1 ? 's' : ''})`
+                            };
+                          })
+                  }
+                  triggerClassName="w-full bg-slate-50 dark:bg-[#16161C] hover:bg-slate-200/70 dark:hover:bg-[#1C1C24] border border-slate-300 dark:border-[#2E2E3A] hover:border-slate-400 dark:hover:border-[#3E3E4A] rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-900 dark:text-white"
+                />
               </div>
 
               {currentGroup && !canManageGroups && (

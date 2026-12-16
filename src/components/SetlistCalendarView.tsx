@@ -21,6 +21,7 @@ import {
   formatSetlistDuration, 
   stripParentheses 
 } from '../utils/chordUtils';
+import { AppSelect } from './AppSelect';
 
 const MONTH_NAMES_FR = [
   'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin',
@@ -81,6 +82,7 @@ export const SetlistCalendarView: React.FC<SetlistCalendarViewProps> = ({
   useEffect(() => {
     if (!isMonthYearPickerOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('[data-app-select-portal="true"]')) return;
       if (pickerContainerRef.current && !pickerContainerRef.current.contains(e.target as Node)) {
         setIsMonthYearPickerOpen(false);
       }
@@ -331,18 +333,15 @@ export const SetlistCalendarView: React.FC<SetlistCalendarViewProps> = ({
                         <ChevronLeft className="w-4 h-4" />
                       </button>
 
-                      <select
-                        value={pickerYear}
-                        onChange={(e) => setPickerYear(Number(e.target.value))}
-                        className="bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2D2D36] rounded-md px-3 py-1 text-sm font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer text-center"
-                        aria-label="Sélectionner l'année"
-                      >
-                        {yearOptions.map(y => (
-                          <option key={y} value={y} className="bg-white dark:bg-[#141418] text-slate-900 dark:text-white">
-                            {y}
-                          </option>
-                        ))}
-                      </select>
+                      <AppSelect
+                        value={String(pickerYear)}
+                        onChange={(val) => setPickerYear(Number(val))}
+                        ariaLabel="Sélectionner l'année"
+                        className="w-24"
+                        menuMinWidth={110}
+                        options={yearOptions.map(y => ({ value: String(y), label: String(y) }))}
+                        triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2D2D36] hover:border-slate-400 dark:hover:border-[#444] rounded-md px-2.5 py-1 text-sm font-bold text-slate-900 dark:text-white tabular-nums"
+                      />
 
                       <button
                         type="button"

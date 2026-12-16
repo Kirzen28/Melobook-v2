@@ -38,6 +38,7 @@ import {
   areTextAnimationsEqual
 } from '../utils/presentationUtils';
 import { stripParentheses } from '../utils/chordUtils';
+import { AppSelect } from './AppSelect';
 import { getLinkedSongVersions, getLanguageMeta, PRESET_LANGUAGES } from '../utils/languageUtils';
 import { includesIgnoreAccents, getSongSearchScore } from '../utils/songSearchUtils';
 import { PresentationBackgroundModal } from './PresentationBackgroundModal';
@@ -45,6 +46,9 @@ import { TextAnimationSettingsPanel } from './TextAnimationSettingsPanel';
 import { BibleProjectionModule, BibleProjectionHandle } from './BibleProjectionModule';
 import { MediaProjectionModule, MediaProjectionHandle } from './MediaProjectionModule';
 import { AiTranslationModal } from './AiTranslationModal';
+import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
+import { shouldIgnoreShortcutEvent } from '../utils/keyboardShortcuts';
+import { requestFullscreenSafe, exitFullscreenSafe, getIsNativeFullscreen } from '../utils/fullscreen';
 import {
   AiSongTranslation,
   LinkedSongAlignment,
@@ -104,7 +108,8 @@ import {
   Languages,
   Edit3,
   LayoutGrid,
-  Loader2
+  Loader2,
+  Keyboard
 } from 'lucide-react';
 
 export interface QueueItem {
@@ -176,6 +181,15 @@ export const PresentationManager: React.FC = () => {
 
   // Suivi de l'empreinte synchronisée des setlists du jour pour déclencher la notification toast
   const lastSyncedTodaySigRef = useRef<string>('');
+  const lastContinuousQueueSigRef = useRef<string>('');
+
+  const queueSyncSignature = useMemo(() => {
+    const setlistSig = setlists
+      .map(st => `${st.id}:${st.date || ''}:${st.name}:${(st.songIds || []).join(',')}`)
+      .join('|');
+    const songIdsSig = songs.map(s => s.id).join(',');
+    return `${setlistSig}::${songIdsSig}`;
+  }, [setlists, songs]);
 
   // Synchronisation automatique des setlists pour la date du jour vers la file de projection
   useEffect(() => {
@@ -237,6 +251,9 @@ export const PresentationManager: React.FC = () => {
 
   // Synchronisation continue des autres setlists et purge des chants supprimés dans la file
   useEffect(() => {
+    if (lastContinuousQueueSigRef.current === queueSyncSignature) return;
+    lastContinuousQueueSigRef.current = queueSyncSignature;
+
     setQueueItems(prev => {
       if (prev.length === 0) return prev;
       const todayStr = getTodayDateString();
@@ -299,7 +316,7 @@ export const PresentationManager: React.FC = () => {
 
       return hasChanges ? nextQueue : prev;
     });
-  }, [setlists, songsById]);
+  }, [queueSyncSignature, setlists, songsById]);
 
   const [activeSongIndex, setActiveSongIndex] = useState<number>(0);
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
@@ -329,7 +346,7 @@ export const PresentationManager: React.FC = () => {
     format: 'stacked'
   });
   const handleBibleBilingualStateChange = useCallback((enabled: boolean, format: 'stacked' | 'columns') => {
-    setBibleBilingualState({ enabled, format });
+    setBibleBilingualState(prev => (prev.enabled === enabled && prev.format === format ? prev : { enabled, format }));
   }, []);
 
 
@@ -519,6 +536,16 @@ export const PresentationManager: React.FC = () => {
   // Modal d'ajout d'un chant séparé (hors-setlist)
   const [isAddSongModalOpen, setIsAddSongModalOpen] = useState<boolean>(false);
   const [songModalSearch, setSongModalSearch] = useState<string>('');
+  const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
+  const regieContainerRef = useRef<HTMLDivElement>(null);
+
+  const toggleRegieFullscreen = useCallback(() => {
+    if (getIsNativeFullscreen()) {
+      exitFullscreenSafe();
+    } else {
+      requestFullscreenSafe(regieContainerRef.current || document.documentElement);
+    }
+  }, []);
 
   // Sélecteur de setlist
   const [isSetlistDropdownOpen, setIsSetlistDropdownOpen] = useState<boolean>(false);
@@ -1426,41 +1453,49 @@ export const PresentationManager: React.FC = () => {
     });
   }, []);
 
-  // Raccourcis clavier pour naviguer dans la régie
+  // Raccourcis clavier pour naviguer dans la régie (écouteur stable via ref)
+  const handleRegieKeyDownRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  handleRegieKeyDownRef.current = (e: KeyboardEvent) => {
+    if (showShortcutsModal || isAddSongModalOpen || isBackgroundModalOpen || isAiTranslateModalOpen) return;
+    if (shouldIgnoreShortcutEvent(e)) return;
+
+    if (e.key === '?') {
+      e.preventDefault();
+      setShowShortcutsModal(true);
+    } else if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      toggleRegieFullscreen();
+    } else if (e.key === 'b' || e.key === 'B') {
+      e.preventDefault();
+      toggleBlackout();
+    } else if (e.key === 'c' || e.key === 'C') {
+      e.preventDefault();
+      toggleTextHidden();
+    } else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+      e.preventDefault();
+      handleAdjustFontScale(0.1);
+    } else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
+      e.preventDefault();
+      handleAdjustFontScale(-0.1);
+    } else if (e.key === '0' || e.code === 'Numpad0') {
+      e.preventDefault();
+      handleResetFontScale();
+    } else if (['ArrowRight', ' ', 'PageDown', 'ArrowDown'].includes(e.key)) {
+      if (activePupitreTab === 'bible' || activePupitreTab === 'media') return;
+      e.preventDefault();
+      goToNextSlide();
+    } else if (['ArrowLeft', 'PageUp', 'ArrowUp'].includes(e.key)) {
+      if (activePupitreTab === 'bible' || activePupitreTab === 'media') return;
+      e.preventDefault();
+      goToPrevSlide();
+    }
+  };
+
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName)) return;
-
-      if (e.key === 'b' || e.key === 'B') {
-        e.preventDefault();
-        toggleBlackout();
-      } else if (e.key === 'c' || e.key === 'C') {
-        e.preventDefault();
-        toggleTextHidden();
-      } else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
-        e.preventDefault();
-        handleAdjustFontScale(0.1);
-      } else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
-        e.preventDefault();
-        handleAdjustFontScale(-0.1);
-      } else if (e.key === '0' || e.code === 'Numpad0') {
-        e.preventDefault();
-        handleResetFontScale();
-      } else if (['ArrowRight', ' ', 'PageDown', 'ArrowDown'].includes(e.key)) {
-        if (activePupitreTab === 'bible' || activePupitreTab === 'media') return;
-        e.preventDefault();
-        goToNextSlide();
-      } else if (['ArrowLeft', 'PageUp', 'ArrowUp'].includes(e.key)) {
-        if (activePupitreTab === 'bible' || activePupitreTab === 'media') return;
-        e.preventDefault();
-        goToPrevSlide();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  });
+    const onKeyDown = (e: KeyboardEvent) => handleRegieKeyDownRef.current(e);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Navigation dans les slides (gère à la fois le direct biblique et la file)
   const goToNextSlide = () => {
@@ -2058,10 +2093,22 @@ export const PresentationManager: React.FC = () => {
   const cdInfo = formatRemainingTime(cdRemaining);
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0] min-h-[calc(100vh-64px)]">
+    <div ref={regieContainerRef} className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0] min-h-[calc(100vh-64px)] bg-[#F7F9FB] dark:bg-[#0D0D0F]">
       
       {/* 1. Barre d'action de régie */}
       <div className="flex items-center justify-end gap-2 mb-4">
+        <button
+          type="button"
+          onClick={() => setShowShortcutsModal(true)}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white dark:bg-[#16161D] border border-slate-300 dark:border-[#2A2A35] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222B] font-semibold text-xs transition-colors cursor-pointer"
+          title="Raccourcis clavier de la régie (?)"
+          aria-label="Afficher les raccourcis clavier de la régie"
+        >
+          <Keyboard className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Raccourcis</span>
+          <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-[#22222A] border border-slate-300 dark:border-[#343440] text-[10px] font-mono">?</kbd>
+        </button>
+
         <button
           type="button"
           onClick={handleOpenProjectionWindow}
@@ -2264,28 +2311,27 @@ export const PresentationManager: React.FC = () => {
                                   <div className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">Version secondaire :</div>
                                   
                                   {(availableLinkedVersions.length > 0 || activeAiTranslation) ? (
-                                    <div className="relative">
-                                      <select
-                                        value={secondarySong?.id || ''}
-                                        onChange={(e) => setSelectedSecondarySongId(e.target.value)}
-                                        className="w-full bg-slate-50 dark:bg-[#14141C] border border-indigo-500/40 rounded-lg px-2.5 py-1.5 text-xs text-indigo-700 dark:text-indigo-200 cursor-pointer focus:outline-none focus:border-indigo-400 font-medium appearance-none pr-6"
-                                      >
-                                        {availableLinkedVersions.map((lv) => {
+                                    <AppSelect
+                                      value={secondarySong?.id || ''}
+                                      onChange={setSelectedSecondarySongId}
+                                      ariaLabel="Version secondaire"
+                                      options={[
+                                        ...availableLinkedVersions.map((lv) => {
                                           const lMeta = getLanguageMeta(lv.language);
-                                          return (
-                                            <option key={lv.id} value={lv.id} className="bg-slate-50 dark:bg-[#141418] text-slate-900 dark:text-white">
-                                              {lMeta.code} • {lv.title}
-                                            </option>
-                                          );
-                                        })}
-                                        {activeAiTranslation && (
-                                          <option value={`ai_${currentSong.id}`} className="bg-slate-50 dark:bg-[#141418] text-cyan-700 dark:text-cyan-200">
-                                            IA ({getLanguageMeta(activeAiTranslation.targetLanguage).code}) • {activeAiTranslation.translatedTitle}
-                                          </option>
-                                        )}
-                                      </select>
-                                      <ChevronDown className="w-3 h-3 text-indigo-600 dark:text-indigo-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-                                    </div>
+                                          return {
+                                            value: lv.id,
+                                            label: `${lMeta.code} • ${lv.title}`
+                                          };
+                                        }),
+                                        ...(activeAiTranslation
+                                          ? [{
+                                              value: `ai_${currentSong.id}`,
+                                              label: `IA (${getLanguageMeta(activeAiTranslation.targetLanguage).code}) • ${activeAiTranslation.translatedTitle}`
+                                            }]
+                                          : [])
+                                      ]}
+                                      triggerClassName="w-full bg-slate-50 dark:bg-[#14141C] border border-indigo-500/40 hover:border-indigo-400 rounded-lg px-2.5 py-1.5 text-xs text-indigo-700 dark:text-indigo-200 font-medium"
+                                    />
                                   ) : null}
 
                                   <button
@@ -4250,6 +4296,12 @@ export const PresentationManager: React.FC = () => {
           onDeleteLocalTranslation={handleDeleteLocalAiTranslation}
         />
       )}
+
+      <KeyboardShortcutsModal
+        isOpen={showShortcutsModal}
+        onClose={() => setShowShortcutsModal(false)}
+        mode="presentation"
+      />
 
     </div>
   );

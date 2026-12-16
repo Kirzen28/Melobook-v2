@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { useMidi } from '../context/MidiContext';
+import { useModalEscape } from '../hooks/useModalEscape';
+import { AppSelect } from './AppSelect';
 import { 
   MidiAction, 
   MidiMessageType, 
@@ -58,6 +60,8 @@ export const MidiSettingsModal: React.FC<MidiSettingsModalProps> = ({ isOpen, on
   const [newActionSelect, setNewActionSelect] = useState<MidiAction>('next_song');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
+  useModalEscape(isOpen, onClose);
+
   if (!isOpen) return null;
 
   const handleRefresh = async () => {
@@ -75,20 +79,26 @@ export const MidiSettingsModal: React.FC<MidiSettingsModalProps> = ({ isOpen, on
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="midi-settings-modal-title"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-xs"
+    >
       <div 
-        className="w-full max-w-2xl bg-white dark:bg-[#121214] border border-slate-300 dark:border-[#2A2A2E] rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden text-slate-900 dark:text-[#E0E0E0] animate-in fade-in zoom-in-95 duration-200"
+        className="w-full max-w-2xl bg-white dark:bg-[#121214] border border-slate-300 dark:border-[#2A2A2E] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden text-slate-900 dark:text-[#E0E0E0] animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <div className="px-5 py-4 bg-slate-50 dark:bg-[#18181C] border-b border-slate-200 dark:border-[#26262B] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-600 dark:text-blue-400">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
               <Radio className="w-4 h-4" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 id="midi-settings-modal-title" className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                   Contrôle MIDI & Pédaliers
                 </h2>
                 {hasConnectedDevices ? (
@@ -108,10 +118,12 @@ export const MidiSettingsModal: React.FC<MidiSettingsModalProps> = ({ isOpen, on
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#202024] hover:bg-slate-200 dark:hover:bg-[#2C2C32] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333] transition-colors"
+              aria-label="Fermer les réglages MIDI"
+              className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#202024] hover:bg-slate-200 dark:hover:bg-[#2C2C32] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333] flex items-center justify-center transition-colors cursor-pointer"
               title="Fermer"
             >
               <X className="w-4 h-4" />
@@ -342,17 +354,18 @@ export const MidiSettingsModal: React.FC<MidiSettingsModalProps> = ({ isOpen, on
             {/* Add Custom Action Row */}
             <div className="pt-2 border-t border-slate-200 dark:border-[#242428] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <select
+                <AppSelect
                   value={newActionSelect}
-                  onChange={(e) => setNewActionSelect(e.target.value as MidiAction)}
-                  className="bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#333] text-slate-800 dark:text-gray-200 text-xs rounded-lg px-2.5 py-1.5 focus:border-blue-500 outline-hidden"
-                >
-                  {Object.entries(MIDI_ACTION_LABELS).map(([actionKey, info]) => (
-                    <option key={actionKey} value={actionKey}>
-                      {info.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setNewActionSelect(val as MidiAction)}
+                  ariaLabel="Action MIDI à ajouter"
+                  className="min-w-[200px]"
+                  menuMinWidth={220}
+                  options={Object.entries(MIDI_ACTION_LABELS).map(([actionKey, info]) => ({
+                    value: actionKey,
+                    label: info.label
+                  }))}
+                  triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 text-xs rounded-lg px-2.5 py-1.5 font-medium"
+                />
                 <button
                   type="button"
                   onClick={() => {
@@ -403,18 +416,19 @@ export const MidiSettingsModal: React.FC<MidiSettingsModalProps> = ({ isOpen, on
                 </span>
               </div>
 
-              <select
+              <AppSelect
                 value={selectedInputId}
-                onChange={(e) => setSelectedInputId(e.target.value)}
-                className="bg-[#EDF1F5] dark:bg-[#202024] border border-slate-300 dark:border-[#3A3A40] text-slate-800 dark:text-gray-200 text-xs rounded-lg px-2.5 py-1.5 focus:border-blue-500 outline-hidden"
-              >
-                <option value="all">Toutes les entrées MIDI</option>
-                {devices.map(device => (
-                  <option key={device.id} value={device.id}>
-                    {device.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedInputId}
+                ariaLabel="Filtrer les messages MIDI entrants"
+                className="min-w-[190px] shrink-0"
+                menuAlign="right"
+                menuMinWidth={210}
+                options={[
+                  { value: 'all', label: 'Toutes les entrées MIDI' },
+                  ...devices.map(device => ({ value: device.id, label: device.name }))
+                ]}
+                triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#202024] border border-slate-300 dark:border-[#3A3A40] hover:border-slate-400 dark:hover:border-[#4A4A52] text-slate-800 dark:text-gray-200 text-xs rounded-lg px-2.5 py-1.5 font-medium"
+              />
             </div>
 
             {/* List of Detected Devices */}
@@ -718,15 +732,19 @@ const MappingRow: React.FC<MappingRowProps> = ({
         <div className="mt-3 pt-3 border-t border-slate-300 dark:border-[#28282D] grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
           <div>
             <label className="text-[10px] text-slate-600 dark:text-gray-400 block mb-1">Type de message</label>
-            <select
+            <AppSelect
               value={mapping.type}
-              onChange={(e) => onUpdate({ type: e.target.value as MidiMessageType })}
-              className="w-full bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#333] rounded px-2 py-1 text-slate-800 dark:text-gray-200 outline-hidden"
-            >
-              <option value="cc">Control Change (CC)</option>
-              <option value="note">Note MIDI</option>
-              <option value="pc">Program Change (PC)</option>
-            </select>
+              onChange={(val) => onUpdate({ type: val as MidiMessageType })}
+              ariaLabel="Type de message"
+              size="xs"
+              menuMinWidth={170}
+              options={[
+                { value: 'cc', label: 'Control Change (CC)' },
+                { value: 'note', label: 'Note MIDI' },
+                { value: 'pc', label: 'Program Change (PC)' }
+              ]}
+              triggerClassName="w-full bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded px-2 py-1 text-xs text-slate-800 dark:text-gray-200"
+            />
           </div>
 
           <div>
@@ -743,16 +761,21 @@ const MappingRow: React.FC<MappingRowProps> = ({
 
           <div>
             <label className="text-[10px] text-slate-600 dark:text-gray-400 block mb-1">Canal MIDI</label>
-            <select
-              value={mapping.channel}
-              onChange={(e) => onUpdate({ channel: parseInt(e.target.value, 10) || 0 })}
-              className="w-full bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#333] rounded px-2 py-1 text-slate-800 dark:text-gray-200 outline-hidden"
-            >
-              <option value={0}>Tous (Omni)</option>
-              {Array.from({ length: 16 }, (_, i) => i + 1).map(ch => (
-                <option key={ch} value={ch}>Canal {ch}</option>
-              ))}
-            </select>
+            <AppSelect
+              value={String(mapping.channel)}
+              onChange={(val) => onUpdate({ channel: parseInt(val, 10) || 0 })}
+              ariaLabel="Canal MIDI"
+              size="xs"
+              menuMinWidth={150}
+              options={[
+                { value: '0', label: 'Tous (Omni)' },
+                ...Array.from({ length: 16 }, (_, i) => i + 1).map(ch => ({
+                  value: String(ch),
+                  label: `Canal ${ch}`
+                }))
+              ]}
+              triggerClassName="w-full bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded px-2 py-1 text-xs text-slate-800 dark:text-gray-200"
+            />
           </div>
 
           <div>

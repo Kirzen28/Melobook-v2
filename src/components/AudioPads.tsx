@@ -22,6 +22,7 @@ import {
   Radio,
   X
 } from 'lucide-react';
+import { AppSelect } from './AppSelect';
 import { 
   padAudio, 
   PAD_PRESETS, 
@@ -486,17 +487,16 @@ export const AudioPads: React.FC<AudioPadsProps> = ({
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-gray-400 mb-1">Tonalité d'origine du fichier</label>
-              <select
-                value={rootSemitone}
-                onChange={(e) => setRootSemitone(Number(e.target.value))}
-                className="w-full bg-slate-50 dark:bg-[#10131B] border border-slate-300 dark:border-[#273042] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-400 cursor-pointer"
-              >
-                {CHROMATIC_NOTES.map(n => (
-                  <option key={n.semitone} value={n.semitone}>
-                    {n.label} ({n.alt}) — Référence audio
-                  </option>
-                ))}
-              </select>
+              <AppSelect
+                value={String(rootSemitone)}
+                onChange={(val) => setRootSemitone(Number(val))}
+                ariaLabel="Tonalité d'origine du fichier"
+                options={CHROMATIC_NOTES.map(n => ({
+                  value: String(n.semitone),
+                  label: `${n.label} (${n.alt}) — Référence audio`
+                }))}
+                triggerClassName="w-full bg-slate-50 dark:bg-[#10131B] border border-slate-300 dark:border-[#273042] hover:border-slate-400 dark:hover:border-[#374258] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
+              />
             </div>
           </div>
 

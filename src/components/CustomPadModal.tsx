@@ -18,12 +18,15 @@ import {
   Clock
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { AppSelect } from './AppSelect';
 import { CustomPad } from '../types';
 import { CHROMATIC_NOTES, padAudio, PAD_PRESETS } from '../utils/padAudio';
 import { optimizePadAudio, OptimizationProgress } from '../utils/audioOptimizer';
 import { resolveDynamicBitrate } from '../utils/ffmpegCompressor';
 import { saveAudioBlobToIndexedDB, deleteAudioBlobFromIndexedDB } from '../utils/indexedDB';
 import { AudioPreviewPlayer } from './AudioPreviewPlayer';
+import { ConfirmDialog } from './ConfirmDialog';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 interface CustomPadModalProps {
   isOpen: boolean;
@@ -57,7 +60,11 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
   const [uploadProgress, setUploadProgress] = useState<OptimizationProgress | null>(null);
   const [previewPadId, setPreviewPadId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [padToDelete, setPadToDelete] = useState<CustomPad | null>(null);
+  const [isDeletingPad, setIsDeletingPad] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useModalEscape(isOpen, onClose, isUploading || isDeletingPad || Boolean(padToDelete));
 
   if (!isOpen) return null;
 
@@ -198,20 +205,28 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
   const isCustomMode = padAudio.getActiveMode() === 'custom';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="custom-pad-modal-title"
+      onClick={() => {
+        if (!isUploading && !isDeletingPad) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto animate-in fade-in duration-150"
+    >
       <div 
-        className="w-full max-w-2xl bg-slate-50 dark:bg-[#11141B] border border-slate-300 dark:border-[#232938] rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="w-full max-w-2xl bg-slate-50 dark:bg-[#11141B] border border-slate-300 dark:border-[#232938] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-300 dark:border-[#1E2536] flex items-center justify-between shrink-0 bg-slate-50 dark:bg-[#141822]">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-700 dark:text-sky-400">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-700 dark:text-sky-400 shrink-0">
               <Radio className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">Pads d'Accompagnement Audio</h2>
-              <p className="text-xs text-slate-600 dark:text-gray-400">
+            <div className="min-w-0">
+              <h2 id="custom-pad-modal-title" className="text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">Pads d'Accompagnement Audio</h2>
+              <p className="text-xs text-slate-600 dark:text-gray-400 truncate">
                 Bibliothèque <span className="text-slate-800 dark:text-gray-200 font-medium">{currentGroup?.name || 'Principale'}</span>
               </p>
             </div>
@@ -219,7 +234,7 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#181D29] hover:bg-slate-200 dark:hover:bg-[#22283A] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#181D29] hover:bg-slate-200 dark:hover:bg-[#22283A] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
             aria-label="Fermer"
           >
             <X className="w-4 h-4" />
@@ -333,17 +348,17 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
                 <label className="block text-[11px] font-semibold text-slate-700 dark:text-gray-300 mb-1">
                   Tonalité d'origine du fichier (Note de base)
                 </label>
-                <select
-                  value={rootSemitone}
-                  onChange={(e) => setRootSemitone(Number(e.target.value))}
-                  className="w-full bg-slate-50 dark:bg-[#10131B] border border-slate-300 dark:border-[#273042] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-400 transition-colors cursor-pointer"
-                >
-                  {CHROMATIC_NOTES.map(n => (
-                    <option key={n.semitone} value={n.semitone}>
-                      {n.label} ({n.alt}) — Référence
-                    </option>
-                  ))}
-                </select>
+                <AppSelect
+                  value={String(rootSemitone)}
+                  onChange={(val) => setRootSemitone(Number(val))}
+                  ariaLabel="Tonalité d'origine du fichier"
+                  size="md"
+                  options={CHROMATIC_NOTES.map(n => ({
+                    value: String(n.semitone),
+                    label: `${n.label} (${n.alt}) — Référence`
+                  }))}
+                  triggerClassName="w-full bg-slate-50 dark:bg-[#10131B] border border-slate-300 dark:border-[#273042] hover:border-slate-400 dark:hover:border-[#374258] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                />
               </div>
 
             </div>
@@ -553,20 +568,12 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
                         {!isGuest && (canManageSongs || (currentUser?.uid && pad.createdBy === currentUser.uid)) && (
                           <button
                             type="button"
-                            onClick={async () => {
-                              if (window.confirm(`Supprimer le pad "${pad.name}" pour toute l'équipe ?`)) {
-                                if (isCurrentActive) padAudio.stop();
-                                await deleteCustomPad(pad.id);
-                                // Cleanup cached audio blob in IndexedDB
-                                deleteAudioBlobFromIndexedDB(pad.id).catch(console.warn);
-                                if (pad.audioUrl) deleteAudioBlobFromIndexedDB(pad.audioUrl).catch(console.warn);
-                                showNotification(`Pad "${pad.name}" supprimé`, 'info');
-                              }
-                            }}
-                            className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1B212E] hover:bg-rose-100 dark:hover:bg-rose-950/40 text-slate-600 dark:text-gray-400 hover:text-rose-800 dark:hover:text-rose-400 border border-slate-300 dark:border-[#283143] flex items-center justify-center transition-colors cursor-pointer"
+                            onClick={() => setPadToDelete(pad)}
+                            className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#1B212E] hover:bg-rose-100 dark:hover:bg-rose-950/40 text-slate-600 dark:text-gray-400 hover:text-rose-800 dark:hover:text-rose-400 border border-slate-300 dark:border-[#283143] flex items-center justify-center transition-colors cursor-pointer"
                             title="Supprimer ce pad"
+                            aria-label={`Supprimer le pad ${pad.name}`}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         )}
                       </div>
@@ -616,12 +623,43 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 bg-[#EDF1F5] dark:bg-[#1C2230] hover:bg-slate-200 dark:hover:bg-[#252E40] text-slate-900 dark:text-white rounded-lg transition-colors cursor-pointer font-medium"
+            className="min-h-[44px] sm:min-h-0 px-4 py-2 bg-[#EDF1F5] dark:bg-[#1C2230] hover:bg-slate-200 dark:hover:bg-[#252E40] text-slate-900 dark:text-white rounded-lg transition-colors cursor-pointer font-medium"
           >
             Fermer
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(padToDelete)}
+        title="Supprimer ce pad audio ?"
+        message={
+          padToDelete
+            ? `Le pad "${padToDelete.name}" sera supprimé pour toute l'équipe et retiré du cache local.`
+            : ''
+        }
+        confirmLabel="Supprimer"
+        variant="danger"
+        isConfirming={isDeletingPad}
+        onCancel={() => setPadToDelete(null)}
+        onConfirm={async () => {
+          if (!padToDelete) return;
+          setIsDeletingPad(true);
+          try {
+            const isTargetActive = activePad?.id === padToDelete.id && isCustomMode;
+            if (isTargetActive) padAudio.stop();
+            await deleteCustomPad(padToDelete.id);
+            deleteAudioBlobFromIndexedDB(padToDelete.id).catch(console.warn);
+            if (padToDelete.audioUrl) {
+              deleteAudioBlobFromIndexedDB(padToDelete.audioUrl).catch(console.warn);
+            }
+            showNotification(`Pad "${padToDelete.name}" supprimé`, 'info');
+          } finally {
+            setIsDeletingPad(false);
+            setPadToDelete(null);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -14,6 +14,7 @@ import { PRESET_LANGUAGES } from '../utils/languageUtils';
 import { VoiceSearchControl } from './VoiceSearchControl';
 import { SongImportModal } from './SongImportModal';
 import { useApp } from '../context/AppContext';
+import { useModalEscape } from '../hooks/useModalEscape';
 import { 
   Search, 
   Tag, 
@@ -393,6 +394,16 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
     }
   };
 
+  const hasOpenDropdownOrChild =
+    isCategoryFilterOpen ||
+    isAuthorFilterOpen ||
+    isKeyFilterOpen ||
+    isLanguageFilterOpen ||
+    isNewSongDropdownOpen ||
+    isImportModalOpen;
+
+  useModalEscape(isOpen, onClose, hasOpenDropdownOrChild);
+
   if (!isOpen) return null;
 
   const handleOpenImport = (source: 'search' | 'file' | 'chordpro' | 'shir' | 'webchords' = 'search') => {
@@ -411,8 +422,19 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
 
   return (
     <>
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150">
-      <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-4xl max-h-[90vh] shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-[#E0E0E0] animate-in zoom-in-95 duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="setlist-add-songs-modal-title"
+      onClick={() => {
+        if (!isImportModalOpen) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-4xl max-h-[90vh] shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-[#E0E0E0] animate-in zoom-in-95 duration-150"
+      >
         
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between gap-3 bg-slate-50 dark:bg-[#151518]">
@@ -421,7 +443,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
               <ListMusic className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+              <h2 id="setlist-add-songs-modal-title" className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                 Ajouter des chants à la setlist « {setlist.name} »
               </h2>
               <p className="text-[11px] text-slate-600 dark:text-gray-400">
@@ -432,7 +454,8 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
           <button 
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333] transition-colors shrink-0 cursor-pointer"
+            aria-label="Fermer la fenêtre d'ajout de chants"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333] transition-colors shrink-0 cursor-pointer"
             title="Fermer"
           >
             <X className="w-4 h-4" />

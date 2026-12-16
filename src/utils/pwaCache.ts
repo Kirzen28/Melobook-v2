@@ -111,6 +111,27 @@ function isOfflineDataCacheName(name: string): boolean {
   return name === DATA_CACHE_NAME || name.startsWith('melobook-data-');
 }
 
+export interface PWAEnvironmentInfo {
+  isInstalled: boolean;
+  isIOS: boolean;
+}
+
+export function detectPWAEnvironment(): PWAEnvironmentInfo {
+  if (typeof window === 'undefined') {
+    return { isInstalled: false, isIOS: false };
+  }
+  const isStandalone =
+    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
+  const ua = (window.navigator?.userAgent || '').toLowerCase();
+  const maxTouchPoints = window.navigator?.maxTouchPoints || 0;
+  const isIPadDesktopMode = /macintosh/.test(ua) && maxTouchPoints > 1;
+  const isIOS = /iphone|ipad|ipod/.test(ua) || isIPadDesktopMode;
+
+  return { isInstalled: Boolean(isStandalone), isIOS };
+}
+
 export function isDevEnvironmentHost(): boolean {
   if (typeof window === 'undefined') return false;
   const isDev = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
@@ -487,7 +508,7 @@ export async function cacheSetlistInWorker(setlist: Setlist | null, songs: Song[
  * dans IndexedDB et le cache offline du Service Worker.
  */
 export async function cacheAllDataInWorker(songs: Song[], setlists: Setlist[]): Promise<void> {
-  // 1. Sauvegarde par lot dans IndexedDB (ultra-rapide et capacitif)
+  // 1. Sauvegarde par lot dans IndexedDB (source primaire rapide et capacitative)
   try {
     if (Array.isArray(songs) && songs.length > 0) {
       await saveSongsToIndexedDB(songs);
@@ -499,32 +520,12 @@ export async function cacheAllDataInWorker(songs: Song[], setlists: Setlist[]): 
     console.warn('Sauvegarde IndexedDB globale note:', e);
   }
 
-  // 2. Sauvegarde dans CacheStorage
+  // 2. Snapshot consolidé dans CacheStorage (évite N écritures individuelles redondantes sur le thread principal)
   if (Array.isArray(songs) && songs.length > 0) {
     await writeJsonToCache('/offline-data/songs', songs);
-    for (const s of songs) {
-      if (s && s.id) {
-        await writeJsonToCache(`/offline-data/songs/${s.id}`, s);
-      }
-    }
   }
-
   if (Array.isArray(setlists) && setlists.length > 0) {
     await writeJsonToCache('/offline-data/setlists', setlists);
-    for (const st of setlists) {
-      if (st && st.id) {
-        await writeJsonToCache(`/offline-data/setlists/${st.id}`, st);
-      }
-    }
-  }
-
-  // 3. Message au Service Worker
-  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
-    navigator.serviceWorker.controller.postMessage({
-      type: 'CACHE_ALL_DATA',
-      songs,
-      setlists
-    });
   }
 }
 

@@ -7,7 +7,10 @@ const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/icon.svg'
+  '/icon.svg',
+  '/apple-touch-icon.png',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png'
 ];
 
 // Installation du Service Worker : pré-cache tolérant, puis attente de confirmation utilisateur si une version est déjà active
@@ -112,23 +115,13 @@ async function handleCacheSetlistMessage(setlist, songs) {
   }
 }
 
-// Traitement de la mise en cache globale (tous les chants et setlists)
+// Traitement de la mise en cache globale (index consolidés ; le stockage unitaire est géré par IndexedDB)
 async function handleCacheAllDataMessage(songs, setlists) {
   if (Array.isArray(songs) && songs.length > 0) {
     await storeItemInCache(CACHE_DATA_NAME, '/offline-data/songs', songs);
-    for (const song of songs) {
-      if (song && song.id) {
-        await storeItemInCache(CACHE_DATA_NAME, `/offline-data/songs/${song.id}`, song);
-      }
-    }
   }
   if (Array.isArray(setlists) && setlists.length > 0) {
     await storeItemInCache(CACHE_DATA_NAME, '/offline-data/setlists', setlists);
-    for (const setlist of setlists) {
-      if (setlist && setlist.id) {
-        await storeItemInCache(CACHE_DATA_NAME, `/offline-data/setlists/${setlist.id}`, setlist);
-      }
-    }
   }
 }
 
@@ -283,9 +276,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Assets statiques (JS, CSS, SVGs, images, fonts) : Network-First pour toujours avoir le dernier code, fallback cache hors-ligne
+  // 4. Bundles Vite hashés (/assets/*) : Cache-First immuable pour démarrage instantané sur scène même en réseau faible
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.open(CACHE_RUNTIME_NAME).then((cache) => {
+        return cache.match(event.request).then((cachedResponse) => {
+          if (cachedResponse) return cachedResponse;
+          return fetch(event.request).then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              cache.put(event.request, networkResponse.clone());
+            }
+            return networkResponse;
+          });
+        });
+      })
+    );
+    return;
+  }
+
+  // 5. Autres ressources statiques (icônes, polices locales, manifeste) : Stale-While-Revalidate
   const isStaticAsset =
-    url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.js') ||
     url.pathname.endsWith('.css') ||
     url.pathname.endsWith('.svg') ||
@@ -296,15 +306,19 @@ self.addEventListener('fetch', (event) => {
 
   if (isStaticAsset) {
     event.respondWith(
-      fetch(event.request, { cache: 'no-cache' })
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_RUNTIME_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return networkResponse;
-        })
-        .catch(() => caches.match(event.request))
+      caches.open(CACHE_RUNTIME_NAME).then((cache) => {
+        return cache.match(event.request).then((cachedResponse) => {
+          const networkPromise = fetch(event.request)
+            .then((networkResponse) => {
+              if (networkResponse && networkResponse.status === 200) {
+                cache.put(event.request, networkResponse.clone());
+              }
+              return networkResponse;
+            })
+            .catch(() => cachedResponse);
+          return cachedResponse || networkPromise;
+        });
+      })
     );
     return;
   }

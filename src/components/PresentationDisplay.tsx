@@ -32,12 +32,15 @@ import { BIBLE_BOOKS } from '../data/bibleBooksData';
 import { stripParentheses } from '../utils/chordUtils';
 import { useApp } from '../context/AppContext';
 import { requestFullscreenSafe, exitFullscreenSafe, getIsNativeFullscreen } from '../utils/fullscreen';
+import { useWakeLock } from '../hooks/useWakeLock';
+import { shouldIgnoreShortcutEvent } from '../utils/keyboardShortcuts';
 import { AnimatedProjectionSlide, AnimatedTextLines } from './AnimatedProjectionText';
 import { Maximize2, Minimize2, EyeOff, Timer, Clock, Sparkles, BookOpen, Music, Video, Image as ImageIcon, ChevronRight } from 'lucide-react';
 
 
 export const PresentationDisplay: React.FC = () => {
   const { songs, selectedSong } = useApp();
+  useWakeLock(true);
   
   // 1. État unique de projection avec horodatage strict pour éliminer les race conditions
   const [displayState, setDisplayState] = useState<PresentationState | null>(() => getSavedPresentationState());
@@ -443,6 +446,7 @@ export const PresentationDisplay: React.FC = () => {
   // Clavier sur la fenêtre de projection
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (shouldIgnoreShortcutEvent(e)) return;
       if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         toggleFullscreen();

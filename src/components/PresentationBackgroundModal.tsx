@@ -10,6 +10,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 export interface BackgroundPreset {
   id: string;
@@ -170,6 +171,8 @@ export const PresentationBackgroundModal: React.FC<PresentationBackgroundModalPr
     return list;
   }, [selectedCategory, searchQuery]);
 
+  useModalEscape(isOpen, onClose);
+
   if (!isOpen) return null;
 
   const handleApplyCustomUrl = (e: React.FormEvent) => {
@@ -192,19 +195,25 @@ export const PresentationBackgroundModal: React.FC<PresentationBackgroundModalPr
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-sm animate-in fade-in">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="presentation-bg-modal-title"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/80 backdrop-blur-sm animate-in fade-in"
+    >
       <div 
-        className="w-full max-w-4xl max-h-[90vh] bg-white dark:bg-[#121216] border border-slate-300 dark:border-[#2B2B38] rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-800 dark:text-gray-200"
+        className="w-full max-w-4xl max-h-[90vh] bg-white dark:bg-[#121216] border border-slate-300 dark:border-[#2B2B38] rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-800 dark:text-gray-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* En-tête */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-[#22222E] bg-slate-50 dark:bg-[#16161D]">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-purple-600/20 text-purple-600 dark:text-purple-400 border border-purple-500/30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-purple-600/20 text-purple-600 dark:text-purple-400 border border-purple-500/30 shrink-0">
               <ImageIcon className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <div className="min-w-0">
+              <h2 id="presentation-bg-modal-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
                 <span>Arrière-plan de Projection</span>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-purple-50 dark:bg-purple-950/80 text-purple-700 dark:text-purple-300 border border-purple-800/60 font-medium">
                   Personnalisation
@@ -219,7 +228,8 @@ export const PresentationBackgroundModal: React.FC<PresentationBackgroundModalPr
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#252532] transition-colors cursor-pointer"
+            aria-label="Fermer les arrière-plans de projection"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#252532] transition-colors cursor-pointer shrink-0"
             title="Fermer"
           >
             <X className="w-5 h-5" />

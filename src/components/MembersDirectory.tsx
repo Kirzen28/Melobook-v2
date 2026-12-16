@@ -32,6 +32,7 @@ import { MembersOrgChart } from './MembersOrgChart';
 import { VocalTessituraModal } from './VocalTessituraModal';
 import { MemberSkillsModal, MemberSkillsModalTab } from './MemberSkillsModal';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
+import { AppSelect } from './AppSelect';
 import { applySkillsMutationToProfile } from '../utils/memberSkillsUtils';
 import {
   STANDARD_TESSITURAS,
@@ -103,6 +104,7 @@ export const MembersDirectory: React.FC = () => {
 
   const defaultInstruments = memberSkillsConfig?.instruments || [];
   const defaultVocalRoles = memberSkillsConfig?.vocalRoles || [];
+  const defaultVoiceTypes = memberSkillsConfig?.voiceTypes ?? [...STANDARD_TESSITURAS];
 
   const [membersSubTab, setMembersSubTab] = useState<'directory' | 'org'>('directory');
   const [orgAddModalTrigger, setOrgAddModalTrigger] = useState(0);
@@ -1932,19 +1934,27 @@ export const MembersDirectory: React.FC = () => {
 
                   {/* Single-select Tessiture + Vocal Range Finder */}
                   <div className="pt-2.5 mt-1 border-t border-slate-200/80 dark:border-[#222224] space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="font-semibold text-slate-700 dark:text-gray-300">
                         Tessiture (choix unique)
                       </span>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                        {draftVocalProfile?.voiceType || 'Non définie'}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                          {draftVocalProfile?.voiceType || 'Non définie'}
+                        </span>
+                        <SuperAdminEditBadgeButton
+                          isSuperAdmin={isSuperAdmin}
+                          onClick={() => setSkillsModalTab('voiceTypes')}
+                          label="Admin Suprême · Gérer"
+                          title="Modifier la liste globale des types de voix (Admin Suprême)"
+                        />
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {Array.from(
                         new Set([
-                          ...STANDARD_TESSITURAS,
+                          ...defaultVoiceTypes,
                           ...(draftVocalProfile?.voiceType ? [draftVocalProfile.voiceType] : [])
                         ])
                       ).map(tess => {
@@ -2067,11 +2077,14 @@ export const MembersDirectory: React.FC = () => {
                                 <span className="font-semibold text-slate-800 dark:text-gray-200 truncate sm:w-28 shrink-0">
                                   {team.name}
                                 </span>
-                                <select
+                                <AppSelect
                                   value={entry.pole}
-                                  aria-label={`Pôle dans ${team.name}`}
-                                  onChange={(e) => {
-                                    const nextPole = e.target.value as PlanningPole;
+                                  ariaLabel={`Pôle dans ${team.name}`}
+                                  size="xs"
+                                  className="w-full sm:w-32 shrink-0"
+                                  menuMinWidth={150}
+                                  onChange={(val) => {
+                                    const nextPole = val as PlanningPole;
                                     setDraftTeamRoles(prev => ({
                                       ...prev,
                                       [team.id]: {
@@ -2080,14 +2093,12 @@ export const MembersDirectory: React.FC = () => {
                                       }
                                     }));
                                   }}
-                                  className="bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#333] rounded-md px-2 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                                >
-                                  {PLANNING_POLE_ORDER.map(p => (
-                                    <option key={p} value={p}>
-                                      {poleMetaMap[p].shortLabel}
-                                    </option>
-                                  ))}
-                                </select>
+                                  options={PLANNING_POLE_ORDER.map(p => ({
+                                    value: p,
+                                    label: poleMetaMap[p].shortLabel
+                                  }))}
+                                  triggerClassName="w-full bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-md px-2 py-1 text-xs text-slate-900 dark:text-white"
+                                />
                                 <input
                                   type="text"
                                   value={entry.roleLabel}
@@ -2482,10 +2493,18 @@ export const MembersDirectory: React.FC = () => {
         initialTab={skillsModalTab || 'instruments'}
         onClose={() => setSkillsModalTab(null)}
         onAfterSave={(mutation) => {
-          const synced = applySkillsMutationToProfile(draftInstruments, draftVocalRoles, mutation);
+          const synced = applySkillsMutationToProfile(
+            draftInstruments,
+            draftVocalRoles,
+            mutation,
+            draftVocalProfile
+          );
           if (synced.changed) {
             setDraftInstruments(synced.instruments);
             setDraftVocalRoles(synced.vocalRoles);
+            if (synced.vocalProfileChanged) {
+              setDraftVocalProfile(synced.vocalProfile);
+            }
           }
         }}
       />

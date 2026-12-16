@@ -14,6 +14,7 @@ import {
 } from '../utils/chordDictionary';
 import { LATIN_NOTES, transposeChord } from '../utils/chordUtils';
 import { NotationSystem } from '../types';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 interface ChordModalProps {
   isOpen: boolean;
@@ -119,13 +120,13 @@ export const ChordModal: React.FC<ChordModalProps> = ({
     }, 1200);
   }, [instrument, activeGuitarVoicing, activePianoVoicing, chordData.root, capo]);
 
+  useModalEscape(isOpen, onClose);
+
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      } else if (e.key === ' ' && !['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) {
+      if (e.key === ' ' && !['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) {
         e.preventDefault();
         handlePlaySound();
       } else if (e.key === 'ArrowLeft' && instrument === 'guitar') {
@@ -137,12 +138,17 @@ export const ChordModal: React.FC<ChordModalProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, handlePlaySound, instrument, chordData.guitarVoicings.length]);
+  }, [isOpen, handlePlaySound, instrument, chordData.guitarVoicings.length]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/75 backdrop-blur-xs select-none animate-in fade-in duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Diagramme de l'accord ${chordData.formattedName}`}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/75 backdrop-blur-xs select-none animate-in fade-in duration-150"
+    >
       <div 
         className="fixed inset-0" 
         onClick={onClose} 
@@ -190,7 +196,8 @@ export const ChordModal: React.FC<ChordModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg bg-[#EDF1F5] dark:bg-[#202025] hover:bg-slate-200 dark:hover:bg-[#2C2C33] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Fermer le dictionnaire d'accords"
+            className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl bg-[#EDF1F5] dark:bg-[#202025] hover:bg-slate-200 dark:hover:bg-[#2C2C33] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
             title="Fermer"
           >
             <X className="w-4 h-4" />

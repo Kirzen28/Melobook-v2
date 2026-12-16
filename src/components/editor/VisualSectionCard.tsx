@@ -23,8 +23,11 @@ import {
   Italic,
   Square,
   Highlighter,
-  EyeOff
+  EyeOff,
+  Link2,
+  Unlink2
 } from 'lucide-react';
+import { AppSelect } from '../AppSelect';
 import { 
   VisualSection, 
   VisualLine, 
@@ -58,6 +61,8 @@ interface VisualSectionCardProps {
   allSections?: VisualSection[];
   onUpdateSection: (updated: VisualSection) => void;
   onDuplicateSection: (secId: string) => void;
+  onLinkSection?: (secId: string) => void;
+  onUnlinkSection?: (secId: string) => void;
   onDeleteSection: (secId: string) => void;
   onMoveSection: (fromIndex: number, toIndex: number) => void;
   onOpenChordPicker?: (context: {
@@ -99,6 +104,8 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
   allSections,
   onUpdateSection,
   onDuplicateSection,
+  onLinkSection,
+  onUnlinkSection,
   onDeleteSection,
   onMoveSection,
   onOpenChordPicker,
@@ -121,9 +128,21 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
   const [localCollapsed, setLocalCollapsed] = useState(false);
   const isSectionCollapsed = controlledIsCollapsed !== undefined ? controlledIsCollapsed : localCollapsed;
 
-  const effectiveBlockKind: 'lyrics' | 'grid' | 'tab' | 'chorus_recall' = section.isChorusRecall
-    ? 'chorus_recall'
-    : section.blockKind || (section.type === 'grid' ? 'grid' : section.type === 'tab' ? 'tab' : 'lyrics');
+  const effectiveBlockKind: 'lyrics' | 'grid' | 'tab' | 'chorus_recall' =
+    section.blockKind === 'chorus_recall' || (section.isChorusRecall && !section.linkGroupId && section.lines.length === 0)
+      ? 'chorus_recall'
+      : section.blockKind || (section.type === 'grid' ? 'grid' : section.type === 'tab' ? 'tab' : 'lyrics');
+
+  const linkPeers = useMemo(() => {
+    if (!section.linkGroupId || !allSections) return [];
+    return allSections.filter((s) => s.linkGroupId === section.linkGroupId);
+  }, [section.linkGroupId, allSections]);
+
+  const isLinkedSection = linkPeers.length > 1;
+  const linkPosition = isLinkedSection ? linkPeers.findIndex((s) => s.id === section.id) + 1 : 0;
+  const isLinkedSource = isLinkedSection && linkPosition === 1;
+  const isLinkedOccurrence = isLinkedSection && linkPosition > 1;
+  const linkDirectiveHint = section.type === 'chorus' && effectiveBlockKind === 'lyrics' ? '{chorus}' : '{recall}';
 
   const hasSectionModulation = Boolean(
     (section.key && section.key.trim()) ||
@@ -1130,7 +1149,12 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
         zIndex: (isTypeMenuOpen || isNumberMenuOpen) ? totalSections + 50 : totalSections - index,
         backgroundColor: `${sectionColor}0D`,
         borderColor: `${sectionColor}40`,
-        borderLeftColor: sectionColor
+        borderLeftColor: sectionColor,
+        borderStyle: isDragging
+          ? 'dashed'
+          : isLinkedOccurrence
+            ? 'dashed dashed dashed solid'
+            : undefined
       }}
       className={`group relative border-2 border-l-[6px] rounded-xl shadow-sm transition-all duration-200 ${
         isDragging 
@@ -1148,12 +1172,12 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
         className={`px-3.5 sm:px-4 py-2.5 rounded-t-[10px] ${isSectionCollapsed ? '' : 'border-b'} flex flex-col gap-2`}
       >
         
-        {/* Line 1: Name and Label of the section */}
+        {/* Row 1: Identity (Drag, Type, Number, Originale/Rappel badge) & Icon Actions */}
         <div className="flex items-center justify-between gap-2 w-full min-w-0">
-          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
             {/* Drag Handle */}
             <div 
-              className="cursor-grab active:cursor-grabbing p-1 rounded hover:bg-slate-200/70 dark:hover:bg-[#252528] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+              className="cursor-grab active:cursor-grabbing p-1 rounded hover:bg-slate-200/70 dark:hover:bg-[#252528] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white transition-colors shrink-0"
               title="Glisser-déposer pour réordonner la section"
             >
               <GripVertical className="w-4 h-4" />
@@ -1488,19 +1512,86 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
               </div>
             )}
 
-            {/* Block mode selector (Paroles / Grille / Tablature / Rappel {chorus}) */}
-            <select
-              value={effectiveBlockKind}
-              onChange={(e) => handleBlockKindChange(e.target.value as 'lyrics' | 'grid' | 'tab' | 'chorus_recall')}
-              className="px-2 py-1 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-slate-200/70 dark:hover:bg-[#202026] text-[11px] font-semibold text-slate-700 dark:text-gray-300 focus:outline-none cursor-pointer"
-              title="Format du bloc ChordPro"
-              aria-label="Format du bloc ChordPro"
+            {/* Originale / Rappel badge right after section name & number */}
+            {isLinkedSection && (
+              <span
+                style={{
+                  color: sectionColor,
+                  borderColor: isLinkedOccurrence ? `${sectionColor}85` : `${sectionColor}55`,
+                  backgroundColor: `${sectionColor}14`,
+                  borderStyle: isLinkedOccurrence ? 'dashed' : 'solid'
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold font-mono tabular-nums whitespace-nowrap shrink-0"
+                title={
+                  isLinkedSource
+                    ? 'Section originale : porte la définition ChordPro et synchronise ses rappels'
+                    : `Rappel synchronisé (${linkDirectiveHint}) : toute modification ici met à jour l'originale et les autres rappels`
+                }
+              >
+                <Link2 className="w-3 h-3 shrink-0" />
+                <span>{isLinkedSource ? 'Originale' : 'Rappel'} {linkPosition}/{linkPeers.length}</span>
+              </span>
+            )}
+          </div>
+
+          {/* Row 1 Right: Icon-only structure actions with tooltips */}
+          <div className="flex items-center gap-1 shrink-0">
+            {isLinkedSection && onUnlinkSection && (
+              <button
+                type="button"
+                onClick={() => onUnlinkSection(section.id)}
+                className="p-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:border-amber-400/50 text-slate-700 dark:text-gray-300 hover:text-amber-700 dark:hover:text-amber-300 transition-colors cursor-pointer shrink-0"
+                title="Détacher ce rappel pour l'éditer indépendamment"
+                aria-label="Détacher ce rappel"
+              >
+                <Unlink2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {onLinkSection && effectiveBlockKind !== 'chorus_recall' && (
+              <button
+                type="button"
+                onClick={() => onLinkSection(section.id)}
+                className="p-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-blue-500/15 hover:border-blue-500/40 text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer shrink-0"
+                title="Rappeler cette section juste en dessous (édition synchronisée)"
+                aria-label="Rappeler cette section"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onDuplicateSection(section.id)}
+              className="p-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-slate-200/70 dark:hover:bg-[#222229] text-slate-700 dark:text-gray-300 transition-colors cursor-pointer shrink-0"
+              title="Dupliquer cette section en dessous (copie indépendante)"
+              aria-label="Dupliquer cette section"
             >
-              <option value="lyrics" className="bg-slate-50 dark:bg-[#141416]">Paroles</option>
-              <option value="grid" className="bg-slate-50 dark:bg-[#141416]">Grille</option>
-              <option value="tab" className="bg-slate-50 dark:bg-[#141416]">Tablature</option>
-              <option value="chorus_recall" className="bg-slate-50 dark:bg-[#141416]">Rappel {'{chorus}'}</option>
-            </select>
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Block format, Repeat stepper, Modulation & Vocal arrangement */}
+        <div
+          style={{ borderTopColor: `${sectionColor}20` }}
+          className="pt-2 border-t flex items-center justify-between gap-2 w-full min-w-0 flex-wrap"
+        >
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
+            {/* Block mode selector (Paroles / Grille / Tablature / Rappel {chorus}) */}
+            <AppSelect
+              value={effectiveBlockKind}
+              onChange={(val) => handleBlockKindChange(val as 'lyrics' | 'grid' | 'tab' | 'chorus_recall')}
+              title="Format du bloc ChordPro"
+              ariaLabel="Format du bloc ChordPro"
+              className="shrink-0"
+              menuMinWidth={155}
+              options={[
+                { value: 'lyrics', label: 'Paroles' },
+                { value: 'grid', label: 'Grille' },
+                { value: 'tab', label: 'Tablature' },
+                { value: 'chorus_recall', label: 'Rappel {chorus}' }
+              ]}
+              triggerClassName="px-2 py-1 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-slate-200/70 dark:hover:bg-[#202026] text-[11px] font-semibold text-slate-700 dark:text-gray-300"
+            />
 
             {/* Section Repeat Selector (x1, x2, x3... avec boutons - et +) */}
             <div 
@@ -1552,36 +1643,39 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
               </button>
             </div>
 
-            {/* Modulation toggle button (not needed on recall shortcut) */}
+            {/* Modulation toggle button (icon-only when inactive; shows active summary when set) */}
             {effectiveBlockKind !== 'chorus_recall' && (
               <>
                 <button
                   type="button"
                   onClick={() => setShowModulationBar(prev => !prev)}
-                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-md border text-[11px] font-semibold transition-all cursor-pointer shrink-0 ${
+                    hasSectionModulation ? 'px-2 py-1' : 'p-1.5'
+                  } ${
                     showModulationBar || hasSectionModulation
                       ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-500/40 text-indigo-700 dark:text-indigo-300'
                       : 'bg-slate-50 dark:bg-[#18181C] hover:bg-slate-200/70 dark:hover:bg-[#202026] border-slate-200 dark:border-white/10 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
                   }`}
                   title="Modulation & paramètres musicaux propres à cette section"
+                  aria-label="Modulation & paramètres musicaux de la section"
                 >
-                  <SlidersHorizontal className="w-3 h-3" />
-                  <span>
-                    {hasSectionModulation
-                      ? [
-                          section.key ? section.key : null,
-                          section.transposeOffset ? `${section.transposeOffset > 0 ? '+' : ''}${section.transposeOffset}t` : null,
-                          section.tempo ? `${section.tempo}bpm` : null,
-                          section.timeSignature || null
-                        ].filter(Boolean).join(' · ')
-                      : 'Modulation'}
-                  </span>
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                  {hasSectionModulation && (
+                    <span className="whitespace-nowrap">
+                      {[
+                        section.key ? section.key : null,
+                        section.transposeOffset ? `${section.transposeOffset > 0 ? '+' : ''}${section.transposeOffset}t` : null,
+                        section.tempo ? `${section.tempo}bpm` : null,
+                        section.timeSignature || null
+                      ].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
                 </button>
                 {hasSectionModulation && (
                   <button
                     type="button"
                     onClick={handleClearModulation}
-                    className="inline-flex items-center justify-center p-1 rounded-md border border-rose-500/30 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 hover:text-rose-800 dark:hover:text-rose-200 transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center p-1.5 rounded-md border border-rose-500/30 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 hover:text-rose-800 dark:hover:text-rose-200 transition-colors cursor-pointer"
                     title="Annuler toutes les modulations de cette section"
                     aria-label="Annuler toutes les modulations de cette section"
                   >
@@ -1592,8 +1686,8 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
             )}
           </div>
 
-          {/* Section Header Right Controls: Vocal Arrangement */}
-          <div className="relative z-30 flex items-center gap-1.5 shrink-0">
+          {/* Row 2 Right: Vocal Arrangement */}
+          <div className="relative z-30 flex items-center gap-1.5 shrink-0 ml-auto">
             <VocalArrangementSelector
               vocals={section.vocals || []}
               onChange={(newVocals) => {
@@ -1666,19 +1760,21 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
               />
             </label>
 
-            <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-gray-400">
+            <div className="inline-flex items-center gap-1.5 text-slate-600 dark:text-gray-400">
               <span>Mesure :</span>
-              <select
+              <AppSelect
                 value={section.timeSignature || ''}
-                onChange={(e) => onUpdateSection({ ...section, timeSignature: e.target.value || undefined })}
-                className="px-2 py-0.5 rounded bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-white/10 text-emerald-700 dark:text-emerald-300 font-bold focus:outline-none"
-              >
-                <option value="">Défaut</option>
-                {['4/4', '3/4', '6/8', '2/4', '12/8', '5/4'].map(ts => (
-                  <option key={ts} value={ts}>{ts}</option>
-                ))}
-              </select>
-            </label>
+                onChange={(val) => onUpdateSection({ ...section, timeSignature: val || undefined })}
+                ariaLabel="Signature rythmique de la section"
+                className="shrink-0"
+                menuMinWidth={110}
+                options={[
+                  { value: '', label: 'Défaut' },
+                  ...['4/4', '3/4', '6/8', '2/4', '12/8', '5/4'].map(ts => ({ value: ts, label: ts }))
+                ]}
+                triggerClassName="px-2 py-0.5 rounded bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20 text-emerald-700 dark:text-emerald-300 font-bold text-[11px]"
+              />
+            </div>
 
             {hasSectionModulation && (
               <button
@@ -1709,19 +1805,20 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
                 <span>Rappel automatique du refrain</span>
               </div>
               {availableChoruses.length > 0 && (
-                <select
+                <AppSelect
                   value={section.recallLabel || matchedRecallChorus?.title || 'Refrain'}
-                  onChange={(e) => onUpdateSection({
+                  onChange={(val) => onUpdateSection({
                     ...section,
-                    recallLabel: e.target.value,
-                    title: e.target.value
+                    recallLabel: val,
+                    title: val
                   })}
-                  className="px-2 py-1 rounded-md bg-slate-50 dark:bg-[#141418] border border-amber-500/30 text-xs text-amber-700 dark:text-amber-200 focus:outline-none"
-                >
-                  {availableChoruses.map(ch => (
-                    <option key={ch.id} value={ch.title}>{ch.title}</option>
-                  ))}
-                </select>
+                  ariaLabel="Refrain à rappeler"
+                  className="shrink-0"
+                  menuAlign="right"
+                  menuMinWidth={160}
+                  options={availableChoruses.map(ch => ({ value: ch.title, label: ch.title }))}
+                  triggerClassName="px-2 py-1 rounded-md bg-slate-50 dark:bg-[#141418] border border-amber-500/30 hover:border-amber-500/60 text-xs text-amber-700 dark:text-amber-200 font-medium"
+                />
               )}
             </div>
             {matchedRecallChorus ? (

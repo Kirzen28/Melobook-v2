@@ -46,6 +46,8 @@ export interface VisualSection {
   transposeOffset?: number;
   isChorusRecall?: boolean;
   recallLabel?: string;
+  linkGroupId?: string;
+  isLinkedRecall?: boolean;
   lines: VisualLine[];
 }
 
@@ -179,9 +181,11 @@ export function chordProToVisualSections(chordProText: string): VisualSection[] 
       else sectionTitle = SECTION_TYPES_CONFIG[sec.type]?.label || sec.type || 'Section';
     }
 
-    const inferredBlockKind: VisualSection['blockKind'] = sec.isChorusRecall
-      ? 'chorus_recall'
-      : sec.blockKind || (sec.type === 'grid' ? 'grid' : sec.type === 'tab' ? 'tab' : 'lyrics');
+    const isRecall = Boolean(sec.isSectionRecall || sec.isChorusRecall);
+    const inferredBlockKind: VisualSection['blockKind'] =
+      sec.blockKind === 'chorus_recall'
+        ? 'chorus_recall'
+        : sec.blockKind || (sec.type === 'grid' ? 'grid' : sec.type === 'tab' ? 'tab' : 'lyrics');
 
     return {
       id: generateId(`sec_${secIdx}`),
@@ -195,10 +199,52 @@ export function chordProToVisualSections(chordProText: string): VisualSection[] 
       ...(sec.timeSignature ? { timeSignature: sec.timeSignature } : {}),
       ...(sec.transposeOffset ? { transposeOffset: sec.transposeOffset } : {}),
       ...(sec.isChorusRecall ? { isChorusRecall: true } : {}),
+      ...(isRecall ? { isLinkedRecall: true } : {}),
       ...(sec.recallLabel ? { recallLabel: sec.recallLabel } : {}),
       lines
     };
   });
+
+  // Group primary sections with their {chorus} / {recall} occurrences under a shared linkGroupId
+  for (let i = 0; i < rawSections.length; i++) {
+    const sec = rawSections[i];
+    if (!sec.isLinkedRecall || sec.blockKind === 'chorus_recall') continue;
+
+    const targetLabel = (sec.recallLabel || sec.title || '').trim().toLowerCase();
+    const targetType = (sec.type || '').trim().toLowerCase();
+
+    const findPrimary = (candidates: VisualSection[]): VisualSection | undefined => {
+      if (targetLabel && targetType) {
+        const exact = [...candidates].reverse().find(
+          c => !c.isLinkedRecall && (c.title || '').trim().toLowerCase() === targetLabel && (c.type || '').toLowerCase() === targetType
+        );
+        if (exact) return exact;
+      }
+      if (targetLabel) {
+        const byLabel = [...candidates].reverse().find(
+          c => !c.isLinkedRecall && (c.title || '').trim().toLowerCase() === targetLabel
+        );
+        if (byLabel) return byLabel;
+      }
+      if (targetType && targetType !== 'general') {
+        const byType = [...candidates].reverse().find(
+          c => !c.isLinkedRecall && (c.type || '').toLowerCase() === targetType
+        );
+        if (byType) return byType;
+      }
+      return undefined;
+    };
+
+    const primary = findPrimary(rawSections.slice(0, i)) || findPrimary(rawSections);
+    if (primary) {
+      const groupId = primary.linkGroupId || generateId('link');
+      primary.linkGroupId = groupId;
+      sec.linkGroupId = groupId;
+      sec.recallLabel = primary.title;
+    } else {
+      sec.isLinkedRecall = false;
+    }
+  }
 
   return rawSections;
 }
@@ -238,30 +284,181 @@ export function composeSectionTitle(baseLabel: string, sectionNumber: string): s
 }
 
 /**
- * Deep-clone a VisualSection with fresh section, line, and item IDs.
+ * Deep-clone VisualLine array with fresh line and item IDs.
+ */
+export function cloneVisualLines(lines: VisualLine[]): VisualLine[] {
+  return (lines || []).map((l) => ({
+    ...l,
+    id: generateId('line'),
+    items: (l.items || []).map((it) => ({
+      ...it,
+      id: generateId('it'),
+    })),
+  }));
+}
+
+/**
+ * Deep-clone a VisualSection as an independent copy (without link group binding).
  */
 export function cloneVisualSection(source: VisualSection): VisualSection {
   return {
     ...source,
     id: generateId('sec'),
+    linkGroupId: undefined,
+    isLinkedRecall: undefined,
+    isChorusRecall: source.blockKind === 'chorus_recall' ? source.isChorusRecall : undefined,
+    recallLabel: source.blockKind === 'chorus_recall' ? source.recallLabel : undefined,
     vocals: [...(source.vocals || [])],
     repeat: source.repeat || 1,
-    lines: (source.lines || []).map((l) => ({
-      ...l,
-      id: generateId('line'),
-      items: (l.items || []).map((it) => ({
-        ...it,
-        id: generateId('it'),
-      })),
-    })),
+    lines: cloneVisualLines(source.lines || []),
   };
+}
+
+/**
+ * Create a bidirectionally linked occurrence of an existing section.
+ */
+export function createLinkedSectionOccurrence(source: VisualSection): {
+  updatedSource: VisualSection;
+  linkedSection: VisualSection;
+} {
+  const groupId = source.linkGroupId || generateId('link');
+  const normalizedBlockKind =
+    source.blockKind === 'chorus_recall'
+      ? 'lyrics'
+      : source.blockKind || (source.type === 'grid' ? 'grid' : source.type === 'tab' ? 'tab' : 'lyrics');
+
+  const updatedSource: VisualSection = {
+    ...source,
+    linkGroupId: groupId,
+    blockKind: normalizedBlockKind,
+  };
+
+  const linkedSection: VisualSection = {
+    ...source,
+    id: generateId('sec'),
+    blockKind: normalizedBlockKind,
+    linkGroupId: groupId,
+    isLinkedRecall: true,
+    isChorusRecall: source.type === 'chorus' ? true : undefined,
+    recallLabel: source.title,
+    vocals: [...(source.vocals || [])],
+    repeat: 1,
+    lines: cloneVisualLines(source.lines || []),
+  };
+
+  return { updatedSource, linkedSection };
+}
+
+/**
+ * Normalize linkGroupIds after deletion/unlinking so single-member groups do not linger.
+ */
+export function cleanupOrphanLinkGroups(sections: VisualSection[]): VisualSection[] {
+  const counts = new Map<string, number>();
+  sections.forEach((sec) => {
+    if (sec.linkGroupId) {
+      counts.set(sec.linkGroupId, (counts.get(sec.linkGroupId) || 0) + 1);
+    }
+  });
+
+  const seen = new Set<string>();
+  return sections.map((sec) => {
+    if (!sec.linkGroupId) return sec;
+    const count = counts.get(sec.linkGroupId) || 0;
+    if (count <= 1) {
+      return {
+        ...sec,
+        linkGroupId: undefined,
+        isLinkedRecall: undefined,
+        isChorusRecall: sec.blockKind === 'chorus_recall' ? sec.isChorusRecall : undefined,
+        recallLabel: sec.blockKind === 'chorus_recall' ? sec.recallLabel : undefined,
+      };
+    }
+    const isFirst = !seen.has(sec.linkGroupId);
+    seen.add(sec.linkGroupId);
+    return {
+      ...sec,
+      isLinkedRecall: !isFirst,
+      isChorusRecall: !isFirst && sec.type === 'chorus' ? true : undefined,
+      recallLabel: !isFirst ? sec.title : undefined,
+    };
+  });
+}
+
+/**
+ * Propagate shared content/metadata changes bidirectionally across all sections in the same link group.
+ * Per-occurrence repeat count and vocal arrangement remain independent.
+ */
+export function syncLinkedSectionUpdate(
+  sections: VisualSection[],
+  updated: VisualSection
+): VisualSection[] {
+  const prev = sections.find((s) => s.id === updated.id);
+  const groupId = updated.linkGroupId;
+
+  if (!groupId) {
+    return sections.map((s) => (s.id === updated.id ? updated : s));
+  }
+
+  const sharedUnchanged =
+    prev &&
+    prev.lines === updated.lines &&
+    prev.title === updated.title &&
+    prev.type === updated.type &&
+    prev.blockKind === updated.blockKind &&
+    prev.key === updated.key &&
+    prev.tempo === updated.tempo &&
+    prev.timeSignature === updated.timeSignature &&
+    prev.transposeOffset === updated.transposeOffset;
+
+  if (sharedUnchanged) {
+    return sections.map((s) => (s.id === updated.id ? updated : s));
+  }
+
+  return sections.map((sec) => {
+    if (sec.id === updated.id) return updated;
+    if (sec.linkGroupId !== groupId) return sec;
+    return {
+      ...sec,
+      type: updated.type,
+      title: updated.title,
+      blockKind: updated.blockKind,
+      key: updated.key,
+      tempo: updated.tempo,
+      timeSignature: updated.timeSignature,
+      transposeOffset: updated.transposeOffset,
+      isChorusRecall: sec.isLinkedRecall && updated.type === 'chorus' ? true : undefined,
+      recallLabel: sec.isLinkedRecall ? updated.title : undefined,
+      lines: cloneVisualLines(updated.lines || []),
+    };
+  });
+}
+
+/**
+ * Detach a section from its link group so it becomes independently editable.
+ */
+export function unlinkVisualSection(
+  sections: VisualSection[],
+  sectionId: string
+): VisualSection[] {
+  const detached = sections.map((sec) => {
+    if (sec.id !== sectionId) return sec;
+    return {
+      ...sec,
+      linkGroupId: undefined,
+      isLinkedRecall: undefined,
+      isChorusRecall: undefined,
+      recallLabel: undefined,
+      blockKind: sec.blockKind === 'chorus_recall' ? 'lyrics' : sec.blockKind,
+    };
+  });
+  return cleanupOrphanLinkGroups(detached);
 }
 
 /**
  * Extract a concise single-line preview snippet from a section for compact structure cards.
  */
 export function getSectionPreviewLine(section: VisualSection): string {
-  if (section.blockKind === 'chorus_recall' || section.isChorusRecall) {
+  if (section.blockKind === 'chorus_recall' || (section.isChorusRecall && (!section.lines || section.lines.length === 0))) {
     const target = (section.recallLabel || section.title || 'Refrain').trim();
     return `Rappel {chorus} · ${target}`;
   }
@@ -330,9 +527,63 @@ export function visualSectionsToChordPro(
     lines.push('');
   }
 
+  const seenLinkGroups = new Set<string>();
+
   sections.forEach((sec, sIdx) => {
-    const isRecall = sec.blockKind === 'chorus_recall' || sec.isChorusRecall;
-    if (isRecall) {
+    const effectiveKind = sec.blockKind || (sec.type === 'grid' ? 'grid' : sec.type === 'tab' ? 'tab' : 'lyrics');
+
+    if (sec.linkGroupId) {
+      if (seenLinkGroups.has(sec.linkGroupId)) {
+        const targetLabel = (sec.title || sec.recallLabel || '').trim();
+        const attrs: string[] = [];
+        const isChorusLink = sec.type === 'chorus' && effectiveKind === 'lyrics';
+
+        if (isChorusLink) {
+          if (targetLabel && targetLabel.toLowerCase() !== 'refrain') {
+            attrs.push(`label="${escapeChordProAttr(targetLabel)}"`);
+          }
+          if (sec.repeat && sec.repeat > 1) {
+            attrs.push(`repeat="${sec.repeat}"`);
+          }
+          if (sec.vocals && sec.vocals.length > 0) {
+            const cleanVocals = sec.vocals.map(v => v.trim()).filter(Boolean);
+            if (cleanVocals.length > 0) {
+              attrs.push(`vocal="${escapeChordProAttr(cleanVocals.join(', '))}"`);
+            }
+          }
+          lines.push(attrs.length > 0 ? `{chorus: ${attrs.join(' ')}}` : '{chorus}');
+        } else {
+          const recallType = effectiveKind === 'grid'
+            ? 'grid'
+            : effectiveKind === 'tab'
+              ? 'tab'
+              : (SECTION_TAG_SERIALIZATION_MAP[(sec.type || '').toLowerCase()] || sec.type || 'general');
+          if (targetLabel) {
+            attrs.push(`label="${escapeChordProAttr(targetLabel)}"`);
+          }
+          if (recallType) {
+            attrs.push(`type="${escapeChordProAttr(recallType)}"`);
+          }
+          if (sec.repeat && sec.repeat > 1) {
+            attrs.push(`repeat="${sec.repeat}"`);
+          }
+          if (sec.vocals && sec.vocals.length > 0) {
+            const cleanVocals = sec.vocals.map(v => v.trim()).filter(Boolean);
+            if (cleanVocals.length > 0) {
+              attrs.push(`vocal="${escapeChordProAttr(cleanVocals.join(', '))}"`);
+            }
+          }
+          lines.push(attrs.length > 0 ? `{recall: ${attrs.join(' ')}}` : '{recall}');
+        }
+
+        if (sIdx < sections.length - 1) lines.push('');
+        return;
+      }
+      seenLinkGroups.add(sec.linkGroupId);
+    }
+
+    const isOrphanChorusRecall = !sec.linkGroupId && (sec.blockKind === 'chorus_recall' || sec.isChorusRecall);
+    if (isOrphanChorusRecall) {
       const targetLabel = (sec.recallLabel || sec.title || '').trim();
       const attrs: string[] = [];
       if (targetLabel && targetLabel.toLowerCase() !== 'refrain') {
@@ -351,8 +602,6 @@ export function visualSectionsToChordPro(
       if (sIdx < sections.length - 1) lines.push('');
       return;
     }
-
-    const effectiveKind = sec.blockKind || (sec.type === 'grid' ? 'grid' : sec.type === 'tab' ? 'tab' : 'lyrics');
     const typeKey = effectiveKind === 'grid'
       ? 'grid'
       : effectiveKind === 'tab'

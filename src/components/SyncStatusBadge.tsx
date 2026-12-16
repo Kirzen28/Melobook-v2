@@ -23,7 +23,7 @@ export const SyncStatusBadge: React.FC = () => {
     setlists,
     offlineStats,
     cacheAllSongsOffline,
-    isInstallable,
+    canInstallPWA,
     promptInstall
   } = useApp();
   const [isOpen, setIsOpen] = useState(false);
@@ -216,7 +216,7 @@ export const SyncStatusBadge: React.FC = () => {
           </div>
 
           {/* Bouton d'installation si disponible */}
-          {isInstallable && (
+          {canInstallPWA && (
             <div className="mt-2.5">
               <button
                 type="button"
@@ -224,7 +224,7 @@ export const SyncStatusBadge: React.FC = () => {
                   promptInstall();
                   setIsOpen(false);
                 }}
-                className="w-full py-1.5 px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-1.5 px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Installer l'application PWA</span>

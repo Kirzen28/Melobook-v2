@@ -37,6 +37,9 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
     chordSize: 16,
     lineSpacing: 1.4,
     sectionSpacing: 4,
+    titleFont: 'Outfit',
+    bodyFont: 'Inter',
+    customGoogleFonts: ['Inter', 'Outfit', 'Roboto', 'Montserrat', 'Open Sans', 'Playfair Display', 'Poppins', 'Raleway'],
   },
   sectionColors: {
     verse: '#94a3b8',        // Couplet

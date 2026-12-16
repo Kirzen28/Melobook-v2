@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { PianoNoteDisplayMode } from '../types';
+import { AppSelect } from './AppSelect';
 import { 
   pianoAudio, 
   TimbreType, 
@@ -131,6 +132,7 @@ export const MiniPianoPopup: React.FC = () => {
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('[data-app-select-portal="true"]')) return;
       if (keyMenuRef.current && !keyMenuRef.current.contains(e.target as Node)) {
         setShowKeyMenu(false);
       }
@@ -676,25 +678,17 @@ export const MiniPianoPopup: React.FC = () => {
                   >
                     Affichage des notes
                   </label>
-                  <div className="relative">
-                    <select
-                      id="select-piano-note-display"
-                      value={pianoNoteDisplay}
-                      onChange={(e) => void setPianoNoteDisplay(e.target.value as PianoNoteDisplayMode)}
-                      className="w-full h-8 bg-[#EDF1F5] dark:bg-[#1A1A20] border border-slate-300 dark:border-[#2A2A34] hover:border-blue-500/60 rounded-xl pl-3 pr-8 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer transition-colors appearance-none"
-                    >
-                      {PIANO_DISPLAY_OPTIONS.map((opt) => (
-                        <option
-                          key={opt.value}
-                          value={opt.value}
-                          className="bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white"
-                        >
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-                  </div>
+                  <AppSelect
+                    id="select-piano-note-display"
+                    value={pianoNoteDisplay}
+                    onChange={(val) => void setPianoNoteDisplay(val as PianoNoteDisplayMode)}
+                    ariaLabel="Affichage des notes"
+                    options={PIANO_DISPLAY_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label
+                    }))}
+                    triggerClassName="w-full h-8 bg-[#EDF1F5] dark:bg-[#1A1A20] border border-slate-300 dark:border-[#2A2A34] hover:border-blue-500/60 rounded-xl px-3 text-xs font-semibold text-slate-900 dark:text-white"
+                  />
                 </div>
 
                 {/* 4. Tonalité active */}

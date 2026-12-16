@@ -158,6 +158,7 @@ export interface StageSettings {
   showMetronome: boolean;
   soundMetronome: boolean;
   reduceMotion?: boolean;
+  keepScreenAwake?: boolean;
 }
 
 export interface SongTypographySettings {
@@ -168,6 +169,9 @@ export interface SongTypographySettings {
   chordSize: number; // e.g. 16px (11-32px)
   lineSpacing: number; // e.g. 1.4 (1.0-2.4)
   sectionSpacing?: number; // e.g. 8px (0-48px)
+  titleFont?: string; // e.g. 'Outfit'
+  bodyFont?: string; // e.g. 'Inter'
+  customGoogleFonts?: string[]; // imported Google fonts
 }
 
 export interface SectionColors {
@@ -489,17 +493,37 @@ export interface AppBrandingConfig {
   updatedAt?: any;
 }
 
+export type OpenGraphTwitterCard = 'summary_large_image' | 'summary';
+export type OpenGraphAspectRatio = '1.91:1' | '1:1';
+
+export interface OpenGraphConfig {
+  id: 'open_graph';
+  siteName: string;
+  title: string;
+  description: string;
+  twitterCard: OpenGraphTwitterCard;
+  imageMode: 'default' | 'custom';
+  imageAspectRatio: OpenGraphAspectRatio;
+  customImageDataUrl?: string | null;
+  imageVersion: number;
+  updatedBy?: string;
+  updatedAt?: any;
+}
+
 export interface MemberSkillsMutation {
   instrumentRenames?: Array<{ from: string; to: string }>;
   instrumentDeletions?: string[];
   vocalRoleRenames?: Array<{ from: string; to: string }>;
   vocalRoleDeletions?: string[];
+  voiceTypeRenames?: Array<{ from: string; to: string }>;
+  voiceTypeDeletions?: string[];
 }
 
 export interface MemberSkillsConfig {
   id: 'member_skills';
   instruments: string[];
   vocalRoles: string[];
+  voiceTypes: string[];
   updatedBy?: string;
   updatedAt?: any;
 }

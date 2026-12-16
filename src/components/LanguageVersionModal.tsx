@@ -3,6 +3,8 @@ import { useApp } from '../context/AppContext';
 import { Song } from '../types';
 import { PRESET_LANGUAGES, getLanguageMeta, getLinkedSongVersions } from '../utils/languageUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
+import { useModalEscape } from '../hooks/useModalEscape';
+import { AppSelect } from './AppSelect';
 import { 
   Globe, 
   X, 
@@ -68,6 +70,8 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
       includesIgnoreAccents(s.language, searchSongQuery)
     );
   }, [songs, currentSong.id, linkedVersions, searchSongQuery]);
+
+  useModalEscape(isOpen, onClose, isProcessing);
 
   if (!isOpen) return null;
 
@@ -137,8 +141,13 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
 
   return (
     <div 
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="language-version-modal-title"
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
-      onClick={onClose}
+      onClick={() => {
+        if (!isProcessing) onClose();
+      }}
     >
       <div 
         onClick={(e) => e.stopPropagation()}
@@ -151,7 +160,7 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
               <Globe className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
+              <h3 id="language-version-modal-title" className="text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
                 Langue et Versions du Chant
               </h3>
               <p className="text-xs text-slate-600 dark:text-gray-400 truncate">
@@ -162,7 +171,8 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-[#222225] transition-colors shrink-0"
+            aria-label="Fermer les versions de langue"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white rounded-xl hover:bg-slate-200/70 dark:hover:bg-[#222225] transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -178,18 +188,19 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
           </div>
 
           {canManageSongs ? (
-            <div className="flex items-center gap-1.5">
-              <select
+            <div className="min-w-[140px]">
+              <AppSelect
                 value={currentSong.language || 'Français'}
-                onChange={(e) => handleUpdateCurrentLanguage(e.target.value)}
-                className="bg-[#EDF1F5] dark:bg-[#202024] hover:bg-slate-200 dark:hover:bg-[#28282E] text-xs text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] rounded-lg px-2.5 py-1 focus:outline-none focus:border-blue-500 cursor-pointer font-medium"
-              >
-                {PRESET_LANGUAGES.map(lang => (
-                  <option key={lang.code} value={lang.name} className="bg-slate-50 dark:bg-[#141416]">
-                    {lang.name}
-                  </option>
-                ))}
-              </select>
+                onChange={handleUpdateCurrentLanguage}
+                ariaLabel="Langue de ce chant"
+                menuAlign="right"
+                menuMinWidth={170}
+                options={PRESET_LANGUAGES.map(lang => ({
+                  value: lang.name,
+                  label: lang.name
+                }))}
+                triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#202024] hover:bg-slate-200 dark:hover:bg-[#28282E] text-xs text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] rounded-lg px-2.5 py-1 font-medium"
+              />
             </div>
           ) : (
             <span className="text-[10px] text-gray-500 font-medium">
@@ -447,17 +458,17 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
                 <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
                   Langue cible *
                 </label>
-                <select
+                <AppSelect
                   value={newVersionLanguage}
-                  onChange={(e) => setNewVersionLanguage(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#333] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                >
-                  {PRESET_LANGUAGES.map(lang => (
-                    <option key={lang.code} value={lang.name} className="bg-slate-50 dark:bg-[#141416]">
-                      {lang.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setNewVersionLanguage}
+                  ariaLabel="Langue cible"
+                  size="md"
+                  options={PRESET_LANGUAGES.map(lang => ({
+                    value: lang.name,
+                    label: lang.name
+                  }))}
+                  triggerClassName="w-full bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                />
               </div>
 
               <div>

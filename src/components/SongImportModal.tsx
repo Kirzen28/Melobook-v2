@@ -25,6 +25,8 @@ import { Song } from '../types';
 import { parseChordPro, cleanImportedChordPro } from '../utils/chordUtils';
 import { normalizeSearchString } from '../utils/songSearchUtils';
 import { decodeHtmlEntities, decodeTextBuffer } from '../utils/htmlEntities';
+import { useModalEscape } from '../hooks/useModalEscape';
+import { AppSelect } from './AppSelect';
 
 interface SongImportModalProps {
   isOpen: boolean;
@@ -532,27 +534,46 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
     onClose();
   };
 
+  useModalEscape(
+    isOpen,
+    () => {
+      if (previewSong) {
+        setPreviewSong(null);
+      } else {
+        onClose();
+      }
+    },
+    Boolean(importProgress?.isProcessing) || importingId !== null
+  );
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="song-import-modal-title"
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-150"
+    >
       <div className="bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#2A2A2D] rounded-xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         
         {/* Header Bar */}
         <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200 dark:border-[#222224] bg-slate-50 dark:bg-[#141416]">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-lg bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 shrink-0">
               <FileUp className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            <div className="min-w-0">
+              <h2 id="song-import-modal-title" className="text-base font-bold text-slate-900 dark:text-white truncate">
                 Importer des Chants
               </h2>
             </div>
           </div>
           <button 
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] transition-colors"
+            aria-label="Fermer la fenêtre d'import"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -619,27 +640,25 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                   <div className="relative flex-1 flex items-stretch bg-slate-50 dark:bg-[#18181A] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] focus-within:border-blue-500 rounded-lg shadow-inner transition-colors">
                     {/* Source Sites Dropdown at the left */}
                     <div className="relative flex items-center shrink-0 border-r border-slate-300 dark:border-[#2E2E33] bg-slate-50 dark:bg-[#141416] rounded-l-lg hover:bg-slate-200/70 dark:hover:bg-[#1C1C20] transition-colors">
-                      <select
+                      <AppSelect
                         id="song-import-source-select"
                         value={selectedSource}
-                        onChange={(e) => {
-                          const newSource = e.target.value;
+                        onChange={(newSource) => {
                           setSelectedSource(newSource);
                           if (searchQuery.trim()) {
                             handlePerformOnlineSearch(searchQuery.trim(), newSource);
                           }
                         }}
-                        className="appearance-none bg-transparent pl-3 pr-7 py-2.5 text-xs sm:text-sm font-medium text-slate-800 dark:text-gray-200 cursor-pointer focus:outline-none max-w-[130px] sm:max-w-[170px] truncate"
                         title="Sélectionner le site source"
-                        aria-label="Sélectionner le site source"
-                      >
-                        {SOURCE_OPTIONS.map((src) => (
-                          <option key={src.id} value={src.id} className="bg-[#EDF1F5] dark:bg-[#1C1C20] text-slate-800 dark:text-gray-200 py-1">
-                            {src.label}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                        ariaLabel="Sélectionner le site source"
+                        className="max-w-[140px] sm:max-w-[180px]"
+                        menuMinWidth={190}
+                        options={SOURCE_OPTIONS.map((src) => ({
+                          value: src.id,
+                          label: src.label
+                        }))}
+                        triggerClassName="w-full bg-transparent pl-3 pr-2 py-2.5 text-xs sm:text-sm font-medium text-slate-800 dark:text-gray-200 border border-transparent"
+                      />
                     </div>
 
                     {/* Search Input */}
@@ -1066,15 +1085,17 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
 
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">Tonalité</label>
-                    <select
+                    <AppSelect
                       value={manualKey}
-                      onChange={(e) => setManualKey(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-[#18181A] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-lg px-2.5 py-1.5 text-xs text-blue-600 dark:text-blue-400 font-bold focus:outline-none focus:border-blue-500"
-                    >
-                      {['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B', 'Am', 'Em', 'Dm', 'Bm'].map(k => (
-                        <option key={k} value={k} className="bg-white dark:bg-[#111112] text-slate-800 dark:text-gray-200">{k}</option>
-                      ))}
-                    </select>
+                      onChange={setManualKey}
+                      ariaLabel="Tonalité"
+                      menuMinWidth={120}
+                      options={['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B', 'Am', 'Em', 'Dm', 'Bm'].map(k => ({
+                        value: k,
+                        label: k
+                      }))}
+                      triggerClassName="w-full bg-slate-50 dark:bg-[#18181A] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-lg px-2.5 py-1.5 text-xs text-blue-600 dark:text-blue-400 font-bold"
+                    />
                   </div>
 
                   <div>

@@ -22,6 +22,7 @@ import {
   X
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { AppSelect } from './AppSelect';
 
 export interface TunerErrorInfo {
   type: 'not_allowed' | 'not_found' | 'not_readable' | 'security' | 'unsupported' | 'generic';
@@ -690,20 +691,18 @@ export const Tuner: React.FC = () => {
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-[#1E1E24]">
             {/* Instrument Selector */}
             <div className="flex items-center gap-2 min-w-0">
-              <div className="relative">
-                <select
-                  value={selectedInstrumentId}
-                  onChange={(e) => setSelectedInstrumentId(e.target.value)}
-                  className="appearance-none bg-slate-50 dark:bg-[#18181D] border border-slate-300 dark:border-[#2A2A32] hover:border-slate-400 dark:hover:border-[#383844] text-slate-900 dark:text-white text-xs font-semibold rounded-lg pl-2.5 pr-7 py-1.5 focus:outline-none focus:border-blue-500 cursor-pointer transition-colors"
-                >
-                  {TUNER_INSTRUMENTS.map((inst) => (
-                    <option key={inst.id} value={inst.id} className="bg-slate-50 dark:bg-[#141417]">
-                      {inst.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
+              <AppSelect
+                value={selectedInstrumentId}
+                onChange={setSelectedInstrumentId}
+                ariaLabel="Instrument à accorder"
+                className="shrink-0"
+                menuMinWidth={190}
+                options={TUNER_INSTRUMENTS.map((inst) => ({
+                  value: inst.id,
+                  label: inst.name
+                }))}
+                triggerClassName="bg-slate-50 dark:bg-[#18181D] border border-slate-300 dark:border-[#2A2A32] hover:border-slate-400 dark:hover:border-[#383844] text-slate-900 dark:text-white text-xs font-semibold rounded-lg px-2.5 py-1.5"
+              />
 
               {selectedStringId && (
                 <button

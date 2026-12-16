@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import QRCode from 'qrcode';
+import { AppSelect } from './AppSelect';
 import {
   Check,
   ChevronDown,
@@ -865,17 +866,14 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                     </div>
 
                     {targetTeamMode === 'existing' && planningTeams.length > 0 ? (
-                      <select
+                      <AppSelect
                         value={selectedTeamId}
-                        onChange={(e) => setSelectedTeamId(e.target.value)}
-                        className="w-full bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                      >
-                        {planningTeams.map(t => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setSelectedTeamId}
+                        ariaLabel="Équipe cible"
+                        size="md"
+                        options={planningTeams.map(t => ({ value: t.id, label: t.name }))}
+                        triggerClassName="w-full bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] hover:border-slate-300 dark:hover:border-[#3A3A44] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white"
+                      />
                     ) : (
                       <input
                         type="text"

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { MODAL_BACKDROP_MOTION, NAV_SPRING, STAGE_EASE } from '../utils/motionPresets';
 import { useApp } from '../context/AppContext';
+import { AppSelect } from './AppSelect';
 import { 
   ArrowLeft, 
   RotateCcw, 
@@ -48,8 +49,10 @@ import {
   Disc,
   Sparkles
 } from 'lucide-react';
+import { POPULAR_GOOGLE_FONTS, loadGoogleFont } from '../utils/googleFonts';
 import { useMidi } from '../context/MidiContext';
 import { MidiSettingsModal } from './MidiSettingsModal';
+import { ConfirmDialog } from './ConfirmDialog';
 import { 
   COLOR_PRESETS, 
   SECTION_TYPES_LIST, 
@@ -564,7 +567,7 @@ export const SettingsView: React.FC = () => {
     refreshOfflineStats,
     cacheAllSongsOffline,
     clearOfflineStorage,
-    isInstallable,
+    canInstallPWA,
     promptInstall,
     songCardMetadata,
     updateSongCardMetadata,
@@ -653,15 +656,32 @@ export const SettingsView: React.FC = () => {
     };
   }, [isMobilePreviewFullscreen]);
 
+  const [pendingConfirm, setPendingConfirm] = useState<'reset-display' | 'clear-cache' | null>(null);
+  const [isConfirmingAction, setIsConfirmingAction] = useState(false);
+
   const notify = (msg: string) => {
     setShowNotification(msg);
     setTimeout(() => setShowNotification(null), 2500);
   };
 
   const handleReset = () => {
-    if (window.confirm('Voulez-vous réinitialiser toutes les polices et couleurs aux valeurs d\'origine ?')) {
-      resetDisplaySettings();
-      notify('Paramètres réinitialisés avec succès');
+    setPendingConfirm('reset-display');
+  };
+
+  const handleExecutePendingConfirm = async () => {
+    if (!pendingConfirm) return;
+    setIsConfirmingAction(true);
+    try {
+      if (pendingConfirm === 'reset-display') {
+        resetDisplaySettings();
+        notify('Paramètres réinitialisés avec succès');
+      } else if (pendingConfirm === 'clear-cache') {
+        await clearOfflineStorage();
+        notify('Cache local vidé avec succès');
+      }
+    } finally {
+      setIsConfirmingAction(false);
+      setPendingConfirm(null);
     }
   };
 
@@ -669,6 +689,32 @@ export const SettingsView: React.FC = () => {
     updateDisplaySettings({
       typography: { [key]: value }
     });
+  };
+
+  const [customFontInput, setCustomFontInput] = useState('');
+
+  const updateFontFamily = (type: 'titleFont' | 'bodyFont', fontName: string) => {
+    loadGoogleFont(fontName);
+    updateDisplaySettings({
+      typography: { [type]: fontName }
+    });
+    notify(`Police ${type === 'titleFont' ? 'des titres' : 'du texte'} : ${fontName}`);
+  };
+
+  const handleAddCustomGoogleFont = () => {
+    const trimmed = customFontInput.trim();
+    if (!trimmed) return;
+    loadGoogleFont(trimmed);
+    const existingCustom = typography.customGoogleFonts || POPULAR_GOOGLE_FONTS.map(f => f.name);
+    if (!existingCustom.includes(trimmed)) {
+      updateDisplaySettings({
+        typography: {
+          customGoogleFonts: [...existingCustom, trimmed]
+        }
+      });
+    }
+    setCustomFontInput('');
+    notify(`Police Google "${trimmed}" importée avec succès`);
   };
 
   const updateSectionColor = (key: keyof SectionColors, color: string) => {
@@ -1736,6 +1782,67 @@ export const SettingsView: React.FC = () => {
                 </button>
               </div>
 
+              {/* Google Fonts & Dual Typography */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#18181A] border border-slate-200 dark:border-[#262629] space-y-3">
+                <div className="flex items-center gap-2">
+                  <Type className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-gray-200">Polices & Google Fonts (Titres vs Texte)</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Title Font */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-gray-400">Police des Titres</label>
+                    <AppSelect
+                      value={typography.titleFont || 'Outfit'}
+                      onChange={(val) => updateFontFamily('titleFont', val)}
+                      ariaLabel="Police des Titres"
+                      size="md"
+                      options={(typography.customGoogleFonts || POPULAR_GOOGLE_FONTS.map(f => f.name)).map((font) => ({
+                        value: font,
+                        label: font
+                      }))}
+                      triggerClassName="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#121214] border border-slate-300 dark:border-[#2B2B30] hover:border-slate-400 dark:hover:border-[#3B3B42] text-xs font-medium text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  {/* Body Font */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-gray-400">Police du Texte (Paroles / UI)</label>
+                    <AppSelect
+                      value={typography.bodyFont || 'Inter'}
+                      onChange={(val) => updateFontFamily('bodyFont', val)}
+                      ariaLabel="Police du Texte"
+                      size="md"
+                      options={(typography.customGoogleFonts || POPULAR_GOOGLE_FONTS.map(f => f.name)).map((font) => ({
+                        value: font,
+                        label: font
+                      }))}
+                      triggerClassName="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#121214] border border-slate-300 dark:border-[#2B2B30] hover:border-slate-400 dark:hover:border-[#3B3B42] text-xs font-medium text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Import Custom Google Font */}
+                <div className="pt-2 border-t border-slate-200 dark:border-[#252528] flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Nom de police Google (ex: Lexend, Bebas Neue)..."
+                    value={customFontInput}
+                    onChange={(e) => setCustomFontInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleAddCustomGoogleFont(); }}
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-white dark:bg-[#121214] border border-slate-300 dark:border-[#2B2B30] text-xs text-slate-900 dark:text-white placeholder:text-gray-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomGoogleFont}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-xs transition-all active:scale-95 cursor-pointer shrink-0"
+                  >
+                    Importer Google Font
+                  </button>
+                </div>
+              </div>
+
             </div>
                 </div>
               </div>
@@ -2106,11 +2213,11 @@ export const SettingsView: React.FC = () => {
                     </span>
                   </button>
 
-                  {isInstallable && (
+                  {canInstallPWA && (
                     <button
                       type="button"
                       onClick={() => promptInstall()}
-                      className="px-3.5 py-2 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-700 dark:text-blue-300 border border-blue-500/40 font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer"
+                      className="min-h-[44px] px-3.5 py-2 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-700 dark:text-blue-300 border border-blue-500/40 font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
                       <span>Installer l'application (PWA)</span>
@@ -2119,12 +2226,8 @@ export const SettingsView: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (window.confirm('Voulez-vous vider le cache local ? Les chants seront re-téléchargés depuis Firestore.')) {
-                        await clearOfflineStorage();
-                      }
-                    }}
-                    className="px-3 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto"
+                    onClick={() => setPendingConfirm('clear-cache')}
+                    className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto"
                     title="Vider le cache hors-ligne"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -2174,96 +2277,134 @@ export const SettingsView: React.FC = () => {
             animate={MODAL_BACKDROP_MOTION.animate}
             exit={MODAL_BACKDROP_MOTION.exit}
             transition={{ duration: 0.18, ease: STAGE_EASE }}
-            className="fixed inset-0 z-[100] flex flex-col bg-[#F4F6F9] dark:bg-[#0A0A0B] text-slate-900 dark:text-white"
+            className="fixed inset-0 z-[100] flex flex-col bg-[#0A0A0B] text-white shadow-2xl backdrop-blur-xl"
             role="dialog"
             aria-modal="true"
-            aria-label="Aperçu plein écran"
+            aria-label="Éditeur de Mode Scène WYSIWYG"
           >
-          {/* Fullscreen Top Header Bar */}
-          <div className="h-14 px-3 sm:px-6 bg-white dark:bg-[#121214] border-b border-slate-200 dark:border-[#242428] flex items-center justify-between shrink-0 z-20 shadow-md">
-            <div className="flex items-center gap-2.5 min-w-0">
+          {/* Professional Studio Floating Top Toolbar */}
+          <div className="h-16 px-4 sm:px-8 bg-[#121216]/95 border-b border-[#22222B] flex items-center justify-between shrink-0 z-20 backdrop-blur-md shadow-lg">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setIsMobilePreviewFullscreen(false)}
-                className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1E1E22] hover:bg-slate-200 dark:hover:bg-[#2A2A2E] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333] transition-colors"
-                title="Quitter le plein écran"
+                className="p-2 rounded-xl bg-[#1C1C24] hover:bg-blue-600/20 text-gray-300 hover:text-white border border-[#2E2E3A] transition-all cursor-pointer group"
+                title="Quitter l'éditeur de mode scène"
               >
-                <ArrowLeft className="w-5 h-5" />
+                <ArrowLeft className="w-5 h-5 group-hover:-translate-x-0.5 transition-transform" />
               </button>
-              <div className="flex items-center gap-2 truncate">
-                <Eye className="w-4 h-4 text-green-600 dark:text-green-400 shrink-0" />
-                <span className="text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
-                  Aperçu Plein Écran
-                </span>
+              <div className="flex items-center gap-2.5 truncate">
+                <div className="w-8 h-8 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 shrink-0 shadow-inner">
+                  <SlidersHorizontal className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white tracking-wide flex items-center gap-1.5">
+                    <span>Éditeur de Mode Scène WYSIWYG</span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-[9px] font-mono">LIVE STUDIO</span>
+                  </div>
+                  <div className="text-[10px] text-gray-400 truncate">Cliquez sur n'importe quel élément (titre, accords, paroles, badges) pour le personnaliser en direct</div>
+                </div>
               </div>
             </div>
 
-            <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {/* Theme switcher */}
-              <div className="flex items-center bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#2B2B30] rounded-lg p-0.5">
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Studio Theme Switcher */}
+              <div className="flex items-center bg-[#1A1A22] border border-[#2C2C38] rounded-xl p-1 shadow-inner">
                 <button
                   type="button"
                   onClick={() => updateStageSettings({ theme: 'dark' })}
-                  className={`p-1.5 rounded-md transition-all ${
-                    effectivePreviewTheme === 'dark' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    effectivePreviewTheme === 'dark' ? 'bg-blue-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
                   }`}
-                  title="Thème sombre"
+                  title="Thème Studio Sombre"
                 >
                   <Moon className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Sombre</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => updateStageSettings({ theme: 'light' })}
-                  className={`p-1.5 rounded-md transition-all cursor-pointer ${
-                    effectivePreviewTheme === 'light' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    effectivePreviewTheme === 'light' ? 'bg-blue-600 text-white shadow-md' : 'text-gray-400 hover:text-white'
                   }`}
-                  title="Thème clair"
+                  title="Thème Studio Clair"
                 >
                   <Sun className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Clair</span>
                 </button>
               </div>
 
-              {/* Accords on/off */}
+               {/* Accords Toggle */}
               <button
                 type="button"
                 onClick={() => updateStageSettings({ showChords: !stageSettings.showChords })}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                   stageSettings.showChords
-                    ? 'bg-blue-600/20 text-blue-600 dark:text-blue-400 border-blue-500/30'
-                    : 'bg-[#EDF1F5] dark:bg-[#1E1E22] text-slate-600 dark:text-gray-400 border-slate-300 dark:border-[#333]'
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-lg shadow-amber-950/40'
+                    : 'bg-[#1C1C24] text-gray-400 border-[#2E2E3A] hover:text-white'
                 }`}
-                title="Afficher ou masquer les accords"
+                title="Afficher ou masquer les accords en direct"
               >
-                {stageSettings.showChords ? 'Accords On' : 'Accords Off'}
+                <Music className="w-3.5 h-3.5 text-amber-400" />
+                <span>{stageSettings.showChords ? 'Accords Actifs' : 'Accords Masqués'}</span>
               </button>
 
-              {/* Exit Fullscreen button */}
+              {/* Reset to Default Button */}
+              <button
+                type="button"
+                onClick={handleReset}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 font-semibold text-xs transition-all active:scale-95 cursor-pointer"
+                title="Restaurer tous les paramètres d'affichage par défaut"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-rose-400" />
+                <span className="hidden lg:inline">Restaurer par défaut</span>
+              </button>
+
+              {/* Close / Apply */}
               <button
                 id="btn-close-fullscreen-preview"
                 type="button"
                 onClick={() => setIsMobilePreviewFullscreen(false)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border border-amber-500/40 text-xs font-bold transition-all active:scale-95"
-                title="Quitter le plein écran"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-950/50 border border-blue-400/40 transition-all active:scale-95 cursor-pointer"
+                title="Enregistrer et fermer"
               >
-                <Minimize2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Quitter</span>
+                <Check className="w-4 h-4" />
+                <span>Terminer</span>
               </button>
             </div>
           </div>
 
-          {/* Fullscreen Scrollable Body */}
+          {/* Fullscreen Scrollable Studio Canvas Body */}
           <div 
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 setSelectedPreviewElement(null);
               }
             }}
-            className={`flex-1 overflow-y-auto p-4 sm:p-8 transition-colors relative ${
-              effectivePreviewTheme === 'light' ? 'bg-[#FFFFFF] text-[#18181B]' : 'bg-[#0E0E10] text-gray-100'
+            className={`flex-1 overflow-y-auto p-6 sm:p-12 transition-colors relative ${
+              effectivePreviewTheme === 'light' ? 'bg-[#FAFAFC] text-[#121216]' : 'bg-[#08080A] text-gray-100'
             }`}
             style={{ lineHeight: typography.lineSpacing }}
           >
-            <div className="max-w-3xl mx-auto space-y-4 pb-24">
+            <div className="max-w-4xl mx-auto space-y-6 pb-28">
+              {/* Studio Canvas Banner */}
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-blue-900/30 via-indigo-900/20 to-purple-900/30 border border-blue-500/30 flex items-center justify-between gap-4 shadow-xl backdrop-blur-md">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-600/30 border border-blue-400/40 flex items-center justify-center text-blue-300 shadow-inner shrink-0">
+                    <Sparkles className="w-5 h-5 text-blue-400" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-white">Vision WYSIWYG & Studio Interactif</h3>
+                    <p className="text-xs text-gray-300">Chaque modification (taille, couleur, marges) s'applique instantanément au mode scène et au projecteur.</p>
+                  </div>
+                </div>
+                <div className="hidden sm:flex items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[11px] font-mono font-bold">
+                    Échelle : {typography.baseFontSize}px
+                  </span>
+                </div>
+              </div>
+
               {renderSongPreviewBody(true)}
             </div>
           </div>
@@ -2275,6 +2416,25 @@ export const SettingsView: React.FC = () => {
       <MidiSettingsModal
         isOpen={isMidiModalOpen}
         onClose={() => setIsMidiModalOpen(false)}
+      />
+
+      <ConfirmDialog
+        isOpen={pendingConfirm !== null}
+        title={
+          pendingConfirm === 'clear-cache'
+            ? 'Vider le cache local ?'
+            : 'Réinitialiser l’apparence ?'
+        }
+        message={
+          pendingConfirm === 'clear-cache'
+            ? 'Les données hors-ligne enregistrées localement seront supprimées et re-téléchargées depuis le serveur lors de la prochaine synchronisation.'
+            : 'Toutes les tailles de police et couleurs de sections seront remises aux valeurs par défaut.'
+        }
+        confirmLabel={pendingConfirm === 'clear-cache' ? 'Vider le cache' : 'Réinitialiser'}
+        variant={pendingConfirm === 'clear-cache' ? 'danger' : 'warning'}
+        isConfirming={isConfirmingAction}
+        onConfirm={handleExecutePendingConfirm}
+        onCancel={() => setPendingConfirm(null)}
       />
 
     </div>

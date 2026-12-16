@@ -22,6 +22,8 @@ import { Group, UserProfile } from '../types';
 import { UserAvatar } from '../utils/avatarPresets';
 import { resolveMemberAccesses, formatAccessSummary } from '../utils/accessUtils';
 import { compareMembersByFirstName, formatMemberDisplayName } from '../utils/memberNameUtils';
+import { useModalEscape } from '../hooks/useModalEscape';
+import { AppSelect } from './AppSelect';
 
 interface AssignMembersModalProps {
   isOpen: boolean;
@@ -193,22 +195,32 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
     }
   };
 
+  useModalEscape(isOpen, onClose, isSaving);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="assign-members-modal-title"
+      onClick={() => {
+        if (!isSaving) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-200"
+    >
       <div 
         className="w-full max-w-2xl bg-white dark:bg-[#111114] border border-slate-300 dark:border-[#262630] rounded-2xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-900 dark:text-[#E0E0E0]"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-[#222228] flex items-start justify-between gap-3 bg-slate-50 dark:bg-[#15151A]">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
               <UserPlus className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <div className="min-w-0">
+              <h2 id="assign-members-modal-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <span>Assigner des membres à une bibliothèque</span>
               </h2>
               <p className="text-xs text-slate-600 dark:text-gray-400 mt-0.5">
@@ -220,7 +232,7 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors cursor-pointer shrink-0"
             aria-label="Fermer"
           >
             <X className="w-5 h-5" />
@@ -234,19 +246,18 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
             <span>Bibliothèque cible :</span>
           </div>
 
-          <div className="relative flex-1 max-w-sm">
-            <select
+          <div className="flex-1 max-w-sm">
+            <AppSelect
               value={selectedGroupId}
-              onChange={(e) => setSelectedGroupId(e.target.value)}
-              className="w-full bg-[#EDF1F5] dark:bg-[#1A1A22] border border-slate-300 dark:border-[#2E2E3C] rounded-lg px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer appearance-none pr-8"
-            >
-              {groups.map((g) => (
-                <option key={g.id} value={g.id} className="bg-[#EDF1F5] dark:bg-[#1A1A22] text-slate-900 dark:text-white">
-                  {g.name} — code {g.inviteCode || 'LOUAN7'}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-4 h-4 text-slate-600 dark:text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              onChange={setSelectedGroupId}
+              ariaLabel="Bibliothèque cible"
+              size="md"
+              options={groups.map((g) => ({
+                value: g.id,
+                label: `${g.name} — code ${g.inviteCode || 'LOUAN7'}`
+              }))}
+              triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#1A1A22] border border-slate-300 dark:border-[#2E2E3C] hover:border-slate-400 dark:hover:border-[#3E3E4C] rounded-lg px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
+            />
           </div>
         </div>
 

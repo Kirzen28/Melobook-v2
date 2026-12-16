@@ -134,18 +134,57 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidOpenGraphConfig(data) {
+      return data.keys().hasAll([
+          'id', 'siteName', 'title', 'description', 'twitterCard',
+          'imageMode', 'imageAspectRatio', 'imageVersion', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'siteName', 'title', 'description', 'twitterCard',
+          'imageMode', 'imageAspectRatio', 'customImageDataUrl',
+          'imageVersion', 'updatedBy', 'updatedAt'
+        ])
+        && data.id == 'open_graph'
+        && data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 300
+        && data.twitterCard in ['summary_large_image', 'summary']
+        && data.imageMode in ['default', 'custom']
+        && data.imageAspectRatio in ['1.91:1', '1:1']
+        && (!('customImageDataUrl' in data) || data.customImageDataUrl == null || (
+          data.customImageDataUrl is string
+          && data.customImageDataUrl.size() >= 24
+          && data.customImageDataUrl.size() <= 480000
+          && (
+            data.customImageDataUrl[0:23] == 'data:image/jpeg;base64,' ||
+            data.customImageDataUrl[0:22] == 'data:image/png;base64,'
+          )
+        ))
+        && (data.imageMode == 'default' || ('customImageDataUrl' in data && data.customImageDataUrl is string && data.customImageDataUrl.size() >= 24))
+        && data.imageVersion is number && data.imageVersion >= 0
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSkillStringList(listVal, maxLen) {
       return listVal is list
         && listVal.size() <= maxLen
         && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 80));
     }
 
+    function isValidVoiceTypeList(listVal, maxLen) {
+      return listVal is list
+        && listVal.size() <= maxLen
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 40));
+    }
+
     function isValidMemberSkillsConfig(data) {
       return data.keys().hasAll(['id', 'instruments', 'vocalRoles', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'instruments', 'vocalRoles', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'instruments', 'vocalRoles', 'voiceTypes', 'updatedBy', 'updatedAt'])
         && data.id == 'member_skills'
         && isValidSkillStringList(data.instruments, 50)
         && isValidSkillStringList(data.vocalRoles, 30)
+        && (!('voiceTypes' in data) || isValidVoiceTypeList(data.voiceTypes, 20))
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
         && data.updatedAt is timestamp;
     }
@@ -645,6 +684,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (configId == 'branding' && isValidAppBrandingConfig(incoming())) ||
+          (configId == 'open_graph' && isValidOpenGraphConfig(incoming())) ||
           (configId == 'member_skills' && isValidMemberSkillsConfig(incoming())) ||
           (configId == 'event_types' && isValidEventTypesConfig(incoming())) ||
           (configId == 'moment_types' && isValidMomentTypesConfig(incoming()))
@@ -656,12 +696,13 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (configId == 'branding' && isValidAppBrandingConfig(incoming())) ||
+          (configId == 'open_graph' && isValidOpenGraphConfig(incoming())) ||
           (configId == 'member_skills' && isValidMemberSkillsConfig(incoming())) ||
           (configId == 'event_types' && isValidEventTypesConfig(incoming())) ||
           (configId == 'moment_types' && isValidMomentTypesConfig(incoming()))
         );
       allow delete: if isValidId(configId)
-        && configId in ['branding', 'member_skills', 'event_types', 'moment_types']
+        && configId in ['branding', 'open_graph', 'member_skills', 'event_types', 'moment_types']
         && isBootstrappedAdmin();
     }
 

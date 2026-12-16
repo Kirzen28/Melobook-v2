@@ -34,6 +34,7 @@ import {
   inferMediaTypeFromUrl
 } from '../utils/presentationUtils';
 import { useApp } from '../context/AppContext';
+import { AppSelect } from './AppSelect';
 import {
   DriveMediaItem,
   DriveApiError,
@@ -1072,19 +1073,20 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
                 )}
 
                 {selectedSource === 'url' && urlInput.trim() && (
-                  <select
+                  <AppSelect
                     value={urlTypeOverride}
-                    onChange={(e) => setUrlTypeOverride(e.target.value as 'auto' | MediaType)}
-                    aria-label="Forcer le type de média pour cette URL"
-                    className="bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2A2A3A] text-slate-700 dark:text-gray-300 text-[11px] rounded-lg px-2 py-1 cursor-pointer focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="auto" className="bg-slate-50 dark:bg-[#161622] text-slate-900 dark:text-white">
-                      Auto ({MEDIA_TYPE_LABELS[urlDetection.type]})
-                    </option>
-                    <option value="video" className="bg-slate-50 dark:bg-[#161622] text-slate-900 dark:text-white">Forcer : Vidéo</option>
-                    <option value="image" className="bg-slate-50 dark:bg-[#161622] text-slate-900 dark:text-white">Forcer : Image</option>
-                    <option value="audio" className="bg-slate-50 dark:bg-[#161622] text-slate-900 dark:text-white">Forcer : Audio</option>
-                  </select>
+                    onChange={(val) => setUrlTypeOverride(val as 'auto' | MediaType)}
+                    ariaLabel="Forcer le type de média pour cette URL"
+                    className="shrink-0"
+                    menuMinWidth={160}
+                    options={[
+                      { value: 'auto', label: `Auto (${MEDIA_TYPE_LABELS[urlDetection.type]})` },
+                      { value: 'video', label: 'Forcer : Vidéo' },
+                      { value: 'image', label: 'Forcer : Image' },
+                      { value: 'audio', label: 'Forcer : Audio' }
+                    ]}
+                    triggerClassName="bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2A2A3A] hover:border-slate-400 dark:hover:border-[#3A3A4A] text-slate-700 dark:text-gray-300 text-[11px] rounded-lg px-2 py-1 font-medium"
+                  />
                 )}
               </div>
 
@@ -1134,18 +1136,15 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
                 <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-600 dark:text-amber-400" />
                 <span>+ Favori</span>
               </button>
-              <select
+              <AppSelect
                 value={targetCategoryForAdd}
-                onChange={(e) => setTargetCategoryForAdd(e.target.value)}
-                aria-label="Dossier de destination du favori"
-                className="bg-[#EDF1F5] dark:bg-[#1A1A26] border border-slate-300 dark:border-[#323246] text-amber-700 dark:text-amber-200 text-xs rounded-lg px-2 py-2 cursor-pointer focus:outline-none max-w-[140px] truncate"
-              >
-                {categories.map((c) => (
-                  <option key={c} value={c} className="bg-slate-50 dark:bg-[#161622] text-slate-900 dark:text-white">
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onChange={setTargetCategoryForAdd}
+                ariaLabel="Dossier de destination du favori"
+                className="max-w-[160px] shrink-0"
+                menuMinWidth={160}
+                options={categories.map((c) => ({ value: c, label: c }))}
+                triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#1A1A26] border border-slate-300 dark:border-[#323246] hover:border-slate-400 dark:hover:border-[#424256] text-amber-700 dark:text-amber-200 text-xs rounded-lg px-2.5 py-2 font-medium"
+              />
             </div>
           )}
         </div>
@@ -1783,19 +1782,17 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
                       </button>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        <select
+                        <AppSelect
                           value={fav.category}
-                          onChange={(e) => handleChangeFavoriteCategory(fav.id, e.target.value)}
-                          aria-label={`Déplacer ${fav.title} vers un dossier`}
-                          className="text-[11px] bg-white dark:bg-[#111118] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#2A2A3B] rounded-md px-1.5 py-1 cursor-pointer focus:outline-none max-w-[105px] truncate"
+                          onChange={(val) => handleChangeFavoriteCategory(fav.id, val)}
+                          ariaLabel={`Déplacer ${fav.title} vers un dossier`}
                           title="Déplacer vers un autre dossier"
-                        >
-                          {categories.map((c) => (
-                            <option key={c} value={c} className="bg-slate-50 dark:bg-[#161622] text-slate-900 dark:text-white">
-                              {c}
-                            </option>
-                          ))}
-                        </select>
+                          className="max-w-[120px] shrink-0"
+                          menuAlign="right"
+                          menuMinWidth={150}
+                          options={categories.map((c) => ({ value: c, label: c }))}
+                          triggerClassName="w-full text-[11px] bg-white dark:bg-[#111118] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#2A2A3B] hover:border-slate-400 dark:hover:border-[#3A3A4B] rounded-md px-2 py-1 font-medium"
+                        />
 
                         <button
                           type="button"

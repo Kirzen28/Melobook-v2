@@ -10,7 +10,9 @@ import { LoginPage } from './components/LoginPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MelobookLogo } from './components/MelobookLogo';
 import { UpdateBanner } from './components/UpdateBanner';
+import { IOSInstallGuideModal } from './components/IOSInstallGuideModal';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+import { loadFontsForTypography } from './utils/googleFonts';
 
 const SongList = lazyWithRetry(() => import('./components/SongList').then(m => ({ default: m.SongList })));
 const SetlistsView = lazyWithRetry(() => import('./components/SetlistsView').then(m => ({ default: m.SetlistsView })));
@@ -61,8 +63,18 @@ const AppContent: React.FC = () => {
     isAuthModalOpen,
     isPianoOpen,
     isMetronomeOpen,
-    isTunerOpen
+    isTunerOpen,
+    displaySettings
   } = useApp();
+
+  useEffect(() => {
+    const typo = displaySettings.typography;
+    const titleFont = typo.titleFont || 'Outfit';
+    const bodyFont = typo.bodyFont || 'Inter';
+    loadFontsForTypography(titleFont, bodyFont, typo.customGoogleFonts);
+    document.documentElement.style.setProperty('--font-title', `'${titleFont}', sans-serif`);
+    document.documentElement.style.setProperty('--font-body', `'${bodyFont}', sans-serif`);
+  }, [displaySettings.typography]);
 
   // Mount tool/auth modals on first open and keep mounted for exit animations
   const [mountedModals, setMountedModals] = useState({
@@ -157,6 +169,7 @@ const AppContent: React.FC = () => {
         </Suspense>
         <SnackbarNotification />
         <OfflineIndicator />
+        <IOSInstallGuideModal />
       </div>
     </div>
   );

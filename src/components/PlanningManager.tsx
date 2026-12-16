@@ -131,6 +131,7 @@ import {
   PlanningTimeSelect
 } from './PlanningLogisticsControls';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
+import { AppSelect } from './AppSelect';
 import {
   compareMembersByFirstName,
   formatMemberDisplayName,
@@ -436,6 +437,7 @@ export const PlanningManager: React.FC = () => {
   useEffect(() => {
     if (!isMonthPickerOpen) return;
     const onDown = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('[data-app-select-portal="true"]')) return;
       if (monthPickerRef.current && !monthPickerRef.current.contains(e.target as Node)) {
         setIsMonthPickerOpen(false);
       }
@@ -3095,17 +3097,15 @@ export const PlanningManager: React.FC = () => {
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
-                  <select
-                    value={pickerYear}
-                    onChange={(e) => setPickerYear(Number(e.target.value))}
-                    className="bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2D2D36] rounded-md px-3 py-1 text-sm font-bold text-slate-900 dark:text-white cursor-pointer"
-                  >
-                    {yearOptions.map(y => (
-                      <option key={y} value={y}>
-                        {y}
-                      </option>
-                    ))}
-                  </select>
+                  <AppSelect
+                    value={String(pickerYear)}
+                    onChange={(val) => setPickerYear(Number(val))}
+                    ariaLabel="Sélectionner l'année"
+                    className="w-24"
+                    menuMinWidth={110}
+                    options={yearOptions.map(y => ({ value: String(y), label: String(y) }))}
+                    triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2D2D36] hover:border-slate-400 dark:hover:border-[#444] rounded-md px-2.5 py-1 text-sm font-bold text-slate-900 dark:text-white tabular-nums"
+                  />
                   <button
                     type="button"
                     onClick={() => setPickerYear(y => y + 1)}
@@ -6785,39 +6785,38 @@ export const PlanningManager: React.FC = () => {
                                         <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
                                           Fréquence
                                         </label>
-                                        <select
+                                        <AppSelect
                                           value={newPlanRecurrenceFreq}
-                                          onChange={(e) =>
-                                            setNewPlanRecurrenceFreq(e.target.value as PlanningRecurrenceFrequency)
+                                          onChange={(val) =>
+                                            setNewPlanRecurrenceFreq(val as PlanningRecurrenceFrequency)
                                           }
-                                          className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
-                                        >
-                                          {(Object.keys(RECURRENCE_FREQUENCY_LABELS) as PlanningRecurrenceFrequency[]).map(
-                                            freq => (
-                                              <option key={freq} value={freq}>
-                                                {RECURRENCE_FREQUENCY_LABELS[freq]}
-                                              </option>
-                                            )
+                                          ariaLabel="Fréquence"
+                                          options={(Object.keys(RECURRENCE_FREQUENCY_LABELS) as PlanningRecurrenceFrequency[]).map(
+                                            freq => ({
+                                              value: freq,
+                                              label: RECURRENCE_FREQUENCY_LABELS[freq]
+                                            })
                                           )}
-                                        </select>
+                                        />
                                       </div>
                                       <div>
                                         <label className="block text-[11px] font-medium text-slate-600 dark:text-gray-400 mb-1">
                                           Durée
                                         </label>
-                                        <select
+                                        <AppSelect
                                           value={newPlanRecurrenceDuration}
-                                          onChange={(e) =>
-                                            setNewPlanRecurrenceDuration(e.target.value as PlanningRecurrenceDurationPreset)
+                                          onChange={(val) =>
+                                            setNewPlanRecurrenceDuration(val as PlanningRecurrenceDurationPreset)
                                           }
-                                          className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
-                                        >
-                                          <option value="1m">Pendant 1 mois</option>
-                                          <option value="3m">Pendant 3 mois</option>
-                                          <option value="6m">Pendant 6 mois</option>
-                                          <option value="1y">Pendant 1 an</option>
-                                          <option value="custom">Jusqu’à une date précise</option>
-                                        </select>
+                                          ariaLabel="Durée"
+                                          options={[
+                                            { value: '1m', label: 'Pendant 1 mois' },
+                                            { value: '3m', label: 'Pendant 3 mois' },
+                                            { value: '6m', label: 'Pendant 6 mois' },
+                                            { value: '1y', label: 'Pendant 1 an' },
+                                            { value: 'custom', label: 'Jusqu’à une date précise' }
+                                          ]}
+                                        />
                                       </div>
                                     </div>
 
@@ -7040,17 +7039,15 @@ export const PlanningManager: React.FC = () => {
               </div>
 
               <div className="space-y-3">
-                <select
+                <AppSelect
                   value={applyTeamId}
-                  onChange={(e) => setApplyTeamId(e.target.value)}
-                  className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-3 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer"
-                >
-                  {planningTeams.map(t => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.members.length})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setApplyTeamId}
+                  ariaLabel="Équipe à appliquer"
+                  options={planningTeams.map(t => ({
+                    value: t.id,
+                    label: `${t.name} (${t.members.length})`
+                  }))}
+                />
 
                 <div className="flex items-center gap-2 text-xs">
                   <button
@@ -7753,35 +7750,34 @@ export const PlanningManager: React.FC = () => {
                   <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
                     Fréquence
                   </label>
-                  <select
+                  <AppSelect
                     value={makeRecFreq}
-                    onChange={(e) => setMakeRecFreq(e.target.value as PlanningRecurrenceFrequency)}
-                    className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
-                  >
-                    {(Object.keys(RECURRENCE_FREQUENCY_LABELS) as PlanningRecurrenceFrequency[]).map(freq => (
-                      <option key={freq} value={freq}>
-                        {RECURRENCE_FREQUENCY_LABELS[freq]}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setMakeRecFreq(val as PlanningRecurrenceFrequency)}
+                    ariaLabel="Fréquence"
+                    options={(Object.keys(RECURRENCE_FREQUENCY_LABELS) as PlanningRecurrenceFrequency[]).map(freq => ({
+                      value: freq,
+                      label: RECURRENCE_FREQUENCY_LABELS[freq]
+                    }))}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
                     Durée
                   </label>
-                  <select
+                  <AppSelect
                     value={makeRecDuration}
-                    onChange={(e) =>
-                      setMakeRecDuration(e.target.value as PlanningRecurrenceDurationPreset)
+                    onChange={(val) =>
+                      setMakeRecDuration(val as PlanningRecurrenceDurationPreset)
                     }
-                    className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="1m">Pendant 1 mois</option>
-                    <option value="3m">Pendant 3 mois</option>
-                    <option value="6m">Pendant 6 mois</option>
-                    <option value="1y">Pendant 1 an</option>
-                    <option value="custom">Jusqu’à une date précise</option>
-                  </select>
+                    ariaLabel="Durée"
+                    options={[
+                      { value: '1m', label: 'Pendant 1 mois' },
+                      { value: '3m', label: 'Pendant 3 mois' },
+                      { value: '6m', label: 'Pendant 6 mois' },
+                      { value: '1y', label: 'Pendant 1 an' },
+                      { value: 'custom', label: 'Jusqu’à une date précise' }
+                    ]}
+                  />
                 </div>
               </div>
 

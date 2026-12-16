@@ -7,6 +7,7 @@ import { DarkDateInput } from './SetlistDatePickerModal';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { formatPlanningDateFr, getTodayIsoDate, isValidIsoDate } from '../utils/planningUtils';
 import { compareMembersByFirstName, formatMemberDisplayName } from '../utils/memberNameUtils';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 interface AvailabilityRequestModalProps {
   isOpen: boolean;
@@ -35,6 +36,8 @@ export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> =
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useModalEscape(isOpen, onClose, isSaving);
 
   const upcomingPlannedDates = useMemo(() => {
     const map = new Map<string, string>();
@@ -120,8 +123,13 @@ export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> =
           animate={MODAL_BACKDROP_MOTION.animate}
           exit={MODAL_BACKDROP_MOTION.exit}
           transition={MODAL_BACKDROP_MOTION.transition}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="availability-request-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-          onClick={onClose}
+          onClick={() => {
+            if (!isSaving) onClose();
+          }}
         >
           <motion.div
             initial={MODAL_PANEL_MOTION.initial}
@@ -133,7 +141,7 @@ export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> =
           >
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-[#222224]">
               <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                <h2 id="availability-request-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
                   Demander des disponibilités
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-gray-400 mt-0.5">
@@ -143,7 +151,7 @@ export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> =
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer"
+                className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer shrink-0"
                 aria-label="Fermer"
               >
                 <X className="w-4 h-4" />

@@ -1,9 +1,11 @@
-import { MemberSkillsConfig, MemberSkillsMutation } from '../types';
-import { isStandardTessitura } from './vocalRangeUtils';
+import { MemberSkillsConfig, MemberSkillsMutation, VocalProfile } from '../types';
+import { STANDARD_TESSITURAS, isStandardTessitura } from './vocalRangeUtils';
 
 export const MEMBER_SKILLS_CACHE_KEY = 'melobook_member_skills_config';
 export const MAX_DEFAULT_INSTRUMENTS = 50;
 export const MAX_DEFAULT_VOCAL_ROLES = 30;
+export const MAX_DEFAULT_VOICE_TYPES = 20;
+export const MAX_VOICE_TYPE_LENGTH = 40;
 export const MAX_MEMBER_INSTRUMENTS = 20;
 export const MAX_MEMBER_VOCAL_ROLES = 10;
 
@@ -25,23 +27,27 @@ export const DEFAULT_VOCAL_ROLES: string[] = [
   'Chœur'
 ];
 
+export const DEFAULT_VOICE_TYPES: string[] = [...STANDARD_TESSITURAS];
+
 export const DEFAULT_MEMBER_SKILLS_CONFIG: MemberSkillsConfig = {
   id: 'member_skills',
   instruments: [...DEFAULT_INSTRUMENTS],
-  vocalRoles: [...DEFAULT_VOCAL_ROLES]
+  vocalRoles: [...DEFAULT_VOCAL_ROLES],
+  voiceTypes: [...DEFAULT_VOICE_TYPES]
 };
 
 export const sanitizeSkillList = (
   raw: unknown,
   fallback: string[],
-  maxItems: number
+  maxItems: number,
+  maxItemLength = 80
 ): string[] => {
   if (!Array.isArray(raw)) return [...fallback].slice(0, maxItems);
   const seen = new Set<string>();
   const result: string[] = [];
   for (const entry of raw) {
     if (typeof entry !== 'string') continue;
-    const trimmed = entry.trim().slice(0, 80);
+    const trimmed = entry.trim().slice(0, maxItemLength);
     if (!trimmed) continue;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) continue;
@@ -73,6 +79,12 @@ export const sanitizeMemberSkillsConfig = (raw: unknown): MemberSkillsConfig => 
     id: 'member_skills',
     instruments: sanitizeSkillList(obj.instruments, DEFAULT_INSTRUMENTS, MAX_DEFAULT_INSTRUMENTS),
     vocalRoles: finalVocalRoles,
+    voiceTypes: sanitizeSkillList(
+      obj.voiceTypes,
+      DEFAULT_VOICE_TYPES,
+      MAX_DEFAULT_VOICE_TYPES,
+      MAX_VOICE_TYPE_LENGTH
+    ),
     updatedBy: typeof obj.updatedBy === 'string' ? obj.updatedBy : undefined,
     updatedAt: obj.updatedAt
   };
@@ -97,7 +109,8 @@ export const writeCachedMemberSkillsConfig = (config: MemberSkillsConfig): void 
       JSON.stringify({
         id: 'member_skills',
         instruments: config.instruments,
-        vocalRoles: config.vocalRoles
+        vocalRoles: config.vocalRoles,
+        voiceTypes: config.voiceTypes
       })
     );
   } catch {}
@@ -107,7 +120,8 @@ export const applySkillMutationsToList = (
   currentList: string[] | undefined,
   renames: Array<{ from: string; to: string }> = [],
   deletions: string[] = [],
-  maxItems = MAX_MEMBER_INSTRUMENTS
+  maxItems = MAX_MEMBER_INSTRUMENTS,
+  maxItemLength = 80
 ): { next: string[]; changed: boolean } => {
   if (!Array.isArray(currentList) || currentList.length === 0) {
     return { next: [], changed: false };
@@ -116,7 +130,7 @@ export const applySkillMutationsToList = (
   const renameMap = new Map<string, string>();
   for (const r of renames) {
     const fromKey = r.from.trim().toLowerCase();
-    const toVal = r.to.trim().slice(0, 80);
+    const toVal = r.to.trim().slice(0, maxItemLength);
     if (fromKey && toVal) renameMap.set(fromKey, toVal);
   }
 
@@ -129,7 +143,7 @@ export const applySkillMutationsToList = (
 
   for (const rawItem of currentList) {
     if (typeof rawItem !== 'string') continue;
-    const trimmed = rawItem.trim().slice(0, 80);
+    const trimmed = rawItem.trim().slice(0, maxItemLength);
     if (!trimmed) continue;
     const key = trimmed.toLowerCase();
 
@@ -150,11 +164,56 @@ export const applySkillMutationsToList = (
   return { next, changed };
 };
 
+export const applyVoiceTypeMutationToVocalProfile = (
+  vocalProfile: VocalProfile | null | undefined,
+  renames: Array<{ from: string; to: string }> = [],
+  deletions: string[] = []
+): { next: VocalProfile | null; changed: boolean } => {
+  if (!vocalProfile || typeof vocalProfile.voiceType !== 'string') {
+    return { next: vocalProfile ?? null, changed: false };
+  }
+  const currentTrimmed = vocalProfile.voiceType.trim().slice(0, MAX_VOICE_TYPE_LENGTH);
+  if (!currentTrimmed) {
+    return { next: vocalProfile, changed: false };
+  }
+  const currentKey = currentTrimmed.toLowerCase();
+
+  const deleteSet = new Set<string>(
+    deletions.map(d => d.trim().toLowerCase()).filter(Boolean)
+  );
+  if (deleteSet.has(currentKey)) {
+    return { next: null, changed: true };
+  }
+
+  for (const r of renames) {
+    const fromKey = r.from.trim().toLowerCase();
+    const toVal = r.to.trim().slice(0, MAX_VOICE_TYPE_LENGTH);
+    if (fromKey && toVal && fromKey === currentKey && toVal !== vocalProfile.voiceType) {
+      return {
+        next: {
+          ...vocalProfile,
+          voiceType: toVal
+        },
+        changed: true
+      };
+    }
+  }
+
+  return { next: vocalProfile, changed: false };
+};
+
 export const applySkillsMutationToProfile = (
   instruments: string[] | undefined,
   vocalRoles: string[] | undefined,
-  mutation?: MemberSkillsMutation
-): { instruments: string[]; vocalRoles: string[]; changed: boolean } => {
+  mutation?: MemberSkillsMutation,
+  vocalProfile?: VocalProfile | null
+): {
+  instruments: string[];
+  vocalRoles: string[];
+  vocalProfile: VocalProfile | null;
+  vocalProfileChanged: boolean;
+  changed: boolean;
+} => {
   const instRes = applySkillMutationsToList(
     instruments,
     mutation?.instrumentRenames,
@@ -167,9 +226,16 @@ export const applySkillsMutationToProfile = (
     mutation?.vocalRoleDeletions,
     MAX_MEMBER_VOCAL_ROLES
   );
+  const voiceTypeRes = applyVoiceTypeMutationToVocalProfile(
+    vocalProfile,
+    mutation?.voiceTypeRenames,
+    mutation?.voiceTypeDeletions
+  );
   return {
     instruments: instRes.next,
     vocalRoles: vocRes.next,
-    changed: instRes.changed || vocRes.changed
+    vocalProfile: voiceTypeRes.next,
+    vocalProfileChanged: voiceTypeRes.changed,
+    changed: instRes.changed || vocRes.changed || voiceTypeRes.changed
   };
 };

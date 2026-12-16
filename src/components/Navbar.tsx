@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { NAV_SPRING, POPOVER_MOTION } from '../utils/motionPresets';
 import { useApp } from '../context/AppContext';
+import { AppSelect } from './AppSelect';
 import { 
   Music2, 
   ListMusic, 
@@ -51,7 +52,7 @@ export const Navbar: React.FC = () => {
     groups, 
     switchGroup, 
     isOffline, 
-    isInstallable, 
+    canInstallPWA, 
     promptInstall, 
     handleSignOut,
     syncStatus,
@@ -104,6 +105,7 @@ export const Navbar: React.FC = () => {
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
+      if ((event.target as Element | null)?.closest?.('[data-app-select-portal="true"]')) return;
       if (mobileMenuRef.current && !mobileMenuRef.current.contains(event.target as Node)) {
         setIsMobileMenuOpen(false);
       }
@@ -549,10 +551,11 @@ export const Navbar: React.FC = () => {
             )}
 
             {/* Bouton d'installation PWA */}
-            {isInstallable && (
+            {canInstallPWA && (
               <button
+                type="button"
                 onClick={promptInstall}
-                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-transform active:scale-95"
+                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-transform active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
                 title="Installer la PWA sur votre appareil"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -810,21 +813,16 @@ export const Navbar: React.FC = () => {
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-400">
                         Bibliothèque
                       </div>
-                      <select
-                        aria-label="Changer de bibliothèque"
+                      <AppSelect
+                        ariaLabel="Changer de bibliothèque"
                         value={currentGroup?.id || ''}
-                        onChange={(e) => {
-                          if (e.target.value) switchGroup(e.target.value);
+                        onChange={(val) => {
+                          if (val) switchGroup(val);
                           setIsMobileMenuOpen(false);
                         }}
-                        className="w-full bg-slate-50 dark:bg-[#18181E] border border-slate-300 dark:border-[#2C2C36] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500 cursor-pointer"
-                      >
-                        {groups.map(g => (
-                          <option key={g.id} value={g.id} className="bg-slate-50 dark:bg-[#141418] text-slate-900 dark:text-white">
-                            {g.name}
-                          </option>
-                        ))}
-                      </select>
+                        options={groups.map(g => ({ value: g.id, label: g.name }))}
+                        triggerClassName="w-full bg-slate-50 dark:bg-[#18181E] border border-slate-300 dark:border-[#2C2C36] hover:border-slate-400 dark:hover:border-[#3C3C48] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white font-medium"
+                      />
                     </div>
                   )}
 
@@ -1065,17 +1063,18 @@ export const Navbar: React.FC = () => {
                     )}
                   </div>
 
-                  {isInstallable && (
+                  {canInstallPWA && (
                     <div className="py-1">
                       <button
+                        type="button"
                         onClick={() => {
                           promptInstall();
                           setIsMobileMenuOpen(false);
                         }}
-                        className="w-full text-left px-3.5 py-2 flex items-center gap-2.5 text-blue-600 dark:text-blue-400 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-blue-800 dark:hover:text-blue-300 transition-colors"
+                        className="w-full min-h-[44px] text-left px-3.5 py-2 flex items-center gap-2.5 text-blue-600 dark:text-blue-400 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-blue-800 dark:hover:text-blue-300 transition-colors cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>Installer</span>
+                        <span>Installer l'application</span>
                       </button>
                     </div>
                   )}

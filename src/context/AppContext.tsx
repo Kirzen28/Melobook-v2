@@ -38,7 +38,8 @@ import {
   ChangelogEntry,
   MemberNotificationItem,
   PlanningSlotStatus,
-  PianoNoteDisplayMode
+  PianoNoteDisplayMode,
+  OpenGraphConfig
 } from '../types';
 import { subscribeChangelogEntries } from '../services/changelogService';
 import { buildMemberNotifications } from '../utils/dashboardUtils';
@@ -50,6 +51,11 @@ import {
   readCachedBrandingConfig,
   sanitizeBrandingConfig
 } from '../utils/brandingUtils';
+import {
+  DEFAULT_OPEN_GRAPH_CONFIG,
+  applyOpenGraphToDocument,
+  sanitizeOpenGraphConfig
+} from '../utils/openGraphUtils';
 import {
   DEFAULT_MEMBER_SKILLS_CONFIG,
   applySkillsMutationToProfile,
@@ -147,6 +153,7 @@ import {
   canAutoReloadForBuild,
   markAutoReloadForBuild,
   isDevEnvironmentHost,
+  detectPWAEnvironment,
   AppBuildInfo,
   cacheSongInWorker, 
   cacheSetlistInWorker, 
@@ -164,6 +171,9 @@ import {
   deleteCustomPadFromIndexedDB
 } from '../utils/indexedDB';
 import { padAudio } from '../utils/padAudio';
+import { NotificationProvider, useNotificationActions } from './NotificationContext';
+
+const EMPTY_NOTIFICATIONS: AppNotification[] = [];
 
 const stripUndefined = <T extends Record<string, any>>(obj: T): T => {
   const result: Record<string, any> = {};
@@ -224,7 +234,8 @@ const DEFAULT_STAGE_SETTINGS: StageSettings = {
   capo: 0,
   showMetronome: false,
   soundMetronome: false,
-  reduceMotion: false
+  reduceMotion: false,
+  keepScreenAwake: true
 };
 
 interface AppContextType {
@@ -298,6 +309,11 @@ interface AppContextType {
   isTunerOpen: boolean;
   setIsTunerOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   isInstallable: boolean;
+  isIOS: boolean;
+  isPWAInstalled: boolean;
+  canInstallPWA: boolean;
+  isIOSInstallGuideOpen: boolean;
+  setIsIOSInstallGuideOpen: (open: boolean) => void;
   promptInstall: () => void;
   isUpdateAvailable: boolean;
   isUpdateDismissed: boolean;
@@ -398,6 +414,10 @@ interface AppContextType {
   appBranding: AppBrandingConfig;
   saveAppBranding: (nextConfig: AppBrandingConfig) => Promise<void>;
   resetAppBranding: () => Promise<void>;
+  // Global Open Graph Config (Supreme Admin only writes, all users & server read)
+  openGraphConfig: OpenGraphConfig;
+  saveOpenGraphConfig: (nextConfig: OpenGraphConfig) => Promise<void>;
+  resetOpenGraphConfig: () => Promise<void>;
   // Global Default Instruments & Vocal Roles (Supreme Admin only writes, all users read)
   memberSkillsConfig: MemberSkillsConfig;
   saveMemberSkillsConfig: (nextConfig: MemberSkillsConfig, mutation?: MemberSkillsMutation) => Promise<number>;
@@ -517,7 +537,7 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | null>(null);
 
-export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Navigation & Selection
   const [activeTab, setActiveTabState] = useState<'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin'>(() => {
     if (typeof window !== 'undefined') {
@@ -690,44 +710,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isMetronomeOpen, setIsMetronomeOpen] = useState(false);
   const [isTunerOpen, setIsTunerOpen] = useState(false);
 
-  // Snackbar notifications state & handlers (bottom-right notifications)
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
-
-  const dismissNotification = useCallback((id: string) => {
-    setNotifications(prev => prev.filter(n => n.id !== id));
-  }, []);
-
-  const showNotification = useCallback((
-    messageOrOptions?: string | { title?: string; message?: string; type?: NotificationType; duration?: number },
-    type: NotificationType = 'success',
-    duration: number = 2200
-  ) => {
-    const isString = typeof messageOrOptions === 'string';
-    const resolvedType = isString ? type : (messageOrOptions?.type || type);
-    const resolvedTitle = isString
-      ? messageOrOptions
-      : (messageOrOptions?.title || (resolvedType === 'success' ? 'Enregistré' : 'Info'));
-    const resolvedMessage = isString ? '' : (messageOrOptions?.message || '');
-    const resolvedDuration = isString ? duration : (messageOrOptions?.duration || duration);
-
-    const newNotif: AppNotification = {
-      id: 'notif_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
-      title: resolvedTitle,
-      message: resolvedMessage,
-      type: resolvedType,
-      duration: resolvedDuration
-    };
-
-    setNotifications(prev => {
-      const existingIdx = prev.findIndex(n => n.title === resolvedTitle);
-      if (existingIdx !== -1) {
-        const copy = [...prev];
-        copy[existingIdx] = newNotif;
-        return copy;
-      }
-      return [...prev.slice(-1), newNotif];
-    });
-  }, []);
+  // Snackbar notifications isolated in NotificationContext (avoids global AppContext re-renders)
+  const { showNotification, dismissNotification } = useNotificationActions();
 
   // Helper to read deleted item IDs so sample items are not restored if explicitly deleted by user
   const getDeletedSongIds = (): Set<string> => {
@@ -885,7 +869,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...DEFAULT_STAGE_SETTINGS,
           ...parsed,
           theme: parsed.theme === 'light' ? 'light' : 'dark',
-          reduceMotion: parsed.reduceMotion === true
+          reduceMotion: parsed.reduceMotion === true,
+          keepScreenAwake: parsed.keepScreenAwake !== false
         };
       } catch (e) {}
     }
@@ -1410,6 +1395,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(new Date());
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
   const [isInstallable, setIsInstallable] = useState(false);
+  const [pwaEnv, setPwaEnv] = useState(() => detectPWAEnvironment());
+  const [isIOSInstallGuideOpen, setIsIOSInstallGuideOpen] = useState(false);
 
   const checkForManualUpdate = useCallback(async () => {
     if (isCheckingUpdate || isApplyingUpdateRef.current) return;
@@ -1615,12 +1602,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
+    setPwaEnv(detectPWAEnvironment());
+
     const handleBeforeInstall = (e: any) => {
       e.preventDefault();
       setDeferredInstallPrompt(e);
       setIsInstallable(true);
     };
+    const handleAppInstalled = () => {
+      setIsInstallable(false);
+      setDeferredInstallPrompt(null);
+      setIsIOSInstallGuideOpen(false);
+      setPwaEnv((prev) => ({ ...prev, isInstalled: true }));
+    };
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
 
     const handleDetectedUpdate = (targetKey: string) => {
       setIsUpdateAvailable(true);
@@ -1666,6 +1662,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
       window.removeEventListener('focus', verifyBuildUpdate);
       document.removeEventListener('visibilitychange', handleVisibilityCheck);
       window.clearInterval(updatePollId);
@@ -1693,14 +1690,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [selectedSetlist, songs, refreshOfflineStats]);
 
-  // Sauvegarde globale de l ensemble du repertoire dans IndexedDB et le cache SW
+  // Sauvegarde globale débouclée du répertoire dans IndexedDB et CacheStorage (évite les rafales d'I/O)
   useEffect(() => {
     if (isGuest) return;
-    if (songs.length > 0 || setlists.length > 0) {
+    if (songs.length === 0 && setlists.length === 0) return;
+    const timer = window.setTimeout(() => {
       cacheAllDataInWorker(songs, setlists).then(() => {
         refreshOfflineStats();
       });
-    }
+    }, 1200);
+    return () => window.clearTimeout(timer);
   }, [isGuest, songs, setlists, refreshOfflineStats]);
 
   // Deep linking for group shared via URL or QR Code (?inviteCode=... / ?group=... / ?code=...)
@@ -1756,11 +1755,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deferredInstallPrompt.userChoice.then((choice: any) => {
         if (choice.outcome === 'accepted') {
           setIsInstallable(false);
+          setPwaEnv((prev) => ({ ...prev, isInstalled: true }));
         }
         setDeferredInstallPrompt(null);
       });
+      return;
     }
-  }, [deferredInstallPrompt]);
+    if (pwaEnv.isIOS && !pwaEnv.isInstalled) {
+      setIsIOSInstallGuideOpen(true);
+    }
+  }, [deferredInstallPrompt, pwaEnv.isIOS, pwaEnv.isInstalled]);
 
   // Stage settings save
   const updateStageSettings = useCallback((newSettings: Partial<StageSettings>) => {
@@ -3211,6 +3215,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await saveAppBranding(DEFAULT_APP_BRANDING);
   }, [saveAppBranding]);
 
+  // Configuration globale Open Graph (métadonnées & image de partage) - lecture universelle, écriture Admin Suprême
+  const [openGraphConfig, setOpenGraphConfig] = useState<OpenGraphConfig>(DEFAULT_OPEN_GRAPH_CONFIG);
+
+  useEffect(() => {
+    applyOpenGraphToDocument(openGraphConfig);
+  }, [openGraphConfig]);
+
+  useEffect(() => {
+    const ogRef = doc(db, 'app_config', 'open_graph');
+    const unsubOg = onSnapshot(ogRef, (snap) => {
+      if (snap.exists()) {
+        setOpenGraphConfig(sanitizeOpenGraphConfig({ id: 'open_graph', ...snap.data() }));
+      } else {
+        setOpenGraphConfig(DEFAULT_OPEN_GRAPH_CONFIG);
+      }
+    }, (err) => {
+      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
+        console.warn('Open Graph sync note:', err.message);
+      }
+    });
+    return () => unsubOg();
+  }, []);
+
+  const saveOpenGraphConfig = useCallback(async (nextConfig: OpenGraphConfig): Promise<void> => {
+    const authUid = auth.currentUser?.uid;
+    if (!isSuperAdmin || !authUid) {
+      showNotification("Seul l'Admin Suprême peut modifier la configuration Open Graph", 'error');
+      throw new Error('Unauthorized');
+    }
+    const clean = sanitizeOpenGraphConfig(nextConfig);
+    setOpenGraphConfig(clean);
+    applyOpenGraphToDocument(clean);
+
+    try {
+      await setDoc(doc(db, 'app_config', 'open_graph'), {
+        id: 'open_graph',
+        siteName: clean.siteName,
+        title: clean.title,
+        description: clean.description,
+        twitterCard: clean.twitterCard,
+        imageMode: clean.imageMode,
+        imageAspectRatio: clean.imageAspectRatio,
+        customImageDataUrl: clean.customImageDataUrl ?? null,
+        imageVersion: clean.imageVersion,
+        updatedBy: authUid,
+        updatedAt: serverTimestamp()
+      });
+      fetch('/api/open-graph/refresh', { method: 'POST' }).catch(() => {});
+      showNotification({
+        title: 'Protocole Open Graph mis à jour',
+        message: 'Les métadonnées et la vignette de partage social ont été enregistrées.',
+        type: 'success'
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'app_config/open_graph');
+    }
+  }, [isSuperAdmin, showNotification]);
+
+  const resetOpenGraphConfig = useCallback(async (): Promise<void> => {
+    await saveOpenGraphConfig({
+      ...DEFAULT_OPEN_GRAPH_CONFIG,
+      imageVersion: Date.now()
+    });
+  }, [saveOpenGraphConfig]);
+
   // Configuration globale des instruments et voix par défaut (lecture universelle, écriture Admin Suprême)
   const [memberSkillsConfig, setMemberSkillsConfig] = useState<MemberSkillsConfig>(() => readCachedMemberSkillsConfig());
 
@@ -3250,6 +3319,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: 'member_skills',
         instruments: clean.instruments,
         vocalRoles: clean.vocalRoles,
+        voiceTypes: clean.voiceTypes,
         updatedBy: authUid,
         updatedAt: serverTimestamp()
       });
@@ -3262,7 +3332,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ((mutation.instrumentRenames?.length || 0) > 0 ||
         (mutation.instrumentDeletions?.length || 0) > 0 ||
         (mutation.vocalRoleRenames?.length || 0) > 0 ||
-        (mutation.vocalRoleDeletions?.length || 0) > 0)
+        (mutation.vocalRoleDeletions?.length || 0) > 0 ||
+        (mutation.voiceTypeRenames?.length || 0) > 0 ||
+        (mutation.voiceTypeDeletions?.length || 0) > 0)
     );
 
     let updatedProfilesCount = 0;
@@ -3282,7 +3354,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const rawVoc = Array.isArray(mData.vocalRoles)
               ? mData.vocalRoles.filter((x): x is string => typeof x === 'string')
               : [];
-            const migrated = applySkillsMutationToProfile(rawInst, rawVoc, mutation);
+            const rawVocalProfile = sanitizeVocalProfile(mData.vocalProfile);
+            const migrated = applySkillsMutationToProfile(rawInst, rawVoc, mutation, rawVocalProfile);
             if (!migrated.changed) continue;
 
             const patch: Record<string, unknown> = {
@@ -3290,6 +3363,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               vocalRoles: migrated.vocalRoles,
               updatedAt: serverTimestamp()
             };
+            if (migrated.vocalProfileChanged) {
+              patch.vocalProfile = migrated.vocalProfile;
+            }
             if ('photoURL' in mData) patch.photoURL = deleteField();
             if ('bio' in mData) patch.bio = deleteField();
 
@@ -3311,9 +3387,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       setAllUsers(prev => prev.map(u => {
-        const migrated = applySkillsMutationToProfile(u.instruments, u.vocalRoles, mutation);
+        const migrated = applySkillsMutationToProfile(u.instruments, u.vocalRoles, mutation, u.vocalProfile);
         return migrated.changed
-          ? { ...u, instruments: migrated.instruments, vocalRoles: migrated.vocalRoles }
+          ? {
+              ...u,
+              instruments: migrated.instruments,
+              vocalRoles: migrated.vocalRoles,
+              ...(migrated.vocalProfileChanged ? { vocalProfile: migrated.vocalProfile } : {})
+            }
           : u;
       }));
     }
@@ -6501,8 +6582,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showNotification
   ]);
 
-  return (
-    <AppContext.Provider value={{
+  const effectiveIsInstallable = isInstallable && !pwaEnv.isInstalled;
+  const effectiveCanInstallPWA = !pwaEnv.isInstalled && (isInstallable || pwaEnv.isIOS);
+
+  const contextValue = useMemo<AppContextType>(() => ({
       currentUser: effectiveUser,
       firebaseUser,
       authLoading,
@@ -6540,6 +6623,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       appBranding,
       saveAppBranding,
       resetAppBranding,
+      openGraphConfig,
+      saveOpenGraphConfig,
+      resetOpenGraphConfig,
       memberSkillsConfig,
       saveMemberSkillsConfig,
       resetMemberSkillsConfig,
@@ -6597,7 +6683,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsMetronomeOpen,
       isTunerOpen,
       setIsTunerOpen,
-      isInstallable,
+      isInstallable: effectiveIsInstallable,
+      isIOS: pwaEnv.isIOS,
+      isPWAInstalled: pwaEnv.isInstalled,
+      canInstallPWA: effectiveCanInstallPWA,
+      isIOSInstallGuideOpen,
+      setIsIOSInstallGuideOpen,
       promptInstall,
       isUpdateAvailable,
       isUpdateDismissed,
@@ -6611,7 +6702,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshOfflineStats,
       cacheAllSongsOffline,
       clearOfflineStorage,
-      notifications,
+      // shortcut: live toasts live in NotificationContext so toast updates never re-render AppContext consumers
+      notifications: EMPTY_NOTIFICATIONS,
       showNotification,
       dismissNotification,
       createSong,
@@ -6692,11 +6784,191 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       markAllNotificationsRead,
       openDashboardRehearsal,
       openDashboardSongInStage
-    }}>
+  }), [
+      effectiveUser,
+      firebaseUser,
+      authLoading,
+      isGuest,
+      enterGuestMode,
+      exitGuestMode,
+      toggleLibraryGuestMode,
+      needsLibraryOnboarding,
+      setSignupInProgress,
+      completeSignupCreateLibrary,
+      completeSignupJoinLibrary,
+      isSuperAdmin,
+      effectiveAccesses,
+      hasAccess,
+      isRegieOnly,
+      isAdmin,
+      isLeader,
+      isEditor,
+      isMember,
+      isViewer,
+      canAccessRepertoire,
+      canAccessSetlistsView,
+      canAccessStage,
+      canAccessProjection,
+      canAccessTools,
+      canAccessGroupsView,
+      canManageSongs,
+      canManageSetlists,
+      canAccessPlanning,
+      canAccessMembers,
+      canManagePlanning,
+      canManageGroups,
+      canAccessSettings,
+      appBranding,
+      saveAppBranding,
+      resetAppBranding,
+      openGraphConfig,
+      saveOpenGraphConfig,
+      resetOpenGraphConfig,
+      memberSkillsConfig,
+      saveMemberSkillsConfig,
+      resetMemberSkillsConfig,
+      planningEventTypesConfig,
+      savePlanningEventTypesConfig,
+      resetPlanningEventTypesConfig,
+      fetchLibraryMembersForSuperAdmin,
+      updateGroupMemberAccessesForSuperAdmin,
+      allUsers,
+      updateUserAccesses,
+      bulkUpdateUserAccesses,
+      updateUserRole,
+      bulkUpdateUserRole,
+      bulkRemoveMembersFromGroup,
+      bulkDeleteUserAccounts,
+      setAdminByEmail,
+      groups,
+      currentGroup,
+      songs,
+      setlists,
+      activeTab,
+      setActiveTab,
+      editorSubTab,
+      selectedSong,
+      selectedSetlist,
+      activeSetlistIndex,
+      isLiveSetlistOpen,
+      isLiveAddSongModalOpen,
+      liveSetlistOriginTab,
+      editorReturnTarget,
+      stageSettings,
+      updateStageSettings,
+      displaySettings,
+      updateDisplaySettings,
+      resetDisplaySettings,
+      songCardMetadata,
+      updateSongCardMetadata,
+      isOnline,
+      syncStatus,
+      lastSyncedAt,
+      syncNow,
+      isAuthModalOpen,
+      isPianoOpen,
+      isMetronomeOpen,
+      isTunerOpen,
+      effectiveIsInstallable,
+      pwaEnv.isIOS,
+      pwaEnv.isInstalled,
+      effectiveCanInstallPWA,
+      isIOSInstallGuideOpen,
+      promptInstall,
+      isUpdateAvailable,
+      isUpdateDismissed,
+      isApplyingUpdate,
+      isCheckingUpdate,
+      appBuildInfo,
+      checkForManualUpdate,
+      applyAppUpdate,
+      dismissUpdateBanner,
+      offlineStats,
+      refreshOfflineStats,
+      cacheAllSongsOffline,
+      clearOfflineStorage,
+      showNotification,
+      dismissNotification,
+      createSong,
+      importSong,
+      updateSong,
+      deleteSong,
+      linkSongs,
+      unlinkSongs,
+      createLanguageVersion,
+      autoDetectSongLanguages,
+      createSetlist,
+      updateSetlist,
+      deleteSetlist,
+      updateSetlistSongOverride,
+      removeSetlistSongOverride,
+      setlistHistory,
+      recordSetlistHistory,
+      updateSetlistHistory,
+      deleteSetlistHistory,
+      createGroup,
+      updateGroup,
+      deleteGroup,
+      joinGroup,
+      switchGroup,
+      assignMembersToGroup,
+      removeMemberFromGroup,
+      setGroupMembers,
+      handleSignOut,
+      updateMemberDirectoryInfo,
+      customPads,
+      createCustomPad,
+      deleteCustomPad,
+      uploadPadAudio,
+      personalCapos,
+      setPersonalCapo,
+      personalKeys,
+      setPersonalKey,
+      pianoNoteDisplay,
+      setPianoNoteDisplay,
+      planningTeams,
+      planningLocations,
+      planningAvailabilities,
+      planningAssignments,
+      selectedPlanningTargetId,
+      openPlanningForSetlist,
+      createPlanningTeam,
+      updatePlanningTeam,
+      deletePlanningTeam,
+      createPlanningLocation,
+      updatePlanningLocation,
+      deletePlanningLocation,
+      setPlanningTeamAssignmentsForMember,
+      setPlanningAvailability,
+      deletePlanningAvailability,
+      savePlanningAssignment,
+      deletePlanningAssignment,
+      linkSetlistToAssignment,
+      unlinkSetlistFromAssignment,
+      availabilityRequests,
+      createAvailabilityRequest,
+      deleteAvailabilityRequest,
+      respondToPlanningSlot,
+      memberNotifications,
+      unreadNotificationsCount,
+      markNotificationRead,
+      markAllNotificationsRead,
+      openDashboardRehearsal,
+      openDashboardSongInStage
+  ]);
+
+  return (
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );
 };
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <NotificationProvider>
+    <AppProviderInner>{children}</AppProviderInner>
+  </NotificationProvider>
+);
 
 export const useApp = () => {
   const context = useContext(AppContext);

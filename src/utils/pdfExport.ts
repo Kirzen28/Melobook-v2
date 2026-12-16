@@ -430,7 +430,7 @@ export async function generateSetlistPdf(
       // Section Header (Title + Scoped Meta + Vocal Badges aligned side by side)
       const vocalsList = (section.vocals && section.vocals.length > 0) ? section.vocals : (section.vocal ? [section.vocal] : []);
       const metaTagParts: string[] = [];
-      if (section.isChorusRecall) metaTagParts.push('Rappel');
+      if (section.isChorusRecall || section.isSectionRecall) metaTagParts.push('Rappel');
       if (section.repeat && section.repeat > 1) metaTagParts.push(`x${section.repeat}`);
       if (section.key) metaTagParts.push(`Ton: ${transposeChord(section.key, offset, options.notation)}`);
       if (section.transposeOffset) metaTagParts.push(`${section.transposeOffset > 0 ? '+' : ''}${section.transposeOffset}t`);

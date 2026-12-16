@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { QrCode, X, Download, Copy, Check, KeyRound } from 'lucide-react';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 interface GuestQrCodeModalProps {
   isOpen: boolean;
@@ -44,14 +45,7 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
     };
   }, [isOpen, shareUrl]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  useModalEscape(isOpen && Boolean(code), onClose);
 
   if (!isOpen || !code) return null;
 
@@ -68,6 +62,9 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="guest-qr-code-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-150"
       onClick={onClose}
     >
@@ -79,7 +76,7 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <QrCode className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
             <div className="min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+              <h3 id="guest-qr-code-modal-title" className="text-sm font-bold text-slate-900 dark:text-white truncate">
                 QR Code de la bibliothèque
               </h3>
               <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate">{libraryName}</p>
@@ -88,7 +85,7 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222A] transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222A] transition-colors cursor-pointer shrink-0"
             aria-label="Fermer"
           >
             <X className="w-4 h-4" />

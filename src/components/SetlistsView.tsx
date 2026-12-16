@@ -221,6 +221,7 @@ export const SetlistsView: React.FC = () => {
   const [pdfModalSetlist, setPdfModalSetlist] = useState<Setlist | null>(null);
   const [openMoreMenuSetlistId, setOpenMoreMenuSetlistId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [reorderingSetlistId, setReorderingSetlistId] = useState<string | null>(null);
 
   // Link to Existing Event Modal
   const [linkModalSetlist, setLinkModalSetlist] = useState<Setlist | null>(null);
@@ -398,6 +399,7 @@ export const SetlistsView: React.FC = () => {
   const handleToggleExpandSetlist = (st: Setlist) => {
     setOpenMoreMenuSetlistId(null);
     setConfirmDeleteId(null);
+    setReorderingSetlistId(null);
     if (expandedSetlistId === st.id) {
       setExpandedSetlistId(null);
       return;
@@ -1175,20 +1177,53 @@ export const SetlistsView: React.FC = () => {
                       {/* Mobile-only action bar inside expanded drawer */}
                       <div className="flex sm:hidden items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-[#1E1E24]">
                         {canManageSetlists && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMoreMenuSetlistId(null);
-                              setConfirmDeleteId(null);
-                              setAddSongsTargetId(setlist.id);
-                            }}
-                            aria-label="Ajouter des chants"
-                            title="Ajouter des chants"
-                            className="h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                          >
-                            <Plus className="w-3.5 h-3.5 shrink-0" />
-                            <span>Chants</span>
-                          </button>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMoreMenuSetlistId(null);
+                                setConfirmDeleteId(null);
+                                setAddSongsTargetId(setlist.id);
+                              }}
+                              aria-label="Ajouter des chants"
+                              title="Ajouter des chants"
+                              className="h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                            >
+                              <Plus className="w-3.5 h-3.5 shrink-0" />
+                              <span>Chants</span>
+                            </button>
+
+                            {validSongCount > 0 && (validSongCount > 1 || reorderingSetlistId === setlist.id) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMoreMenuSetlistId(null);
+                                  setConfirmDeleteId(null);
+                                  setReorderingSetlistId((prev) =>
+                                    prev === setlist.id ? null : setlist.id
+                                  );
+                                }}
+                                aria-pressed={reorderingSetlistId === setlist.id}
+                                className={`h-8 px-2.5 rounded-md border text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                  reorderingSetlistId === setlist.id
+                                    ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
+                                    : 'bg-[#F4F6F9] dark:bg-[#18181D] border-slate-200 dark:border-[#2A2A32] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white font-medium'
+                                }`}
+                              >
+                                {reorderingSetlistId === setlist.id ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Terminer</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Réorganiser</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
                         )}
                         {renderMoreActionsControl('ml-auto')}
                       </div>
@@ -1270,6 +1305,12 @@ export const SetlistsView: React.FC = () => {
                           hideLaunchLive
                           hideHeaderMeta
                           hideSongSearch
+                          mobileReorderMode={reorderingSetlistId === setlist.id}
+                          onMobileReorderModeChange={(next) =>
+                            setReorderingSetlistId((prev) =>
+                              next ? setlist.id : prev === setlist.id ? null : prev
+                            )
+                          }
                           onOpenAddSongs={
                             canManageSetlists
                               ? (targetSt) => setAddSongsTargetId(targetSt.id)

@@ -100,6 +100,8 @@ assert.equal(rowA.musique, 2);
 assert.equal(rowA.chant, 1);
 assert.equal(rowA.regie, 1);
 assert.equal(rowA.unassigned, 0);
+assert.equal(analytics.teamedPieData.find(s => s.key === 'chant')?.name, 'Vocaliste');
+assert.equal(analytics.teamedPieData.find(s => s.key === 'regie')?.name, 'Régie');
 
 // Jeunes: u1 (musique+chant), u4 (musique via team assignment)
 const rowB = analytics.teamRows.find(r => r.groupId === 'team_b');

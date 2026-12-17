@@ -29,7 +29,7 @@ export const ANALYTICS_POLE_SERIES: PoleSeriesMeta[] = [
   },
   {
     key: 'chant',
-    label: 'Chant',
+    label: 'Vocaliste',
     color: '#9333EA',
     dotClass: 'bg-purple-600',
     textClass: 'text-purple-600 dark:text-purple-400'
@@ -167,7 +167,7 @@ function buildPieSlices(totals: PoleTotals): PoleDistributionSlice[] {
 function resolveDominantPoleLabel(totals: PoleTotals): string | null {
   const candidates: Array<{ label: string; count: number }> = [
     { label: 'Musique', count: totals.musique },
-    { label: 'Chant', count: totals.chant },
+    { label: 'Vocaliste', count: totals.chant },
     { label: 'Régie', count: totals.regie }
   ].sort((a, b) => b.count - a.count);
 

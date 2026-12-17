@@ -19,6 +19,8 @@ export interface PresentationSlide {
   secondaryLines?: string[];
   secondarySongTitle?: string;
   secondaryLanguage?: string;
+  sectionType?: string;
+  sectionOccurrenceIndex?: number;
 }
 
 
@@ -602,8 +604,8 @@ function partitionLinesBalanced(lines: string[], budget: LayoutBudget): string[]
   return result;
 }
 
-function extractSongSectionsForProjection(parsed: ParsedSongData): { secTitle: string; stanzas: string[][] }[] {
-  const sectionsOut: { secTitle: string; stanzas: string[][] }[] = [];
+function extractSongSectionsForProjection(parsed: ParsedSongData): { secTitle: string; secType: string; stanzas: string[][] }[] {
+  const sectionsOut: { secTitle: string; secType: string; stanzas: string[][] }[] = [];
 
   for (const section of parsed.sections) {
     const secTitle = (section.title || section.type || '').trim();
@@ -647,7 +649,7 @@ function extractSongSectionsForProjection(parsed: ParsedSongData): { secTitle: s
     }
 
     if (stanzas.length === 0) continue;
-    sectionsOut.push({ secTitle, stanzas });
+    sectionsOut.push({ secTitle, secType: typeLower, stanzas });
   }
 
   return sectionsOut;
@@ -674,9 +676,9 @@ export function buildPresentationSlides(
     ? computeSongLayoutBudget(allLyricLines, maxLines)
     : { effectiveMaxLines: maxLines, charBudget: Infinity };
 
-  const rawSlides: { sectionTitle: string; lines: string[] }[] = [];
+  const rawSlides: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; lines: string[] }[] = [];
 
-  for (const section of sections) {
+  sections.forEach((section, secIdx) => {
     const chunks: string[][] = [];
 
     for (const stanza of section.stanzas) {
@@ -697,10 +699,12 @@ export function buildPresentationSlides(
       }
       rawSlides.push({
         sectionTitle: subTitle,
+        sectionType: section.secType || undefined,
+        sectionOccurrenceIndex: secIdx,
         lines: chunkLines
       });
     });
-  }
+  });
 
   // Fallback si le chant n'a pas de paroles reconnues
   if (rawSlides.length === 0) {
@@ -735,6 +739,8 @@ export function buildPresentationSlides(
     id: `slide_${idx}`,
     songTitle,
     sectionTitle: s.sectionTitle,
+    sectionType: s.sectionType,
+    sectionOccurrenceIndex: s.sectionOccurrenceIndex,
     lines: s.lines,
     slideIndex: idx,
     totalSlides
@@ -789,7 +795,7 @@ export function buildBilingualPresentationSlides(
         )
       );
       const sharedBudget = computeSongLayoutBudget(combinedMaxLines, maxLines);
-      const rawPaired: { sectionTitle: string; lines: string[]; secondaryLines: string[] }[] = [];
+      const rawPaired: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; lines: string[]; secondaryLines: string[] }[] = [];
 
       pSections.forEach((ps, sIdx) => {
         const secChunksP: string[][] = [];
@@ -815,6 +821,8 @@ export function buildBilingualPresentationSlides(
           }
           rawPaired.push({
             sectionTitle: subTitle,
+            sectionType: ps.secType || undefined,
+            sectionOccurrenceIndex: sIdx,
             lines: chunkP,
             secondaryLines: secChunksS[cIdx] || []
           });
@@ -827,6 +835,8 @@ export function buildBilingualPresentationSlides(
           id: `bilingual_slide_${i}`,
           songTitle: stripParentheses(primaryTitle),
           sectionTitle: item.sectionTitle,
+          sectionType: item.sectionType,
+          sectionOccurrenceIndex: item.sectionOccurrenceIndex,
           lines: item.lines,
           slideIndex: i,
           totalSlides,
@@ -860,6 +870,8 @@ export function buildBilingualPresentationSlides(
       id: `bilingual_slide_${i}`,
       songTitle: stripParentheses(primaryTitle),
       sectionTitle: pSlide?.sectionTitle || sSlide?.sectionTitle || '',
+      sectionType: pSlide?.sectionType || sSlide?.sectionType,
+      sectionOccurrenceIndex: pSlide?.sectionOccurrenceIndex ?? sSlide?.sectionOccurrenceIndex,
       lines: pSlide?.lines || [],
       slideIndex: i,
       totalSlides,
@@ -874,6 +886,123 @@ export function buildBilingualPresentationSlides(
   }
 
   return result;
+}
+
+export type SectionJumpTarget = 'chorus' | 'bridge' | 'verse';
+
+export const SECTION_JUMP_KEY_BY_TARGET: Record<SectionJumpTarget, 'R' | 'P' | 'V'> = {
+  chorus: 'R',
+  bridge: 'P',
+  verse: 'V',
+};
+
+export function resolveSlideSectionTarget(
+  slide: Pick<PresentationSlide, 'sectionType' | 'sectionTitle' | 'itemType'>
+): SectionJumpTarget | null {
+  if (slide.itemType === 'bible') return null;
+
+  const secType = (slide.sectionType || '').trim().toLowerCase();
+  if (secType === 'chorus') return 'chorus';
+  if (secType === 'bridge') return 'bridge';
+  if (secType === 'verse') return 'verse';
+  if (secType === 'pre_chorus') return null;
+
+  const title = (slide.sectionTitle || '')
+    .replace(/\s*\(\d+\/\d+\)\s*$/, '')
+    .trim()
+    .toLowerCase();
+  if (!title) return null;
+
+  if (
+    title.includes('pré-refrain') ||
+    title.includes('pre-refrain') ||
+    title.includes('prerefrain') ||
+    title.includes('pré refrain') ||
+    title.includes('pre-chorus') ||
+    title.includes('prechorus') ||
+    title.includes('pre-coro') ||
+    title.includes('precoro') ||
+    /^(?:pc|pr)\d*$/i.test(title)
+  ) {
+    return null;
+  }
+
+  if (
+    title.includes('refrain') ||
+    title.includes('chorus') ||
+    title.includes('coro') ||
+    /^(?:r|c)\d*\b/i.test(title)
+  ) {
+    return 'chorus';
+  }
+
+  if (
+    title.includes('pont') ||
+    title.includes('bridge') ||
+    title.includes('puente') ||
+    /^(?:p|b)\d*\b/i.test(title)
+  ) {
+    return 'bridge';
+  }
+
+  if (
+    title.includes('couplet') ||
+    title.includes('verse') ||
+    title.includes('estrofa') ||
+    title.includes('strophe') ||
+    /^v\d*\b/i.test(title)
+  ) {
+    return 'verse';
+  }
+
+  return null;
+}
+
+function getSlideOccurrenceKey(slide: PresentationSlide, idx: number): string {
+  if (typeof slide.sectionOccurrenceIndex === 'number') {
+    return `occ_${slide.sectionOccurrenceIndex}`;
+  }
+  const baseTitle = (slide.sectionTitle || '')
+    .replace(/\s*\(\d+\/\d+\)\s*$/, '')
+    .trim()
+    .toLowerCase();
+  return baseTitle ? `title_${baseTitle}` : `slide_${idx}`;
+}
+
+export function getSectionStartSlideIndices(
+  slides: PresentationSlide[],
+  target: SectionJumpTarget
+): number[] {
+  const starts: number[] = [];
+  let prevOccurrenceKey: string | null = null;
+
+  slides.forEach((slide, idx) => {
+    const occKey = getSlideOccurrenceKey(slide, idx);
+    const slideTarget = resolveSlideSectionTarget(slide);
+    if (slideTarget === target && occKey !== prevOccurrenceKey) {
+      starts.push(idx);
+    }
+    prevOccurrenceKey = occKey;
+  });
+
+  return starts;
+}
+
+export function resolveNextSectionSlideIndex(
+  slides: PresentationSlide[],
+  currentSlideIndex: number,
+  target: SectionJumpTarget
+): number | null {
+  const starts = getSectionStartSlideIndices(slides, target);
+  if (starts.length === 0) return null;
+  const next = starts.find((idx) => idx > currentSlideIndex);
+  return next !== undefined ? next : starts[0];
+}
+
+export function resolveDirectSlideIndex(slidesLength: number, digit: number): number | null {
+  if (!Number.isInteger(digit) || digit < 1 || digit > 9) return null;
+  const idx = digit - 1;
+  return idx < slidesLength ? idx : null;
 }
 
 /**

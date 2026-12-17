@@ -40,6 +40,8 @@ import { UserAvatar } from '../utils/avatarPresets';
 import { metronomeAudio } from '../utils/metronomeAudio';
 import { formatAccessSummary } from '../utils/accessUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
+import { DesktopNavItemId, MenuItemId } from '../types';
+import { sanitizeNavigationMenuConfig } from '../utils/navigationMenuUtils';
 
 export const Navbar: React.FC = () => {
   const { 
@@ -90,7 +92,8 @@ export const Navbar: React.FC = () => {
     setIsLiveSetlistOpen,
     setIsLiveAddSongModalOpen,
     updateStageSettings,
-    canManageSongs
+    canManageSongs,
+    navigationMenuConfig
   } = useApp();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -264,6 +267,430 @@ export const Navbar: React.FC = () => {
 
   const SyncIconComponent = syncConfig.icon;
 
+  const resolvedMenuConfig = useMemo(
+    () => sanitizeNavigationMenuConfig(navigationMenuConfig),
+    [navigationMenuConfig]
+  );
+
+  const isDesktopTabVisible = (tabId: DesktopNavItemId): boolean => {
+    switch (tabId) {
+      case 'dashboard': return !isGuest && isSuperAdmin;
+      case 'repertoire': return canAccessRepertoire;
+      case 'setlists': return canAccessSetlistsView && !isRegieOnly;
+      case 'planning': return canAccessPlanning;
+      case 'presentation': return canAccessProjection;
+      case 'members': return canAccessMembers;
+      case 'groups': return canAccessGroupsView;
+      default: return false;
+    }
+  };
+
+  const renderDesktopTab = (tabId: DesktopNavItemId) => {
+    if (!isDesktopTabVisible(tabId)) return null;
+    const isActive = activeTab === tabId;
+    const baseCls = `relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
+      isActive
+        ? 'text-slate-900 dark:text-white border-transparent'
+        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border-transparent hover:bg-white/60 dark:hover:bg-[#17171A]'
+    }`;
+
+    const activePill = isActive ? (
+      <motion.span
+        layoutId="active-nav-indicator"
+        className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
+        transition={NAV_SPRING}
+      />
+    ) : null;
+
+    switch (tabId) {
+      case 'dashboard':
+        return (
+          <button key={tabId} type="button" onClick={() => setActiveTab('dashboard')} className={baseCls}>
+            {activePill}
+            <LayoutDashboard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span>Mon espace</span>
+            {unreadNotificationsCount > 0 && (
+              <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                {unreadNotificationsCount}
+              </span>
+            )}
+          </button>
+        );
+      case 'repertoire':
+        return (
+          <button key={tabId} type="button" onClick={() => setActiveTab('repertoire')} className={baseCls}>
+            {activePill}
+            <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span>Chants</span>
+          </button>
+        );
+      case 'setlists':
+        return (
+          <button key={tabId} type="button" onClick={() => setActiveTab('setlists')} className={baseCls}>
+            {activePill}
+            <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span>Setlists</span>
+          </button>
+        );
+      case 'planning':
+        return (
+          <button key={tabId} type="button" onClick={() => setActiveTab('planning')} className={baseCls}>
+            {activePill}
+            <CalendarCheck2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span>Planning</span>
+          </button>
+        );
+      case 'presentation':
+        return (
+          <button key={tabId} type="button" onClick={() => setActiveTab('presentation')} className={baseCls}>
+            {activePill}
+            <Tv className={`w-3.5 h-3.5 shrink-0 ${isRegieOnly ? 'text-cyan-700 dark:text-cyan-400' : 'text-blue-600 dark:text-blue-400'}`} />
+            <span>{isRegieOnly ? 'Projections' : 'Projection'}</span>
+          </button>
+        );
+      case 'members':
+        return (
+          <button key={tabId} type="button" onClick={() => setActiveTab('members')} className={baseCls}>
+            {activePill}
+            <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span>Membres</span>
+          </button>
+        );
+      case 'groups':
+        return (
+          <button key={tabId} type="button" onClick={() => setActiveTab('groups')} className={baseCls}>
+            {activePill}
+            <Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span>Bibliothèques</span>
+          </button>
+        );
+      default:
+        return null;
+    }
+  };
+
+  const isMenuItemVisible = (itemId: MenuItemId): boolean => {
+    switch (itemId) {
+      case 'dashboard': return !isGuest && isSuperAdmin;
+      case 'repertoire': return canAccessRepertoire;
+      case 'setlists': return canAccessSetlistsView && !isRegieOnly;
+      case 'planning': return canAccessPlanning;
+      case 'presentation': return canAccessProjection;
+      case 'library_switcher': return !isGuest && (isRegieOnly || isSuperAdmin) && groups.length > 1;
+      case 'members': return canAccessMembers;
+      case 'groups': return canAccessGroupsView;
+      case 'superadmin': return !isGuest && isSuperAdmin;
+      case 'metronome':
+      case 'piano':
+      case 'tuner':
+        return canAccessTools;
+      case 'settings': return canAccessSettings;
+      case 'roadmap':
+      case 'changelog':
+        return true;
+      case 'install_pwa': return canInstallPWA;
+      default: return false;
+    }
+  };
+
+  const getDropdownItemClass = (isActive: boolean, accent: 'blue' | 'amber' | 'purple' = 'blue') => {
+    const activeText =
+      accent === 'amber'
+        ? 'text-amber-700 dark:text-amber-300 border-amber-500/35 bg-amber-500/10'
+        : accent === 'purple'
+          ? 'text-purple-700 dark:text-purple-300 border-purple-500/35 bg-purple-500/10'
+          : 'text-blue-700 dark:text-blue-300 border-blue-500/30 bg-[#EDF1F5] dark:bg-[#1C1C1E]';
+
+    return `w-full text-left px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+      isActive
+        ? `${activeText} font-semibold shadow-2xs`
+        : 'border-transparent text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1C1C1E] hover:border-slate-200 dark:hover:border-[#2C2C34] hover:text-slate-900 dark:hover:text-white'
+    }`;
+  };
+
+  const renderDropdownMenuItem = (itemId: MenuItemId) => {
+    if (!isMenuItemVisible(itemId)) return null;
+
+    switch (itemId) {
+      case 'dashboard':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('dashboard')}
+            className={getDropdownItemClass(activeTab === 'dashboard')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <LayoutDashboard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Mon espace</span>
+            </span>
+            <span className="flex items-center gap-1.5 shrink-0">
+              {unreadNotificationsCount > 0 && (
+                <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                  {unreadNotificationsCount}
+                </span>
+              )}
+              {activeTab === 'dashboard' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
+            </span>
+          </button>
+        );
+      case 'repertoire':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('repertoire')}
+            className={getDropdownItemClass(activeTab === 'repertoire')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Chants</span>
+            </span>
+            {activeTab === 'repertoire' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
+          </button>
+        );
+      case 'setlists':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('setlists')}
+            className={getDropdownItemClass(activeTab === 'setlists')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Setlists</span>
+            </span>
+            {activeTab === 'setlists' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
+          </button>
+        );
+      case 'planning':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('planning')}
+            className={getDropdownItemClass(activeTab === 'planning')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <CalendarCheck2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Planning</span>
+            </span>
+            {activeTab === 'planning' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
+          </button>
+        );
+      case 'presentation':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('presentation')}
+            className={getDropdownItemClass(activeTab === 'presentation')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Tv className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">{isRegieOnly ? 'Projections' : 'Mode Projection'}</span>
+            </span>
+            {activeTab === 'presentation' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
+          </button>
+        );
+      case 'library_switcher':
+        return (
+          <div key={itemId} className="px-1 py-1 space-y-1">
+            <div className="px-1.5 text-[10px] font-semibold text-slate-500 dark:text-gray-400">
+              Bibliothèque active
+            </div>
+            <AppSelect
+              ariaLabel="Changer de bibliothèque"
+              value={currentGroup?.id || ''}
+              onChange={(val) => {
+                if (val) switchGroup(val);
+                setIsMobileMenuOpen(false);
+              }}
+              options={groups.map(g => ({ value: g.id, label: g.name }))}
+              triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white font-medium"
+            />
+          </div>
+        );
+      case 'members':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('members')}
+            className={getDropdownItemClass(activeTab === 'members')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Membres</span>
+            </span>
+            {activeTab === 'members' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
+          </button>
+        );
+      case 'groups':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('groups')}
+            className={getDropdownItemClass(activeTab === 'groups')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Bibliothèques</span>
+            </span>
+            {activeTab === 'groups' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
+          </button>
+        );
+      case 'superadmin':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('superadmin')}
+            className={getDropdownItemClass(activeTab === 'superadmin', 'amber')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="truncate">Admin Suprême</span>
+            </span>
+            {activeTab === 'superadmin' && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />}
+          </button>
+        );
+      case 'metronome':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => {
+              setIsMetronomeOpen(true);
+              setIsMobileMenuOpen(false);
+            }}
+            className={getDropdownItemClass(isMetronomeOpen)}
+            title="Métronome universel autonome — Indépendant des chants et du mode scène"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <MetronomeIcon className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Métronome</span>
+            </span>
+            <span className="flex items-center gap-1.5 shrink-0">
+              {isMetronomeActive && (
+                <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                  En cours
+                </span>
+              )}
+              {isMetronomeOpen && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
+            </span>
+          </button>
+        );
+      case 'piano':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => {
+              setIsPianoOpen(true);
+              setIsMobileMenuOpen(false);
+            }}
+            className={getDropdownItemClass(isPianoOpen)}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Piano className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Mini clavier</span>
+            </span>
+            {isPianoOpen && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
+          </button>
+        );
+      case 'tuner':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => {
+              setIsTunerOpen(true);
+              setIsMobileMenuOpen(false);
+            }}
+            className={getDropdownItemClass(isTunerOpen)}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Gauge className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Accordeur</span>
+            </span>
+            {isTunerOpen && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
+          </button>
+        );
+      case 'settings':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('settings')}
+            className={getDropdownItemClass(activeTab === 'settings', 'purple')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Sliders className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+              <span className="truncate">Réglages</span>
+            </span>
+            {activeTab === 'settings' && <span className="w-1.5 h-1.5 rounded-full bg-purple-400 shrink-0" />}
+          </button>
+        );
+      case 'roadmap':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('roadmap')}
+            className={getDropdownItemClass(activeTab === 'roadmap')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <RoadmapIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Roadmap &amp; Bugs</span>
+            </span>
+            {activeTab === 'roadmap' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
+          </button>
+        );
+      case 'changelog':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => handleNavClick('changelog')}
+            className={getDropdownItemClass(activeTab === 'changelog')}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Nouveautés &amp; Mises à jour</span>
+            </span>
+            <span className="flex items-center gap-1.5 shrink-0">
+              {isUpdateAvailable && (
+                <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                  MàJ
+                </span>
+              )}
+              {activeTab === 'changelog' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />}
+            </span>
+          </button>
+        );
+      case 'install_pwa':
+        return (
+          <button
+            key={itemId}
+            type="button"
+            onClick={() => {
+              promptInstall();
+              setIsMobileMenuOpen(false);
+            }}
+            className="w-full text-left px-2.5 py-2 rounded-lg border border-blue-500/25 bg-blue-600/10 hover:bg-blue-600/15 text-blue-700 dark:text-blue-300 font-semibold flex items-center gap-2.5 transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Installer l'application</span>
+          </button>
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
     <>
     <header className="no-print bg-white/95 dark:bg-[#111112]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#222224] text-slate-900 dark:text-[#E0E0E0] select-none">
@@ -330,163 +757,7 @@ export const Navbar: React.FC = () => {
 
                 {/* Version Tablette / Laptop / Desktop (>= md) */}
                 <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 bg-[#F4F6F9] dark:bg-[#0A0A0B] p-1 rounded-lg border border-slate-200 dark:border-[#222224] relative shadow-xs max-w-full overflow-x-auto scrollbar-none">
-                  {!isGuest && isSuperAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('dashboard')}
-                      className={`relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        activeTab === 'dashboard'
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {activeTab === 'dashboard' && (
-                        <motion.span
-                          layoutId="active-nav-indicator"
-                          className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
-                          transition={NAV_SPRING}
-                        />
-                      )}
-                      <LayoutDashboard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Mon espace</span>
-                      {unreadNotificationsCount > 0 && (
-                        <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400">
-                          {unreadNotificationsCount}
-                        </span>
-                      )}
-                    </button>
-                  )}
-                  {canAccessRepertoire && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('repertoire')}
-                      className={`relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        activeTab === 'repertoire'
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {activeTab === 'repertoire' && (
-                        <motion.span
-                          layoutId="active-nav-indicator"
-                          className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
-                          transition={NAV_SPRING}
-                        />
-                      )}
-                      <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Chants</span>
-                    </button>
-                  )}
-
-                  {canAccessSetlistsView && !isRegieOnly && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('setlists')}
-                      className={`relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        activeTab === 'setlists'
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {activeTab === 'setlists' && (
-                        <motion.span
-                          layoutId="active-nav-indicator"
-                          className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
-                          transition={NAV_SPRING}
-                        />
-                      )}
-                      <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Setlists</span>
-                    </button>
-                  )}
-
-                  {canAccessPlanning && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('planning')}
-                      className={`relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        activeTab === 'planning'
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {activeTab === 'planning' && (
-                        <motion.span
-                          layoutId="active-nav-indicator"
-                          className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
-                          transition={NAV_SPRING}
-                        />
-                      )}
-                      <CalendarCheck2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Planning</span>
-                    </button>
-                  )}
-
-                  {canAccessProjection && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('presentation')}
-                      className={`relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        activeTab === 'presentation'
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {activeTab === 'presentation' && (
-                        <motion.span
-                          layoutId="active-nav-indicator"
-                          className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
-                          transition={NAV_SPRING}
-                        />
-                      )}
-                      <Tv className={`w-3.5 h-3.5 shrink-0 ${isRegieOnly ? 'text-cyan-700 dark:text-cyan-400' : 'text-blue-600 dark:text-blue-400'}`} />
-                      <span>{isRegieOnly ? 'Projections' : 'Projection'}</span>
-                    </button>
-                  )}
-
-                  {canAccessMembers && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('members')}
-                      className={`relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        activeTab === 'members'
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {activeTab === 'members' && (
-                        <motion.span
-                          layoutId="active-nav-indicator"
-                          className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
-                          transition={NAV_SPRING}
-                        />
-                      )}
-                      <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Membres</span>
-                    </button>
-                  )}
-
-                  {canAccessGroupsView && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('groups')}
-                      className={`relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        activeTab === 'groups'
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {activeTab === 'groups' && (
-                        <motion.span
-                          layoutId="active-nav-indicator"
-                          className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
-                          transition={NAV_SPRING}
-                        />
-                      )}
-                      <Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>Bibliothèques</span>
-                    </button>
-                  )}
+                  {resolvedMenuConfig.desktopNavOrder.map(renderDesktopTab)}
 
                   {isSecondaryNavPage && (
                     <div
@@ -721,363 +992,21 @@ export const Navbar: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Outils Musiciens Externes & Autonomes */}
-                  {canAccessTools && (
-                    <div className="py-1">
-                      <div className="px-3.5 pt-1.5 pb-1 flex items-center text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-400">
-                        <span>Outils musiciens</span>
+                  {/* Groupes dynamiques ordonnés (Navigation toujours en premier par défaut) */}
+                  {resolvedMenuConfig.groups.map((group) => {
+                    const visibleItems = group.items.filter(isMenuItemVisible);
+                    if (visibleItems.length === 0) return null;
+                    return (
+                      <div key={group.id} className="py-1.5 px-1.5 space-y-0.5">
+                        <div className="px-2 pt-0.5 pb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                          <span className="truncate">{group.label}</span>
+                        </div>
+                        <div className="space-y-0.5">
+                          {visibleItems.map(renderDropdownMenuItem)}
+                        </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsMetronomeOpen(true);
-                          setIsMobileMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors ${
-                          isMetronomeOpen
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                        title="Métronome universel autonome — Indépendant des chants et du mode scène"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <MetronomeIcon className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                          <div className="flex flex-col min-w-0">
-                            <span className="truncate">Métronome</span>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {isMetronomeActive && (
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 border border-emerald-800/60">
-                              En cours
-                            </span>
-                          )}
-                          {isMetronomeOpen && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                          )}
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsPianoOpen(true);
-                          setIsMobileMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors ${
-                          isPianoOpen
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Piano className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                          <div className="flex flex-col min-w-0">
-                            <span className="truncate">Mini clavier</span>
-                          </div>
-                        </div>
-                        {isPianoOpen && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsTunerOpen(true);
-                          setIsMobileMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                          isTunerOpen
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Gauge className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                          <div className="flex flex-col min-w-0">
-                            <span className="truncate">Accordeur</span>
-                          </div>
-                        </div>
-                        {isTunerOpen && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                        )}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Sélecteur de bibliothèque compact (Régie ou Admin Suprême multi-bibliothèques) */}
-                  {!isGuest && (isRegieOnly || isSuperAdmin) && groups.length > 1 && (
-                    <div className="py-1.5 px-3.5 space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-400">
-                        Bibliothèque
-                      </div>
-                      <AppSelect
-                        ariaLabel="Changer de bibliothèque"
-                        value={currentGroup?.id || ''}
-                        onChange={(val) => {
-                          if (val) switchGroup(val);
-                          setIsMobileMenuOpen(false);
-                        }}
-                        options={groups.map(g => ({ value: g.id, label: g.name }))}
-                        triggerClassName="w-full bg-slate-50 dark:bg-[#18181E] border border-slate-300 dark:border-[#2C2C36] hover:border-slate-400 dark:hover:border-[#3C3C48] rounded-md px-2 py-1.5 text-xs text-slate-900 dark:text-white font-medium"
-                      />
-                    </div>
-                  )}
-
-                  {/* Navigation principale sur mobile (< md) */}
-                  <div className="py-1 md:hidden">
-                    <div className="px-3.5 pt-1.5 pb-1 flex items-center text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-400">
-                      <span>Navigation</span>
-                    </div>
-
-                    {!isGuest && isSuperAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => handleNavClick('dashboard')}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                          activeTab === 'dashboard'
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <LayoutDashboard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Mon espace</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {unreadNotificationsCount > 0 && (
-                            <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400">
-                              {unreadNotificationsCount}
-                            </span>
-                          )}
-                          {activeTab === 'dashboard' && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                          )}
-                        </div>
-                      </button>
-                    )}
-
-                    {canAccessRepertoire && (
-                      <button
-                        type="button"
-                        onClick={() => handleNavClick('repertoire')}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                          activeTab === 'repertoire'
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Chants</span>
-                        </div>
-                        {activeTab === 'repertoire' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                        )}
-                      </button>
-                    )}
-
-                    {canAccessSetlistsView && !isRegieOnly && (
-                      <button
-                        type="button"
-                        onClick={() => handleNavClick('setlists')}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                          activeTab === 'setlists'
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Setlists</span>
-                        </div>
-                        {activeTab === 'setlists' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                        )}
-                      </button>
-                    )}
-
-                    {canAccessPlanning && (
-                      <button
-                        type="button"
-                        onClick={() => handleNavClick('planning')}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                          activeTab === 'planning'
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <CalendarCheck2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Planning</span>
-                        </div>
-                        {activeTab === 'planning' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                        )}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Navigation sections */}
-                  <div className="py-1">
-                    {canAccessMembers && (
-                      <button
-                        type="button"
-                        onClick={() => handleNavClick('members')}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                          activeTab === 'members'
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Membres</span>
-                        </div>
-                        {activeTab === 'members' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                        )}
-                      </button>
-                    )}
-
-                    {canAccessProjection && (
-                      <button
-                        onClick={() => handleNavClick('presentation')}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors ${
-                          activeTab === 'presentation'
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Tv className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Mode Projection</span>
-                        </div>
-                        {activeTab === 'presentation' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                        )}
-                      </button>
-                    )}
-
-                    {canAccessGroupsView && (
-                      <button
-                        onClick={() => handleNavClick('groups')}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors ${
-                          activeTab === 'groups'
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          <span>Bibliothèques</span>
-                        </div>
-                        {activeTab === 'groups' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                        )}
-                      </button>
-                    )}
-
-                    {!isGuest && isSuperAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => handleNavClick('superadmin')}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                          activeTab === 'superadmin'
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-amber-600 dark:text-amber-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                          <span>Admin Suprême</span>
-                        </div>
-                        {activeTab === 'superadmin' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                        )}
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => handleNavClick('roadmap')}
-                      className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                        activeTab === 'roadmap'
-                          ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <RoadmapIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <span>Roadmap &amp; Bugs</span>
-                      </div>
-                      {activeTab === 'roadmap' && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleNavClick('changelog')}
-                      className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                        activeTab === 'changelog'
-                          ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-blue-600 dark:text-blue-400 font-semibold'
-                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <span>Nouveautés &amp; Mises à jour</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {isUpdateAvailable && (
-                          <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-                            MàJ
-                          </span>
-                        )}
-                        {activeTab === 'changelog' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                        )}
-                      </div>
-                    </button>
-
-                    {canAccessSettings && (
-                      <button
-                        onClick={() => handleNavClick('settings')}
-                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors cursor-pointer ${
-                          activeTab === 'settings'
-                            ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-purple-600 dark:text-purple-400 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <Sliders className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                          <span>Réglages</span>
-                        </div>
-                        {activeTab === 'settings' && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-purple-400"></span>
-                        )}
-                      </button>
-                    )}
-                  </div>
-
-                  {canInstallPWA && (
-                    <div className="py-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          promptInstall();
-                          setIsMobileMenuOpen(false);
-                        }}
-                        className="w-full min-h-[44px] text-left px-3.5 py-2 flex items-center gap-2.5 text-blue-600 dark:text-blue-400 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] hover:text-blue-800 dark:hover:text-blue-300 transition-colors cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Installer l'application</span>
-                      </button>
-                    </div>
-                  )}
+                    );
+                  })}
 
                   {/* Version & vérification manuelle de mise à jour */}
                   <div className="px-3.5 py-2.5 bg-slate-50/70 dark:bg-[#141417]/70 space-y-2 rounded-b-xl">

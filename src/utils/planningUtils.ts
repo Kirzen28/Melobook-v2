@@ -54,9 +54,9 @@ export const PLANNING_POLE_META: Record<PlanningPole, PlanningPoleMeta> = {
   },
   chant: {
     key: 'chant',
-    label: 'Chant & Voix',
-    shortLabel: 'Chant',
-    emptyLabel: 'Aucun chantre assigné',
+    label: 'Vocaliste',
+    shortLabel: 'Vocaliste',
+    emptyLabel: 'Aucun vocaliste assigné',
     suggestedRoles: [
       'Direction / Lead',
       'Chant Lead',
@@ -69,7 +69,7 @@ export const PLANNING_POLE_META: Record<PlanningPole, PlanningPoleMeta> = {
   },
   regie: {
     key: 'regie',
-    label: 'Régie & Technique',
+    label: 'Régie',
     shortLabel: 'Régie',
     emptyLabel: 'Aucune personne en régie',
     suggestedRoles: [

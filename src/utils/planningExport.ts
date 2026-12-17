@@ -172,7 +172,7 @@ export function generatePlanningCsv(
     'Horaire répétition',
     'Lieu répétition',
     'Musique',
-    'Chant',
+    'Vocaliste',
     'Régie',
     'Setlist',
     'Chants',

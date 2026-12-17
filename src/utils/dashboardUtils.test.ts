@@ -4,6 +4,7 @@ import {
   formatYearMonthFr,
   getDateBadgePartsFr,
   getIsoYearMonth,
+  getPoleLabelFr,
   moveDashboardBlockByDelta,
   reorderDashboardBlocks,
   sanitizeDashboardLayout,
@@ -61,5 +62,7 @@ const badge = getDateBadgePartsFr('2026-12-20');
 assert.equal(badge.day, '20');
 assert.ok(badge.monthShort.length > 0);
 assert.ok(badge.weekdayShort.length > 0);
+assert.equal(getPoleLabelFr('chant'), 'Vocaliste');
+assert.equal(getPoleLabelFr('regie'), 'Régie');
 
 console.log('dashboardUtils self-check passed');

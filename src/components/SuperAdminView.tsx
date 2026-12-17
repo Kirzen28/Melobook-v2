@@ -23,10 +23,36 @@ import {
   Upload,
   Users,
   X,
-  AlertTriangle
+  AlertTriangle,
+  ArrowUp,
+  ArrowDown,
+  ListOrdered,
+  Lock,
+  Music2,
+  ListMusic,
+  CalendarCheck2,
+  Tv,
+  Library,
+  Gauge,
+  Piano,
+  Sliders,
+  Map as RoadmapIcon,
+  LayoutDashboard,
+  Download
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { AccessPermission, AppBrandingConfig, Group, OpenGraphConfig, OpenGraphTwitterCard, UserProfile } from '../types';
+import {
+  AccessPermission,
+  AppBrandingConfig,
+  DesktopNavItemId,
+  Group,
+  MenuGroupId,
+  MenuItemId,
+  NavigationMenuConfig,
+  OpenGraphConfig,
+  OpenGraphTwitterCard,
+  UserProfile
+} from '../types';
 import {
   ACCESS_DEFINITIONS,
   ACCESS_ORDER,
@@ -56,8 +82,21 @@ import { MelobookLogo } from './MelobookLogo';
 import { OpenGraphCropperModal } from './OpenGraphCropperModal';
 import { UserAvatar } from '../utils/avatarPresets';
 import { compareMembersByFirstName, formatMemberDisplayName } from '../utils/memberNameUtils';
+import { MetronomeIcon } from './MetronomeIcon';
+import {
+  DEFAULT_NAVIGATION_MENU_CONFIG,
+  DESKTOP_NAV_CATALOG,
+  MENU_ITEM_CATALOG,
+  areNavigationMenuConfigsEqual,
+  moveDesktopNavItem,
+  moveGroupInConfig,
+  moveItemToGroup,
+  moveItemWithinGroup,
+  renameGroupInConfig,
+  sanitizeNavigationMenuConfig
+} from '../utils/navigationMenuUtils';
 
-type SuperAdminSubTab = 'libraries' | 'branding';
+type SuperAdminSubTab = 'libraries' | 'branding' | 'navigation';
 
 export const SuperAdminView: React.FC = () => {
   const {
@@ -76,7 +115,10 @@ export const SuperAdminView: React.FC = () => {
     resetAppBranding,
     openGraphConfig,
     saveOpenGraphConfig,
-    resetOpenGraphConfig
+    resetOpenGraphConfig,
+    navigationMenuConfig,
+    saveNavigationMenuConfig,
+    resetNavigationMenuConfig
   } = useApp();
 
   const [subTab, setSubTab] = useState<SuperAdminSubTab>('libraries');
@@ -119,6 +161,13 @@ export const SuperAdminView: React.FC = () => {
   const [isOgCropperOpen, setIsOgCropperOpen] = useState(false);
   const [ogCropperSource, setOgCropperSource] = useState<string | null>(null);
   const ogImageInputRef = useRef<HTMLInputElement>(null);
+
+  // --- Sub-tab 3: Menus & Navigation State ---
+  const [menuDraft, setMenuDraft] = useState<NavigationMenuConfig>(() =>
+    sanitizeNavigationMenuConfig(navigationMenuConfig)
+  );
+  const [isSavingMenu, setIsSavingMenu] = useState(false);
+  const [isConfirmingResetMenu, setIsConfirmingResetMenu] = useState(false);
 
   // Sync draft when remote appBranding updates (and no dirty local override)
   const hasUnsavedBrandingChanges = useMemo(() => {
@@ -166,6 +215,15 @@ export const SuperAdminView: React.FC = () => {
   useEffect(() => {
     setOgDraft(sanitizeOpenGraphConfig(openGraphConfig));
   }, [openGraphConfig]);
+
+  useEffect(() => {
+    setMenuDraft(sanitizeNavigationMenuConfig(navigationMenuConfig));
+  }, [navigationMenuConfig]);
+
+  const hasUnsavedMenuChanges = useMemo(
+    () => !areNavigationMenuConfigsEqual(menuDraft, navigationMenuConfig),
+    [menuDraft, navigationMenuConfig]
+  );
 
   // Preload Google Fonts in SuperAdminView Branding tab so each font option renders accurately
   useEffect(() => {
@@ -469,6 +527,53 @@ export const SuperAdminView: React.FC = () => {
   const previewMuted = previewTheme === 'dark' ? '#94A3B8' : '#64748B';
   const accentOnColor = getContrastTextColor(draft.accentColor);
 
+  const handleSaveMenuLayout = async () => {
+    setIsSavingMenu(true);
+    try {
+      await saveNavigationMenuConfig(sanitizeNavigationMenuConfig(menuDraft));
+    } finally {
+      setIsSavingMenu(false);
+    }
+  };
+
+  const handleDiscardMenuChanges = () => {
+    setMenuDraft(sanitizeNavigationMenuConfig(navigationMenuConfig));
+    setIsConfirmingResetMenu(false);
+  };
+
+  const handleResetMenuLayout = async () => {
+    setIsSavingMenu(true);
+    try {
+      await resetNavigationMenuConfig();
+      setIsConfirmingResetMenu(false);
+    } finally {
+      setIsSavingMenu(false);
+    }
+  };
+
+  const renderMenuItemIcon = (itemId: MenuItemId) => {
+    switch (itemId) {
+      case 'dashboard': return <LayoutDashboard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'repertoire': return <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'setlists': return <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'planning': return <CalendarCheck2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'presentation': return <Tv className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'library_switcher': return <FolderOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'members': return <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'groups': return <Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'superadmin': return <ShieldCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />;
+      case 'metronome': return <MetronomeIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'piano': return <Piano className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'tuner': return <Gauge className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'settings': return <Sliders className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />;
+      case 'roadmap': return <RoadmapIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'changelog': return <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+      case 'install_pwa': return <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />;
+    }
+  };
+
+  const renderDesktopItemIcon = (itemId: DesktopNavItemId) => renderMenuItemIcon(itemId);
+
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 pb-14 text-slate-900 dark:text-[#E0E0E0] space-y-6">
       {/* Header + Segmented Navigation */}
@@ -503,6 +608,18 @@ export const SuperAdminView: React.FC = () => {
           >
             <Palette className="w-3.5 h-3.5 text-amber-500" />
             <span>Apparence &amp; Identité</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('navigation')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              subTab === 'navigation'
+                ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <ListOrdered className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>Menus &amp; Navigation</span>
           </button>
         </div>
       </div>
@@ -1433,6 +1550,359 @@ export const SuperAdminView: React.FC = () => {
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 3: GLOBAL MENUS & NAVIGATION ==================== */}
+      {subTab === 'navigation' && (
+        <div className="space-y-5">
+          {/* Save / Reset Action Bar */}
+          <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <ListOrdered className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span>Organisation globale des menus</span>
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
+                Définissez l’ordre des groupes, déplacez les entrées et ordonnez la barre desktop pour tous les utilisateurs. « Navigation » reste toujours en premier.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              {isConfirmingResetMenu ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isSavingMenu}
+                    onClick={handleResetMenuLayout}
+                    className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    Confirmer la réinitialisation
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingMenu}
+                    onClick={() => setIsConfirmingResetMenu(false)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-xs font-semibold text-slate-700 dark:text-gray-200 cursor-pointer"
+                  >
+                    Annuler
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSavingMenu}
+                  onClick={() => setIsConfirmingResetMenu(true)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-xs font-semibold text-slate-700 dark:text-gray-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Par défaut</span>
+                </button>
+              )}
+
+              {hasUnsavedMenuChanges && (
+                <button
+                  type="button"
+                  disabled={isSavingMenu}
+                  onClick={handleDiscardMenuChanges}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-xs font-semibold text-slate-700 dark:text-gray-200 transition-colors cursor-pointer"
+                >
+                  Annuler
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={!hasUnsavedMenuChanges || isSavingMenu}
+                onClick={handleSaveMenuLayout}
+                className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+              >
+                {isSavingMenu ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>Enregistrer globalement</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left column: Group & Item Editor + Desktop Bar Order */}
+            <div className="lg:col-span-7 space-y-5">
+              {/* Groups & Dropdown Items */}
+              <div className="space-y-4">
+                {menuDraft.groups.map((group, groupIdx) => {
+                  const isNavigationGroup = group.id === 'navigation';
+                  const canMoveGroupUp = !isNavigationGroup && groupIdx > 1;
+                  const canMoveGroupDown = !isNavigationGroup && groupIdx < menuDraft.groups.length - 1;
+                  const groupSelectOptions = menuDraft.groups.map(g => ({
+                    value: g.id,
+                    label: g.label.trim() || DEFAULT_NAVIGATION_MENU_CONFIG.groups.find(d => d.id === g.id)?.label || g.id
+                  }));
+
+                  return (
+                    <section
+                      key={group.id}
+                      className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl overflow-hidden"
+                    >
+                      {/* Group Header */}
+                      <div className="px-4 py-3 bg-slate-50/80 dark:bg-[#151518] border-b border-slate-200 dark:border-[#222224] flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
+                            0{groupIdx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={40}
+                            value={group.label}
+                            aria-label={`Nom du groupe ${group.label}`}
+                            onChange={(e) =>
+                              setMenuDraft(prev => renameGroupInConfig(prev, group.id, e.target.value))
+                            }
+                            className="min-w-0 flex-1 max-w-[220px] bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#2E2E36] focus:border-blue-500 rounded-md px-2.5 py-1 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none"
+                          />
+                          {isNavigationGroup && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
+                              <Lock className="w-3 h-3" />
+                              <span>Toujours en premier</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] text-slate-500 dark:text-gray-400 tabular-nums mr-1">
+                            {group.items.length} élément{group.items.length > 1 ? 's' : ''}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!canMoveGroupUp}
+                            onClick={() => setMenuDraft(prev => moveGroupInConfig(prev, group.id, -1))}
+                            className="p-1.5 rounded-md border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-slate-700 dark:text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            title="Monter ce groupe"
+                            aria-label={`Monter le groupe ${group.label}`}
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canMoveGroupDown}
+                            onClick={() => setMenuDraft(prev => moveGroupInConfig(prev, group.id, 1))}
+                            className="p-1.5 rounded-md border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-slate-700 dark:text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            title="Descendre ce groupe"
+                            aria-label={`Descendre le groupe ${group.label}`}
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Group Items */}
+                      {group.items.length === 0 ? (
+                        <div className="px-4 py-5 text-center text-xs text-slate-500 dark:text-gray-400">
+                          Aucun élément dans ce groupe. Utilisez le sélecteur d’un autre élément pour le déplacer ici.
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-slate-200 dark:divide-[#1F1F24]">
+                          {group.items.map((itemId, itemIdx) => {
+                            const meta = MENU_ITEM_CATALOG[itemId];
+                            return (
+                              <div
+                                key={itemId}
+                                className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50/70 dark:hover:bg-[#151519] transition-colors"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {renderMenuItemIcon(itemId)}
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                      {meta.label}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500 dark:text-gray-400 truncate">
+                                      Accès · {meta.scopeLabel}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <div className="w-40">
+                                    <AppSelect
+                                      size="xs"
+                                      ariaLabel={`Groupe de ${meta.label}`}
+                                      value={group.id}
+                                      onChange={(nextGroupId) =>
+                                        setMenuDraft(prev =>
+                                          moveItemToGroup(prev, itemId, nextGroupId as MenuGroupId)
+                                        )
+                                      }
+                                      options={groupSelectOptions}
+                                    />
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    disabled={itemIdx === 0}
+                                    onClick={() =>
+                                      setMenuDraft(prev => moveItemWithinGroup(prev, group.id, itemId, -1))
+                                    }
+                                    className="p-1.5 rounded-md border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-slate-700 dark:text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                    title="Monter dans le groupe"
+                                    aria-label={`Monter ${meta.label}`}
+                                  >
+                                    <ArrowUp className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={itemIdx === group.items.length - 1}
+                                    onClick={() =>
+                                      setMenuDraft(prev => moveItemWithinGroup(prev, group.id, itemId, 1))
+                                    }
+                                    className="p-1.5 rounded-md border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-slate-700 dark:text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                    title="Descendre dans le groupe"
+                                    aria-label={`Descendre ${meta.label}`}
+                                  >
+                                    <ArrowDown className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Top Navigation Bar Order */}
+              <section className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50/80 dark:bg-[#151518] border-b border-slate-200 dark:border-[#222224]">
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Barre de navigation desktop (en-tête)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
+                    Ordre horizontal des onglets principaux affichés sur tablette et ordinateur.
+                  </p>
+                </div>
+
+                <div className="divide-y divide-slate-200 dark:divide-[#1F1F24]">
+                  {menuDraft.desktopNavOrder.map((tabId, idx) => {
+                    const meta = DESKTOP_NAV_CATALOG[tabId];
+                    return (
+                      <div
+                        key={tabId}
+                        className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-[#151519] transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 w-5">
+                            0{idx + 1}
+                          </span>
+                          {renderDesktopItemIcon(tabId)}
+                          <div className="min-w-0">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-white truncate block">
+                              {meta.label}
+                            </span>
+                            <span className="text-[10px] text-slate-500 dark:text-gray-400 truncate block">
+                              {meta.scopeLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => setMenuDraft(prev => moveDesktopNavItem(prev, tabId, -1))}
+                            className="p-1.5 rounded-md border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-slate-700 dark:text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            title="Déplacer à gauche"
+                            aria-label={`Déplacer ${meta.label} vers la gauche`}
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === menuDraft.desktopNavOrder.length - 1}
+                            onClick={() => setMenuDraft(prev => moveDesktopNavItem(prev, tabId, 1))}
+                            className="p-1.5 rounded-md border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-slate-700 dark:text-gray-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            title="Déplacer à droite"
+                            aria-label={`Déplacer ${meta.label} vers la droite`}
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+
+            {/* Right column: Live Preview */}
+            <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
+              <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-4 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>Aperçu en direct</span>
+                  </span>
+                  <span className="text-[10px] text-slate-500 dark:text-gray-400">
+                    {hasUnsavedMenuChanges ? 'Modifications non enregistrées' : 'Synchronisé'}
+                  </span>
+                </div>
+
+                {/* Desktop Bar Preview */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                    Barre desktop
+                  </div>
+                  <div className="p-1 rounded-lg bg-[#F4F6F9] dark:bg-[#0A0A0B] border border-slate-200 dark:border-[#222224] flex items-center gap-1 overflow-x-auto scrollbar-none">
+                    {menuDraft.desktopNavOrder.map((tabId, idx) => {
+                      const meta = DESKTOP_NAV_CATALOG[tabId];
+                      return (
+                        <div
+                          key={tabId}
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 border ${
+                            idx === 0
+                              ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] border-slate-300 dark:border-[#333] text-slate-900 dark:text-white shadow-2xs'
+                              : 'border-transparent text-slate-600 dark:text-gray-400'
+                          }`}
+                        >
+                          {renderDesktopItemIcon(tabId)}
+                          <span>{meta.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Hamburger Dropdown Preview */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                    Menu principal
+                  </div>
+                  <div className="w-full max-w-[270px] mx-auto bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl shadow-lg py-1.5 divide-y divide-slate-200 dark:divide-[#222224] text-xs">
+                    {menuDraft.groups.map((group) => (
+                      <div key={group.id} className="py-1.5 px-1.5 space-y-0.5">
+                        <div className="px-2 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 truncate">
+                          {group.label.trim() || DEFAULT_NAVIGATION_MENU_CONFIG.groups.find(d => d.id === group.id)?.label}
+                        </div>
+                        {group.items.length === 0 ? (
+                          <div className="px-2 py-1 text-[11px] text-slate-400 dark:text-gray-500">
+                            Vide
+                          </div>
+                        ) : (
+                          group.items.map((itemId) => (
+                            <div
+                              key={itemId}
+                              className="px-2.5 py-1.5 rounded-lg border border-transparent flex items-center gap-2 text-slate-700 dark:text-gray-200"
+                            >
+                              {renderMenuItemIcon(itemId)}
+                              <span className="truncate">{MENU_ITEM_CATALOG[itemId].label}</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>

@@ -39,7 +39,8 @@ import {
   MemberNotificationItem,
   PlanningSlotStatus,
   PianoNoteDisplayMode,
-  OpenGraphConfig
+  OpenGraphConfig,
+  NavigationMenuConfig
 } from '../types';
 import { subscribeChangelogEntries } from '../services/changelogService';
 import { buildMemberNotifications } from '../utils/dashboardUtils';
@@ -56,6 +57,12 @@ import {
   applyOpenGraphToDocument,
   sanitizeOpenGraphConfig
 } from '../utils/openGraphUtils';
+import {
+  DEFAULT_NAVIGATION_MENU_CONFIG,
+  readCachedNavigationMenuConfig,
+  sanitizeNavigationMenuConfig,
+  writeCachedNavigationMenuConfig
+} from '../utils/navigationMenuUtils';
 import {
   DEFAULT_MEMBER_SKILLS_CONFIG,
   applySkillsMutationToProfile,
@@ -426,6 +433,10 @@ interface AppContextType {
   planningEventTypesConfig: PlanningEventTypesConfig;
   savePlanningEventTypesConfig: (nextEventTypes: string[]) => Promise<void>;
   resetPlanningEventTypesConfig: () => Promise<void>;
+  // Global Navigation Menu Layout (Supreme Admin only writes, all users read)
+  navigationMenuConfig: NavigationMenuConfig;
+  saveNavigationMenuConfig: (nextConfig: NavigationMenuConfig) => Promise<void>;
+  resetNavigationMenuConfig: () => Promise<void>;
   fetchLibraryMembersForSuperAdmin: (groupId: string) => Promise<UserProfile[]>;
   updateGroupMemberAccessesForSuperAdmin: (groupId: string, userId: string, newAccesses: AccessPermission[]) => Promise<void>;
   
@@ -3468,6 +3479,65 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const resetPlanningEventTypesConfig = useCallback(async (): Promise<void> => {
     await savePlanningEventTypesConfig(DEFAULT_PLANNING_EVENT_TYPES_CONFIG.eventTypes);
   }, [savePlanningEventTypesConfig]);
+
+  // Configuration globale de l'ordre des menus (lecture universelle, écriture Admin Suprême)
+  const [navigationMenuConfig, setNavigationMenuConfig] = useState<NavigationMenuConfig>(
+    () => readCachedNavigationMenuConfig()
+  );
+
+  useEffect(() => {
+    const navRef = doc(db, 'app_config', 'navigation_menu');
+    const unsubNav = onSnapshot(navRef, (snap) => {
+      if (snap.exists()) {
+        const clean = sanitizeNavigationMenuConfig({ id: 'navigation_menu', ...snap.data() });
+        setNavigationMenuConfig(clean);
+        writeCachedNavigationMenuConfig(clean);
+      } else {
+        setNavigationMenuConfig(DEFAULT_NAVIGATION_MENU_CONFIG);
+      }
+    }, (err) => {
+      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
+        console.warn('Navigation menu sync note:', err.message);
+      }
+    });
+    return () => unsubNav();
+  }, []);
+
+  const saveNavigationMenuConfig = useCallback(async (nextConfig: NavigationMenuConfig): Promise<void> => {
+    const authUid = auth.currentUser?.uid;
+    if (!isSuperAdmin || !authUid) {
+      showNotification("Seul l'Admin Suprême peut modifier l'organisation globale des menus", 'error');
+      throw new Error('Unauthorized');
+    }
+    const clean = sanitizeNavigationMenuConfig(nextConfig);
+    setNavigationMenuConfig(clean);
+    writeCachedNavigationMenuConfig(clean);
+
+    try {
+      await setDoc(doc(db, 'app_config', 'navigation_menu'), {
+        id: 'navigation_menu',
+        groups: clean.groups.map(g => ({
+          id: g.id,
+          label: g.label,
+          items: g.items
+        })),
+        desktopNavOrder: clean.desktopNavOrder,
+        updatedBy: authUid,
+        updatedAt: serverTimestamp()
+      });
+      showNotification({
+        title: 'Menus enregistrés globalement',
+        message: "L'ordre des groupes et des menus a été appliqué à toute l'application.",
+        type: 'success'
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'app_config/navigation_menu');
+    }
+  }, [isSuperAdmin, showNotification]);
+
+  const resetNavigationMenuConfig = useCallback(async (): Promise<void> => {
+    await saveNavigationMenuConfig(DEFAULT_NAVIGATION_MENU_CONFIG);
+  }, [saveNavigationMenuConfig]);
 
   // Song Actions (scopées dans /groups/{groupId}/songs)
   const createSong = useCallback(async (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => {
@@ -6632,6 +6702,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       planningEventTypesConfig,
       savePlanningEventTypesConfig,
       resetPlanningEventTypesConfig,
+      navigationMenuConfig,
+      saveNavigationMenuConfig,
+      resetNavigationMenuConfig,
       fetchLibraryMembersForSuperAdmin,
       updateGroupMemberAccessesForSuperAdmin,
       allUsers,
@@ -6830,6 +6903,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       planningEventTypesConfig,
       savePlanningEventTypesConfig,
       resetPlanningEventTypesConfig,
+      navigationMenuConfig,
+      saveNavigationMenuConfig,
+      resetNavigationMenuConfig,
       fetchLibraryMembersForSuperAdmin,
       updateGroupMemberAccessesForSuperAdmin,
       allUsers,

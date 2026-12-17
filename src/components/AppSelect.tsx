@@ -150,7 +150,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
     const vh = window.innerHeight;
     const margin = 8;
 
-    const width = Math.min(Math.max(rect.width, menuMinWidth), vw - margin * 2);
+    const width = Math.min(Math.max(rect.width, menuMinWidth, 260), vw - margin * 2);
     let left = menuAlign === 'right' ? rect.right - width : rect.left;
     left = Math.max(margin, Math.min(left, vw - width - margin));
 

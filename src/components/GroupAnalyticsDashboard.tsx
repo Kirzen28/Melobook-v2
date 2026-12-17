@@ -184,7 +184,7 @@ export const GroupAnalyticsDashboard: React.FC = () => {
               Répartition par pôle d&apos;activité
             </h2>
             <p className="text-xs text-slate-500 dark:text-gray-400">
-              {currentGroup.name} · Équipes × Musique, Chant et Régie
+              {currentGroup.name} · Équipes × Musique, Vocaliste et Régie
             </p>
           </div>
         </div>
@@ -270,7 +270,7 @@ export const GroupAnalyticsDashboard: React.FC = () => {
             <span className="text-cyan-700 dark:text-cyan-400">{activePoleTotals.regie}</span>
           </div>
           <div className="mt-1 text-[11px] text-slate-500 dark:text-gray-400">
-            Musique · Chant · Régie
+            Musique · Vocaliste · Régie
           </div>
         </div>
 

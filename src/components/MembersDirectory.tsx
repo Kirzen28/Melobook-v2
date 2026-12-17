@@ -1566,7 +1566,7 @@ export const MembersDirectory: React.FC = () => {
                 <div className="space-y-1.5">
                   <div className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                     <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                    <span>Voix &amp; Chant</span>
+                    <span>Vocaliste</span>
                   </div>
                   <div className="text-slate-700 dark:text-gray-300 space-y-1">
                     <div>

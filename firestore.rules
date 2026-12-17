@@ -236,6 +236,39 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMenuGroup(g) {
+      return g is map
+        && g.keys().hasAll(['id', 'label', 'items'])
+        && g.keys().hasOnly(['id', 'label', 'items'])
+        && g.id in ['navigation', 'team_admin', 'tools', 'app_info']
+        && g.label is string && g.label.size() >= 1 && g.label.size() <= 40
+        && g.items is list && g.items.size() <= 16
+        && g.items.hasOnly([
+          'dashboard', 'repertoire', 'setlists', 'planning', 'presentation',
+          'library_switcher', 'members', 'groups', 'superadmin',
+          'metronome', 'piano', 'tuner',
+          'settings', 'roadmap', 'changelog', 'install_pwa'
+        ]);
+    }
+
+    function isValidNavigationMenuConfig(data) {
+      return data.keys().hasAll(['id', 'groups', 'desktopNavOrder', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'groups', 'desktopNavOrder', 'updatedBy', 'updatedAt'])
+        && data.id == 'navigation_menu'
+        && data.groups is list && data.groups.size() == 4
+        && isValidMenuGroup(data.groups[0])
+        && data.groups[0].id == 'navigation'
+        && isValidMenuGroup(data.groups[1])
+        && isValidMenuGroup(data.groups[2])
+        && isValidMenuGroup(data.groups[3])
+        && data.desktopNavOrder is list && data.desktopNavOrder.size() == 7
+        && data.desktopNavOrder.hasOnly([
+          'dashboard', 'repertoire', 'setlists', 'planning', 'presentation', 'members', 'groups'
+        ])
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'currentGroupId', 'role'])
         && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'personalKeys', 'pianoNoteDisplay', 'createdAt', 'updatedAt'])
@@ -687,7 +720,8 @@ service cloud.firestore {
           (configId == 'open_graph' && isValidOpenGraphConfig(incoming())) ||
           (configId == 'member_skills' && isValidMemberSkillsConfig(incoming())) ||
           (configId == 'event_types' && isValidEventTypesConfig(incoming())) ||
-          (configId == 'moment_types' && isValidMomentTypesConfig(incoming()))
+          (configId == 'moment_types' && isValidMomentTypesConfig(incoming())) ||
+          (configId == 'navigation_menu' && isValidNavigationMenuConfig(incoming()))
         );
       allow update: if isValidId(configId)
         && isBootstrappedAdmin()
@@ -699,10 +733,11 @@ service cloud.firestore {
           (configId == 'open_graph' && isValidOpenGraphConfig(incoming())) ||
           (configId == 'member_skills' && isValidMemberSkillsConfig(incoming())) ||
           (configId == 'event_types' && isValidEventTypesConfig(incoming())) ||
-          (configId == 'moment_types' && isValidMomentTypesConfig(incoming()))
+          (configId == 'moment_types' && isValidMomentTypesConfig(incoming())) ||
+          (configId == 'navigation_menu' && isValidNavigationMenuConfig(incoming()))
         );
       allow delete: if isValidId(configId)
-        && configId in ['branding', 'open_graph', 'member_skills', 'event_types', 'moment_types']
+        && configId in ['branding', 'open_graph', 'member_skills', 'event_types', 'moment_types', 'navigation_menu']
         && isBootstrappedAdmin();
     }
 

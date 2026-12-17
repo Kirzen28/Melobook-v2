@@ -442,6 +442,19 @@
       },
       "required": ["id", "momentTypes", "updatedBy", "updatedAt"]
     },
+    "NavigationMenuConfig": {
+      "title": "NavigationMenuConfig",
+      "description": "Global navigation menu groups, item ordering, and desktop bar order managed exclusively by the Supreme Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "groups": { "type": "array" },
+        "desktopNavOrder": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "groups", "desktopNavOrder", "updatedBy", "updatedAt"]
+    },
     "OpenGraphConfig": {
       "title": "OpenGraphConfig",
       "description": "Global Open Graph & social card configuration managed exclusively by the Supreme Admin",
@@ -549,7 +562,7 @@
   "firestore": {
     "/app_config/{configId}": {
       "schema": "AppBrandingConfig",
-      "description": "Global application configuration (branding, Open Graph metadata, default member skills, planning event types and moment types)"
+      "description": "Global application configuration (branding, Open Graph metadata, default member skills, planning event types, moment types, and navigation menu layout)"
     },
     "/users/{userId}": {
       "schema": "UserProfile",

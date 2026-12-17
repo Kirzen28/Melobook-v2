@@ -35,7 +35,11 @@ import {
   PresentationTextAnimationConfig,
   getSavedTextAnimation,
   saveTextAnimation,
-  areTextAnimationsEqual
+  areTextAnimationsEqual,
+  SectionJumpTarget,
+  getSectionStartSlideIndices,
+  resolveNextSectionSlideIndex,
+  resolveDirectSlideIndex
 } from '../utils/presentationUtils';
 import { stripParentheses } from '../utils/chordUtils';
 import { AppSelect } from './AppSelect';
@@ -538,6 +542,16 @@ export const PresentationManager: React.FC = () => {
   const [songModalSearch, setSongModalSearch] = useState<string>('');
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const regieContainerRef = useRef<HTMLDivElement>(null);
+  const pupitreSlideRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+
+  const jumpToPupitreSlide = useCallback((targetIdx: number) => {
+    setActiveSlideIndex(targetIdx);
+    setIsBlackout(false);
+    setIsTextHidden(false);
+    requestAnimationFrame(() => {
+      pupitreSlideRefs.current[targetIdx]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+  }, []);
 
   const toggleRegieFullscreen = useCallback(() => {
     if (getIsNativeFullscreen()) {
@@ -1034,6 +1048,27 @@ export const PresentationManager: React.FC = () => {
   const clampedSlideIndex = Math.max(0, Math.min(Math.max(0, currentSlides.length - 1), effectiveSlideIndex));
   const activeSlide: PresentationSlide | null = currentSlides[clampedSlideIndex] || currentSlides[0] || null;
 
+  const isPupitreSongView =
+    activePupitreTab === 'songs' &&
+    !liveDirectBible &&
+    currentQueueItem?.type !== 'bible' &&
+    currentSlides.length > 0;
+
+  const pupitreCardShortcuts = useMemo(() => {
+    if (!isPupitreSongView) {
+      return {
+        chorusStarts: new Set<number>(),
+        bridgeStarts: new Set<number>(),
+        verseStarts: new Set<number>(),
+      };
+    }
+    return {
+      chorusStarts: new Set(getSectionStartSlideIndices(currentSlides, 'chorus')),
+      bridgeStarts: new Set(getSectionStartSlideIndices(currentSlides, 'bridge')),
+      verseStarts: new Set(getSectionStartSlideIndices(currentSlides, 'verse')),
+    };
+  }, [isPupitreSongView, currentSlides]);
+
   // Diffusion de l'état vers tous les canaux
   const broadcastCurrentState = useCallback((
     targetItem: QueueItem | null,
@@ -1488,6 +1523,35 @@ export const PresentationManager: React.FC = () => {
       if (activePupitreTab === 'bible' || activePupitreTab === 'media') return;
       e.preventDefault();
       goToPrevSlide();
+    } else if (isPupitreSongView) {
+      const lowerKey = e.key.toLowerCase();
+      if (lowerKey === 'r' || lowerKey === 'p' || lowerKey === 'v') {
+        const target: SectionJumpTarget =
+          lowerKey === 'r' ? 'chorus' : lowerKey === 'p' ? 'bridge' : 'verse';
+        const targetIdx = resolveNextSectionSlideIndex(currentSlides, clampedSlideIndex, target);
+        if (targetIdx !== null) {
+          e.preventDefault();
+          jumpToPupitreSlide(targetIdx);
+        }
+        return;
+      }
+
+      let digit: number | null = null;
+      if (/^[1-9]$/.test(e.key)) {
+        digit = parseInt(e.key, 10);
+      } else {
+        const numpadMatch = /^Numpad([1-9])$/.exec(e.code);
+        if (numpadMatch) {
+          digit = parseInt(numpadMatch[1], 10);
+        }
+      }
+      if (digit !== null) {
+        const targetIdx = resolveDirectSlideIndex(currentSlides.length, digit);
+        if (targetIdx !== null) {
+          e.preventDefault();
+          jumpToPupitreSlide(targetIdx);
+        }
+      }
     }
   };
 
@@ -2596,10 +2660,22 @@ export const PresentationManager: React.FC = () => {
                   {currentSlides.map((slide, sIdx) => {
                     const isCurrent = sIdx === clampedSlideIndex;
                     const isBibleSlide = slide.itemType === 'bible';
+                    const sectionShortcutKey =
+                      !isBibleSlide && pupitreCardShortcuts.chorusStarts.has(sIdx)
+                        ? 'R'
+                        : !isBibleSlide && pupitreCardShortcuts.bridgeStarts.has(sIdx)
+                        ? 'P'
+                        : !isBibleSlide && pupitreCardShortcuts.verseStarts.has(sIdx)
+                        ? 'V'
+                        : null;
+                    const directSlideDigit = isPupitreSongView && sIdx < 9 ? sIdx + 1 : null;
 
                     return (
                       <button
                         key={slide.id || sIdx}
+                        ref={(el) => {
+                          pupitreSlideRefs.current[sIdx] = el;
+                        }}
                         type="button"
                         onClick={() => {
                           if (liveDirectBible) {
@@ -2619,17 +2695,44 @@ export const PresentationManager: React.FC = () => {
                         }`}
                       >
                         {/* En-tête de la slide card */}
-                        <div className="flex items-center justify-between w-full mb-2">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        <div className={`flex items-center justify-between gap-2 w-full mb-2 ${isCurrent ? 'pr-3' : ''}`}>
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded truncate ${
                             isCurrent 
                               ? isBibleSlide ? 'bg-amber-500 text-black font-extrabold' : 'bg-blue-600 text-white' 
                               : 'bg-[#EDF1F5] dark:bg-[#22222A] text-slate-600 dark:text-gray-400 group-hover:text-blue-800 dark:group-hover:text-blue-300'
                           }`}>
                             {slide.sectionTitle || `Slide ${sIdx + 1}`}
                           </span>
-                          <span className="text-[10px] font-mono text-gray-500">
-                            #{sIdx + 1}
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {sectionShortcutKey && (
+                              <kbd
+                                title={`Raccourci section : touche ${sectionShortcutKey}`}
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold tabular-nums leading-none ${
+                                  isCurrent
+                                    ? 'bg-blue-600/15 dark:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-200'
+                                    : 'bg-slate-100 dark:bg-[#22222A] border-slate-300 dark:border-[#343440] text-slate-700 dark:text-gray-200'
+                                }`}
+                              >
+                                {sectionShortcutKey}
+                              </kbd>
+                            )}
+                            {directSlideDigit !== null ? (
+                              <kbd
+                                title={`Accès direct : touche ${directSlideDigit}`}
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold tabular-nums leading-none ${
+                                  isCurrent
+                                    ? 'bg-blue-600/15 dark:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-200'
+                                    : 'bg-slate-100 dark:bg-[#22222A] border-slate-300 dark:border-[#343440] text-slate-600 dark:text-gray-400'
+                                }`}
+                              >
+                                {directSlideDigit}
+                              </kbd>
+                            ) : (
+                              <span className="text-[10px] font-mono tabular-nums text-gray-500">
+                                #{sIdx + 1}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {/* Lignes de paroles ou verset */}

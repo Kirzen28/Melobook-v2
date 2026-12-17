@@ -59,6 +59,26 @@ export const PRESENTATION_SHORTCUTS: ShortcutDefinition[] = [
     description: 'Revenir à la diapositive précédente',
   },
   {
+    keys: ['R'],
+    label: 'Refrain (Pupitre)',
+    description: 'Aller au Refrain (cycle entre chaque refrain à chaque appui)',
+  },
+  {
+    keys: ['P'],
+    label: 'Pont (Pupitre)',
+    description: 'Aller au Pont (cycle entre chaque pont à chaque appui)',
+  },
+  {
+    keys: ['V'],
+    label: 'Couplet (Pupitre)',
+    description: 'Aller au Couplet (cycle entre chaque couplet à chaque appui)',
+  },
+  {
+    keys: ['1', '…', '9'],
+    label: 'Diapo directe (Pupitre)',
+    description: 'Sauter directement aux diapositives #1 à #9 du chant actif',
+  },
+  {
     keys: ['B'],
     label: 'Écran noir',
     description: 'Activer ou désactiver le blackout (écran noir)',

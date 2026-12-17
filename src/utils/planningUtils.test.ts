@@ -3,6 +3,7 @@ import {
   AVAILABILITY_STATUS_META,
   DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS,
   PLANNING_HALF_HOUR_SLOTS,
+  PLANNING_POLE_META,
   type DayTimelineTargetLike,
   appendSetlistToDerouleMoments,
   applyPlanningMomentsOrder,
@@ -968,6 +969,11 @@ assert.equal(
   ),
   undefined
 );
+
+assert.equal(PLANNING_POLE_META.chant.label, 'Vocaliste');
+assert.equal(PLANNING_POLE_META.chant.shortLabel, 'Vocaliste');
+assert.equal(PLANNING_POLE_META.regie.label, 'Régie');
+assert.equal(PLANNING_POLE_META.regie.shortLabel, 'Régie');
 
 console.log('planningUtils self-check passed');
 

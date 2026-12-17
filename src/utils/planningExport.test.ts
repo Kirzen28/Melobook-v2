@@ -90,6 +90,7 @@ const songsById = new Map<string, Song>([
 ]);
 const { csvContent, fileName } = generatePlanningCsv(novItems, songsById, 'Équipe Louange', '2026-11');
 assert.ok(csvContent.startsWith('\uFEFFDate service;Événement;Type;'));
+assert.ok(csvContent.includes('Musique;Vocaliste;Régie;Setlist;Chants'));
 assert.ok(csvContent.includes('Culte Dimanche 1;Louange;'));
 assert.ok(csvContent.includes('2026-11-29;19:30;Salle annexe'));
 assert.ok(csvContent.includes('Alice (Piano);Bob (Lead)'));

@@ -406,7 +406,7 @@ export function buildMemberNotifications(params: {
 
 export function getPoleLabelFr(pole: PlanningPole): string {
   if (pole === 'musique') return 'Musique';
-  if (pole === 'chant') return 'Chant';
+  if (pole === 'chant') return 'Vocaliste';
   return 'Régie';
 }
 

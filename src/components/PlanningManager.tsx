@@ -5160,7 +5160,7 @@ export const PlanningManager: React.FC = () => {
                                   : 'text-slate-400 dark:text-gray-500 group-hover:text-indigo-600 dark:group-hover:text-indigo-400'
                               }`}
                             />
-                            <span>Déroulé</span>
+                            <span>{activeTargetDerouleEntries.length > 1 ? 'Setlists' : 'Setlist'}</span>
                             {activeTargetDerouleEntries.length > 0 && (
                               <span
                                 className={`text-[11px] font-mono tabular-nums transition-colors ${
@@ -5781,7 +5781,7 @@ export const PlanningManager: React.FC = () => {
                               const poleSlots = activeTarget.slots.filter(s => s.pole === pole);
                               const isAddingHere = addingPole === pole;
                               const shortHeading =
-                                pole === 'musique' ? 'Musiciens' : pole === 'chant' ? 'Chant' : 'Régie';
+                                pole === 'musique' ? 'Musiciens' : pole === 'chant' ? 'Vocaliste' : 'Régie';
 
                               return (
                                 <div key={pole} className="py-5 last:pb-2 space-y-3">

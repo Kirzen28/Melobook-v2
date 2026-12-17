@@ -542,6 +542,49 @@ export interface PlanningMomentTypesConfig {
   updatedAt?: any;
 }
 
+export type MenuGroupId = 'navigation' | 'team_admin' | 'tools' | 'app_info';
+
+export type MenuItemId =
+  | 'dashboard'
+  | 'repertoire'
+  | 'setlists'
+  | 'planning'
+  | 'presentation'
+  | 'library_switcher'
+  | 'members'
+  | 'groups'
+  | 'superadmin'
+  | 'metronome'
+  | 'piano'
+  | 'tuner'
+  | 'settings'
+  | 'roadmap'
+  | 'changelog'
+  | 'install_pwa';
+
+export type DesktopNavItemId =
+  | 'dashboard'
+  | 'repertoire'
+  | 'setlists'
+  | 'planning'
+  | 'presentation'
+  | 'members'
+  | 'groups';
+
+export interface NavigationMenuGroup {
+  id: MenuGroupId;
+  label: string;
+  items: MenuItemId[];
+}
+
+export interface NavigationMenuConfig {
+  id: 'navigation_menu';
+  groups: NavigationMenuGroup[];
+  desktopNavOrder: DesktopNavItemId[];
+  updatedBy?: string;
+  updatedAt?: any;
+}
+
 export type ChangelogCategory = 'feature' | 'improvement' | 'fix';
 
 export interface ChangelogEntry {

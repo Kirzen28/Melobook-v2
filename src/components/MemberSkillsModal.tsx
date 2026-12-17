@@ -389,7 +389,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                   }`}
                 >
                   <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-                  <span className="truncate">Voix &amp; Chant</span>
+                  <span className="truncate">Vocaliste</span>
                   <span className="font-mono tabular-nums text-[10px] sm:text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
                     ({vocDraft.length})
                   </span>

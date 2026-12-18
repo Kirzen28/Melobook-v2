@@ -1,4 +1,5 @@
 import {
+  Group,
   MemberSkillsConfig,
   PlanningAssignment,
   PlanningAvailability,
@@ -18,6 +19,7 @@ import {
   Setlist,
   UserProfile
 } from '../types';
+import { DEFAULT_REGIE_ROLES, resolveEffectiveRegieRoles } from './memberSkillsUtils';
 import { includesAllTokensIgnoreAccents } from './songSearchUtils';
 import { compareMembersByFirstName, formatMemberDisplayName } from './memberNameUtils';
 
@@ -72,21 +74,15 @@ export const PLANNING_POLE_META: Record<PlanningPole, PlanningPoleMeta> = {
     label: 'Régie',
     shortLabel: 'Régie',
     emptyLabel: 'Aucune personne en régie',
-    suggestedRoles: [
-      'Sonorisation (Façade)',
-      'Retours / In-Ear',
-      'Projection / Paroles',
-      'Caméra / Vidéo',
-      'Livestream',
-      'Lumière'
-    ],
+    suggestedRoles: [...DEFAULT_REGIE_ROLES],
     accentText: 'text-cyan-700 dark:text-cyan-400',
     surfaceTint: 'bg-cyan-500/10 border-cyan-500/25'
   }
 };
 
 export function buildPlanningPoleMetaMap(
-  skillsConfig?: MemberSkillsConfig | null
+  skillsConfig?: MemberSkillsConfig | null,
+  currentGroup?: Pick<Group, 'regieRoles'> | null
 ): Record<PlanningPole, PlanningPoleMeta> {
   const musiqueRoles =
     skillsConfig && Array.isArray(skillsConfig.instruments) && skillsConfig.instruments.length > 0
@@ -96,6 +92,7 @@ export function buildPlanningPoleMetaMap(
     skillsConfig && Array.isArray(skillsConfig.vocalRoles) && skillsConfig.vocalRoles.length > 0
       ? skillsConfig.vocalRoles
       : PLANNING_POLE_META.chant.suggestedRoles;
+  const regieRoles = resolveEffectiveRegieRoles(skillsConfig, currentGroup);
 
   return {
     musique: {
@@ -106,7 +103,10 @@ export function buildPlanningPoleMetaMap(
       ...PLANNING_POLE_META.chant,
       suggestedRoles: chantRoles
     },
-    regie: PLANNING_POLE_META.regie
+    regie: {
+      ...PLANNING_POLE_META.regie,
+      suggestedRoles: regieRoles
+    }
   };
 }
 
@@ -595,6 +595,7 @@ export function filterPlanningMembersByQuery(
       user.email || '',
       ...(user.instruments || []),
       ...(user.vocalRoles || []),
+      ...(user.regieRoles || []),
       user.vocalProfile?.voiceType || '',
       availMeta ? `${availMeta.label} ${availMeta.shortLabel}` : ''
     ].join(' ');
@@ -632,7 +633,7 @@ export function buildPoleRoleSuggestions(params: {
         ? selectedMember.instruments || []
         : pole === 'chant'
           ? selectedMember.vocalRoles || []
-          : [];
+          : selectedMember.regieRoles || [];
     for (const skill of memberSkills) {
       pushUnique(skill, true);
     }
@@ -667,6 +668,9 @@ export function memberMatchesPole(
       (user.vocalRoles || []).some(s => s.trim().length > 0) ||
       Boolean(user.vocalProfile?.voiceType?.trim())
     );
+  }
+  if ((user.regieRoles || []).some(s => s.trim().length > 0)) {
+    return true;
   }
   const accesses = user.accesses || [];
   return accesses.includes('regie') && !accesses.includes('admin');
@@ -703,14 +707,14 @@ export function extractPoleSkillOptions(
   members: Array<{ user: UserProfile; availability?: PlanningAvailability }>,
   pole: PlanningPole
 ): string[] {
-  if (pole === 'regie') {
-    const hasRegieMatch = members.some(m => memberMatchesPole(m.user, 'regie', m.availability));
-    return hasRegieMatch ? ['Régie / Technique'] : [];
-  }
-
   const seen = new Map<string, string>();
   for (const { user } of members) {
-    const list = pole === 'musique' ? user.instruments || [] : user.vocalRoles || [];
+    const list =
+      pole === 'musique'
+        ? user.instruments || []
+        : pole === 'chant'
+          ? user.vocalRoles || []
+          : user.regieRoles || [];
     for (const raw of list) {
       const clean = raw.trim();
       if (!clean) continue;
@@ -752,15 +756,14 @@ export function filterPlanningMembersAdvanced(params: {
   const bySkill =
     !skillFilter || skillFilter === 'all'
       ? byAvail
-      : byAvail.filter(({ user, availability }) => {
-          if (pole === 'regie') {
-            return memberMatchesPole(user, 'regie', availability);
-          }
+      : byAvail.filter(({ user }) => {
           const target = skillFilter.trim().toLowerCase();
           const list =
             pole === 'musique'
               ? user.instruments || []
-              : [...(user.vocalRoles || []), ...(user.vocalProfile?.voiceType ? [user.vocalProfile.voiceType] : [])];
+              : pole === 'chant'
+                ? [...(user.vocalRoles || []), ...(user.vocalProfile?.voiceType ? [user.vocalProfile.voiceType] : [])]
+                : user.regieRoles || [];
           return list.some(s => s.trim().toLowerCase() === target);
         });
 
@@ -834,21 +837,17 @@ export function memberHasSkillMatch(
   user: UserProfile,
   pole: PlanningPole,
   skillLabel: string,
-  availability?: PlanningAvailability
+  _availability?: PlanningAvailability
 ): boolean {
   const cleanTarget = skillLabel.trim();
   if (!cleanTarget) return true;
-
-  if (pole === 'regie') {
-    return memberMatchesPole(user, 'regie', availability);
-  }
 
   const profileSkills =
     pole === 'musique'
       ? user.instruments || []
       : pole === 'chant'
         ? [...(user.vocalRoles || []), ...(user.vocalProfile?.voiceType ? [user.vocalProfile.voiceType] : [])]
-        : [];
+        : user.regieRoles || [];
 
   return profileSkills.some(skill => isSkillLabelMatch(skill, cleanTarget));
 }
@@ -941,8 +940,11 @@ export function suggestRoleLabelForMemberInPole(
     const firstVocal = (user.vocalRoles || []).find(s => s.trim().length > 0);
     if (firstVocal) return firstVocal.trim().slice(0, 80);
     if (user.vocalProfile?.voiceType?.trim()) return user.vocalProfile.voiceType.trim().slice(0, 80);
+  } else if (pole === 'regie') {
+    const firstRegie = (user.regieRoles || []).find(s => s.trim().length > 0);
+    if (firstRegie) return firstRegie.trim().slice(0, 80);
   }
-  return suggestedRoles[0] || (pole === 'regie' ? 'Sonorisation (Façade)' : 'Autre');
+  return suggestedRoles[0] || (pole === 'regie' ? DEFAULT_REGIE_ROLES[0] : 'Autre');
 }
 
 export const PLANNING_HALF_HOUR_SLOTS: string[] = Array.from({ length: 48 }, (_, idx) => {

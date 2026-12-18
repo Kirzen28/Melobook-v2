@@ -123,8 +123,8 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
 
   const usersByUid = useMemo(() => new Map(allUsers.map(u => [u.uid, u])), [allUsers]);
   const poleMetaMap = useMemo(
-    () => buildPlanningPoleMetaMap(memberSkillsConfig),
-    [memberSkillsConfig]
+    () => buildPlanningPoleMetaMap(memberSkillsConfig, currentGroup),
+    [memberSkillsConfig, currentGroup]
   );
 
   const teamOrgData = useMemo(
@@ -249,6 +249,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
         u.email,
         ...(u.instruments || []),
         ...(u.vocalRoles || []),
+        ...(u.regieRoles || []),
         u.vocalProfile?.voiceType || ''
       ].join(' ');
       return includesAllTokensIgnoreAccents(haystack, q);
@@ -560,7 +561,8 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                                           const editable = canEditMember(member);
                                           const skills = [
                                             ...(member.instruments || []),
-                                            ...(member.vocalRoles || [])
+                                            ...(member.vocalRoles || []),
+                                            ...(member.regieRoles || [])
                                           ]
                                             .filter(Boolean)
                                             .slice(0, 3);
@@ -700,7 +702,8 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                         const isSelf = currentUser?.uid === member.uid;
                         const skills = [
                           ...(member.instruments || []),
-                          ...(member.vocalRoles || [])
+                          ...(member.vocalRoles || []),
+                          ...(member.regieRoles || [])
                         ]
                           .filter(Boolean)
                           .slice(0, 3);
@@ -997,7 +1000,8 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                           const isUnassigned = unassignedUidSet.has(user.uid);
                           const skills = [
                             ...(user.instruments || []),
-                            ...(user.vocalRoles || [])
+                            ...(user.vocalRoles || []),
+                            ...(user.regieRoles || [])
                           ].join(' · ');
 
                           return (

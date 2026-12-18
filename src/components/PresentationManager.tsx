@@ -11,6 +11,11 @@ import {
   pushPresentationStateToServer,
   PresentationSlide,
   PresentationState,
+  PresentationQueueItem,
+  PersistedPresentationSession,
+  getSavedPresentationQueueSession,
+  savePresentationQueueSession,
+  groupPupitreSlidesForDisplay,
   getSavedFontScale,
   saveFontScale,
   getSavedBaseFontSize,
@@ -39,7 +44,11 @@ import {
   SectionJumpTarget,
   getSectionStartSlideIndices,
   resolveNextSectionSlideIndex,
-  resolveDirectSlideIndex
+  resolveDirectSlideIndex,
+  ExternalDisplayStatus,
+  resolveExternalDisplayStatus,
+  subscribeToDisplayPresence,
+  resolveFrozenBroadcastPayload
 } from '../utils/presentationUtils';
 import { stripParentheses } from '../utils/chordUtils';
 import { AppSelect } from './AppSelect';
@@ -113,19 +122,14 @@ import {
   Edit3,
   LayoutGrid,
   Loader2,
-  Keyboard
+  Keyboard,
+  Repeat,
+  AlertTriangle,
+  CheckCircle2,
+  Snowflake
 } from 'lucide-react';
 
-export interface QueueItem {
-  uid: string;
-  type?: 'song' | 'bible';
-  songId?: string;
-  bibleData?: BiblePassageData;
-  secondaryBibleData?: BiblePassageData | null;
-  bilingualBibleFormat?: 'stacked' | 'columns';
-  setlistName: string;
-  setlistId?: string;
-}
+export type QueueItem = PresentationQueueItem;
 
 
 const getTodayDateString = (): string => {
@@ -150,9 +154,19 @@ export const PresentationManager: React.FC = () => {
   } = useApp();
 
   const songsById = useMemo(() => new Map(songs.map(s => [s.id, s])), [songs]);
+  const setlistsById = useMemo(() => new Map(setlists.map(st => [st.id, st])), [setlists]);
 
-  // File de chants pour la projection avec support multi-setlists
+  const initialSessionRef = useRef<PersistedPresentationSession | null | undefined>(undefined);
+  if (initialSessionRef.current === undefined) {
+    initialSessionRef.current = getSavedPresentationQueueSession(getTodayDateString());
+  }
+
+  // File de chants pour la projection avec support multi-setlists (restaurée si session du jour existante)
   const [queueItems, setQueueItems] = useState<QueueItem[]>(() => {
+    if (initialSessionRef.current !== null && initialSessionRef.current !== undefined) {
+      return initialSessionRef.current.queueItems;
+    }
+
     const todayStr = getTodayDateString();
     const initialSongIds = new Set(songs.map(s => s.id));
     const todaySetlists = setlists.filter(st => 
@@ -184,7 +198,7 @@ export const PresentationManager: React.FC = () => {
   });
 
   // Suivi de l'empreinte synchronisée des setlists du jour pour déclencher la notification toast
-  const lastSyncedTodaySigRef = useRef<string>('');
+  const lastSyncedTodaySigRef = useRef<string>(initialSessionRef.current?.lastSyncedTodaySig ?? '');
   const lastContinuousQueueSigRef = useRef<string>('');
 
   const queueSyncSignature = useMemo(() => {
@@ -267,24 +281,12 @@ export const PresentationManager: React.FC = () => {
           .map(st => st.id)
       );
 
-      const otherSetlistIdsInQueue = Array.from(
-        new Set(prev.map(i => i.setlistId).filter((id): id is string => Boolean(id) && !todaySetlistIds.has(id)))
+      const otherSetlistIdsInQueue: string[] = Array.from(
+        new Set<string>(prev.map(i => i.setlistId).filter((id): id is string => Boolean(id) && !todaySetlistIds.has(id)))
       );
 
       let hasChanges = false;
-      let nextQueue: QueueItem[] = [];
-
-      for (const item of prev) {
-        if (songsById.size > 0 && item.type !== 'bible' && (!item.songId || !songsById.has(item.songId))) {
-          hasChanges = true;
-          continue;
-        }
-        if (!item.setlistId || todaySetlistIds.has(item.setlistId)) {
-          nextQueue.push(item);
-        }
-      }
-
-      // Reconstruire les chants pour chaque setlist selon son état actuel
+      const rebuiltSetlists = new Map<string, QueueItem[]>();
       for (const sId of otherSetlistIdsInQueue) {
         const foundSetlist = setlists.find(s => s.id === sId);
         const validSetlistSongIds = foundSetlist
@@ -296,25 +298,43 @@ export const PresentationManager: React.FC = () => {
             i => i.setlistId === sId && (songsById.size === 0 || (i.songId && songsById.has(i.songId)))
           );
           const currentSongIds = currentItemsForSetlist.map(i => i.songId);
-          const isIdentical = 
+          const isIdentical =
             currentSongIds.length === validSetlistSongIds.length &&
             currentSongIds.every((id, idx) => id === validSetlistSongIds[idx]);
 
           if (isIdentical) {
-            nextQueue.push(...currentItemsForSetlist);
+            rebuiltSetlists.set(sId, currentItemsForSetlist);
           } else {
             hasChanges = true;
-            validSetlistSongIds.forEach((songId, idx) => {
-              nextQueue.push({
+            rebuiltSetlists.set(
+              sId,
+              validSetlistSongIds.map((songId, idx) => ({
                 uid: `${foundSetlist.id}_${songId}_${idx}`,
                 songId,
                 setlistName: foundSetlist.name,
                 setlistId: foundSetlist.id
-              });
-            });
+              }))
+            );
           }
         } else {
           hasChanges = true;
+        }
+      }
+
+      let nextQueue: QueueItem[] = [];
+      const insertedSetlistIds = new Set<string>();
+
+      for (const item of prev) {
+        if (songsById.size > 0 && item.type !== 'bible' && (!item.songId || !songsById.has(item.songId))) {
+          hasChanges = true;
+          continue;
+        }
+        if (!item.setlistId || todaySetlistIds.has(item.setlistId)) {
+          nextQueue.push(item);
+        } else if (!insertedSetlistIds.has(item.setlistId)) {
+          insertedSetlistIds.add(item.setlistId);
+          const replacement = rebuiltSetlists.get(item.setlistId);
+          if (replacement) nextQueue.push(...replacement);
         }
       }
 
@@ -322,10 +342,21 @@ export const PresentationManager: React.FC = () => {
     });
   }, [queueSyncSignature, setlists, songsById]);
 
-  const [activeSongIndex, setActiveSongIndex] = useState<number>(0);
-  const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
+  const [activeSongIndex, setActiveSongIndex] = useState<number>(() => initialSessionRef.current?.activeSongIndex ?? 0);
+  const [activeSlideIndex, setActiveSlideIndex] = useState<number>(() => initialSessionRef.current?.activeSlideIndex ?? 0);
   const [isBlackout, setIsBlackout] = useState<boolean>(false);
   const [isTextHidden, setIsTextHidden] = useState<boolean>(false);
+
+  // Persistance automatique de la file personnalisée et de la position active entre onglets / rechargements
+  useEffect(() => {
+    savePresentationQueueSession({
+      queueItems,
+      activeSongIndex,
+      activeSlideIndex,
+      lastSyncedTodaySig: lastSyncedTodaySigRef.current,
+      savedDate: getTodayDateString()
+    });
+  }, [queueItems, activeSongIndex, activeSlideIndex, queueSyncSignature]);
 
   // Projection directe biblique & Onglet pupitre
   const [liveDirectBible, setLiveDirectBible] = useState<BiblePassageData | null>(null);
@@ -700,8 +731,21 @@ export const PresentationManager: React.FC = () => {
   }, []);
 
 
-  // Référence vers la pop-up de projection
+  // Référence et présence de la pop-up / fenêtre de projection externe
   const popupRef = useRef<Window | null>(null);
+  const [hasEverConnectedScreen, setHasEverConnectedScreen] = useState<boolean>(false);
+  const [lastScreenHeartbeatAt, setLastScreenHeartbeatAt] = useState<number | null>(null);
+  const [isScreenBlocked, setIsScreenBlocked] = useState<boolean>(false);
+  const [popupClosedExplicitly, setPopupClosedExplicitly] = useState<boolean>(false);
+  const [isClosedAlertDismissed, setIsClosedAlertDismissed] = useState<boolean>(false);
+  const [screenPresenceNow, setScreenPresenceNow] = useState<number>(() => Date.now());
+  const [isFrozen, setIsFrozen] = useState<boolean>(false);
+  const [frozenState, setFrozenState] = useState<PresentationState | null>(null);
+  const isFrozenRef = useRef<boolean>(false);
+  const frozenStateRef = useRef<PresentationState | null>(null);
+  const lastLiveStateRef = useRef<PresentationState | null>(null);
+  isFrozenRef.current = isFrozen;
+  frozenStateRef.current = frozenState;
 
   // Éléments visibles (résolus) dans la file de projection
   const visibleQueueCount = useMemo(() => {
@@ -1005,6 +1049,11 @@ export const PresentationManager: React.FC = () => {
     });
   }, [selectedSecondarySongId, showNotification]);
 
+  const activeSectionRepeatsOverride = useMemo(() => {
+    if (!currentQueueItem?.setlistId || !currentSong) return undefined;
+    return setlistsById.get(currentQueueItem.setlistId)?.songOverrides?.[currentSong.id]?.sectionRepeats;
+  }, [currentQueueItem?.setlistId, currentSong, setlistsById]);
+
   // Slides calculées pour l'élément actif de la file
   const queueItemSlides: PresentationSlide[] = useMemo(() => {
     if (!currentQueueItem) return [];
@@ -1029,18 +1078,18 @@ export const PresentationManager: React.FC = () => {
           secondarySong.language || 'Anglais',
           bilingualFormat,
           bilingualFormat === 'stacked' ? 3 : 4,
-          { autoLayout }
+          { autoLayout, sectionRepeatsOverride: activeSectionRepeatsOverride }
         );
       }
       return buildPresentationSlides(
         currentSong.contentChordPro || currentSong.content || '',
         currentSong.title,
         undefined,
-        { autoLayout }
+        { autoLayout, sectionRepeatsOverride: activeSectionRepeatsOverride }
       );
     }
     return [];
-  }, [currentQueueItem, currentSong, isBilingualMode, secondarySong, bilingualFormat, autoLayout]);
+  }, [currentQueueItem, currentSong, isBilingualMode, secondarySong, bilingualFormat, autoLayout, activeSectionRepeatsOverride]);
 
   // Slides actuellement diffusées : priorité au Live Direct Biblique si actif
   const currentSlides: PresentationSlide[] = liveDirectBible ? liveDirectSlides : queueItemSlides;
@@ -1069,6 +1118,125 @@ export const PresentationManager: React.FC = () => {
     };
   }, [isPupitreSongView, currentSlides]);
 
+  const pupitreSlideGroups = useMemo(() => groupPupitreSlidesForDisplay(currentSlides), [currentSlides]);
+
+  const nextSlidePreview = useMemo<{
+    label: string;
+    title: string;
+    lines: string[];
+    secondaryLine?: string;
+    isNextQueueItem: boolean;
+  } | null>(() => {
+    if (countdownActive || liveDirectMedia?.isActive) return null;
+    if (liveDirectBible) {
+      const next = liveDirectSlides[liveDirectSlideIndex + 1];
+      if (!next) return null;
+      return {
+        label: 'Diapo suivante',
+        title: next.sectionTitle || `Diapo ${liveDirectSlideIndex + 2}`,
+        lines: next.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).slice(0, 2),
+        secondaryLine: next.secondaryLines?.[0] ? cleanBibleVerseText(next.secondaryLines[0]) : undefined,
+        isNextQueueItem: false,
+      };
+    }
+    if (currentSlides.length > 0 && clampedSlideIndex + 1 < currentSlides.length) {
+      const next = currentSlides[clampedSlideIndex + 1];
+      const isBible = next.itemType === 'bible';
+      return {
+        label: 'Diapo suivante',
+        title: next.sectionTitle || `Slide ${clampedSlideIndex + 2}`,
+        lines: next.lines.map(l => (isBible ? cleanBibleVerseText(l) : l)).filter(Boolean).slice(0, 2),
+        secondaryLine: next.secondaryLines?.[0]
+          ? (isBible ? cleanBibleVerseText(next.secondaryLines[0]) : next.secondaryLines[0])
+          : undefined,
+        isNextQueueItem: false,
+      };
+    }
+    if (activeSongIndex + 1 < queueItems.length) {
+      const nextItem = queueItems[activeSongIndex + 1];
+      if (nextItem.type === 'bible' && nextItem.bibleData) {
+        const nextSlides = nextItem.secondaryBibleData
+          ? buildBilingualBiblePresentationSlides(
+              nextItem.bibleData,
+              nextItem.secondaryBibleData,
+              nextItem.bilingualBibleFormat || 'stacked'
+            )
+          : buildBiblePresentationSlides(nextItem.bibleData);
+        const first = nextSlides[0];
+        if (!first) return null;
+        return {
+          label: 'Élément suivant',
+          title: `${nextItem.bibleData.referenceText} · ${first.sectionTitle}`,
+          lines: first.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).slice(0, 2),
+          secondaryLine: first.secondaryLines?.[0] ? cleanBibleVerseText(first.secondaryLines[0]) : undefined,
+          isNextQueueItem: true,
+        };
+      }
+      if (nextItem.songId) {
+        const nextSong = songsById.get(nextItem.songId);
+        if (!nextSong) return null;
+        const nextRepeats = nextItem.setlistId
+          ? setlistsById.get(nextItem.setlistId)?.songOverrides?.[nextSong.id]?.sectionRepeats
+          : undefined;
+        const nextSlides = buildPresentationSlides(
+          nextSong.contentChordPro || nextSong.content || '',
+          nextSong.title,
+          undefined,
+          { autoLayout, sectionRepeatsOverride: nextRepeats }
+        );
+        const first = nextSlides[0];
+        return {
+          label: 'Chant suivant',
+          title: `${stripParentheses(nextSong.title)}${first?.sectionTitle ? ` · ${first.sectionTitle}` : ''}`,
+          lines: first ? first.lines.slice(0, 2) : [],
+          isNextQueueItem: true,
+        };
+      }
+    }
+    return null;
+  }, [
+    countdownActive,
+    liveDirectMedia?.isActive,
+    liveDirectBible,
+    liveDirectSlides,
+    liveDirectSlideIndex,
+    currentSlides,
+    clampedSlideIndex,
+    activeSongIndex,
+    queueItems,
+    songsById,
+    setlistsById,
+    autoLayout,
+  ]);
+
+  const emitPresentationState = useCallback((statePayload: PresentationState, forceResync: boolean = false) => {
+    if (!isFrozenRef.current) {
+      lastLiveStateRef.current = statePayload;
+    } else if (!frozenStateRef.current) {
+      frozenStateRef.current = statePayload;
+      setFrozenState(statePayload);
+    }
+
+    const decision = resolveFrozenBroadcastPayload(
+      statePayload,
+      isFrozenRef.current,
+      frozenStateRef.current,
+      { forceResync }
+    );
+    if (!decision.shouldEmit || !decision.payloadToEmit) return;
+
+    broadcastPresentationState(decision.payloadToEmit);
+    pushPresentationStateToServer(decision.payloadToEmit);
+    try {
+      if (popupRef.current && !popupRef.current.closed) {
+        popupRef.current.postMessage({
+          type: 'MELOBOOK_PRESENTATION_UPDATE',
+          state: decision.payloadToEmit
+        }, '*');
+      }
+    } catch {}
+  }, []);
+
   // Diffusion de l'état vers tous les canaux
   const broadcastCurrentState = useCallback((
     targetItem: QueueItem | null,
@@ -1088,7 +1256,8 @@ export const PresentationManager: React.FC = () => {
     liveBibleIdx: number,
     liveMedia: MediaPresentationState | null,
     pupitreTab: 'songs' | 'bible' | 'media',
-    textHidden: boolean = false
+    textHidden: boolean = false,
+    forceResync: boolean = false
   ) => {
     const cdPayload: CountdownState | undefined = isCdActive ? {
       isActive: true,
@@ -1119,16 +1288,7 @@ export const PresentationManager: React.FC = () => {
         updatedAt: Date.now()
       };
 
-      broadcastPresentationState(statePayload);
-      pushPresentationStateToServer(statePayload);
-      try {
-        if (popupRef.current && !popupRef.current.closed) {
-          popupRef.current.postMessage({
-            type: 'MELOBOOK_PRESENTATION_UPDATE',
-            state: statePayload
-          }, '*');
-        }
-      } catch {}
+      emitPresentationState(statePayload, forceResync);
       return;
     }
 
@@ -1166,78 +1326,12 @@ export const PresentationManager: React.FC = () => {
         updatedAt: Date.now()
       };
 
-      broadcastPresentationState(statePayload);
-      pushPresentationStateToServer(statePayload);
-      try {
-        if (popupRef.current && !popupRef.current.closed) {
-          popupRef.current.postMessage({
-            type: 'MELOBOOK_PRESENTATION_UPDATE',
-            state: statePayload
-          }, '*');
-        }
-      } catch {}
+      emitPresentationState(statePayload, forceResync);
       return;
     }
 
-    // Dans l'onglet Média, si aucun média n'est en direct : écran noir
-    if (pupitreTab === 'media') {
-      const emptyState: PresentationState = {
-        songTitle: '',
-        sectionTitle: '',
-        lines: [],
-        slideIndex: 0,
-        totalSlides: 0,
-        isBlackout: true,
-        fontScale: scale,
-        baseFontSize,
-        backgroundImage: bgImg,
-        backgroundOverlay: bgOverlay,
-        countdown: cdPayload,
-        itemType: 'media',
-        updatedAt: Date.now()
-      };
-      broadcastPresentationState(emptyState);
-      pushPresentationStateToServer(emptyState);
-      try {
-        if (popupRef.current && !popupRef.current.closed) {
-          popupRef.current.postMessage({
-            type: 'MELOBOOK_PRESENTATION_UPDATE',
-            state: emptyState
-          }, '*');
-        }
-      } catch {}
-      return;
-    }
+    // Onglets Bible / Média sans diffusion directe active : laisser l'écran live intact jusqu'au clic sur Projeter
 
-    // Dans l'onglet Bible, si aucun passage n'est en direct : écran noir (ne pas diffuser un chant inopiné)
-    if (pupitreTab === 'bible') {
-      const emptyState: PresentationState = {
-        songTitle: '',
-        sectionTitle: '',
-        lines: [],
-        slideIndex: 0,
-        totalSlides: 0,
-        isBlackout: true,
-        fontScale: scale,
-        baseFontSize,
-        backgroundImage: bgImg,
-        backgroundOverlay: bgOverlay,
-        countdown: cdPayload,
-        itemType: 'bible',
-        updatedAt: Date.now()
-      };
-      broadcastPresentationState(emptyState);
-      pushPresentationStateToServer(emptyState);
-      try {
-        if (popupRef.current && !popupRef.current.closed) {
-          popupRef.current.postMessage({
-            type: 'MELOBOOK_PRESENTATION_UPDATE',
-            state: emptyState
-          }, '*');
-        }
-      } catch {}
-      return;
-    }
 
     // Priorité 2 : Élément de file de type Bible
     if (targetItem?.type === 'bible' && targetItem.bibleData) {
@@ -1277,16 +1371,7 @@ export const PresentationManager: React.FC = () => {
         updatedAt: Date.now()
       };
 
-      broadcastPresentationState(statePayload);
-      pushPresentationStateToServer(statePayload);
-      try {
-        if (popupRef.current && !popupRef.current.closed) {
-          popupRef.current.postMessage({
-            type: 'MELOBOOK_PRESENTATION_UPDATE',
-            state: statePayload
-          }, '*');
-        }
-      } catch {}
+      emitPresentationState(statePayload, forceResync);
       return;
     }
 
@@ -1309,10 +1394,13 @@ export const PresentationManager: React.FC = () => {
         itemType: 'song',
         updatedAt: Date.now()
       };
-      broadcastPresentationState(emptyState);
-      pushPresentationStateToServer(emptyState);
+      emitPresentationState(emptyState, forceResync);
       return;
     }
+
+    const targetRepeatsOverride = targetItem?.setlistId
+      ? setlistsById.get(targetItem.setlistId)?.songOverrides?.[targetSong.id]?.sectionRepeats
+      : undefined;
 
     const slides = (isBilingualMode && secondarySong)
       ? buildBilingualPresentationSlides(
@@ -1324,13 +1412,13 @@ export const PresentationManager: React.FC = () => {
           secondarySong.language || 'Anglais',
           bilingualFormat,
           bilingualFormat === 'stacked' ? 3 : 4,
-          { autoLayout }
+          { autoLayout, sectionRepeatsOverride: targetRepeatsOverride }
         )
       : buildPresentationSlides(
           targetSong.contentChordPro || targetSong.content || '',
           targetSong.title,
           undefined,
-          { autoLayout }
+          { autoLayout, sectionRepeatsOverride: targetRepeatsOverride }
         );
     const validIdx = Math.max(0, Math.min(Math.max(0, slides.length - 1), slideIdx));
     const slide = slides[validIdx] || slides[0];
@@ -1359,20 +1447,8 @@ export const PresentationManager: React.FC = () => {
       updatedAt: Date.now()
     };
 
-    // 1. BroadcastChannel + localStorage
-    broadcastPresentationState(statePayload);
-    // 2. Serveur Express HTTP
-    pushPresentationStateToServer(statePayload);
-    // 3. PostMessage direct vers la pop-up
-    try {
-      if (popupRef.current && !popupRef.current.closed) {
-        popupRef.current.postMessage({
-          type: 'MELOBOOK_PRESENTATION_UPDATE',
-          state: statePayload
-        }, '*');
-      }
-    } catch {}
-  }, [isBilingualMode, secondarySong, bilingualFormat, autoLayout, baseFontSize, textAnimation]);
+    emitPresentationState(statePayload, forceResync);
+  }, [isBilingualMode, secondarySong, bilingualFormat, autoLayout, baseFontSize, textAnimation, setlistsById, emitPresentationState]);
 
   // Synchronisation continue dès que le chant, la slide, l'échelle, le fond, le décompte, le live biblique ou le média change
   useEffect(() => {
@@ -1419,16 +1495,22 @@ export const PresentationManager: React.FC = () => {
     secondarySong,
     bilingualFormat,
     autoLayout,
+    isFrozen,
     broadcastCurrentState
   ]);
 
-  // Écoute des messages venant de la pop-up
+  // Écoute des messages venant de la pop-up (postMessage + BroadcastChannel présence)
   useEffect(() => {
     const handleMessage = (e: MessageEvent) => {
       if (e.data?.type === 'MELOBOOK_PRESENTATION_READY' || e.data?.type === 'REQUEST_SYNC') {
         if (e.source) {
           popupRef.current = e.source as Window;
         }
+        setHasEverConnectedScreen(true);
+        setLastScreenHeartbeatAt(Date.now());
+        setIsScreenBlocked(false);
+        setPopupClosedExplicitly(false);
+        setIsClosedAlertDismissed(false);
         broadcastCurrentState(
           currentQueueItem,
           currentSong, 
@@ -1447,8 +1529,19 @@ export const PresentationManager: React.FC = () => {
           liveDirectSlideIndex,
           liveDirectMedia,
           activePupitreTab,
-          isTextHidden
+          isTextHidden,
+          true
         );
+      } else if (e.data?.type === 'MELOBOOK_PRESENTATION_HEARTBEAT') {
+        setHasEverConnectedScreen(true);
+        setLastScreenHeartbeatAt(typeof e.data.timestamp === 'number' ? e.data.timestamp : Date.now());
+        setIsScreenBlocked(false);
+        setPopupClosedExplicitly(false);
+        setIsClosedAlertDismissed(false);
+      } else if (e.data?.type === 'MELOBOOK_PRESENTATION_CLOSED') {
+        popupRef.current = null;
+        setLastScreenHeartbeatAt(null);
+        setPopupClosedExplicitly(true);
       } else if (e.data?.type === 'MELOBOOK_PRESENTATION_NAV') {
         if (typeof e.data.slideIndex === 'number') {
           if (liveDirectBible) {
@@ -1472,6 +1565,59 @@ export const PresentationManager: React.FC = () => {
     return () => window.removeEventListener('message', handleMessage);
   }, [currentQueueItem, currentSong, activeSlideIndex, isBlackout, isTextHidden, fontScale, backgroundImage, backgroundOverlay, countdownActive, countdownTime, countdownTitle, countdownThemeId, liveDirectBible, liveDirectSecondaryBible, liveDirectBibleFormat, liveDirectSlideIndex, liveDirectMedia, activePupitreTab, broadcastCurrentState]);
 
+  useEffect(() => {
+    const unsub = subscribeToDisplayPresence({
+      onAlive: (ts) => {
+        setHasEverConnectedScreen(true);
+        setLastScreenHeartbeatAt(ts);
+        setIsScreenBlocked(false);
+        setPopupClosedExplicitly(false);
+        setIsClosedAlertDismissed(false);
+      },
+      onClosed: () => {
+        if (!popupRef.current || popupRef.current.closed) {
+          popupRef.current = null;
+          setLastScreenHeartbeatAt(null);
+          setPopupClosedExplicitly(true);
+        }
+      },
+    });
+    const timer = setInterval(() => {
+      if (popupRef.current && popupRef.current.closed) {
+        popupRef.current = null;
+        setLastScreenHeartbeatAt(null);
+        setPopupClosedExplicitly(true);
+      }
+      setScreenPresenceNow(Date.now());
+    }, 1000);
+    return () => {
+      unsub();
+      clearInterval(timer);
+    };
+  }, []);
+
+  const externalScreenStatus: ExternalDisplayStatus = resolveExternalDisplayStatus({
+    hasEverConnected: hasEverConnectedScreen,
+    lastHeartbeatAt: lastScreenHeartbeatAt,
+    now: screenPresenceNow,
+    popupOpen: Boolean(popupRef.current && !popupRef.current.closed),
+    popupClosedExplicitly,
+    isBlocked: isScreenBlocked,
+  });
+
+  const prevExternalScreenStatusRef = useRef<ExternalDisplayStatus>('idle');
+  useEffect(() => {
+    if (prevExternalScreenStatusRef.current === 'connected' && externalScreenStatus === 'disconnected') {
+      setIsClosedAlertDismissed(false);
+      showNotification?.({
+        title: 'Écran externe fermé',
+        message: 'La fenêtre de projection est fermée. Cliquez sur « Rouvrir l\'écran ».',
+        type: 'warning',
+      });
+    }
+    prevExternalScreenStatusRef.current = externalScreenStatus;
+  }, [externalScreenStatus, showNotification]);
+
   const toggleBlackout = useCallback(() => {
     setIsBlackout(prev => {
       const next = !prev;
@@ -1487,6 +1633,31 @@ export const PresentationManager: React.FC = () => {
       return next;
     });
   }, []);
+
+  const toggleFreeze = useCallback(() => {
+    if (!isFrozenRef.current) {
+      const snapshot = lastLiveStateRef.current;
+      isFrozenRef.current = true;
+      frozenStateRef.current = snapshot;
+      setIsFrozen(true);
+      setFrozenState(snapshot);
+      showNotification?.({
+        title: 'Écran salle figé',
+        message: 'La sortie reste verrouillée pendant votre préparation (G pour dégeler).',
+        type: 'info',
+      });
+    } else {
+      isFrozenRef.current = false;
+      frozenStateRef.current = null;
+      setIsFrozen(false);
+      setFrozenState(null);
+      showNotification?.({
+        title: 'Écran salle dégelé',
+        message: 'La diapo préparée est maintenant diffusée en direct.',
+        type: 'success',
+      });
+    }
+  }, [showNotification]);
 
   // Raccourcis clavier pour naviguer dans la régie (écouteur stable via ref)
   const handleRegieKeyDownRef = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -1506,6 +1677,9 @@ export const PresentationManager: React.FC = () => {
     } else if (e.key === 'c' || e.key === 'C') {
       e.preventDefault();
       toggleTextHidden();
+    } else if (e.key === 'g' || e.key === 'G') {
+      e.preventDefault();
+      toggleFreeze();
     } else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
       e.preventDefault();
       handleAdjustFontScale(0.1);
@@ -1607,11 +1781,14 @@ export const PresentationManager: React.FC = () => {
       } else if (prevItem.songId) {
         const prevSong = songs.find(s => s.id === prevItem.songId);
         if (prevSong) {
+          const prevRepeatsOverride = prevItem.setlistId
+            ? setlistsById.get(prevItem.setlistId)?.songOverrides?.[prevSong.id]?.sectionRepeats
+            : undefined;
           prevSlidesCount = buildPresentationSlides(
             prevSong.contentChordPro || prevSong.content || '',
             prevSong.title,
             undefined,
-            { autoLayout }
+            { autoLayout, sectionRepeatsOverride: prevRepeatsOverride }
           ).length;
         }
       }
@@ -1860,7 +2037,8 @@ export const PresentationManager: React.FC = () => {
       liveDirectSlideIndex,
       liveDirectMedia,
       activePupitreTab,
-      isTextHidden
+      isTextHidden,
+      true
     );
 
     const win = window.open(
@@ -1870,6 +2048,22 @@ export const PresentationManager: React.FC = () => {
     );
     if (win) {
       popupRef.current = win;
+      setHasEverConnectedScreen(true);
+      setLastScreenHeartbeatAt(Date.now());
+      setIsScreenBlocked(false);
+      setPopupClosedExplicitly(false);
+      setIsClosedAlertDismissed(false);
+      try {
+        win.focus();
+      } catch {}
+    } else {
+      setIsScreenBlocked(true);
+      setIsClosedAlertDismissed(false);
+      showNotification?.({
+        title: 'Fenêtre de projection bloquée',
+        message: 'Autorisez les pop-ups pour ce site puis cliquez sur « Rouvrir l\'écran ».',
+        type: 'error',
+      });
     }
   };
 
@@ -2160,7 +2354,47 @@ export const PresentationManager: React.FC = () => {
     <div ref={regieContainerRef} className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0] min-h-[calc(100vh-64px)] bg-[#F7F9FB] dark:bg-[#0D0D0F]">
       
       {/* 1. Barre d'action de régie */}
-      <div className="flex items-center justify-end gap-2 mb-4">
+      <div className="flex items-center justify-end gap-2 flex-wrap mb-4">
+        <div
+          role="status"
+          aria-live="polite"
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border font-semibold text-xs whitespace-nowrap ${
+            externalScreenStatus === 'connected'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700/70 text-emerald-700 dark:text-emerald-300'
+              : externalScreenStatus === 'disconnected'
+              ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-700/70 text-rose-700 dark:text-rose-300'
+              : externalScreenStatus === 'blocked'
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/70 text-amber-800 dark:text-amber-300'
+              : 'bg-white dark:bg-[#16161D] border-slate-300 dark:border-[#2A2A35] text-slate-600 dark:text-gray-400'
+          }`}
+          title={
+            externalScreenStatus === 'connected'
+              ? 'Une fenêtre de projection externe est active'
+              : externalScreenStatus === 'disconnected'
+              ? 'La fenêtre de projection a été fermée'
+              : externalScreenStatus === 'blocked'
+              ? 'L\'ouverture automatique a été bloquée par le navigateur'
+              : 'Aucune fenêtre de projection ouverte'
+          }
+        >
+          {externalScreenStatus === 'connected' ? (
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          ) : externalScreenStatus === 'disconnected' || externalScreenStatus === 'blocked' ? (
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <Tv className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span>
+            {externalScreenStatus === 'connected'
+              ? 'Écran connecté'
+              : externalScreenStatus === 'disconnected'
+              ? 'Écran fermé'
+              : externalScreenStatus === 'blocked'
+              ? 'Pop-up bloquée'
+              : 'Écran non ouvert'}
+          </span>
+        </div>
+
         <button
           type="button"
           onClick={() => setShowShortcutsModal(true)}
@@ -2176,22 +2410,67 @@ export const PresentationManager: React.FC = () => {
         <button
           type="button"
           onClick={handleOpenProjectionWindow}
-          className="flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 whitespace-nowrap cursor-pointer"
-          title="Ouvrir la fenêtre d'affichage pour l'écran externe"
+          className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-md border font-semibold text-xs shadow-sm transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
+            externalScreenStatus === 'disconnected' || externalScreenStatus === 'blocked'
+              ? 'bg-rose-600 hover:bg-rose-500 border-rose-500 text-white'
+              : 'bg-blue-600 hover:bg-blue-500 border-blue-500 text-white'
+          }`}
+          title="Ouvrir ou mettre au premier plan la fenêtre d'affichage pour l'écran externe"
         >
           <Tv className="w-3.5 h-3.5" />
-          <span>Ouvrir l'écran de projection</span>
+          <span>
+            {externalScreenStatus === 'disconnected' || externalScreenStatus === 'blocked'
+              ? "Rouvrir l'écran"
+              : externalScreenStatus === 'connected'
+              ? "Focus écran externe"
+              : "Ouvrir l'écran de projection"}
+          </span>
           <ExternalLink className="w-3.5 h-3.5 opacity-80" />
         </button>
       </div>
 
+      {(externalScreenStatus === 'disconnected' || externalScreenStatus === 'blocked') && !isClosedAlertDismissed && (
+        <div
+          role="alert"
+          className="mb-4 flex items-center justify-between gap-3 flex-wrap px-3.5 py-2.5 rounded-xl border border-rose-300 dark:border-rose-700/70 bg-rose-50 dark:bg-rose-950/35 text-rose-800 dark:text-rose-200"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>
+              {externalScreenStatus === 'blocked'
+                ? "L'ouverture de la fenêtre de projection a été bloquée par le navigateur. Autorisez les pop-ups puis réessayez."
+                : "L'écran externe a été fermé. La régie reste active — rouvrez la fenêtre pour reprendre l'affichage en salle."}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleOpenProjectionWindow}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 border border-rose-500 text-white font-semibold text-xs shadow-sm transition-colors cursor-pointer"
+            >
+              <Tv className="w-3.5 h-3.5" />
+              <span>Rouvrir l'écran</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsClosedAlertDismissed(true)}
+              className="p-1.5 rounded-md bg-white/80 dark:bg-[#1A1A22] border border-rose-300 dark:border-rose-700/70 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors cursor-pointer"
+              title="Masquer l'alerte"
+              aria-label="Masquer l'alerte d'écran fermé"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 2. Corps principal : 2/3 Choix des slides + 1/3 (Moniteur en direct & File de projection) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className={`grid grid-cols-1 lg:grid-cols-12 gap-5 items-start ${activePupitreTab === 'songs' ? 'lg:items-stretch' : ''}`}>
         {/* Module Actif : Pupitre (Chants) OU Bible OU Média (pleine largeur) */}
-        <div className="col-span-1 lg:col-span-8 w-full flex flex-col gap-4">
-          <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222226] rounded-2xl p-4 sm:p-5 shadow-md space-y-4 w-full">
+        <div className={`col-span-1 lg:col-span-8 w-full flex flex-col gap-4 ${activePupitreTab === 'songs' ? 'lg:relative' : ''}`}>
+          <div className={`bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222226] rounded-2xl p-4 sm:p-5 shadow-md flex flex-col gap-4 w-full ${activePupitreTab === 'songs' ? 'lg:absolute lg:inset-x-0 lg:top-0 lg:max-h-full' : ''}`}>
             {/* En-tête harmonisé avec sélecteur de modules et actions contextuelles */}
-            <div className="flex items-center justify-between flex-wrap gap-2.5 pb-2.5 border-b border-slate-200 dark:border-[#202028]">
+            <div className="flex items-center justify-between flex-wrap gap-2.5 pb-2.5 border-b border-slate-200 dark:border-[#202028] shrink-0">
               <div className="flex items-center gap-3 flex-wrap">
                 {/* Onglets sélecteurs de modules (Pupitre, Bible, Média) */}
                 <div className="flex items-center gap-1 bg-slate-50 dark:bg-[#16161D] p-1 border border-slate-300 dark:border-[#262632] rounded-xl shadow-inner">
@@ -2656,117 +2935,173 @@ export const PresentationManager: React.FC = () => {
                   Sélectionnez un élément dans la file pour afficher ses sections.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-2.5 max-h-[460px] overflow-y-auto pr-1 custom-scrollbar">
-                  {currentSlides.map((slide, sIdx) => {
-                    const isCurrent = sIdx === clampedSlideIndex;
-                    const isBibleSlide = slide.itemType === 'bible';
-                    const sectionShortcutKey =
-                      !isBibleSlide && pupitreCardShortcuts.chorusStarts.has(sIdx)
-                        ? 'R'
-                        : !isBibleSlide && pupitreCardShortcuts.bridgeStarts.has(sIdx)
-                        ? 'P'
-                        : !isBibleSlide && pupitreCardShortcuts.verseStarts.has(sIdx)
-                        ? 'V'
-                        : null;
-                    const directSlideDigit = isPupitreSongView && sIdx < 9 ? sIdx + 1 : null;
+                <div className="grid grid-cols-1 auto-rows-max content-start gap-2.5 max-lg:max-h-[460px] lg:flex-initial lg:min-h-0 overflow-y-auto pr-1 custom-scrollbar">
+                  {(() => {
+                    const renderPupitreSlideCard = (slide: PresentationSlide, sIdx: number, hideRepeatBadge = false) => {
+                      const isCurrent = sIdx === clampedSlideIndex;
+                      const isBibleSlide = slide.itemType === 'bible';
+                      const sectionShortcutKey =
+                        !isBibleSlide && pupitreCardShortcuts.chorusStarts.has(sIdx)
+                          ? 'R'
+                          : !isBibleSlide && pupitreCardShortcuts.bridgeStarts.has(sIdx)
+                          ? 'P'
+                          : !isBibleSlide && pupitreCardShortcuts.verseStarts.has(sIdx)
+                          ? 'V'
+                          : null;
+                      const directSlideDigit = isPupitreSongView && sIdx < 9 ? sIdx + 1 : null;
 
-                    return (
-                      <button
-                        key={slide.id || sIdx}
-                        ref={(el) => {
-                          pupitreSlideRefs.current[sIdx] = el;
-                        }}
-                        type="button"
-                        onClick={() => {
-                          if (liveDirectBible) {
-                            setLiveDirectSlideIndex(sIdx);
-                          } else {
-                            setActiveSlideIndex(sIdx);
-                          }
-                          setIsBlackout(false);
-                          setIsTextHidden(false);
-                        }}
-                        className={`text-left p-3.5 rounded-xl border flex flex-col justify-between transition-all cursor-pointer relative overflow-hidden group ${
-                          isCurrent
-                            ? isBibleSlide
-                              ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-400 ring-2 ring-amber-500/40 text-slate-900 dark:text-white shadow-lg shadow-amber-950/50'
-                              : 'bg-blue-50 dark:bg-blue-950/50 border-blue-400 ring-2 ring-blue-500/40 text-slate-900 dark:text-white shadow-lg shadow-blue-950/50'
-                            : 'bg-slate-50 dark:bg-[#16161B] hover:bg-slate-200/70 dark:hover:bg-[#1E1E24] border-slate-300 dark:border-[#2A2A33] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        {/* En-tête de la slide card */}
-                        <div className={`flex items-center justify-between gap-2 w-full mb-2 ${isCurrent ? 'pr-3' : ''}`}>
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded truncate ${
-                            isCurrent 
-                              ? isBibleSlide ? 'bg-amber-500 text-black font-extrabold' : 'bg-blue-600 text-white' 
-                              : 'bg-[#EDF1F5] dark:bg-[#22222A] text-slate-600 dark:text-gray-400 group-hover:text-blue-800 dark:group-hover:text-blue-300'
-                          }`}>
-                            {slide.sectionTitle || `Slide ${sIdx + 1}`}
-                          </span>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {sectionShortcutKey && (
-                              <kbd
-                                title={`Raccourci section : touche ${sectionShortcutKey}`}
-                                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold tabular-nums leading-none ${
-                                  isCurrent
-                                    ? 'bg-blue-600/15 dark:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-200'
-                                    : 'bg-slate-100 dark:bg-[#22222A] border-slate-300 dark:border-[#343440] text-slate-700 dark:text-gray-200'
-                                }`}
-                              >
-                                {sectionShortcutKey}
-                              </kbd>
+                      return (
+                        <button
+                          key={slide.id || sIdx}
+                          ref={(el) => {
+                            pupitreSlideRefs.current[sIdx] = el;
+                          }}
+                          type="button"
+                          onClick={() => {
+                            if (liveDirectBible) {
+                              setLiveDirectSlideIndex(sIdx);
+                            } else {
+                              setActiveSlideIndex(sIdx);
+                            }
+                            setIsBlackout(false);
+                            setIsTextHidden(false);
+                          }}
+                          className={`text-left p-3.5 rounded-xl border flex flex-col justify-between shrink-0 transition-all cursor-pointer relative overflow-hidden group ${
+                            isCurrent
+                              ? isBibleSlide
+                                ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-400 ring-2 ring-amber-500/40 text-slate-900 dark:text-white shadow-lg shadow-amber-950/50'
+                                : 'bg-blue-50 dark:bg-blue-950/50 border-blue-400 ring-2 ring-blue-500/40 text-slate-900 dark:text-white shadow-lg shadow-blue-950/50'
+                              : 'bg-slate-50 dark:bg-[#16161B] hover:bg-slate-200/70 dark:hover:bg-[#1E1E24] border-slate-300 dark:border-[#2A2A33] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {/* En-tête de la slide card */}
+                          <div className={`flex items-center justify-between gap-2 w-full mb-2 ${isCurrent ? 'pr-3' : ''}`}>
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded truncate ${
+                              isCurrent
+                                ? isBibleSlide ? 'bg-amber-500 text-black font-extrabold' : 'bg-blue-600 text-white'
+                                : 'bg-[#EDF1F5] dark:bg-[#22222A] text-slate-600 dark:text-gray-400 group-hover:text-blue-800 dark:group-hover:text-blue-300'
+                            }`}>
+                              {slide.sectionTitle || `Slide ${sIdx + 1}`}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {!hideRepeatBadge && !isBibleSlide && (slide.sectionRepeat ?? 1) > 1 && (
+                                <span
+                                  title={`Répété ${slide.sectionRepeat} fois`}
+                                  aria-label={`Répété ${slide.sectionRepeat} fois`}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold font-mono tabular-nums leading-none"
+                                >
+                                  <Repeat className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  <span>×{slide.sectionRepeat}</span>
+                                </span>
+                              )}
+                              {sectionShortcutKey && (
+                                <kbd
+                                  title={`Raccourci section : touche ${sectionShortcutKey}`}
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold tabular-nums leading-none ${
+                                    isCurrent
+                                      ? 'bg-blue-600/15 dark:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-200'
+                                      : 'bg-slate-100 dark:bg-[#22222A] border-slate-300 dark:border-[#343440] text-slate-700 dark:text-gray-200'
+                                  }`}
+                                >
+                                  {sectionShortcutKey}
+                                </kbd>
+                              )}
+                              {directSlideDigit !== null ? (
+                                <kbd
+                                  title={`Accès direct : touche ${directSlideDigit}`}
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold tabular-nums leading-none ${
+                                    isCurrent
+                                      ? 'bg-blue-600/15 dark:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-200'
+                                      : 'bg-slate-100 dark:bg-[#22222A] border-slate-300 dark:border-[#343440] text-slate-600 dark:text-gray-400'
+                                  }`}
+                                >
+                                  {directSlideDigit}
+                                </kbd>
+                              ) : (
+                                <span className="text-[10px] font-mono tabular-nums text-gray-500">
+                                  #{sIdx + 1}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Lignes de paroles ou verset */}
+                          <div className="space-y-0.5 flex-1">
+                            {slide.lines.slice(0, 2).map((line, lIdx) => (
+                              <p key={lIdx} className="text-xs leading-snug line-clamp-1 opacity-90 font-medium">
+                                {line}
+                              </p>
+                            ))}
+                            {slide.isBilingual && slide.secondaryLines && slide.secondaryLines.length > 0 && (
+                              <div className="pt-1 border-t border-indigo-500/20 mt-1 space-y-0.5">
+                                {slide.secondaryLines.slice(0, 2).map((sLine, slIdx) => (
+                                  <p key={slIdx} className="text-[11px] leading-snug line-clamp-1 text-cyan-700 dark:text-cyan-300 italic opacity-85">
+                                    {sLine}
+                                  </p>
+                                ))}
+                              </div>
                             )}
-                            {directSlideDigit !== null ? (
-                              <kbd
-                                title={`Accès direct : touche ${directSlideDigit}`}
-                                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold tabular-nums leading-none ${
-                                  isCurrent
-                                    ? 'bg-blue-600/15 dark:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-200'
-                                    : 'bg-slate-100 dark:bg-[#22222A] border-slate-300 dark:border-[#343440] text-slate-600 dark:text-gray-400'
-                                }`}
-                              >
-                                {directSlideDigit}
-                              </kbd>
-                            ) : (
-                              <span className="text-[10px] font-mono tabular-nums text-gray-500">
-                                #{sIdx + 1}
-                              </span>
+                            {!slide.isBilingual && slide.lines.length > 2 && (
+                              <p className="text-[10px] text-gray-500 italic">+{slide.lines.length - 2} ligne(s)</p>
                             )}
                           </div>
-                        </div>
 
-                        {/* Lignes de paroles ou verset */}
-                        <div className="space-y-0.5 flex-1">
-                          {slide.lines.slice(0, 2).map((line, lIdx) => (
-                            <p key={lIdx} className="text-xs leading-snug line-clamp-1 opacity-90 font-medium">
-                              {line}
-                            </p>
-                          ))}
-                          {slide.isBilingual && slide.secondaryLines && slide.secondaryLines.length > 0 && (
-                            <div className="pt-1 border-t border-indigo-500/20 mt-1 space-y-0.5">
-                              {slide.secondaryLines.slice(0, 2).map((sLine, slIdx) => (
-                                <p key={slIdx} className="text-[11px] leading-snug line-clamp-1 text-cyan-700 dark:text-cyan-300 italic opacity-85">
-                                  {sLine}
-                                </p>
-                              ))}
+                          {isCurrent && (
+                            <div className="absolute top-1 right-1">
+                              <span className="flex h-2 w-2 relative">
+                                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isBibleSlide ? 'bg-amber-400' : 'bg-blue-400'}`} />
+                                <span className={`relative inline-flex rounded-full h-2 w-2 ${isBibleSlide ? 'bg-amber-500' : 'bg-blue-500'}`} />
+                              </span>
                             </div>
                           )}
-                          {!slide.isBilingual && slide.lines.length > 2 && (
-                            <p className="text-[10px] text-gray-500 italic">+{slide.lines.length - 2} ligne(s)</p>
-                          )}
-                        </div>
+                        </button>
+                      );
+                    };
 
-                        {isCurrent && (
-                          <div className="absolute top-1 right-1">
-                            <span className="flex h-2 w-2 relative">
-                              <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isBibleSlide ? 'bg-amber-400' : 'bg-blue-400'}`} />
-                              <span className={`relative inline-flex rounded-full h-2 w-2 ${isBibleSlide ? 'bg-amber-500' : 'bg-blue-500'}`} />
+                    return pupitreSlideGroups.map((group) => {
+                      if (!group.isWrappedRepeatGroup) {
+                        return group.entries.map(({ slide, slideIndex }) =>
+                          renderPupitreSlideCard(slide, slideIndex, false)
+                        );
+                      }
+
+                      const hasActiveChild = group.entries.some(e => e.slideIndex === clampedSlideIndex);
+                      return (
+                        <div
+                          key={group.key}
+                          className={`rounded-2xl border p-2 space-y-2 transition-colors ${
+                            hasActiveChild
+                              ? 'bg-emerald-50/50 dark:bg-emerald-950/15 border-emerald-500/60 dark:border-emerald-500/50 shadow-xs'
+                              : 'bg-slate-100/70 dark:bg-[#131318] border-emerald-500/35 dark:border-emerald-500/30'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 px-1.5 pt-0.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-800 dark:text-gray-200 truncate">
+                                {group.baseSectionTitle}
+                              </span>
+                              <span className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
+                                ({group.entries.length} slides)
+                              </span>
+                            </div>
+                            <span
+                              title={`Section répétée ${group.sectionRepeat} fois`}
+                              aria-label={`Section répétée ${group.sectionRepeat} fois`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold font-mono tabular-nums leading-none shrink-0"
+                            >
+                              <Repeat className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span>×{group.sectionRepeat}</span>
                             </span>
                           </div>
-                        )}
-                      </button>
-                    );
-                  })}
+                          <div className="grid grid-cols-1 auto-rows-max gap-2">
+                            {group.entries.map(({ slide, slideIndex }) =>
+                              renderPupitreSlideCard(slide, slideIndex, true)
+                            )}
+                          </div>
+                        </div>
+                      );
+                    });
+                  })()}
                 </div>
               )
             )}
@@ -2801,6 +3136,12 @@ export const PresentationManager: React.FC = () => {
                         ? `Diapo ${clampedSlideIndex + 1} / ${currentSlides.length}`
                         : 'Prêt à projeter'}
                     </span>
+                    {isFrozen && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-cyan-700 dark:text-cyan-300 font-sans font-bold">Figé en salle</span>
+                      </>
+                    )}
                     {isBlackout && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -2847,9 +3188,9 @@ export const PresentationManager: React.FC = () => {
                 </div>
               </div>
 
-              {/* Ligne 2 : Actions Live directes (Noir, Fond seul) + Menu unique Réglages */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
+              {/* Ligne 2 : Actions Live directes (Noir, Fond seul, Figer) + Menu unique Réglages */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                   <button
                     type="button"
                     onClick={toggleBlackout}
@@ -2876,6 +3217,21 @@ export const PresentationManager: React.FC = () => {
                   >
                     <Eraser className="w-3.5 h-3.5 shrink-0" />
                     <span>Fond seul</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleFreeze}
+                    aria-pressed={isFrozen}
+                    className={`h-8 px-2.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      isFrozen
+                        ? 'bg-cyan-600 hover:bg-cyan-500 border border-cyan-500 text-white shadow-xs ring-1 ring-cyan-400/50'
+                        : 'bg-slate-50 dark:bg-[#16161D] border border-slate-300 dark:border-[#262632] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222A]'
+                    }`}
+                    title="Figer l'écran salle pour préparer la suite sans coupure (Touche G)"
+                  >
+                    <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isFrozen ? 'Figé' : 'Figer'}</span>
                   </button>
                 </div>
 
@@ -3323,284 +3679,397 @@ export const PresentationManager: React.FC = () => {
               </div>
             </div>
 
-            {/* Moniteur Miniature de l'écran externe (Aperçu en direct 16:9) */}
-            <div 
-              onClick={(e) => {
-                if (!liveDirectMedia?.isActive && !countdownActive && currentSlides.length > 1) {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  if (e.clientX - rect.left < rect.width * 0.35) {
-                    goToPrevSlide();
-                  } else {
-                    goToNextSlide();
+            {/* Moniteur Miniature de l'écran externe (Aperçu en direct 16:9 — verrouillé sur le cliché figé si Freeze actif) */}
+            {(() => {
+              const showFrozenInMonitor = isFrozen && frozenState !== null;
+              const monitorBlackout = showFrozenInMonitor ? frozenState.isBlackout : isBlackout;
+              const monitorTextHidden = showFrozenInMonitor ? Boolean(frozenState.isTextHidden) : isTextHidden;
+              const monitorCountdown = showFrozenInMonitor
+                ? (frozenState.countdown?.isActive ? frozenState.countdown : null)
+                : (countdownActive
+                  ? {
+                      isActive: true,
+                      targetTime: countdownTime,
+                      targetTimestamp: getTargetTimestampFromTime(countdownTime),
+                      title: countdownTitle,
+                      themeId: countdownThemeId,
+                    }
+                  : null);
+              const monitorMedia = showFrozenInMonitor
+                ? (frozenState.media?.isActive ? frozenState.media : null)
+                : (liveDirectMedia?.isActive ? liveDirectMedia : null);
+              const monitorBgImage = showFrozenInMonitor ? (frozenState.backgroundImage ?? '') : backgroundImage;
+              const monitorBgOverlay = showFrozenInMonitor ? (frozenState.backgroundOverlay ?? 0.65) : backgroundOverlay;
+              const monitorFontScale = showFrozenInMonitor ? (frozenState.fontScale ?? 1) : fontScale;
+              const monitorSlide: PresentationSlide | null = showFrozenInMonitor
+                ? {
+                    id: 'frozen_snapshot',
+                    songTitle: frozenState.songTitle,
+                    sectionTitle: frozenState.sectionTitle,
+                    lines: frozenState.lines || [],
+                    slideIndex: frozenState.slideIndex,
+                    totalSlides: frozenState.totalSlides,
+                    itemType: frozenState.itemType === 'bible' ? 'bible' : 'song',
+                    bibleReference: frozenState.bibleReference,
+                    version: frozenState.bibleVersion,
+                    isBilingual: frozenState.isBilingual,
+                    bilingualFormat: frozenState.bilingualFormat,
+                    primaryLanguage: frozenState.primaryLanguage,
+                    secondaryLines: frozenState.secondaryLines,
+                    secondarySongTitle: frozenState.secondarySongTitle,
+                    secondaryLanguage: frozenState.secondaryLanguage,
                   }
-                }
-              }}
-              className={`w-full aspect-[16/9] max-h-56 sm:max-h-64 bg-black border-2 rounded-xl relative overflow-hidden flex flex-col justify-between ${
-                !isBlackout && !isTextHidden && !countdownActive && !liveDirectMedia?.isActive && activeSlide && activeSlide.lines.length > 0 && (liveDirectBible || activeSlide.itemType === 'bible')
-                  ? 'p-2.5 sm:p-3.5 text-left'
-                  : 'p-4 sm:p-6 text-center'
-              } ${!liveDirectMedia?.isActive && !countdownActive && currentSlides.length > 1 ? 'cursor-pointer' : ''} shadow-inner select-none group bg-cover bg-center transition-all duration-300`}
-              style={{
-                borderColor: liveDirectMedia?.isActive ? 'rgba(168, 85, 247, 0.7)' : liveDirectBible ? 'rgba(245, 158, 11, 0.7)' : 'rgba(59, 130, 246, 0.5)',
-                backgroundImage: backgroundImage ? `url("${backgroundImage}")` : undefined
-              }}
-            >
-              {/* Filtre sombre automatique sur le moniteur */}
-              {backgroundImage && (
-                <div 
-                  className="absolute inset-0 bg-black pointer-events-none transition-opacity duration-300 z-0"
-                  style={{ opacity: isBlackout ? 1 : backgroundOverlay }}
-                />
-              )}
+                : activeSlide;
+              const monitorIsBible = showFrozenInMonitor
+                ? frozenState.itemType === 'bible'
+                : Boolean(liveDirectBible || activeSlide?.itemType === 'bible');
 
-              <div className="text-[10px] font-mono text-gray-300 drop-shadow absolute top-2 left-3 flex items-center gap-1.5 z-10">
-                <span className={`w-2 h-2 rounded-full ${isBlackout ? 'bg-amber-500' : isTextHidden ? 'bg-cyan-400' : liveDirectMedia?.isActive ? 'bg-purple-400 animate-ping' : liveDirectBible ? 'bg-amber-400 animate-ping' : countdownActive ? 'bg-blue-400 animate-pulse' : 'bg-emerald-500 animate-pulse'}`} />
-                <span>
-                  MONITEUR {isBlackout ? '(MASQUÉ)' : isTextHidden ? '(FOND SEUL)' : liveDirectMedia?.isActive ? '(MÉDIA EN DIRECT)' : liveDirectBible ? '(BIBLE EN DIRECT)' : countdownActive ? '(DÉCOMPTE)' : '(EN DIRECT)'}
-                </span>
-              </div>
+              return (
+                <>
+                  <div
+                    onClick={(e) => {
+                      if (isFrozen) return;
+                      if (!monitorMedia?.isActive && !monitorCountdown && currentSlides.length > 1) {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        if (e.clientX - rect.left < rect.width * 0.35) {
+                          goToPrevSlide();
+                        } else {
+                          goToNextSlide();
+                        }
+                      }
+                    }}
+                    className={`w-full aspect-[16/9] max-h-56 sm:max-h-64 bg-black border-2 rounded-xl relative overflow-hidden flex flex-col justify-between ${
+                      !monitorBlackout && !monitorTextHidden && !monitorCountdown && !monitorMedia?.isActive && monitorSlide && monitorSlide.lines.length > 0 && monitorIsBible
+                        ? 'p-2.5 sm:p-3.5 text-left'
+                        : 'p-4 sm:p-6 text-center'
+                    } ${!isFrozen && !monitorMedia?.isActive && !monitorCountdown && currentSlides.length > 1 ? 'cursor-pointer' : ''} ${
+                      isFrozen ? 'ring-2 ring-cyan-500/40' : ''
+                    } shadow-inner select-none group bg-cover bg-center transition-all duration-300`}
+                    style={{
+                      borderColor: isFrozen
+                        ? 'rgba(6, 182, 212, 0.9)'
+                        : monitorMedia?.isActive
+                        ? 'rgba(168, 85, 247, 0.7)'
+                        : monitorIsBible
+                        ? 'rgba(245, 158, 11, 0.7)'
+                        : 'rgba(59, 130, 246, 0.5)',
+                      backgroundImage: monitorBgImage ? `url("${monitorBgImage}")` : undefined
+                    }}
+                  >
+                    {/* Filtre sombre automatique sur le moniteur */}
+                    {monitorBgImage && (
+                      <div
+                        className="absolute inset-0 bg-black pointer-events-none transition-opacity duration-300 z-0"
+                        style={{ opacity: monitorBlackout ? 1 : monitorBgOverlay }}
+                      />
+                    )}
 
-              {/* Contenu projeté */}
-              <div className={`flex-1 flex items-center relative z-10 ${
-                !isBlackout && !isTextHidden && !countdownActive && !liveDirectMedia?.isActive && activeSlide && activeSlide.lines.length > 0 && (liveDirectBible || activeSlide.itemType === 'bible')
-                  ? 'justify-start px-1 text-left'
-                  : 'justify-center px-4 text-center'
-              }`}>
-                {isBlackout ? (
-                  <span className="text-gray-400 text-xs font-mono drop-shadow">[ Écran masqué ]</span>
-                ) : isTextHidden ? (
-                  <span className="text-white/80 text-[11px] font-mono drop-shadow bg-black/35 px-2.5 py-1 rounded-full border border-white/15 backdrop-blur-xs">[ Fond seul — texte masqué ]</span>
-                ) : countdownActive ? (() => {
-                  const activeCdTheme = getCountdownTheme(countdownThemeId);
-                  return (
-                    <div className="flex flex-col items-center justify-center gap-1.5 animate-presentation-slide text-center">
-                      <span className={`text-[10px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full ${activeCdTheme.badgeBg} border ${activeCdTheme.badgeBorder} ${activeCdTheme.badgeText}`}>
-                        {countdownTitle || "Le culte commence dans"}
-                      </span>
-                      <span 
-                        className={`font-mono font-black text-3xl sm:text-4xl tracking-wider drop-shadow tabular-nums ${activeCdTheme.textColor}`}
-                        style={{ 
-                          textShadow: activeCdTheme.glowCss,
-                          fontWeight: 900
-                        }}
-                      >
-                        {formatRemainingTime(Math.max(0, getTargetTimestampFromTime(countdownTime) - regieNow)).formatted}
-                      </span>
-                      <span className="text-[10px] text-gray-200 drop-shadow flex items-center justify-center gap-1 font-semibold bg-black/60 px-2 py-0.5 rounded-md border border-white/10">
-                        <Clock className={`w-3 h-3 ${activeCdTheme.badgeIconColor}`} />
-                        Début prévu à <strong className="text-white font-bold">{countdownTime}</strong>
+                    <div className="text-[10px] font-mono text-gray-300 drop-shadow absolute top-2 left-3 flex items-center gap-1.5 z-10">
+                      {isFrozen ? (
+                        <Snowflake className="w-3 h-3 text-cyan-300 shrink-0" />
+                      ) : (
+                        <span className={`w-2 h-2 rounded-full ${monitorBlackout ? 'bg-amber-500' : monitorTextHidden ? 'bg-cyan-400' : monitorMedia?.isActive ? 'bg-purple-400 animate-ping' : monitorIsBible ? 'bg-amber-400 animate-ping' : monitorCountdown ? 'bg-blue-400 animate-pulse' : 'bg-emerald-500 animate-pulse'}`} />
+                      )}
+                      <span className={isFrozen ? 'text-cyan-200 font-bold' : ''}>
+                        MONITEUR {isFrozen ? '(FIGÉ EN SALLE)' : monitorBlackout ? '(MASQUÉ)' : monitorTextHidden ? '(FOND SEUL)' : monitorMedia?.isActive ? '(MÉDIA EN DIRECT)' : monitorIsBible ? '(BIBLE EN DIRECT)' : monitorCountdown ? '(DÉCOMPTE)' : '(EN DIRECT)'}
                       </span>
                     </div>
-                  );
-                })() : liveDirectMedia?.isActive ? (
-                  <div className="flex flex-col items-center justify-center gap-2 max-w-sm w-full animate-in fade-in duration-150">
-                    {liveDirectMedia.type === 'video' ? (
-                      <div className="relative w-44 aspect-video rounded-lg overflow-hidden border border-purple-500/50 bg-black flex items-center justify-center shadow-lg">
-                        {liveDirectMedia.source === 'youtube' && liveDirectMedia.thumbnail ? (
-                          <img src={liveDirectMedia.thumbnail} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <video src={liveDirectMedia.url} className="w-full h-full object-cover" muted autoPlay loop />
-                        )}
-                        <span className="absolute bottom-1 right-1 text-[8px] font-mono font-bold bg-black/80 px-1 rounded text-purple-300">VIDÉO</span>
-                      </div>
-                    ) : liveDirectMedia.type === 'image' ? (
-                      <div className="w-36 h-20 rounded-lg overflow-hidden border border-purple-500/50 bg-black shadow-lg">
-                        <img src={liveDirectMedia.url} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-purple-900/50 border border-purple-400/40 text-purple-200 shadow-lg">
-                        <Music className="w-4 h-4 animate-pulse text-purple-300" />
-                        <span className="text-[11px] font-bold truncate max-w-[160px]">{liveDirectMedia.title}</span>
+
+                    {!isFrozen && !monitorBlackout && !monitorTextHidden && !monitorCountdown && !monitorMedia?.isActive && !monitorIsBible && monitorSlide && (monitorSlide.sectionRepeat ?? 1) > 1 && (
+                      <div
+                        title={`Section répétée ${monitorSlide.sectionRepeat} fois`}
+                        aria-label={`Répété ${monitorSlide.sectionRepeat} fois`}
+                        className="absolute top-2 right-3 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded border bg-emerald-950/80 border-emerald-500/60 text-emerald-300 text-[11px] font-bold font-mono tabular-nums shadow-sm backdrop-blur-xs select-none"
+                      >
+                        <Repeat className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span>×{monitorSlide.sectionRepeat}</span>
                       </div>
                     )}
-                    <span className="text-[10px] text-purple-200 font-bold truncate max-w-[200px] drop-shadow">
-                      {liveDirectMedia.title}
-                    </span>
-                  </div>
-                ) : activeSlide && activeSlide.lines.length > 0 ? (
-                  <div className={`space-y-1 sm:space-y-1.5 ${(liveDirectBible || activeSlide.itemType === 'bible') ? 'w-full text-left overflow-hidden' : 'max-w-lg'}`}>
-                    {activeSlide.isBilingual && activeSlide.secondaryLines && activeSlide.secondaryLines.length > 0 ? (
-                      activeSlide.bilingualFormat === 'columns' ? (
-                        <div className="grid grid-cols-2 gap-2 text-left">
-                          <div className="space-y-0.5 min-w-0">
-                            {!(liveDirectBible || activeSlide.itemType === 'bible') && (
-                              <span 
-                                className="font-bold uppercase text-blue-400 block mb-0.5 transition-all"
-                                style={{ fontSize: `calc(8px * ${fontScale})` }}
-                              >
-                                {activeSlide.primaryLanguage || 'FR'}
-                              </span>
-                            )}
-                            {(liveDirectBible || activeSlide.itemType === 'bible') ? (
-                              <p
-                                className="font-bold text-white leading-tight line-clamp-5 transition-all"
-                                style={{ 
-                                  fontSize: `calc(0.68rem * ${Math.min(1.15, fontScale)})`,
-                                  textShadow: '0 1px 3px rgba(0,0,0,0.85)'
-                                }}
-                              >
-                                {activeSlide.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ')}
-                              </p>
-                            ) : (
-                              activeSlide.lines.map((l, i) => (
-                                <p 
-                                  key={i} 
-                                  className="font-bold text-white leading-tight truncate transition-all"
-                                  style={{ 
-                                    fontSize: `calc(0.72rem * ${fontScale})`,
-                                    textShadow: '0 1px 3px rgba(0,0,0,0.85)'
-                                  }}
-                                >
-                                  {cleanBibleVerseText(l)}
-                                </p>
-                              ))
-                            )}
-                          </div>
-                          <div className="border-l border-white/20 pl-2 space-y-0.5 min-w-0">
-                            {!(liveDirectBible || activeSlide.itemType === 'bible') && (
-                              <span 
-                                className="font-bold uppercase text-cyan-400 block mb-0.5 transition-all"
-                                style={{ fontSize: `calc(8px * ${fontScale})` }}
-                              >
-                                {activeSlide.secondaryLanguage || 'TR'}
-                              </span>
-                            )}
-                            {(liveDirectBible || activeSlide.itemType === 'bible') ? (
-                              <p
-                                className="font-medium text-cyan-200 leading-tight line-clamp-5 transition-all"
-                                style={{ 
-                                  fontSize: `calc(0.68rem * ${Math.min(1.15, fontScale)})`,
-                                  textShadow: '0 1px 3px rgba(6,182,212,0.4)'
-                                }}
-                              >
-                                {activeSlide.secondaryLines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ')}
-                              </p>
-                            ) : (
-                              activeSlide.secondaryLines.map((l, i) => (
-                                <p 
-                                  key={i} 
-                                  className="font-medium text-cyan-200 leading-tight truncate transition-all"
-                                  style={{ 
-                                    fontSize: `calc(0.72rem * ${fontScale})`,
-                                    textShadow: '0 1px 3px rgba(6,182,212,0.4)'
-                                  }}
-                                >
-                                  {cleanBibleVerseText(l)}
-                                </p>
-                              ))
-                            )}
-                          </div>
-                        </div>
-                      ) : (liveDirectBible || activeSlide.itemType === 'bible') ? (() => {
-                        const pText = activeSlide.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ');
-                        const sText = activeSlide.secondaryLines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ');
-                        const isShort = pText.length <= 95 && sText.length <= 95;
+
+                    {/* Contenu projeté */}
+                    <div className={`flex-1 flex items-center relative z-10 ${
+                      !monitorBlackout && !monitorTextHidden && !monitorCountdown && !monitorMedia?.isActive && monitorSlide && monitorSlide.lines.length > 0 && monitorIsBible
+                        ? 'justify-start px-1 text-left'
+                        : 'justify-center px-4 text-center'
+                    }`}>
+                      {monitorBlackout ? (
+                        <span className="text-gray-400 text-xs font-mono drop-shadow">[ Écran masqué ]</span>
+                      ) : monitorTextHidden ? (
+                        <span className="text-white/80 text-[11px] font-mono drop-shadow bg-black/35 px-2.5 py-1 rounded-full border border-white/15 backdrop-blur-xs">[ Fond seul — texte masqué ]</span>
+                      ) : monitorCountdown ? (() => {
+                        const activeCdTheme = getCountdownTheme(monitorCountdown.themeId);
                         return (
-                          <div className={`space-y-1.5 ${isShort ? 'text-center' : 'text-left'}`}>
-                            <p 
-                              className="font-bold text-white leading-tight line-clamp-3 transition-all"
-                              style={{ 
-                                fontSize: `calc(0.76rem * ${Math.min(1.15, fontScale)})`,
-                                textShadow: '0 1px 3px rgba(0,0,0,0.85)'
+                          <div className="flex flex-col items-center justify-center gap-1.5 animate-presentation-slide text-center">
+                            <span className={`text-[10px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full ${activeCdTheme.badgeBg} border ${activeCdTheme.badgeBorder} ${activeCdTheme.badgeText}`}>
+                              {monitorCountdown.title || "Le culte commence dans"}
+                            </span>
+                            <span
+                              className={`font-mono font-black text-3xl sm:text-4xl tracking-wider drop-shadow tabular-nums ${activeCdTheme.textColor}`}
+                              style={{
+                                textShadow: activeCdTheme.glowCss,
+                                fontWeight: 900
                               }}
                             >
-                              {pText}
-                            </p>
-                            <p 
-                              className="font-medium text-cyan-200 italic leading-tight line-clamp-3 pt-1 border-t border-amber-500/20 transition-all"
-                              style={{ 
-                                fontSize: `calc(0.72rem * ${Math.min(1.15, fontScale)})`,
-                                textShadow: '0 1px 3px rgba(6,182,212,0.4)'
-                              }}
-                            >
-                              {sText}
-                            </p>
+                              {formatRemainingTime(Math.max(0, getTargetTimestampFromTime(monitorCountdown.targetTime) - regieNow)).formatted}
+                            </span>
+                            <span className="text-[10px] text-gray-200 drop-shadow flex items-center justify-center gap-1 font-semibold bg-black/60 px-2 py-0.5 rounded-md border border-white/10">
+                              <Clock className={`w-3 h-3 ${activeCdTheme.badgeIconColor}`} />
+                              Début prévu à <strong className="text-white font-bold">{monitorCountdown.targetTime}</strong>
+                            </span>
                           </div>
                         );
-                      })() : (
-                        <div className="space-y-1">
-                          {activeSlide.lines.map((l, i) => (
-                            <div key={i} className="space-y-0.5">
-                              <p 
-                                className="font-bold text-white leading-tight transition-all"
-                                style={{ 
-                                  fontSize: `calc(0.82rem * ${fontScale})`,
-                                  textShadow: '0 1px 3px rgba(0,0,0,0.85)'
+                      })() : monitorMedia?.isActive ? (
+                        <div className="flex flex-col items-center justify-center gap-2 max-w-sm w-full animate-in fade-in duration-150">
+                          {monitorMedia.type === 'video' ? (
+                            <div className="relative w-44 aspect-video rounded-lg overflow-hidden border border-purple-500/50 bg-black flex items-center justify-center shadow-lg">
+                              {monitorMedia.source === 'youtube' && monitorMedia.thumbnail ? (
+                                <img src={monitorMedia.thumbnail} alt="" className="w-full h-full object-cover" />
+                              ) : (
+                                <video src={monitorMedia.url} className="w-full h-full object-cover" muted autoPlay loop />
+                              )}
+                              <span className="absolute bottom-1 right-1 text-[8px] font-mono font-bold bg-black/80 px-1 rounded text-purple-300">VIDÉO</span>
+                            </div>
+                          ) : monitorMedia.type === 'image' ? (
+                            <div className="w-36 h-20 rounded-lg overflow-hidden border border-purple-500/50 bg-black shadow-lg">
+                              <img src={monitorMedia.url} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-purple-900/50 border border-purple-400/40 text-purple-200 shadow-lg">
+                              <Music className="w-4 h-4 animate-pulse text-purple-300" />
+                              <span className="text-[11px] font-bold truncate max-w-[160px]">{monitorMedia.title}</span>
+                            </div>
+                          )}
+                          <span className="text-[10px] text-purple-200 font-bold truncate max-w-[200px] drop-shadow">
+                            {monitorMedia.title}
+                          </span>
+                        </div>
+                      ) : monitorSlide && monitorSlide.lines.length > 0 ? (
+                        <div className={`space-y-1 sm:space-y-1.5 ${monitorIsBible ? 'w-full text-left overflow-hidden' : 'max-w-lg'}`}>
+                          {monitorSlide.isBilingual && monitorSlide.secondaryLines && monitorSlide.secondaryLines.length > 0 ? (
+                            monitorSlide.bilingualFormat === 'columns' ? (
+                              <div className="grid grid-cols-2 gap-2 text-left">
+                                <div className="space-y-0.5 min-w-0">
+                                  {!monitorIsBible && (
+                                    <span
+                                      className="font-bold uppercase text-blue-400 block mb-0.5 transition-all"
+                                      style={{ fontSize: `calc(8px * ${monitorFontScale})` }}
+                                    >
+                                      {monitorSlide.primaryLanguage || 'FR'}
+                                    </span>
+                                  )}
+                                  {monitorIsBible ? (
+                                    <p
+                                      className="font-bold text-white leading-tight line-clamp-5 transition-all"
+                                      style={{
+                                        fontSize: `calc(0.68rem * ${Math.min(1.15, monitorFontScale)})`,
+                                        textShadow: '0 1px 3px rgba(0,0,0,0.85)'
+                                      }}
+                                    >
+                                      {monitorSlide.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ')}
+                                    </p>
+                                  ) : (
+                                    monitorSlide.lines.map((l, i) => (
+                                      <p
+                                        key={i}
+                                        className="font-bold text-white leading-tight truncate transition-all"
+                                        style={{
+                                          fontSize: `calc(0.72rem * ${monitorFontScale})`,
+                                          textShadow: '0 1px 3px rgba(0,0,0,0.85)'
+                                        }}
+                                      >
+                                        {cleanBibleVerseText(l)}
+                                      </p>
+                                    ))
+                                  )}
+                                </div>
+                                <div className="border-l border-white/20 pl-2 space-y-0.5 min-w-0">
+                                  {!monitorIsBible && (
+                                    <span
+                                      className="font-bold uppercase text-cyan-400 block mb-0.5 transition-all"
+                                      style={{ fontSize: `calc(8px * ${monitorFontScale})` }}
+                                    >
+                                      {monitorSlide.secondaryLanguage || 'TR'}
+                                    </span>
+                                  )}
+                                  {monitorIsBible ? (
+                                    <p
+                                      className="font-medium text-cyan-200 leading-tight line-clamp-5 transition-all"
+                                      style={{
+                                        fontSize: `calc(0.68rem * ${Math.min(1.15, monitorFontScale)})`,
+                                        textShadow: '0 1px 3px rgba(6,182,212,0.4)'
+                                      }}
+                                    >
+                                      {monitorSlide.secondaryLines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ')}
+                                    </p>
+                                  ) : (
+                                    monitorSlide.secondaryLines.map((l, i) => (
+                                      <p
+                                        key={i}
+                                        className="font-medium text-cyan-200 leading-tight truncate transition-all"
+                                        style={{
+                                          fontSize: `calc(0.72rem * ${monitorFontScale})`,
+                                          textShadow: '0 1px 3px rgba(6,182,212,0.4)'
+                                        }}
+                                      >
+                                        {cleanBibleVerseText(l)}
+                                      </p>
+                                    ))
+                                  )}
+                                </div>
+                              </div>
+                            ) : monitorIsBible ? (() => {
+                              const pText = monitorSlide.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ');
+                              const sText = monitorSlide.secondaryLines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ');
+                              const isShort = pText.length <= 95 && sText.length <= 95;
+                              return (
+                                <div className={`space-y-1.5 ${isShort ? 'text-center' : 'text-left'}`}>
+                                  <p
+                                    className="font-bold text-white leading-tight line-clamp-3 transition-all"
+                                    style={{
+                                      fontSize: `calc(0.76rem * ${Math.min(1.15, monitorFontScale)})`,
+                                      textShadow: '0 1px 3px rgba(0,0,0,0.85)'
+                                    }}
+                                  >
+                                    {pText}
+                                  </p>
+                                  <p
+                                    className="font-medium text-cyan-200 italic leading-tight line-clamp-3 pt-1 border-t border-amber-500/20 transition-all"
+                                    style={{
+                                      fontSize: `calc(0.72rem * ${Math.min(1.15, monitorFontScale)})`,
+                                      textShadow: '0 1px 3px rgba(6,182,212,0.4)'
+                                    }}
+                                  >
+                                    {sText}
+                                  </p>
+                                </div>
+                              );
+                            })() : (
+                              <div className="space-y-1">
+                                {monitorSlide.lines.map((l, i) => (
+                                  <div key={i} className="space-y-0.5">
+                                    <p
+                                      className="font-bold text-white leading-tight transition-all"
+                                      style={{
+                                        fontSize: `calc(0.82rem * ${monitorFontScale})`,
+                                        textShadow: '0 1px 3px rgba(0,0,0,0.85)'
+                                      }}
+                                    >
+                                      {cleanBibleVerseText(l)}
+                                    </p>
+                                    {monitorSlide.secondaryLines?.[i] && (
+                                      <p
+                                        className="font-medium text-cyan-200 italic leading-tight transition-all"
+                                        style={{
+                                          fontSize: `calc(0.70rem * ${monitorFontScale})`,
+                                          textShadow: '0 1px 3px rgba(6,182,212,0.4)'
+                                        }}
+                                      >
+                                        {cleanBibleVerseText(monitorSlide.secondaryLines[i])}
+                                      </p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )
+                          ) : monitorIsBible ? (() => {
+                            const soloText = monitorSlide.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ');
+                            const isShort = soloText.length <= 95;
+                            return (
+                              <p
+                                className={`font-bold text-white drop-shadow transition-all leading-snug line-clamp-6 ${isShort ? 'text-center' : 'text-left'}`}
+                                style={{
+                                  fontSize: `calc(0.86rem * ${Math.min(1.15, monitorFontScale)})`,
+                                  textShadow: '0 1px 4px rgba(0,0,0,0.85)'
                                 }}
                               >
-                                {cleanBibleVerseText(l)}
+                                {soloText}
                               </p>
-                              {activeSlide.secondaryLines?.[i] && (
-                                <p 
-                                  className="font-medium text-cyan-200 italic leading-tight transition-all"
-                                  style={{ 
-                                    fontSize: `calc(0.70rem * ${fontScale})`,
-                                    textShadow: '0 1px 3px rgba(6,182,212,0.4)'
-                                  }}
-                                >
-                                  {cleanBibleVerseText(activeSlide.secondaryLines[i])}
-                                </p>
-                              )}
-                            </div>
-                          ))}
+                            );
+                          })() : (
+                            monitorSlide.lines.map((l, i) => (
+                              <p
+                                key={i}
+                                className="font-bold text-white drop-shadow transition-all leading-snug"
+                                style={{
+                                  fontSize: `calc(0.95rem * ${monitorFontScale})`,
+                                  textShadow: '0 1px 4px rgba(0,0,0,0.85)'
+                                }}
+                              >
+                                {l}
+                              </p>
+                            ))
+                          )}
                         </div>
-                      )
-                    ) : (liveDirectBible || activeSlide.itemType === 'bible') ? (() => {
-                      const soloText = activeSlide.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).join(' ');
-                      const isShort = soloText.length <= 95;
-                      return (
-                        <p 
-                          className={`font-bold text-white drop-shadow transition-all leading-snug line-clamp-6 ${isShort ? 'text-center' : 'text-left'}`}
-                          style={{ 
-                            fontSize: `calc(0.86rem * ${Math.min(1.15, fontScale)})`,
-                            textShadow: '0 1px 4px rgba(0,0,0,0.85)'
-                          }}
+                      ) : (
+                        <span className="text-gray-400 text-xs drop-shadow">Aucun contenu en diffusion</span>
+                      )}
+                    </div>
+
+                    {!monitorBlackout && !monitorTextHidden && !monitorCountdown && !monitorMedia?.isActive && monitorSlide && monitorSlide.lines.length > 0 && monitorIsBible && (
+                      <div className="relative z-10 flex flex-wrap items-center justify-center gap-1.5 pt-1 shrink-0">
+                        <div
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/25 text-white font-bold uppercase backdrop-blur-md transition-all shadow-sm"
+                          style={{ fontSize: `calc(9px * ${Math.max(0.75, Math.min(1.3, monitorFontScale))})` }}
                         >
-                          {soloText}
-                        </p>
-                      );
-                    })() : (
-                      activeSlide.lines.map((l, i) => (
-                        <p 
-                          key={i} 
-                          className="font-bold text-white drop-shadow transition-all leading-snug"
-                          style={{ 
-                            fontSize: `calc(0.95rem * ${fontScale})`,
-                            textShadow: '0 1px 4px rgba(0,0,0,0.85)'
-                          }}
-                        >
-                          {l}
-                        </p>
-                      ))
+                          <BookOpen className="w-2.5 h-2.5 text-white shrink-0" />
+                          <span>{(!showFrozenInMonitor && liveDirectBible?.referenceText) || monitorSlide.bibleReference || monitorSlide.songTitle}</span>
+                        </div>
+                        {monitorSlide.isBilingual && monitorSlide.secondaryLines && monitorSlide.secondaryLines.length > 0 && (
+                          <div
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/25 text-white font-bold uppercase backdrop-blur-md transition-all shadow-sm"
+                            style={{ fontSize: `calc(9px * ${Math.max(0.75, Math.min(1.3, monitorFontScale))})` }}
+                          >
+                            <BookOpen className="w-2.5 h-2.5 text-white shrink-0" />
+                            <span>
+                              {(!showFrozenInMonitor && (liveDirectSecondaryBible?.referenceText || currentQueueItem?.secondaryBibleData?.referenceText)) ||
+                                monitorSlide.secondarySongTitle ||
+                                monitorSlide.bibleReference ||
+                                monitorSlide.songTitle}
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
-                ) : (
-                  <span className="text-gray-400 text-xs drop-shadow">Aucun contenu en diffusion</span>
-                )}
-              </div>
 
-              {!isBlackout && !isTextHidden && !countdownActive && !liveDirectMedia?.isActive && activeSlide && activeSlide.lines.length > 0 && (liveDirectBible || activeSlide.itemType === 'bible') && (
-                <div className="relative z-10 flex flex-wrap items-center justify-center gap-1.5 pt-1 shrink-0">
-                  <div
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/25 text-white font-bold uppercase backdrop-blur-md transition-all shadow-sm"
-                    style={{ fontSize: `calc(9px * ${Math.max(0.75, Math.min(1.3, fontScale))})` }}
-                  >
-                    <BookOpen className="w-2.5 h-2.5 text-white shrink-0" />
-                    <span>{liveDirectBible?.referenceText || activeSlide.bibleReference || activeSlide.songTitle}</span>
-                  </div>
-                  {activeSlide.isBilingual && activeSlide.secondaryLines && activeSlide.secondaryLines.length > 0 && (
-                    <div
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/25 text-white font-bold uppercase backdrop-blur-md transition-all shadow-sm"
-                      style={{ fontSize: `calc(9px * ${Math.max(0.75, Math.min(1.3, fontScale))})` }}
-                    >
-                      <BookOpen className="w-2.5 h-2.5 text-white shrink-0" />
-                      <span>{liveDirectSecondaryBible?.referenceText || currentQueueItem?.secondaryBibleData?.referenceText || liveDirectBible?.referenceText || activeSlide.bibleReference || activeSlide.songTitle}</span>
+                  {/* Bandeau En préparation / Dégeler quand l'écran salle est figé */}
+                  {isFrozen && (
+                    <div className="rounded-xl border border-cyan-400/50 bg-cyan-50 dark:bg-cyan-950/35 px-3 py-2 flex items-center justify-between gap-2.5">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
+                          <Snowflake className="w-3 h-3 shrink-0" />
+                          <span>En préparation · Prêt au dégel</span>
+                        </div>
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                          {liveDirectMedia?.isActive
+                            ? liveDirectMedia.title
+                            : liveDirectBible
+                            ? `${liveDirectBible.referenceText}${activeSlide?.sectionTitle ? ` · ${activeSlide.sectionTitle}` : ''}`
+                            : currentQueueItem?.type === 'bible' && currentQueueItem.bibleData
+                            ? `${currentQueueItem.bibleData.referenceText}${activeSlide?.sectionTitle ? ` · ${activeSlide.sectionTitle}` : ''}`
+                            : currentSong
+                            ? `${stripParentheses(currentSong.title)}${activeSlide?.sectionTitle ? ` · ${activeSlide.sectionTitle}` : ''}`
+                            : isBlackout
+                            ? 'Écran noir'
+                            : isTextHidden
+                            ? 'Fond seul'
+                            : 'Aucun élément actif'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={toggleFreeze}
+                        className="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 border border-cyan-500 text-white font-semibold text-xs shadow-xs transition-colors cursor-pointer"
+                        title="Dégeler et diffuser la préparation sur l'écran salle (Touche G)"
+                      >
+                        <Play className="w-3 h-3 shrink-0" />
+                        <span>Diffuser (G)</span>
+                      </button>
                     </div>
                   )}
-                </div>
-              )}
-
-            </div>
+                </>
+              );
+            })()}
 
             {/* Barre de navigation rapide sous le moniteur pour les longs versets multi-slides */}
             {!countdownActive && !liveDirectMedia?.isActive && (liveDirectBible || activeSlide?.itemType === 'bible') && currentSlides.length > 1 && (
@@ -3643,6 +4112,45 @@ export const PresentationManager: React.FC = () => {
                   </button>
                 )}
               </div>
+            )}
+
+            {/* Aperçu cliquable de la diapo suivante (ou du chant suivant) */}
+            {!isFrozen && nextSlidePreview && (
+              <button
+                type="button"
+                onClick={goToNextSlide}
+                title="Passer à la diapo suivante (Flèche Droite / Espace)"
+                className="w-full text-left rounded-xl border border-slate-300 dark:border-[#262632] bg-slate-50 dark:bg-[#16161D] hover:bg-slate-200/70 dark:hover:bg-[#1E1E26] px-3 py-2 transition-colors cursor-pointer group flex items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                    <span className={nextSlidePreview.isNextQueueItem ? 'text-emerald-700 dark:text-emerald-400' : 'text-blue-700 dark:text-blue-400'}>
+                      {nextSlidePreview.label}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate text-slate-700 dark:text-gray-300 normal-case tracking-normal font-semibold">
+                      {nextSlidePreview.title}
+                    </span>
+                  </div>
+                  {nextSlidePreview.lines.length > 0 ? (
+                    nextSlidePreview.lines.map((line, idx) => (
+                      <p key={idx} className="text-xs text-slate-800 dark:text-gray-200 line-clamp-1 leading-snug font-medium">
+                        {line}
+                      </p>
+                    ))
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-gray-400 italic line-clamp-1">
+                      Aucune parole sur cette diapo
+                    </p>
+                  )}
+                  {nextSlidePreview.secondaryLine && (
+                    <p className="text-[11px] text-cyan-700 dark:text-cyan-300 italic line-clamp-1 leading-snug">
+                      {nextSlidePreview.secondaryLine}
+                    </p>
+                  )}
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-500 dark:text-gray-400 group-hover:text-slate-900 dark:group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
+              </button>
             )}
           </div>
 

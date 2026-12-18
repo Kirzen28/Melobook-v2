@@ -2,6 +2,7 @@ import { parseChordPro, ParsedSongData, stripParentheses } from './chordUtils';
 import { BiblePassageData } from '../types';
 import { decodeHtmlEntities } from './htmlEntities';
 import { alignChordProStructures } from '../services/songAlignmentService';
+import { buildEffectiveSectionRepeats, clampSectionRepeat, resolveSongSectionTitle } from './sectionRepeatUtils';
 
 export interface PresentationSlide {
   id: string;
@@ -21,6 +22,26 @@ export interface PresentationSlide {
   secondaryLanguage?: string;
   sectionType?: string;
   sectionOccurrenceIndex?: number;
+  sectionRepeat?: number;
+}
+
+export interface PresentationQueueItem {
+  uid: string;
+  type?: 'song' | 'bible';
+  songId?: string;
+  bibleData?: BiblePassageData;
+  secondaryBibleData?: BiblePassageData | null;
+  bilingualBibleFormat?: 'stacked' | 'columns';
+  setlistName: string;
+  setlistId?: string;
+}
+
+export interface PersistedPresentationSession {
+  queueItems: PresentationQueueItem[];
+  activeSongIndex: number;
+  activeSlideIndex: number;
+  lastSyncedTodaySig: string;
+  savedDate: string;
 }
 
 
@@ -287,7 +308,54 @@ export const MIN_RESPONSIVE_FONT_PX = 20;
 export const BACKGROUND_IMAGE_KEY = 'melobook_presentation_bg_image';
 export const BACKGROUND_OVERLAY_KEY = 'melobook_presentation_bg_overlay';
 export const AUTO_LAYOUT_KEY = 'melobook_presentation_auto_layout';
+export const QUEUE_SESSION_STORAGE_KEY = 'melobook_presentation_queue_session_v1';
 const MAX_LINES_PER_SLIDE = 4; // Découpage automatique adapté pour lisibilité projection
+
+export function getSavedPresentationQueueSession(expectedDate?: string): PersistedPresentationSession | null {
+  try {
+    const raw = localStorage.getItem(QUEUE_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedPresentationSession> | null;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.queueItems)) {
+      return null;
+    }
+    if (expectedDate && parsed.savedDate !== expectedDate) {
+      return null;
+    }
+    const maxSongIdx = Math.max(0, parsed.queueItems.length - 1);
+    const activeSongIndex =
+      typeof parsed.activeSongIndex === 'number' && Number.isFinite(parsed.activeSongIndex)
+        ? Math.max(0, Math.min(maxSongIdx, Math.floor(parsed.activeSongIndex)))
+        : 0;
+    const activeSlideIndex =
+      typeof parsed.activeSlideIndex === 'number' && Number.isFinite(parsed.activeSlideIndex)
+        ? Math.max(0, Math.floor(parsed.activeSlideIndex))
+        : 0;
+    return {
+      queueItems: parsed.queueItems,
+      activeSongIndex,
+      activeSlideIndex,
+      lastSyncedTodaySig: typeof parsed.lastSyncedTodaySig === 'string' ? parsed.lastSyncedTodaySig : '',
+      savedDate: typeof parsed.savedDate === 'string' ? parsed.savedDate : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function savePresentationQueueSession(session: PersistedPresentationSession): void {
+  try {
+    const maxSongIdx = Math.max(0, session.queueItems.length - 1);
+    const normalized: PersistedPresentationSession = {
+      queueItems: session.queueItems,
+      activeSongIndex: Math.max(0, Math.min(maxSongIdx, Math.floor(session.activeSongIndex || 0))),
+      activeSlideIndex: Math.max(0, Math.floor(session.activeSlideIndex || 0)),
+      lastSyncedTodaySig: session.lastSyncedTodaySig || '',
+      savedDate: session.savedDate || '',
+    };
+    localStorage.setItem(QUEUE_SESSION_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {}
+}
 
 export function getSavedAutoLayout(): boolean {
   try {
@@ -604,11 +672,16 @@ function partitionLinesBalanced(lines: string[], budget: LayoutBudget): string[]
   return result;
 }
 
-function extractSongSectionsForProjection(parsed: ParsedSongData): { secTitle: string; secType: string; stanzas: string[][] }[] {
-  const sectionsOut: { secTitle: string; secType: string; stanzas: string[][] }[] = [];
+function extractSongSectionsForProjection(
+  parsed: ParsedSongData,
+  sectionRepeatsOverride?: Record<number, number>
+): { secTitle: string; secType: string; stanzas: string[][]; sectionRepeat: number }[] {
+  const sectionsOut: { secTitle: string; secType: string; stanzas: string[][]; sectionRepeat: number }[] = [];
+  const effectiveRepeats = buildEffectiveSectionRepeats(parsed.sections, sectionRepeatsOverride);
 
-  for (const section of parsed.sections) {
-    const secTitle = (section.title || section.type || '').trim();
+  for (let origIdx = 0; origIdx < parsed.sections.length; origIdx++) {
+    const section = parsed.sections[origIdx];
+    const secTitle = resolveSongSectionTitle(section, origIdx);
     const typeLower = (section.type || '').toLowerCase();
 
     if (section.blockKind === 'grid' || section.blockKind === 'tab' || typeLower === 'grid' || typeLower === 'tab') {
@@ -649,7 +722,8 @@ function extractSongSectionsForProjection(parsed: ParsedSongData): { secTitle: s
     }
 
     if (stanzas.length === 0) continue;
-    sectionsOut.push({ secTitle, secType: typeLower, stanzas });
+    const sectionRepeat = effectiveRepeats[origIdx]?.effectiveRepeat ?? clampSectionRepeat(section.repeat || 1);
+    sectionsOut.push({ secTitle, secType: typeLower, stanzas, sectionRepeat });
   }
 
   return sectionsOut;
@@ -663,20 +737,20 @@ export function buildPresentationSlides(
   chordProText: string,
   explicitTitle?: string,
   maxLines: number = MAX_LINES_PER_SLIDE,
-  options?: { autoLayout?: boolean }
+  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number> }
 ): PresentationSlide[] {
   const parsed: ParsedSongData = parseChordPro(chordProText || '');
   const rawTitle = explicitTitle || parsed.title || 'Sans titre';
   const songTitle = stripParentheses(rawTitle);
   const useAutoLayout = Boolean(options?.autoLayout);
 
-  const sections = extractSongSectionsForProjection(parsed);
+  const sections = extractSongSectionsForProjection(parsed, options?.sectionRepeatsOverride);
   const allLyricLines = sections.flatMap(sec => sec.stanzas.flatMap(st => st));
   const budget = useAutoLayout
     ? computeSongLayoutBudget(allLyricLines, maxLines)
     : { effectiveMaxLines: maxLines, charBudget: Infinity };
 
-  const rawSlides: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; lines: string[] }[] = [];
+  const rawSlides: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; sectionRepeat?: number; lines: string[] }[] = [];
 
   sections.forEach((section, secIdx) => {
     const chunks: string[][] = [];
@@ -701,6 +775,7 @@ export function buildPresentationSlides(
         sectionTitle: subTitle,
         sectionType: section.secType || undefined,
         sectionOccurrenceIndex: secIdx,
+        sectionRepeat: section.sectionRepeat > 1 ? section.sectionRepeat : undefined,
         lines: chunkLines
       });
     });
@@ -741,6 +816,7 @@ export function buildPresentationSlides(
     sectionTitle: s.sectionTitle,
     sectionType: s.sectionType,
     sectionOccurrenceIndex: s.sectionOccurrenceIndex,
+    sectionRepeat: s.sectionRepeat,
     lines: s.lines,
     slideIndex: idx,
     totalSlides
@@ -759,7 +835,7 @@ export function buildBilingualPresentationSlides(
   secondaryLang: string = 'Anglais',
   format: 'stacked' | 'columns' = 'stacked',
   maxLines: number = format === 'stacked' ? 3 : 4,
-  options?: { autoLayout?: boolean }
+  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number> }
 ): PresentationSlide[] {
   const useAutoLayout = Boolean(options?.autoLayout);
   const { alignedSecondaryChordPro } = alignChordProStructures(
@@ -770,39 +846,41 @@ export function buildBilingualPresentationSlides(
   );
   const effectiveSecondaryChordPro = alignedSecondaryChordPro || secondaryChordPro;
 
-  // Si mise en page auto et structures identiques, synchroniser les coupes sur la langue la plus longue
-  if (useAutoLayout) {
-    const pParsed = parseChordPro(primaryChordPro || '');
-    const sParsed = parseChordPro(effectiveSecondaryChordPro || '');
-    const pSections = extractSongSectionsForProjection(pParsed);
-    const sSections = extractSongSectionsForProjection(sParsed);
+  // Si structures identiques, apparier section par section (découpe équilibrée si autoLayout, sinon blocs maxLines)
+  const pParsed = parseChordPro(primaryChordPro || '');
+  const sParsed = parseChordPro(effectiveSecondaryChordPro || '');
+  const pSections = extractSongSectionsForProjection(pParsed, options?.sectionRepeatsOverride);
+  const sSections = extractSongSectionsForProjection(sParsed);
 
-    const sameStructure =
-      pSections.length > 0 &&
-      pSections.length === sSections.length &&
-      pSections.every((ps, i) =>
-        ps.stanzas.length === sSections[i].stanzas.length &&
-        ps.stanzas.every((st, j) => st.length === sSections[i].stanzas[j].length)
-      );
+  const sameStructure =
+    pSections.length > 0 &&
+    pSections.length === sSections.length &&
+    pSections.every((ps, i) =>
+      ps.stanzas.length === sSections[i].stanzas.length &&
+      ps.stanzas.every((st, j) => st.length === sSections[i].stanzas[j].length)
+    );
 
-    if (sameStructure) {
-      const combinedMaxLines = pSections.flatMap((ps, i) =>
-        ps.stanzas.flatMap((st, j) =>
-          st.map((line, lIdx) => {
-            const sLine = sSections[i].stanzas[j][lIdx] || '';
-            return line.length >= sLine.length ? line : sLine;
-          })
-        )
-      );
-      const sharedBudget = computeSongLayoutBudget(combinedMaxLines, maxLines);
-      const rawPaired: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; lines: string[]; secondaryLines: string[] }[] = [];
+  if (sameStructure) {
+    const combinedMaxLines = pSections.flatMap((ps, i) =>
+      ps.stanzas.flatMap((st, j) =>
+        st.map((line, lIdx) => {
+          const sLine = sSections[i].stanzas[j][lIdx] || '';
+          return line.length >= sLine.length ? line : sLine;
+        })
+      )
+    );
+    const sharedBudget = useAutoLayout
+      ? computeSongLayoutBudget(combinedMaxLines, maxLines)
+      : { effectiveMaxLines: maxLines, charBudget: Infinity };
+    const rawPaired: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; sectionRepeat?: number; lines: string[]; secondaryLines: string[] }[] = [];
 
-      pSections.forEach((ps, sIdx) => {
-        const secChunksP: string[][] = [];
-        const secChunksS: string[][] = [];
+    pSections.forEach((ps, sIdx) => {
+      const secChunksP: string[][] = [];
+      const secChunksS: string[][] = [];
 
-        ps.stanzas.forEach((pStanza, stIdx) => {
-          const sStanza = sSections[sIdx].stanzas[stIdx];
+      ps.stanzas.forEach((pStanza, stIdx) => {
+        const sStanza = sSections[sIdx].stanzas[stIdx];
+        if (useAutoLayout) {
           const maxStanza = pStanza.map((l, k) => (l.length >= sStanza[k].length ? l : sStanza[k]));
           const splitMax = partitionLinesBalanced(maxStanza, sharedBudget);
 
@@ -812,47 +890,57 @@ export function buildBilingualPresentationSlides(
             secChunksS.push(sStanza.slice(cursor, cursor + part.length));
             cursor += part.length;
           }
-        });
-
-        secChunksP.forEach((chunkP, cIdx) => {
-          let subTitle = ps.secTitle || 'Paroles';
-          if (secChunksP.length > 1) {
-            subTitle = `${subTitle} (${cIdx + 1}/${secChunksP.length})`;
+        } else {
+          for (let i = 0; i < pStanza.length; i += maxLines) {
+            secChunksP.push(pStanza.slice(i, i + maxLines));
+            secChunksS.push(sStanza.slice(i, i + maxLines));
           }
-          rawPaired.push({
-            sectionTitle: subTitle,
-            sectionType: ps.secType || undefined,
-            sectionOccurrenceIndex: sIdx,
-            lines: chunkP,
-            secondaryLines: secChunksS[cIdx] || []
-          });
-        });
+        }
       });
 
-      if (rawPaired.length > 0) {
-        const totalSlides = rawPaired.length;
-        return rawPaired.map((item, i) => ({
-          id: `bilingual_slide_${i}`,
-          songTitle: stripParentheses(primaryTitle),
-          sectionTitle: item.sectionTitle,
-          sectionType: item.sectionType,
-          sectionOccurrenceIndex: item.sectionOccurrenceIndex,
-          lines: item.lines,
-          slideIndex: i,
-          totalSlides,
-          itemType: 'song',
-          isBilingual: true,
-          bilingualFormat: format,
-          primaryLanguage: primaryLang,
-          secondaryLines: item.secondaryLines,
-          secondarySongTitle: stripParentheses(secondaryTitle),
-          secondaryLanguage: secondaryLang
-        }));
-      }
+      secChunksP.forEach((chunkP, cIdx) => {
+        let subTitle = ps.secTitle || 'Paroles';
+        if (secChunksP.length > 1) {
+          subTitle = `${subTitle} (${cIdx + 1}/${secChunksP.length})`;
+        }
+        rawPaired.push({
+          sectionTitle: subTitle,
+          sectionType: ps.secType || undefined,
+          sectionOccurrenceIndex: sIdx,
+          sectionRepeat: ps.sectionRepeat > 1 ? ps.sectionRepeat : undefined,
+          lines: chunkP,
+          secondaryLines: secChunksS[cIdx] || []
+        });
+      });
+    });
+
+    if (rawPaired.length > 0) {
+      const totalSlides = rawPaired.length;
+      return rawPaired.map((item, i) => ({
+        id: `bilingual_slide_${i}`,
+        songTitle: stripParentheses(primaryTitle),
+        sectionTitle: item.sectionTitle,
+        sectionType: item.sectionType,
+        sectionOccurrenceIndex: item.sectionOccurrenceIndex,
+        sectionRepeat: item.sectionRepeat,
+        lines: item.lines,
+        slideIndex: i,
+        totalSlides,
+        itemType: 'song',
+        isBilingual: true,
+        bilingualFormat: format,
+        primaryLanguage: primaryLang,
+        secondaryLines: item.secondaryLines,
+        secondarySongTitle: stripParentheses(secondaryTitle),
+        secondaryLanguage: secondaryLang
+      }));
     }
   }
 
-  const pSlides = buildPresentationSlides(primaryChordPro, primaryTitle, maxLines, { autoLayout: useAutoLayout });
+  const pSlides = buildPresentationSlides(primaryChordPro, primaryTitle, maxLines, {
+    autoLayout: useAutoLayout,
+    sectionRepeatsOverride: options?.sectionRepeatsOverride
+  });
   const sSlides = buildPresentationSlides(effectiveSecondaryChordPro, secondaryTitle, maxLines, { autoLayout: useAutoLayout });
 
   if (pSlides.length === 0 && sSlides.length === 0) return [];
@@ -872,6 +960,7 @@ export function buildBilingualPresentationSlides(
       sectionTitle: pSlide?.sectionTitle || sSlide?.sectionTitle || '',
       sectionType: pSlide?.sectionType || sSlide?.sectionType,
       sectionOccurrenceIndex: pSlide?.sectionOccurrenceIndex ?? sSlide?.sectionOccurrenceIndex,
+      sectionRepeat: pSlide?.sectionRepeat,
       lines: pSlide?.lines || [],
       slideIndex: i,
       totalSlides,
@@ -886,6 +975,67 @@ export function buildBilingualPresentationSlides(
   }
 
   return result;
+}
+
+export interface PupitreSlideEntry {
+  slide: PresentationSlide;
+  slideIndex: number;
+}
+
+export interface PupitreSlideGroup {
+  key: string;
+  isWrappedRepeatGroup: boolean;
+  baseSectionTitle: string;
+  sectionRepeat: number;
+  entries: PupitreSlideEntry[];
+}
+
+/**
+ * Regroupe les slides consécutives d'une même section répétée (×2+) dès lors qu'elle est découpée sur plus d'une slide.
+ */
+export function groupPupitreSlidesForDisplay(slides: PresentationSlide[]): PupitreSlideGroup[] {
+  if (!slides || slides.length === 0) return [];
+
+  const groups: PupitreSlideGroup[] = [];
+  let cursor = 0;
+
+  while (cursor < slides.length) {
+    const first = slides[cursor];
+    const occIdx = first.sectionOccurrenceIndex;
+    const isSongWithOccurrence = first.itemType !== 'bible' && typeof occIdx === 'number';
+    const entries: PupitreSlideEntry[] = [{ slide: first, slideIndex: cursor }];
+
+    let nextIdx = cursor + 1;
+    if (isSongWithOccurrence) {
+      while (nextIdx < slides.length) {
+        const candidate = slides[nextIdx];
+        if (candidate.itemType === 'bible' || candidate.sectionOccurrenceIndex !== occIdx) break;
+        entries.push({ slide: candidate, slideIndex: nextIdx });
+        nextIdx++;
+      }
+    }
+
+    const sectionRepeat = entries.reduce((maxRep, e) => Math.max(maxRep, e.slide.sectionRepeat ?? 1), 1);
+    const isWrappedRepeatGroup = isSongWithOccurrence && entries.length > 1 && sectionRepeat > 1;
+    const baseSectionTitle =
+      (first.sectionTitle || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim() ||
+      first.sectionTitle ||
+      `Slide ${cursor + 1}`;
+
+    groups.push({
+      key: isWrappedRepeatGroup
+        ? `repeat_group_${occIdx}_${cursor}`
+        : `single_${first.id || cursor}`,
+      isWrappedRepeatGroup,
+      baseSectionTitle,
+      sectionRepeat,
+      entries,
+    });
+
+    cursor = nextIdx;
+  }
+
+  return groups;
 }
 
 export type SectionJumpTarget = 'chorus' | 'bridge' | 'verse';
@@ -1380,6 +1530,153 @@ export function listenForSyncRequests(onRequestSync: () => void): () => void {
       channel.removeEventListener('message', handleMessage);
     } catch {}
   };
+}
+
+export const DISPLAY_HEARTBEAT_TTL_MS = 4500;
+
+export type ExternalDisplayStatus = 'idle' | 'connected' | 'disconnected' | 'blocked';
+
+export function resolveExternalDisplayStatus(params: {
+  hasEverConnected: boolean;
+  lastHeartbeatAt: number | null;
+  now: number;
+  popupOpen: boolean;
+  popupClosedExplicitly?: boolean;
+  isBlocked?: boolean;
+}): ExternalDisplayStatus {
+  if (params.popupOpen) return 'connected';
+  if (
+    params.lastHeartbeatAt !== null &&
+    params.now - params.lastHeartbeatAt <= DISPLAY_HEARTBEAT_TTL_MS
+  ) {
+    return 'connected';
+  }
+  if (params.isBlocked) return 'blocked';
+  if (params.popupClosedExplicitly || params.hasEverConnected) return 'disconnected';
+  return 'idle';
+}
+
+export function sendDisplayPresence(status: 'alive' | 'closed'): void {
+  const timestamp = Date.now();
+  const channelMsgType = status === 'alive' ? 'DISPLAY_HEARTBEAT' : 'DISPLAY_CLOSED';
+  const openerMsgType = status === 'alive' ? 'MELOBOOK_PRESENTATION_HEARTBEAT' : 'MELOBOOK_PRESENTATION_CLOSED';
+
+  try {
+    const channel = getChannel();
+    if (channel) {
+      channel.postMessage({ type: channelMsgType, timestamp });
+    }
+  } catch {}
+
+  try {
+    if (typeof window !== 'undefined' && window.opener && !window.opener.closed) {
+      window.opener.postMessage({ type: openerMsgType, timestamp }, '*');
+    }
+  } catch {}
+}
+
+export function subscribeToDisplayPresence(handlers: {
+  onAlive: (timestamp: number) => void;
+  onClosed: () => void;
+}): () => void {
+  const channel = getChannel();
+  if (!channel) return () => {};
+
+  const handleMessage = (event: MessageEvent) => {
+    const msgType = event.data?.type;
+    if (msgType === 'DISPLAY_HEARTBEAT' || msgType === 'REQUEST_SYNC') {
+      const ts = typeof event.data?.timestamp === 'number' ? event.data.timestamp : Date.now();
+      handlers.onAlive(ts);
+    } else if (msgType === 'DISPLAY_CLOSED') {
+      handlers.onClosed();
+    }
+  };
+
+  channel.addEventListener('message', handleMessage);
+  return () => {
+    try {
+      channel.removeEventListener('message', handleMessage);
+    } catch {}
+  };
+}
+
+export interface FreezeBroadcastDecision {
+  shouldEmit: boolean;
+  payloadToEmit: PresentationState | null;
+  nextFrozenSnapshot: PresentationState | null;
+}
+
+export function resolveFrozenBroadcastPayload(
+  nextPayload: PresentationState,
+  isFrozen: boolean,
+  frozenSnapshot: PresentationState | null,
+  options?: { forceResync?: boolean; now?: number }
+): FreezeBroadcastDecision {
+  if (!isFrozen) {
+    return {
+      shouldEmit: true,
+      payloadToEmit: nextPayload,
+      nextFrozenSnapshot: null,
+    };
+  }
+  const lockedSnapshot = frozenSnapshot ?? nextPayload;
+  if (options?.forceResync) {
+    return {
+      shouldEmit: true,
+      payloadToEmit: {
+        ...lockedSnapshot,
+        updatedAt: options.now ?? Date.now(),
+      },
+      nextFrozenSnapshot: lockedSnapshot,
+    };
+  }
+  return {
+    shouldEmit: false,
+    payloadToEmit: null,
+    nextFrozenSnapshot: lockedSnapshot,
+  };
+}
+
+export function isSamePresentationDisplayState(
+  prev: PresentationState | null,
+  incoming: PresentationState
+): boolean {
+  if (!prev) return false;
+  return (
+    prev.slideIndex === incoming.slideIndex &&
+    prev.totalSlides === incoming.totalSlides &&
+    prev.songTitle === incoming.songTitle &&
+    prev.sectionTitle === incoming.sectionTitle &&
+    prev.isBlackout === incoming.isBlackout &&
+    Boolean(prev.isTextHidden) === Boolean(incoming.isTextHidden) &&
+    prev.itemType === incoming.itemType &&
+    prev.bibleReference === incoming.bibleReference &&
+    prev.lines.length === incoming.lines.length &&
+    prev.lines.every((l, i) => l === incoming.lines[i]) &&
+    prev.fontScale === incoming.fontScale &&
+    prev.baseFontSize === incoming.baseFontSize &&
+    prev.backgroundImage === incoming.backgroundImage &&
+    prev.backgroundOverlay === incoming.backgroundOverlay &&
+    areTextAnimationsEqual(prev.textAnimation, incoming.textAnimation) &&
+    Boolean(prev.countdown?.isActive) === Boolean(incoming.countdown?.isActive) &&
+    (prev.countdown?.targetTime || '') === (incoming.countdown?.targetTime || '') &&
+    (prev.countdown?.targetTimestamp ?? 0) === (incoming.countdown?.targetTimestamp ?? 0) &&
+    (prev.countdown?.title || '') === (incoming.countdown?.title || '') &&
+    (prev.countdown?.themeId || '') === (incoming.countdown?.themeId || '') &&
+    prev.isBilingual === incoming.isBilingual &&
+    prev.bilingualFormat === incoming.bilingualFormat &&
+    prev.primaryLanguage === incoming.primaryLanguage &&
+    prev.secondaryLanguage === incoming.secondaryLanguage &&
+    prev.secondarySongTitle === incoming.secondarySongTitle &&
+    (prev.secondaryLines?.length ?? 0) === (incoming.secondaryLines?.length ?? 0) &&
+    (prev.secondaryLines || []).every((l, i) => l === (incoming.secondaryLines || [])[i]) &&
+    Boolean(prev.media?.isActive) === Boolean(incoming.media?.isActive) &&
+    prev.media?.url === incoming.media?.url &&
+    prev.media?.type === incoming.media?.type &&
+    prev.media?.title === incoming.media?.title &&
+    prev.media?.isLoop === incoming.media?.isLoop &&
+    prev.media?.isMuted === incoming.media?.isMuted
+  );
 }
 
 /**

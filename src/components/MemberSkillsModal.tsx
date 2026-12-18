@@ -5,8 +5,11 @@ import {
   AudioLines,
   Check,
   Edit3,
+  Globe,
+  Layers,
   Loader2,
   Mic2,
+  Monitor,
   Music2,
   Plus,
   RotateCcw,
@@ -19,14 +22,16 @@ import { useApp } from '../context/AppContext';
 import { MemberSkillsMutation } from '../types';
 import {
   MAX_DEFAULT_INSTRUMENTS,
+  MAX_DEFAULT_REGIE_ROLES,
   MAX_DEFAULT_VOCAL_ROLES,
   MAX_DEFAULT_VOICE_TYPES,
-  MAX_VOICE_TYPE_LENGTH
+  MAX_VOICE_TYPE_LENGTH,
+  resolveEffectiveRegieRoles
 } from '../utils/memberSkillsUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { useModalEscape } from '../hooks/useModalEscape';
 
-export type MemberSkillsModalTab = 'instruments' | 'vocalRoles' | 'voiceTypes';
+export type MemberSkillsModalTab = 'instruments' | 'vocalRoles' | 'voiceTypes' | 'regieRoles';
 
 interface SkillDraftItem {
   id: string;
@@ -50,18 +55,30 @@ interface MemberSkillsModalProps {
 
 export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
   isOpen,
-  initialTab = 'instruments',
+  initialTab = 'instruments' as MemberSkillsModalTab,
   onClose,
   onAfterSave
 }) => {
   const {
     isSuperAdmin,
+    canManageGroups,
+    currentGroup,
+    currentUser,
     memberSkillsConfig,
     saveMemberSkillsConfig,
+    saveGroupRegieRolesConfig,
     resetMemberSkillsConfig
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<MemberSkillsModalTab>(initialTab);
+  const canEditGroupRegie = Boolean(
+    currentGroup && (isSuperAdmin || canManageGroups || currentGroup.ownerId === currentUser?.uid)
+  );
+  const canOpenModal = isSuperAdmin || (canEditGroupRegie && initialTab === 'regieRoles');
+
+  const [activeTab, setActiveTab] = useState<MemberSkillsModalTab>(
+    isSuperAdmin ? initialTab : 'regieRoles'
+  );
+  const [regieScope, setRegieScope] = useState<'global' | 'group'>('global');
   const [instDraft, setInstDraft] = useState<SkillDraftItem[]>(() =>
     toSkillDraftItems(memberSkillsConfig.instruments, 'inst')
   );
@@ -71,9 +88,13 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
   const [voiceTypeDraft, setVoiceTypeDraft] = useState<SkillDraftItem[]>(() =>
     toSkillDraftItems(memberSkillsConfig.voiceTypes, 'vt')
   );
+  const [regieDraft, setRegieDraft] = useState<SkillDraftItem[]>(() =>
+    toSkillDraftItems(resolveEffectiveRegieRoles(memberSkillsConfig, currentGroup), 'regie')
+  );
   const [deletedInstOriginals, setDeletedInstOriginals] = useState<string[]>([]);
   const [deletedVocOriginals, setDeletedVocOriginals] = useState<string[]>([]);
   const [deletedVoiceTypeOriginals, setDeletedVoiceTypeOriginals] = useState<string[]>([]);
+  const [deletedRegieOriginals, setDeletedRegieOriginals] = useState<string[]>([]);
   const [newItemInput, setNewItemInput] = useState('');
   const [editingSkillKey, setEditingSkillKey] = useState<string | null>(null);
   const [editingSkillValue, setEditingSkillValue] = useState('');
@@ -83,23 +104,39 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(initialTab);
+      const nextTab: MemberSkillsModalTab = isSuperAdmin ? initialTab : ('regieRoles' as const);
+      const nextRegieScope: 'global' | 'group' = !isSuperAdmin
+        ? 'group'
+        : nextTab === 'regieRoles' && currentGroup && Array.isArray(currentGroup.regieRoles)
+          ? 'group'
+          : 'global';
+      setActiveTab(nextTab);
+      setRegieScope(nextRegieScope);
       setInstDraft(toSkillDraftItems(memberSkillsConfig.instruments, 'inst'));
       setVocDraft(toSkillDraftItems(memberSkillsConfig.vocalRoles, 'voc'));
       setVoiceTypeDraft(toSkillDraftItems(memberSkillsConfig.voiceTypes, 'vt'));
+      setRegieDraft(
+        toSkillDraftItems(
+          nextRegieScope === 'group'
+            ? resolveEffectiveRegieRoles(memberSkillsConfig, currentGroup)
+            : memberSkillsConfig.regieRoles,
+          'regie'
+        )
+      );
       setDeletedInstOriginals([]);
       setDeletedVocOriginals([]);
       setDeletedVoiceTypeOriginals([]);
+      setDeletedRegieOriginals([]);
       setNewItemInput('');
       setEditingSkillKey(null);
       setEditingSkillValue('');
       setError(null);
       setIsConfirmingReset(false);
     }
-  }, [isOpen, initialTab, memberSkillsConfig]);
+  }, [isOpen, initialTab, isSuperAdmin, memberSkillsConfig, currentGroup]);
 
   useModalEscape(
-    isOpen,
+    isOpen && canOpenModal,
     () => {
       if (editingSkillKey) {
         setEditingSkillKey(null);
@@ -109,6 +146,31 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
     },
     isSaving
   );
+
+  const regieBaselineList = useMemo(
+    () =>
+      regieScope === 'group'
+        ? resolveEffectiveRegieRoles(memberSkillsConfig, currentGroup)
+        : memberSkillsConfig.regieRoles,
+    [regieScope, memberSkillsConfig, currentGroup]
+  );
+
+  const handleSwitchRegieScope = (nextScope: 'global' | 'group') => {
+    if (!isSuperAdmin || nextScope === regieScope) return;
+    setRegieScope(nextScope);
+    setRegieDraft(
+      toSkillDraftItems(
+        nextScope === 'group'
+          ? resolveEffectiveRegieRoles(memberSkillsConfig, currentGroup)
+          : memberSkillsConfig.regieRoles,
+        'regie'
+      )
+    );
+    setDeletedRegieOriginals([]);
+    setEditingSkillKey(null);
+    setError(null);
+    setIsConfirmingReset(false);
+  };
 
   const mutationSummary = useMemo(() => {
     const instRenames = instDraft
@@ -120,20 +182,39 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
     const voiceTypeRenames = voiceTypeDraft
       .filter(vt => vt.originalName && vt.originalName.toLowerCase() !== vt.name.toLowerCase())
       .map(vt => ({ from: vt.originalName as string, to: vt.name }));
+    const regieRenames = regieDraft
+      .filter(r => r.originalName && r.originalName.toLowerCase() !== r.name.toLowerCase())
+      .map(r => ({ from: r.originalName as string, to: r.name }));
+
     const activeInstOrig = new Set(instDraft.map(i => i.originalName?.toLowerCase()).filter(Boolean));
     const activeVocOrig = new Set(vocDraft.map(v => v.originalName?.toLowerCase()).filter(Boolean));
     const activeVtOrig = new Set(voiceTypeDraft.map(vt => vt.originalName?.toLowerCase()).filter(Boolean));
+    const activeRegieOrig = new Set(regieDraft.map(r => r.originalName?.toLowerCase()).filter(Boolean));
+
     const instDeletions = deletedInstOriginals.filter(d => !activeInstOrig.has(d.toLowerCase()));
     const vocDeletions = deletedVocOriginals.filter(d => !activeVocOrig.has(d.toLowerCase()));
     const voiceTypeDeletions = deletedVoiceTypeOriginals.filter(d => !activeVtOrig.has(d.toLowerCase()));
+    const regieDeletions = deletedRegieOriginals.filter(d => !activeRegieOrig.has(d.toLowerCase()));
 
-    const listChanged =
+    const globalOtherChanged =
       instDraft.length !== memberSkillsConfig.instruments.length ||
       instDraft.some((item, idx) => item.name !== memberSkillsConfig.instruments[idx]) ||
       vocDraft.length !== memberSkillsConfig.vocalRoles.length ||
       vocDraft.some((item, idx) => item.name !== memberSkillsConfig.vocalRoles[idx]) ||
       voiceTypeDraft.length !== memberSkillsConfig.voiceTypes.length ||
-      voiceTypeDraft.some((item, idx) => item.name !== memberSkillsConfig.voiceTypes[idx]);
+      voiceTypeDraft.some((item, idx) => item.name !== memberSkillsConfig.voiceTypes[idx]) ||
+      instRenames.length > 0 ||
+      instDeletions.length > 0 ||
+      vocRenames.length > 0 ||
+      vocDeletions.length > 0 ||
+      voiceTypeRenames.length > 0 ||
+      voiceTypeDeletions.length > 0;
+
+    const regieChanged =
+      regieDraft.length !== regieBaselineList.length ||
+      regieDraft.some((item, idx) => item.name !== regieBaselineList[idx]) ||
+      regieRenames.length > 0 ||
+      regieDeletions.length > 0;
 
     return {
       instRenames,
@@ -142,39 +223,50 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
       vocDeletions,
       voiceTypeRenames,
       voiceTypeDeletions,
-      hasChanges:
-        listChanged ||
-        instRenames.length > 0 ||
-        instDeletions.length > 0 ||
-        vocRenames.length > 0 ||
-        vocDeletions.length > 0 ||
-        voiceTypeRenames.length > 0 ||
-        voiceTypeDeletions.length > 0
+      regieRenames,
+      regieDeletions,
+      globalOtherChanged,
+      regieChanged,
+      hasChanges: isSuperAdmin ? globalOtherChanged || regieChanged : regieChanged
     };
   }, [
     instDraft,
     vocDraft,
     voiceTypeDraft,
+    regieDraft,
     deletedInstOriginals,
     deletedVocOriginals,
     deletedVoiceTypeOriginals,
-    memberSkillsConfig
+    deletedRegieOriginals,
+    memberSkillsConfig,
+    regieBaselineList,
+    isSuperAdmin
   ]);
 
   const isInstruments = activeTab === 'instruments';
   const isVocalRoles = activeTab === 'vocalRoles';
   const isVoiceTypes = activeTab === 'voiceTypes';
-  const currentDraft = isInstruments ? instDraft : isVocalRoles ? vocDraft : voiceTypeDraft;
+  const isRegieRoles = activeTab === 'regieRoles';
+  const currentDraft = isInstruments
+    ? instDraft
+    : isVocalRoles
+      ? vocDraft
+      : isVoiceTypes
+        ? voiceTypeDraft
+        : regieDraft;
   const maxAllowed = isInstruments
     ? MAX_DEFAULT_INSTRUMENTS
     : isVocalRoles
       ? MAX_DEFAULT_VOCAL_ROLES
-      : MAX_DEFAULT_VOICE_TYPES;
+      : isVoiceTypes
+        ? MAX_DEFAULT_VOICE_TYPES
+        : MAX_DEFAULT_REGIE_ROLES;
   const maxItemLength = isVoiceTypes ? MAX_VOICE_TYPE_LENGTH : 80;
 
   const handleAddItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isSuperAdmin || isSaving) return;
+    if (!canOpenModal || isSaving) return;
+    if (!isSuperAdmin && !isRegieRoles) return;
     const trimmed = newItemInput.trim().slice(0, maxItemLength);
     if (!trimmed) return;
     if (currentDraft.length >= maxAllowed) {
@@ -183,7 +275,9 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
           ? `Maximum ${MAX_DEFAULT_INSTRUMENTS} instruments par défaut.`
           : isVocalRoles
             ? `Maximum ${MAX_DEFAULT_VOCAL_ROLES} rôles vocaux par défaut.`
-            : `Maximum ${MAX_DEFAULT_VOICE_TYPES} types de voix par défaut.`
+            : isVoiceTypes
+              ? `Maximum ${MAX_DEFAULT_VOICE_TYPES} types de voix par défaut.`
+              : `Maximum ${MAX_DEFAULT_REGIE_ROLES} rôles Régie par défaut.`
       );
       return;
     }
@@ -192,7 +286,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
       return;
     }
     setError(null);
-    const prefix = isInstruments ? 'inst' : isVocalRoles ? 'voc' : 'vt';
+    const prefix = isInstruments ? 'inst' : isVocalRoles ? 'voc' : isVoiceTypes ? 'vt' : 'regie';
     const nextItem: SkillDraftItem = {
       id: `${prefix}_new_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: trimmed,
@@ -202,8 +296,10 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
       setInstDraft(prev => [...prev, nextItem]);
     } else if (isVocalRoles) {
       setVocDraft(prev => [...prev, nextItem]);
-    } else {
+    } else if (isVoiceTypes) {
       setVoiceTypeDraft(prev => [...prev, nextItem]);
+    } else {
+      setRegieDraft(prev => [...prev, nextItem]);
     }
     setNewItemInput('');
   };
@@ -220,8 +316,10 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
       setInstDraft(prev => prev.map(x => (x.id === item.id ? { ...x, name: trimmed } : x)));
     } else if (isVocalRoles) {
       setVocDraft(prev => prev.map(x => (x.id === item.id ? { ...x, name: trimmed } : x)));
-    } else {
+    } else if (isVoiceTypes) {
       setVoiceTypeDraft(prev => prev.map(x => (x.id === item.id ? { ...x, name: trimmed } : x)));
+    } else {
+      setRegieDraft(prev => prev.map(x => (x.id === item.id ? { ...x, name: trimmed } : x)));
     }
     setEditingSkillKey(null);
   };
@@ -245,10 +343,19 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
             : [...prev, item.originalName!]
         );
       }
-    } else {
+    } else if (isVoiceTypes) {
       setVoiceTypeDraft(prev => prev.filter(x => x.id !== item.id));
       if (item.originalName) {
         setDeletedVoiceTypeOriginals(prev =>
+          prev.some(d => d.toLowerCase() === item.originalName!.toLowerCase())
+            ? prev
+            : [...prev, item.originalName!]
+        );
+      }
+    } else {
+      setRegieDraft(prev => prev.filter(x => x.id !== item.id));
+      if (item.originalName) {
+        setDeletedRegieOriginals(prev =>
           prev.some(d => d.toLowerCase() === item.originalName!.toLowerCase())
             ? prev
             : [...prev, item.originalName!]
@@ -258,28 +365,50 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
   };
 
   const handleSaveAll = async () => {
-    if (!isSuperAdmin || isSaving || !mutationSummary.hasChanges) return;
+    if (!canOpenModal || isSaving || !mutationSummary.hasChanges) return;
     setIsSaving(true);
     setError(null);
-    const mutation: MemberSkillsMutation = {
+
+    const regieNames = regieDraft.map(r => r.name);
+    const fullMutation: MemberSkillsMutation = {
       instrumentRenames: mutationSummary.instRenames,
       instrumentDeletions: mutationSummary.instDeletions,
       vocalRoleRenames: mutationSummary.vocRenames,
       vocalRoleDeletions: mutationSummary.vocDeletions,
       voiceTypeRenames: mutationSummary.voiceTypeRenames,
-      voiceTypeDeletions: mutationSummary.voiceTypeDeletions
+      voiceTypeDeletions: mutationSummary.voiceTypeDeletions,
+      regieRoleRenames: mutationSummary.regieRenames,
+      regieRoleDeletions: mutationSummary.regieDeletions
     };
+
     try {
-      await saveMemberSkillsConfig(
-        {
-          id: 'member_skills',
-          instruments: instDraft.map(i => i.name),
-          vocalRoles: vocDraft.map(v => v.name),
-          voiceTypes: voiceTypeDraft.map(vt => vt.name)
-        },
-        mutation
-      );
-      onAfterSave?.(mutation);
+      if (!isSuperAdmin || (regieScope === 'group' && mutationSummary.regieChanged)) {
+        await saveGroupRegieRolesConfig(regieNames, {
+          regieRoleRenames: mutationSummary.regieRenames,
+          regieRoleDeletions: mutationSummary.regieDeletions
+        });
+      }
+
+      if (isSuperAdmin && (mutationSummary.globalOtherChanged || (regieScope === 'global' && mutationSummary.regieChanged))) {
+        await saveMemberSkillsConfig(
+          {
+            id: 'member_skills',
+            instruments: instDraft.map(i => i.name),
+            vocalRoles: vocDraft.map(v => v.name),
+            voiceTypes: voiceTypeDraft.map(vt => vt.name),
+            regieRoles: regieScope === 'global' ? regieNames : memberSkillsConfig.regieRoles
+          },
+          regieScope === 'global'
+            ? fullMutation
+            : {
+                ...fullMutation,
+                regieRoleRenames: undefined,
+                regieRoleDeletions: undefined
+              }
+        );
+      }
+
+      onAfterSave?.(fullMutation);
       onClose();
     } catch {
       setError('Erreur lors de la sauvegarde du référentiel.');
@@ -288,12 +417,19 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
     }
   };
 
+  const isGroupRegieResetMode = isRegieRoles && (!isSuperAdmin || regieScope === 'group');
+  const canResetGroupRegie = Boolean(currentGroup && Array.isArray(currentGroup.regieRoles));
+
   const handleResetDefaults = async () => {
-    if (!isSuperAdmin || isSaving) return;
+    if (!canOpenModal || isSaving) return;
     setIsSaving(true);
     setError(null);
     try {
-      await resetMemberSkillsConfig();
+      if (isGroupRegieResetMode) {
+        await saveGroupRegieRolesConfig(null);
+      } else if (isSuperAdmin) {
+        await resetMemberSkillsConfig();
+      }
       setIsConfirmingReset(false);
       onClose();
     } catch {
@@ -306,15 +442,17 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
   const totalRenames =
     mutationSummary.instRenames.length +
     mutationSummary.vocRenames.length +
-    mutationSummary.voiceTypeRenames.length;
+    mutationSummary.voiceTypeRenames.length +
+    mutationSummary.regieRenames.length;
   const totalDeletions =
     mutationSummary.instDeletions.length +
     mutationSummary.vocDeletions.length +
-    mutationSummary.voiceTypeDeletions.length;
+    mutationSummary.voiceTypeDeletions.length +
+    mutationSummary.regieDeletions.length;
 
   return (
     <AnimatePresence>
-      {isOpen && isSuperAdmin && (
+      {isOpen && canOpenModal && (
         <motion.div
           {...MODAL_BACKDROP_MOTION}
           role="dialog"
@@ -328,101 +466,170 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
           <motion.div
             {...MODAL_PANEL_MOTION}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-lg max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
+            className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
           >
             {/* Header */}
             <div className="p-4 border-b border-slate-200 dark:border-[#222224] flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h3 id="member-skills-modal-title" className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
-                  <span>Référentiel Instruments &amp; Voix</span>
+                  {isSuperAdmin ? (
+                    <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0" />
+                  ) : (
+                    <Monitor className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                  )}
+                  <span>
+                    {isSuperAdmin
+                      ? 'Référentiel Instruments, Voix & Régie'
+                      : `Rôles Régie · ${currentGroup?.name || 'Bibliothèque'}`}
+                  </span>
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
-                  Liste globale gérée par l’Admin Suprême · mise à jour auto des fiches
+                  {isSuperAdmin
+                    ? 'Catalogue global géré par l’Admin Suprême · Régie personnalisable par bibliothèque'
+                    : 'Liste des rôles Régie de cette bibliothèque · mise à jour auto des fiches'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer"
-                className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer shrink-0"
+                className="min-h-[40px] min-w-[40px] -mr-1 flex items-center justify-center rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2D2D35] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#25252D] transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Segmented Tab Switcher */}
-            <div className="px-4 pt-3">
-              <div className="grid grid-cols-3 p-1 rounded-lg bg-[#EDF1F5] dark:bg-[#16161B] border border-slate-200 dark:border-[#242428] gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('instruments');
-                    setEditingSkillKey(null);
-                    setError(null);
-                    setNewItemInput('');
-                  }}
-                  className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap min-w-0 ${
-                    isInstruments
-                      ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
-                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                  <span className="truncate">Instruments</span>
-                  <span className="font-mono tabular-nums text-[10px] sm:text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
-                    ({instDraft.length})
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('vocalRoles');
-                    setEditingSkillKey(null);
-                    setError(null);
-                    setNewItemInput('');
-                  }}
-                  className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap min-w-0 ${
-                    isVocalRoles
-                      ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
-                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-                  <span className="truncate">Vocaliste</span>
-                  <span className="font-mono tabular-nums text-[10px] sm:text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
-                    ({vocDraft.length})
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('voiceTypes');
-                    setEditingSkillKey(null);
-                    setError(null);
-                    setNewItemInput('');
-                  }}
-                  className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap min-w-0 ${
-                    isVoiceTypes
-                      ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
-                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <AudioLines className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                  <span className="truncate">Types de voix</span>
-                  <span className="font-mono tabular-nums text-[10px] sm:text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
-                    ({voiceTypeDraft.length})
-                  </span>
-                </button>
+            {/* Segmented Tab Switcher (SuperAdmin sees all 4; Library Admin sees Régie scope) */}
+            {isSuperAdmin && (
+              <div className="px-4 pt-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 p-1 rounded-lg bg-[#EDF1F5] dark:bg-[#16161B] border border-slate-200 dark:border-[#242428] gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('instruments');
+                      setEditingSkillKey(null);
+                      setError(null);
+                      setNewItemInput('');
+                    }}
+                    className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap min-w-0 ${
+                      isInstruments
+                        ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
+                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="truncate">Instruments</span>
+                    <span className="font-mono tabular-nums text-[10px] sm:text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
+                      ({instDraft.length})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('vocalRoles');
+                      setEditingSkillKey(null);
+                      setError(null);
+                      setNewItemInput('');
+                    }}
+                    className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap min-w-0 ${
+                      isVocalRoles
+                        ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
+                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                    <span className="truncate">Vocaliste</span>
+                    <span className="font-mono tabular-nums text-[10px] sm:text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
+                      ({vocDraft.length})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('voiceTypes');
+                      setEditingSkillKey(null);
+                      setError(null);
+                      setNewItemInput('');
+                    }}
+                    className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap min-w-0 ${
+                      isVoiceTypes
+                        ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
+                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <AudioLines className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <span className="truncate">Voix</span>
+                    <span className="font-mono tabular-nums text-[10px] sm:text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
+                      ({voiceTypeDraft.length})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('regieRoles');
+                      setEditingSkillKey(null);
+                      setError(null);
+                      setNewItemInput('');
+                    }}
+                    className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap min-w-0 ${
+                      isRegieRoles
+                        ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
+                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <Monitor className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                    <span className="truncate">Régie</span>
+                    <span className="font-mono tabular-nums text-[10px] sm:text-[11px] text-slate-500 dark:text-gray-400 shrink-0">
+                      ({regieDraft.length})
+                    </span>
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {isRegieRoles && isSuperAdmin && currentGroup && (
+                <div className="grid grid-cols-2 p-1 rounded-lg bg-[#F4F6F9] dark:bg-[#16161B] border border-slate-200 dark:border-[#26262E] gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchRegieScope('global')}
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer truncate ${
+                      regieScope === 'global'
+                        ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
+                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <Globe className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                    <span className="truncate">Catalogue global</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchRegieScope('group')}
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer truncate ${
+                      regieScope === 'group'
+                        ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
+                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                    <span className="truncate">
+                      {currentGroup.name}
+                      {Array.isArray(currentGroup.regieRoles) ? ' (perso)' : ''}
+                    </span>
+                  </button>
+                </div>
+              )}
+
               {error && (
                 <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
                   <span>{error}</span>
-                  <button type="button" onClick={() => setError(null)} className="cursor-pointer">
+                  <button
+                    type="button"
+                    onClick={() => setError(null)}
+                    aria-label="Fermer l’erreur"
+                    className="p-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 cursor-pointer shrink-0"
+                  >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -450,19 +657,23 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                       ? 'Nouvel instrument par défaut...'
                       : isVocalRoles
                         ? 'Nouveau rôle vocal par défaut...'
-                        : 'Nouveau type de voix (ex: Contralto)...'
+                        : isVoiceTypes
+                          ? 'Nouveau type de voix (ex: Contralto)...'
+                          : 'Nouveau rôle Régie (ex: Streaming, Broadcast)...'
                   }
                   className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                 />
                 <button
                   type="submit"
                   disabled={!newItemInput.trim() || isSaving}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold text-white disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-3 py-1.5 rounded-md border text-xs font-semibold text-white disabled:opacity-50 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                     isInstruments
-                      ? 'bg-blue-600 hover:bg-blue-500'
+                      ? 'bg-blue-600 hover:bg-blue-500 border-blue-500'
                       : isVocalRoles
-                        ? 'bg-purple-600 hover:bg-purple-500'
-                        : 'bg-indigo-600 hover:bg-indigo-500'
+                        ? 'bg-purple-600 hover:bg-purple-500 border-purple-500'
+                        : isVoiceTypes
+                          ? 'bg-indigo-600 hover:bg-indigo-500 border-indigo-500'
+                          : 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500'
                   }`}
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -476,7 +687,11 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                     ? 'Instruments disponibles'
                     : isVocalRoles
                       ? 'Rôles vocaux disponibles'
-                      : 'Types de voix disponibles'}
+                      : isVoiceTypes
+                        ? 'Types de voix disponibles'
+                        : regieScope === 'group'
+                          ? `Rôles Régie pour « ${currentGroup?.name || 'Bibliothèque'} »`
+                          : 'Rôles Régie par défaut'}
                 </span>
                 <span className="font-mono tabular-nums">
                   {currentDraft.length} / {maxAllowed}
@@ -489,7 +704,9 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                     ? 'Aucun instrument par défaut configuré.'
                     : isVocalRoles
                       ? 'Aucun rôle vocal par défaut configuré.'
-                      : 'Aucun type de voix par défaut configuré.'}
+                      : isVoiceTypes
+                        ? 'Aucun type de voix par défaut configuré.'
+                        : 'Aucun rôle Régie configuré.'}
                 </div>
               ) : (
                 <div className="divide-y divide-slate-200 dark:divide-[#222226] border border-slate-200 dark:border-[#242429] rounded-xl overflow-hidden bg-white dark:bg-[#141417]">
@@ -525,7 +742,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                               type="button"
                               disabled={!editingSkillValue.trim()}
                               onClick={() => handleCommitRename(item)}
-                              className="p-1.5 rounded-md bg-blue-600 text-white cursor-pointer disabled:opacity-50"
+                              className="p-1.5 rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white cursor-pointer disabled:opacity-50"
                               aria-label="Valider le renommage"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -533,7 +750,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setEditingSkillKey(null)}
-                              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                              className="p-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2E2E36] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                               aria-label="Annuler"
                             >
                               <X className="w-3.5 h-3.5" />
@@ -560,7 +777,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                                 }}
                                 title="Renommer"
                                 aria-label={`Renommer ${item.name}`}
-                                className="p-1.5 rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F26] cursor-pointer"
+                                className="p-1.5 rounded-md bg-[#F4F6F9] dark:bg-[#1A1A20] border border-slate-200 dark:border-[#2A2A32] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-[#3A3A44] cursor-pointer transition-colors"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
@@ -569,7 +786,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                                 onClick={() => handleDeleteItem(item)}
                                 title="Supprimer"
                                 aria-label={`Supprimer ${item.name}`}
-                                className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-[#1F1F26] cursor-pointer"
+                                className="p-1.5 rounded-md bg-[#F4F6F9] dark:bg-[#1A1A20] border border-slate-200 dark:border-[#2A2A32] text-slate-500 dark:text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-300 dark:hover:border-rose-500/40 cursor-pointer transition-colors"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -588,12 +805,12 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
               {!isConfirmingReset ? (
                 <button
                   type="button"
-                  disabled={isSaving}
+                  disabled={isSaving || (isGroupRegieResetMode && !canResetGroupRegie)}
                   onClick={() => setIsConfirmingReset(true)}
-                  className="text-xs font-medium text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#1C1C22] border border-slate-300 dark:border-[#303038] text-xs font-medium text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#24242C] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Valeurs standard</span>
+                  <span>{isGroupRegieResetMode ? 'Revenir au standard' : 'Valeurs standard'}</span>
                 </button>
               ) : (
                 <div className="flex items-center gap-1.5">
@@ -601,14 +818,14 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                     type="button"
                     disabled={isSaving}
                     onClick={() => void handleResetDefaults()}
-                    className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    className="px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 border border-rose-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Confirmer
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsConfirmingReset(false)}
-                    className="px-2 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                    className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#1C1C22] border border-slate-300 dark:border-[#303038] text-xs font-medium text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#24242C] cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Annuler
                   </button>
@@ -619,7 +836,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-[#333] text-xs font-medium text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1E1E24] cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-3 py-1.5 rounded-md bg-white dark:bg-[#1C1C22] border border-slate-300 dark:border-[#333] text-xs font-medium text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#24242C] cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Fermer
                 </button>
@@ -627,7 +844,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                   type="button"
                   disabled={isSaving || !mutationSummary.hasChanges}
                   onClick={() => void handleSaveAll()}
-                  className="px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                   <span>Enregistrer</span>

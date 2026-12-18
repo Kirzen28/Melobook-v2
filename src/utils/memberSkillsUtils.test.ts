@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import {
   DEFAULT_INSTRUMENTS,
+  DEFAULT_REGIE_ROLES,
   DEFAULT_VOCAL_ROLES,
   DEFAULT_VOICE_TYPES,
   applySkillMutationsToList,
   applySkillsMutationToProfile,
+  resolveEffectiveRegieRoles,
   sanitizeMemberSkillsConfig
 } from './memberSkillsUtils';
 
@@ -13,16 +15,23 @@ const fallback = sanitizeMemberSkillsConfig(null);
 assert.deepEqual(fallback.instruments, DEFAULT_INSTRUMENTS);
 assert.deepEqual(fallback.vocalRoles, DEFAULT_VOCAL_ROLES);
 assert.deepEqual(fallback.voiceTypes, DEFAULT_VOICE_TYPES);
+assert.deepEqual(fallback.regieRoles, DEFAULT_REGIE_ROLES);
+assert.ok(DEFAULT_REGIE_ROLES.includes('Projection'));
+assert.ok(DEFAULT_REGIE_ROLES.includes('Ingénieur du son'));
+assert.ok(DEFAULT_REGIE_ROLES.includes('Responsable lumières'));
+assert.ok(DEFAULT_REGIE_ROLES.includes('Responsable Live'));
 
 // 2. Deduplication (case-insensitive) & trimming while preserving explicit empty array
 const deduped = sanitizeMemberSkillsConfig({
   instruments: ['  Piano  ', 'piano', '', 'Basse'],
   vocalRoles: [],
-  voiceTypes: ['  Soprano ', 'soprano', 'Contralto', 'A'.repeat(50)]
+  voiceTypes: ['  Soprano ', 'soprano', 'Contralto', 'A'.repeat(50)],
+  regieRoles: [' Projection ', 'projection', 'Streaming']
 });
 assert.deepEqual(deduped.instruments, ['Piano', 'Basse']);
 assert.deepEqual(deduped.vocalRoles, []);
 assert.deepEqual(deduped.voiceTypes, ['Soprano', 'Contralto', 'A'.repeat(40)]);
+assert.deepEqual(deduped.regieRoles, ['Projection', 'Streaming']);
 
 // 2b. Tessituras are stripped from vocalRoles config while preserving functional roles
 const strippedTessituras = sanitizeMemberSkillsConfig({
@@ -36,6 +45,14 @@ const onlyLegacyTessituras = sanitizeMemberSkillsConfig({
   vocalRoles: ['Soprano', 'Alto']
 });
 assert.deepEqual(onlyLegacyTessituras.vocalRoles, DEFAULT_VOCAL_ROLES);
+
+// 2c. Effective regie roles resolution: group override wins, null/undefined falls back to global
+assert.deepEqual(
+  resolveEffectiveRegieRoles(deduped, { regieRoles: ['Régie Plateau', 'régie plateau', 'Vidéo'] }),
+  ['Régie Plateau', 'Vidéo']
+);
+assert.deepEqual(resolveEffectiveRegieRoles(deduped, { regieRoles: null }), ['Projection', 'Streaming']);
+assert.deepEqual(resolveEffectiveRegieRoles(deduped, { regieRoles: [] }), []);
 
 // 3. Renaming updates existing member profile and deduplicates collision
 const renamed = applySkillMutationsToList(
@@ -54,12 +71,17 @@ const deleted = applySkillsMutationToProfile(
   {
     instrumentDeletions: ['batterie'],
     vocalRoleRenames: [{ from: 'Chant Lead', to: 'Lead Vocal' }],
-    vocalRoleDeletions: ['soprano']
-  }
+    vocalRoleDeletions: ['soprano'],
+    regieRoleRenames: [{ from: 'projection', to: 'Vidéoprojection' }],
+    regieRoleDeletions: ['retours / in-ear']
+  },
+  undefined,
+  ['Projection', 'Retours / In-Ear', 'Live']
 );
 assert.equal(deleted.changed, true);
 assert.deepEqual(deleted.instruments, ['Accordéon']);
 assert.deepEqual(deleted.vocalRoles, ['Lead Vocal']);
+assert.deepEqual(deleted.regieRoles, ['Vidéoprojection', 'Live']);
 
 // 4b. Voice type rename preserves range/gender; deletion clears vocalProfile
 const renamedVoiceType = applySkillsMutationToProfile(

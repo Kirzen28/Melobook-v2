@@ -144,7 +144,7 @@ const SetlistRowMetaLine: React.FC<SetlistRowMetaLineProps> = ({
               emptyLabel="Aucune"
               ariaLabel="Direction de la setlist"
               onChange={onDirectorChange}
-              className="h-[22px] max-w-[105px] sm:max-w-[165px] bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] rounded px-1 sm:px-1.5 py-0 text-[11px] sm:text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer truncate"
+              className="h-[22px] max-w-full bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] rounded px-1 sm:px-1.5 py-0 text-[11px] sm:text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer truncate"
             />
           </span>
         </>

@@ -14,6 +14,7 @@ import {
   buildGoogleMapsDirectionsUrl,
   buildLinkedRehearsalSyncPatch,
   buildPlanningMomentTypeSlug,
+  buildPlanningPoleMetaMap,
   buildPoleRoleSuggestions,
   buildPresetMomentsForEvent,
   buildSongLeadOverridePatch,
@@ -974,6 +975,32 @@ assert.equal(PLANNING_POLE_META.chant.label, 'Vocaliste');
 assert.equal(PLANNING_POLE_META.chant.shortLabel, 'Vocaliste');
 assert.equal(PLANNING_POLE_META.regie.label, 'Régie');
 assert.equal(PLANNING_POLE_META.regie.shortLabel, 'Régie');
+
+// Régie skills & group override support in planning helpers
+const regieMember: UserProfile = {
+  uid: 'u_regie',
+  email: '',
+  displayName: 'Lucas',
+  currentGroupId: 'g1',
+  role: 'member',
+  regieRoles: ['Projection', 'Responsable lumières']
+};
+assert.equal(memberHasSkillMatch(regieMember, 'regie', 'Projection'), true);
+assert.equal(memberHasSkillMatch(regieMember, 'regie', 'Ingénieur du son'), false);
+assert.deepEqual(extractPoleSkillOptions([{ user: regieMember }], 'regie'), ['Projection', 'Responsable lumières']);
+assert.equal(
+  countAvailableMembersForSkill({
+    members: [{ user: regieMember, availability: { id: '2026-12-20_u_regie', groupId: 'g1', date: '2026-12-20', uid: 'u_regie', displayName: 'Lucas', status: 'available' } }],
+    pole: 'regie',
+    skillLabel: 'Projection'
+  }),
+  1
+);
+const customGroupPoleMeta = buildPlanningPoleMetaMap(
+  { id: 'member_skills', instruments: ['Piano'], vocalRoles: ['Chant Lead'], voiceTypes: ['Soprano'], regieRoles: ['Projection', 'Live'] },
+  { regieRoles: ['Régie Vidéo', 'Ingénieur du son'] }
+);
+assert.deepEqual(customGroupPoleMeta.regie.suggestedRoles, ['Régie Vidéo', 'Ingénieur du son']);
 
 console.log('planningUtils self-check passed');
 

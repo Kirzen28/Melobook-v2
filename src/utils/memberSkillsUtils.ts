@@ -1,13 +1,15 @@
-import { MemberSkillsConfig, MemberSkillsMutation, VocalProfile } from '../types';
+import { Group, MemberSkillsConfig, MemberSkillsMutation, VocalProfile } from '../types';
 import { STANDARD_TESSITURAS, isStandardTessitura } from './vocalRangeUtils';
 
 export const MEMBER_SKILLS_CACHE_KEY = 'melobook_member_skills_config';
 export const MAX_DEFAULT_INSTRUMENTS = 50;
 export const MAX_DEFAULT_VOCAL_ROLES = 30;
 export const MAX_DEFAULT_VOICE_TYPES = 20;
+export const MAX_DEFAULT_REGIE_ROLES = 30;
 export const MAX_VOICE_TYPE_LENGTH = 40;
 export const MAX_MEMBER_INSTRUMENTS = 20;
 export const MAX_MEMBER_VOCAL_ROLES = 10;
+export const MAX_MEMBER_REGIE_ROLES = 15;
 
 export const DEFAULT_INSTRUMENTS: string[] = [
   'Piano / Clavier',
@@ -29,11 +31,21 @@ export const DEFAULT_VOCAL_ROLES: string[] = [
 
 export const DEFAULT_VOICE_TYPES: string[] = [...STANDARD_TESSITURAS];
 
+export const DEFAULT_REGIE_ROLES: string[] = [
+  'Projection',
+  'Ingénieur du son',
+  'Responsable lumières',
+  'Responsable Live',
+  'Caméra / Vidéo',
+  'Retours / In-Ear'
+];
+
 export const DEFAULT_MEMBER_SKILLS_CONFIG: MemberSkillsConfig = {
   id: 'member_skills',
   instruments: [...DEFAULT_INSTRUMENTS],
   vocalRoles: [...DEFAULT_VOCAL_ROLES],
-  voiceTypes: [...DEFAULT_VOICE_TYPES]
+  voiceTypes: [...DEFAULT_VOICE_TYPES],
+  regieRoles: [...DEFAULT_REGIE_ROLES]
 };
 
 export const sanitizeSkillList = (
@@ -85,9 +97,23 @@ export const sanitizeMemberSkillsConfig = (raw: unknown): MemberSkillsConfig => 
       MAX_DEFAULT_VOICE_TYPES,
       MAX_VOICE_TYPE_LENGTH
     ),
+    regieRoles: sanitizeSkillList(obj.regieRoles, DEFAULT_REGIE_ROLES, MAX_DEFAULT_REGIE_ROLES),
     updatedBy: typeof obj.updatedBy === 'string' ? obj.updatedBy : undefined,
     updatedAt: obj.updatedAt
   };
+};
+
+export const resolveEffectiveRegieRoles = (
+  skillsConfig?: MemberSkillsConfig | null,
+  group?: Pick<Group, 'regieRoles'> | null
+): string[] => {
+  if (Array.isArray(group?.regieRoles)) {
+    return sanitizeSkillList(group.regieRoles, [], MAX_DEFAULT_REGIE_ROLES);
+  }
+  if (Array.isArray(skillsConfig?.regieRoles)) {
+    return sanitizeSkillList(skillsConfig.regieRoles, DEFAULT_REGIE_ROLES, MAX_DEFAULT_REGIE_ROLES);
+  }
+  return [...DEFAULT_REGIE_ROLES];
 };
 
 export const readCachedMemberSkillsConfig = (): MemberSkillsConfig => {
@@ -110,7 +136,8 @@ export const writeCachedMemberSkillsConfig = (config: MemberSkillsConfig): void 
         id: 'member_skills',
         instruments: config.instruments,
         vocalRoles: config.vocalRoles,
-        voiceTypes: config.voiceTypes
+        voiceTypes: config.voiceTypes,
+        regieRoles: config.regieRoles
       })
     );
   } catch {}
@@ -206,10 +233,12 @@ export const applySkillsMutationToProfile = (
   instruments: string[] | undefined,
   vocalRoles: string[] | undefined,
   mutation?: MemberSkillsMutation,
-  vocalProfile?: VocalProfile | null
+  vocalProfile?: VocalProfile | null,
+  regieRoles?: string[]
 ): {
   instruments: string[];
   vocalRoles: string[];
+  regieRoles: string[];
   vocalProfile: VocalProfile | null;
   vocalProfileChanged: boolean;
   changed: boolean;
@@ -226,6 +255,12 @@ export const applySkillsMutationToProfile = (
     mutation?.vocalRoleDeletions,
     MAX_MEMBER_VOCAL_ROLES
   );
+  const regieRes = applySkillMutationsToList(
+    regieRoles,
+    mutation?.regieRoleRenames,
+    mutation?.regieRoleDeletions,
+    MAX_MEMBER_REGIE_ROLES
+  );
   const voiceTypeRes = applyVoiceTypeMutationToVocalProfile(
     vocalProfile,
     mutation?.voiceTypeRenames,
@@ -234,8 +269,9 @@ export const applySkillsMutationToProfile = (
   return {
     instruments: instRes.next,
     vocalRoles: vocRes.next,
+    regieRoles: regieRes.next,
     vocalProfile: voiceTypeRes.next,
     vocalProfileChanged: voiceTypeRes.changed,
-    changed: instRes.changed || vocRes.changed || voiceTypeRes.changed
+    changed: instRes.changed || vocRes.changed || regieRes.changed || voiceTypeRes.changed
   };
 };

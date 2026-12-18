@@ -65,9 +65,13 @@ import {
 } from '../utils/navigationMenuUtils';
 import {
   DEFAULT_MEMBER_SKILLS_CONFIG,
+  MAX_DEFAULT_REGIE_ROLES,
+  MAX_MEMBER_REGIE_ROLES,
+  applySkillMutationsToList,
   applySkillsMutationToProfile,
   readCachedMemberSkillsConfig,
   sanitizeMemberSkillsConfig,
+  sanitizeSkillList,
   writeCachedMemberSkillsConfig
 } from '../utils/memberSkillsUtils';
 import {
@@ -428,6 +432,7 @@ interface AppContextType {
   // Global Default Instruments & Vocal Roles (Supreme Admin only writes, all users read)
   memberSkillsConfig: MemberSkillsConfig;
   saveMemberSkillsConfig: (nextConfig: MemberSkillsConfig, mutation?: MemberSkillsMutation) => Promise<number>;
+  saveGroupRegieRolesConfig: (regieRoles: string[] | null, mutation?: MemberSkillsMutation) => Promise<number>;
   resetMemberSkillsConfig: () => Promise<void>;
   // Global Planning Event Types (Supreme Admin only writes, all users read)
   planningEventTypesConfig: PlanningEventTypesConfig;
@@ -455,6 +460,7 @@ interface AppContextType {
     data: {
       instruments: string[];
       vocalRoles: string[];
+      regieRoles?: string[];
       vocalProfile?: VocalProfile | null;
       firstName?: string;
       lastName?: string;
@@ -2661,6 +2667,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           accesses: Array.isArray(data.accesses) ? normalizeAccessList(data.accesses) : undefined,
           instruments: Array.isArray(data.instruments) ? data.instruments.filter((x): x is string => typeof x === 'string') : undefined,
           vocalRoles: rawVocalRoles !== undefined ? splitVocal.vocalRoles : undefined,
+          regieRoles: Array.isArray(data.regieRoles) ? data.regieRoles.filter((x): x is string => typeof x === 'string') : undefined,
           vocalProfile: splitVocal.vocalProfile
         });
       });
@@ -3331,6 +3338,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         instruments: clean.instruments,
         vocalRoles: clean.vocalRoles,
         voiceTypes: clean.voiceTypes,
+        regieRoles: clean.regieRoles,
         updatedBy: authUid,
         updatedAt: serverTimestamp()
       });
@@ -3345,7 +3353,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         (mutation.vocalRoleRenames?.length || 0) > 0 ||
         (mutation.vocalRoleDeletions?.length || 0) > 0 ||
         (mutation.voiceTypeRenames?.length || 0) > 0 ||
-        (mutation.voiceTypeDeletions?.length || 0) > 0)
+        (mutation.voiceTypeDeletions?.length || 0) > 0 ||
+        (mutation.regieRoleRenames?.length || 0) > 0 ||
+        (mutation.regieRoleDeletions?.length || 0) > 0)
     );
 
     let updatedProfilesCount = 0;
@@ -3356,6 +3366,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         let batchOps = 0;
 
         for (const groupDoc of groupsSnap.docs) {
+          const groupHasCustomRegie = Array.isArray((groupDoc.data() as Partial<Group>)?.regieRoles);
+          const groupMutation: MemberSkillsMutation = groupHasCustomRegie
+            ? { ...mutation, regieRoleRenames: undefined, regieRoleDeletions: undefined }
+            : mutation;
           const membersSnap = await getDocs(collection(db, 'groups', groupDoc.id, 'members'));
           for (const memberDoc of membersSnap.docs) {
             const mData = memberDoc.data() as Record<string, unknown>;
@@ -3365,13 +3379,17 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             const rawVoc = Array.isArray(mData.vocalRoles)
               ? mData.vocalRoles.filter((x): x is string => typeof x === 'string')
               : [];
+            const rawRegie = Array.isArray(mData.regieRoles)
+              ? mData.regieRoles.filter((x): x is string => typeof x === 'string')
+              : [];
             const rawVocalProfile = sanitizeVocalProfile(mData.vocalProfile);
-            const migrated = applySkillsMutationToProfile(rawInst, rawVoc, mutation, rawVocalProfile);
+            const migrated = applySkillsMutationToProfile(rawInst, rawVoc, groupMutation, rawVocalProfile, rawRegie);
             if (!migrated.changed) continue;
 
             const patch: Record<string, unknown> = {
               instruments: migrated.instruments,
               vocalRoles: migrated.vocalRoles,
+              ...(Array.isArray(mData.regieRoles) ? { regieRoles: migrated.regieRoles } : {}),
               updatedAt: serverTimestamp()
             };
             if (migrated.vocalProfileChanged) {
@@ -3397,13 +3415,19 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         console.warn('Member skills propagation note:', err);
       }
 
+      const activeGroupHasCustomRegie = Array.isArray(currentGroup?.regieRoles);
+      const localMutation: MemberSkillsMutation = activeGroupHasCustomRegie
+        ? { ...mutation, regieRoleRenames: undefined, regieRoleDeletions: undefined }
+        : mutation;
+
       setAllUsers(prev => prev.map(u => {
-        const migrated = applySkillsMutationToProfile(u.instruments, u.vocalRoles, mutation, u.vocalProfile);
+        const migrated = applySkillsMutationToProfile(u.instruments, u.vocalRoles, localMutation, u.vocalProfile, u.regieRoles);
         return migrated.changed
           ? {
               ...u,
               instruments: migrated.instruments,
               vocalRoles: migrated.vocalRoles,
+              ...(Array.isArray(u.regieRoles) ? { regieRoles: migrated.regieRoles } : {}),
               ...(migrated.vocalProfileChanged ? { vocalProfile: migrated.vocalProfile } : {})
             }
           : u;
@@ -3411,7 +3435,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     }
 
     showNotification({
-      title: 'Référentiel instruments & voix enregistré',
+      title: 'Référentiel instruments, voix & régie enregistré',
       message: updatedProfilesCount > 0
         ? `Catalogue mis à jour et ${updatedProfilesCount} fiche${updatedProfilesCount > 1 ? 's' : ''} membre${updatedProfilesCount > 1 ? 's' : ''} actualisée${updatedProfilesCount > 1 ? 's' : ''}.`
         : "Les choix par défaut ont été appliqués à toute l'application.",
@@ -3419,7 +3443,106 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     });
 
     return updatedProfilesCount;
-  }, [isSuperAdmin, showNotification]);
+  }, [isSuperAdmin, currentGroup?.regieRoles, showNotification]);
+
+  const saveGroupRegieRolesConfig = useCallback(async (
+    regieRoles: string[] | null,
+    mutation?: MemberSkillsMutation
+  ): Promise<number> => {
+    if (blockIfGuest() || !currentGroup?.id || !currentUser?.uid) {
+      throw new Error('Unauthorized');
+    }
+    const curAccesses = resolveMemberAccesses(currentGroup, currentUser.uid, currentUser.role, currentUser.accesses);
+    const canEdit =
+      isSuperAdmin ||
+      currentGroup.ownerId === currentUser.uid ||
+      curAccesses.includes('admin');
+    if (!canEdit) {
+      showNotification('Seuls les administrateurs de cette bibliothèque peuvent modifier les rôles Régie.', 'error');
+      throw new Error('Unauthorized');
+    }
+
+    const nextRegieRoles = regieRoles === null
+      ? null
+      : sanitizeSkillList(regieRoles, [], MAX_DEFAULT_REGIE_ROLES);
+
+    try {
+      await updateDoc(doc(db, 'groups', currentGroup.id), {
+        regieRoles: nextRegieRoles,
+        updatedAt: serverTimestamp()
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `groups/${currentGroup.id}`);
+    }
+
+    setAllGroups(prev => prev.map(g => (g.id === currentGroup.id ? { ...g, regieRoles: nextRegieRoles } : g)));
+    setCurrentGroup(prev => (prev && prev.id === currentGroup.id ? { ...prev, regieRoles: nextRegieRoles } : prev));
+
+    let updatedProfilesCount = 0;
+    const hasRegieMutations = Boolean(
+      mutation && ((mutation.regieRoleRenames?.length || 0) > 0 || (mutation.regieRoleDeletions?.length || 0) > 0)
+    );
+
+    if (hasRegieMutations && mutation) {
+      try {
+        const membersSnap = await getDocs(collection(db, 'groups', currentGroup.id, 'members'));
+        let batch = writeBatch(db);
+        let batchOps = 0;
+
+        for (const memberDoc of membersSnap.docs) {
+          const mData = memberDoc.data() as Record<string, unknown>;
+          if (!Array.isArray(mData.regieRoles)) continue;
+          const rawRegie = mData.regieRoles.filter((x): x is string => typeof x === 'string');
+          const res = applySkillMutationsToList(
+            rawRegie,
+            mutation.regieRoleRenames,
+            mutation.regieRoleDeletions,
+            MAX_MEMBER_REGIE_ROLES
+          );
+          if (!res.changed) continue;
+          batch.update(memberDoc.ref, {
+            regieRoles: res.next,
+            updatedAt: serverTimestamp()
+          });
+          batchOps += 1;
+          updatedProfilesCount += 1;
+          if (batchOps >= 400) {
+            await batch.commit();
+            batch = writeBatch(db);
+            batchOps = 0;
+          }
+        }
+        if (batchOps > 0) {
+          await batch.commit();
+        }
+      } catch (err) {
+        console.warn('Group regie roles propagation note:', err);
+      }
+
+      setAllUsers(prev => prev.map(u => {
+        if (!Array.isArray(u.regieRoles)) return u;
+        const res = applySkillMutationsToList(
+          u.regieRoles,
+          mutation.regieRoleRenames,
+          mutation.regieRoleDeletions,
+          MAX_MEMBER_REGIE_ROLES
+        );
+        return res.changed ? { ...u, regieRoles: res.next } : u;
+      }));
+    }
+
+    showNotification({
+      title: nextRegieRoles === null ? 'Rôles Régie réinitialisés' : 'Rôles Régie enregistrés',
+      message: nextRegieRoles === null
+        ? 'Cette bibliothèque utilise désormais le référentiel standard.'
+        : updatedProfilesCount > 0
+          ? `Liste mise à jour et ${updatedProfilesCount} fiche${updatedProfilesCount > 1 ? 's' : ''} actualisée${updatedProfilesCount > 1 ? 's' : ''}.`
+          : `Rôles Régie mis à jour pour « ${currentGroup.name} ».`,
+      type: 'success'
+    });
+
+    return updatedProfilesCount;
+  }, [blockIfGuest, currentGroup, currentUser, isSuperAdmin, showNotification]);
 
   const resetMemberSkillsConfig = useCallback(async (): Promise<void> => {
     await saveMemberSkillsConfig(DEFAULT_MEMBER_SKILLS_CONFIG);
@@ -5806,6 +5929,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           accesses: Array.isArray(data.accesses) ? normalizeAccessList(data.accesses) : undefined,
           instruments: Array.isArray(data.instruments) ? data.instruments.filter((x): x is string => typeof x === 'string') : undefined,
           vocalRoles: rawVocalRoles !== undefined ? splitVocal.vocalRoles : undefined,
+          regieRoles: Array.isArray(data.regieRoles) ? data.regieRoles.filter((x): x is string => typeof x === 'string') : undefined,
           vocalProfile: splitVocal.vocalProfile
         });
       });
@@ -6091,6 +6215,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     data: {
       instruments: string[];
       vocalRoles: string[];
+      regieRoles?: string[];
       vocalProfile?: VocalProfile | null;
       firstName?: string;
       lastName?: string;
@@ -6130,6 +6255,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     const cleanInstruments = Array.from(new Set(data.instruments.map(s => s.trim().slice(0, 80)).filter(Boolean))).slice(0, 20);
     const splitRoles = splitLegacyVocalRolesAndTessitura(data.vocalRoles, data.vocalProfile);
     const cleanVocalRoles = splitRoles.vocalRoles;
+    const hasRegieRolesUpdate = data.regieRoles !== undefined;
+    const cleanRegieRoles = hasRegieRolesUpdate
+      ? sanitizeSkillList(data.regieRoles, [], MAX_MEMBER_REGIE_ROLES)
+      : undefined;
     const hasVocalProfileUpdate = data.vocalProfile !== undefined || splitRoles.migrated;
     const cleanVocalProfile =
       data.vocalProfile === null && !splitRoles.migrated
@@ -6145,6 +6274,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         await updateDoc(memberRef, {
           instruments: cleanInstruments,
           vocalRoles: cleanVocalRoles,
+          ...(hasRegieRolesUpdate ? { regieRoles: cleanRegieRoles } : {}),
           ...(hasVocalProfileUpdate ? { vocalProfile: cleanVocalProfile } : {}),
           ...(wantsIdentityUpdate && nextDisplayName
             ? {
@@ -6172,6 +6302,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           accesses: isLibraryAdmin ? accesses : undefined,
           instruments: cleanInstruments,
           vocalRoles: cleanVocalRoles,
+          ...(hasRegieRolesUpdate ? { regieRoles: cleanRegieRoles } : {}),
           ...(hasVocalProfileUpdate && cleanVocalProfile !== undefined ? { vocalProfile: cleanVocalProfile } : {}),
           joinedAt: serverTimestamp(),
           updatedAt: serverTimestamp()
@@ -6209,6 +6340,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
                 ...u,
                 instruments: cleanInstruments,
                 vocalRoles: cleanVocalRoles,
+                ...(hasRegieRolesUpdate ? { regieRoles: cleanRegieRoles } : {}),
                 ...(hasVocalProfileUpdate ? { vocalProfile: cleanVocalProfile } : {}),
                 ...(wantsIdentityUpdate && nextDisplayName
                   ? {
@@ -6698,6 +6830,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       resetOpenGraphConfig,
       memberSkillsConfig,
       saveMemberSkillsConfig,
+      saveGroupRegieRolesConfig,
       resetMemberSkillsConfig,
       planningEventTypesConfig,
       savePlanningEventTypesConfig,
@@ -6899,6 +7032,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       resetOpenGraphConfig,
       memberSkillsConfig,
       saveMemberSkillsConfig,
+      saveGroupRegieRolesConfig,
       resetMemberSkillsConfig,
       planningEventTypesConfig,
       savePlanningEventTypesConfig,

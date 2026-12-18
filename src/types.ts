@@ -32,6 +32,7 @@ export interface UserProfile {
   accesses?: AccessPermission[];
   instruments?: string[];
   vocalRoles?: string[];
+  regieRoles?: string[];
   vocalProfile?: VocalProfile | null;
   personalCapos?: Record<string, number>;
   personalKeys?: Record<string, string>;
@@ -51,6 +52,7 @@ export interface Group {
   googleDriveFolderId?: string | null;
   googleDriveFolderUrl?: string | null;
   googleDriveFolderName?: string | null;
+  regieRoles?: string[] | null;
   description?: string;
   createdAt?: any;
 }
@@ -517,6 +519,8 @@ export interface MemberSkillsMutation {
   vocalRoleDeletions?: string[];
   voiceTypeRenames?: Array<{ from: string; to: string }>;
   voiceTypeDeletions?: string[];
+  regieRoleRenames?: Array<{ from: string; to: string }>;
+  regieRoleDeletions?: string[];
 }
 
 export interface MemberSkillsConfig {
@@ -524,6 +528,7 @@ export interface MemberSkillsConfig {
   instruments: string[];
   vocalRoles: string[];
   voiceTypes: string[];
+  regieRoles: string[];
   updatedBy?: string;
   updatedAt?: any;
 }

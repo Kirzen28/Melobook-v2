@@ -132,11 +132,13 @@ export function resolveMemberActivityPoles(
   const hasVocal =
     (user.vocalRoles || []).some(s => s.trim().length > 0) ||
     Boolean(user.vocalProfile?.voiceType?.trim());
+  const hasRegieRole = (user.regieRoles || []).some(s => s.trim().length > 0);
   const accs = resolveMemberAccesses(currentGroup, user.uid, user.role, user.accesses);
 
   const musique = hasInstrument || Boolean(assignedPoles?.has('musique'));
   const chant = hasVocal || Boolean(assignedPoles?.has('chant'));
   const regie =
+    hasRegieRole ||
     Boolean(assignedPoles?.has('regie')) ||
     (!accs.includes('admin') && accs.includes('regie'));
 

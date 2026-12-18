@@ -361,7 +361,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
   };
 
   return (
-    <div className={`relative ${className}`}>
+    <div className={`relative min-w-0 ${className}`}>
       <button
         ref={triggerRef}
         id={id}

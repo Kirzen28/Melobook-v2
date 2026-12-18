@@ -9,11 +9,13 @@ import {
   Layers,
   Mail,
   Mic2,
+  Monitor,
   Music2,
   Plus,
   Search,
   Settings2,
   Shield,
+  Sliders,
   Trash2,
   UserPlus,
   Users,
@@ -33,7 +35,11 @@ import { VocalTessituraModal } from './VocalTessituraModal';
 import { MemberSkillsModal, MemberSkillsModalTab } from './MemberSkillsModal';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
 import { AppSelect } from './AppSelect';
-import { applySkillsMutationToProfile } from '../utils/memberSkillsUtils';
+import {
+  MAX_MEMBER_REGIE_ROLES,
+  applySkillsMutationToProfile,
+  resolveEffectiveRegieRoles
+} from '../utils/memberSkillsUtils';
 import {
   STANDARD_TESSITURAS,
   buildManualVocalProfile,
@@ -105,6 +111,13 @@ export const MembersDirectory: React.FC = () => {
   const defaultInstruments = memberSkillsConfig?.instruments || [];
   const defaultVocalRoles = memberSkillsConfig?.vocalRoles || [];
   const defaultVoiceTypes = memberSkillsConfig?.voiceTypes ?? [...STANDARD_TESSITURAS];
+  const defaultRegieRoles = useMemo(
+    () => resolveEffectiveRegieRoles(memberSkillsConfig, currentGroup),
+    [memberSkillsConfig, currentGroup]
+  );
+  const canEditRegieCatalog = Boolean(
+    currentGroup && (isSuperAdmin || canManageGroups || currentGroup.ownerId === currentUser?.uid)
+  );
 
   const [membersSubTab, setMembersSubTab] = useState<'directory' | 'org'>('directory');
   const [orgAddModalTrigger, setOrgAddModalTrigger] = useState(0);
@@ -122,6 +135,7 @@ export const MembersDirectory: React.FC = () => {
   const [draftLastName, setDraftLastName] = useState('');
   const [draftInstruments, setDraftInstruments] = useState<string[]>([]);
   const [draftVocalRoles, setDraftVocalRoles] = useState<string[]>([]);
+  const [draftRegieRoles, setDraftRegieRoles] = useState<string[]>([]);
   const [draftVocalProfile, setDraftVocalProfile] = useState<VocalProfile | null>(null);
   const [isTessituraModalOpen, setIsTessituraModalOpen] = useState(false);
   const [skillsModalTab, setSkillsModalTab] = useState<MemberSkillsModalTab | null>(null);
@@ -132,6 +146,7 @@ export const MembersDirectory: React.FC = () => {
   const [draftAccesses, setDraftAccesses] = useState<AccessPermission[]>([]);
   const [customInstrumentInput, setCustomInstrumentInput] = useState('');
   const [customVocalInput, setCustomVocalInput] = useState('');
+  const [customRegieInput, setCustomRegieInput] = useState('');
   const [identityError, setIdentityError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -168,15 +183,16 @@ export const MembersDirectory: React.FC = () => {
   const activeUserUids = useMemo(() => new Set(allUsers.map(u => u.uid)), [allUsers]);
   const planningTeamsByUid = useMemo(() => buildPlanningTeamsByUid(planningTeams), [planningTeams]);
   const poleMetaMap = useMemo(
-    () => buildPlanningPoleMetaMap(memberSkillsConfig),
-    [memberSkillsConfig]
+    () => buildPlanningPoleMetaMap(memberSkillsConfig, currentGroup),
+    [memberSkillsConfig, currentGroup]
   );
 
-  // Build dynamic list of all instruments, vocal roles, and tessituras present across members
-  const { availableInstruments, availableVocalRoles, availableTessituras } = useMemo(() => {
+  // Build dynamic list of all instruments, vocal roles, tessituras, and regie roles present across members
+  const { availableInstruments, availableVocalRoles, availableTessituras, availableRegieRoles } = useMemo(() => {
     const instSet = new Set<string>();
     const vocalRoleSet = new Set<string>();
     const tessituraSet = new Set<string>();
+    const regieSet = new Set<string>();
     for (const u of allUsers) {
       for (const inst of u.instruments || []) {
         if (inst.trim()) instSet.add(inst.trim());
@@ -184,13 +200,17 @@ export const MembersDirectory: React.FC = () => {
       for (const v of u.vocalRoles || []) {
         if (v.trim() && !isStandardTessitura(v)) vocalRoleSet.add(v.trim());
       }
+      for (const r of u.regieRoles || []) {
+        if (r.trim()) regieSet.add(r.trim());
+      }
       const vt = u.vocalProfile?.voiceType?.trim();
       if (vt) tessituraSet.add(vt);
     }
     return {
       availableInstruments: Array.from(instSet).sort((a, b) => a.localeCompare(b, 'fr')),
       availableVocalRoles: Array.from(vocalRoleSet).sort((a, b) => a.localeCompare(b, 'fr')),
-      availableTessituras: Array.from(tessituraSet).sort((a, b) => a.localeCompare(b, 'fr'))
+      availableTessituras: Array.from(tessituraSet).sort((a, b) => a.localeCompare(b, 'fr')),
+      availableRegieRoles: Array.from(regieSet).sort((a, b) => a.localeCompare(b, 'fr'))
     };
   }, [allUsers]);
 
@@ -248,6 +268,7 @@ export const MembersDirectory: React.FC = () => {
         const allSkills = [
           ...(u.instruments || []),
           ...(u.vocalRoles || []),
+          ...(u.regieRoles || []),
           ...(u.vocalProfile?.voiceType ? [u.vocalProfile.voiceType] : [])
         ];
         if (!matchesAnySkillFilter(allSkills, skillFilters)) {
@@ -272,6 +293,7 @@ export const MembersDirectory: React.FC = () => {
             u.email,
             ...(u.instruments || []),
             ...(u.vocalRoles || []),
+            ...(u.regieRoles || []),
             u.vocalProfile?.voiceType,
             formatVocalRangeSpan(u.vocalProfile),
             ...uTeams.map(t => t.name),
@@ -377,6 +399,7 @@ export const MembersDirectory: React.FC = () => {
     setIdentityError(null);
     setDraftInstruments(member.instruments || []);
     setDraftVocalRoles(member.vocalRoles || []);
+    setDraftRegieRoles(member.regieRoles || []);
     setDraftVocalProfile(member.vocalProfile ?? null);
     setIsTessituraModalOpen(false);
     setDraftTeamIds((planningTeamsByUid.get(member.uid) || []).map(t => t.id));
@@ -386,6 +409,7 @@ export const MembersDirectory: React.FC = () => {
     );
     setCustomInstrumentInput('');
     setCustomVocalInput('');
+    setCustomRegieInput('');
   };
 
   const resetTeamEditorToNew = () => {
@@ -526,6 +550,7 @@ export const MembersDirectory: React.FC = () => {
         u.email,
         ...(u.instruments || []),
         ...(u.vocalRoles || []),
+        ...(u.regieRoles || []),
         u.vocalProfile?.voiceType || ''
       ].join(' ');
       return includesAllTokensIgnoreAccents(haystack, q);
@@ -562,6 +587,15 @@ export const MembersDirectory: React.FC = () => {
     setCustomVocalInput('');
   };
 
+  const handleAddCustomRegie = () => {
+    const trimmed = customRegieInput.trim().slice(0, 80);
+    if (!trimmed) return;
+    if (!draftRegieRoles.some(r => r.toLowerCase() === trimmed.toLowerCase())) {
+      setDraftRegieRoles(prev => [...prev, trimmed].slice(0, MAX_MEMBER_REGIE_ROLES));
+    }
+    setCustomRegieInput('');
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingMember || isSaving) return;
@@ -575,6 +609,7 @@ export const MembersDirectory: React.FC = () => {
       await updateMemberDirectoryInfo(editingMember.uid, {
         instruments: draftInstruments,
         vocalRoles: draftVocalRoles,
+        regieRoles: draftRegieRoles,
         vocalProfile: draftVocalProfile,
         ...(canEditEditingMemberIdentity
           ? {
@@ -593,6 +628,7 @@ export const MembersDirectory: React.FC = () => {
             ...editingMember,
             instruments: draftInstruments,
             vocalRoles: draftVocalRoles,
+            regieRoles: draftRegieRoles,
             vocalProfile: draftVocalProfile
           },
           currentGroup
@@ -813,12 +849,12 @@ export const MembersDirectory: React.FC = () => {
               >
                 <span className="min-w-0 flex items-center gap-1.5 truncate">
                   {skillFilters.length === 0 ? (
-                    <span className="truncate">Tous instruments &amp; voix</span>
+                    <span className="truncate">Toutes compétences</span>
                   ) : skillFilters.length === 1 ? (
                     <span className="truncate">{skillFilters[0]}</span>
                   ) : (
                     <>
-                      <span className="truncate">Instruments &amp; voix</span>
+                      <span className="truncate">Compétences</span>
                       <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
                         ({skillFilters.length})
                       </span>
@@ -835,7 +871,7 @@ export const MembersDirectory: React.FC = () => {
               {openFilterMenu === 'skills' && (
                 <div
                   role="menu"
-                  aria-label="Instruments et voix"
+                  aria-label="Instruments, voix et régie"
                   className="absolute left-0 right-0 lg:right-auto lg:w-72 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
                 >
                   <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
@@ -853,7 +889,7 @@ export const MembersDirectory: React.FC = () => {
                           : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
                       }`}
                     >
-                      <span className="truncate">Tous instruments &amp; voix</span>
+                      <span className="truncate">Toutes compétences</span>
                       {skillFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
                     </button>
                   </div>
@@ -861,9 +897,10 @@ export const MembersDirectory: React.FC = () => {
                   <div className="max-h-64 overflow-y-auto p-1.5 space-y-2">
                     {availableInstruments.length === 0 &&
                     availableVocalRoles.length === 0 &&
-                    availableTessituras.length === 0 ? (
+                    availableTessituras.length === 0 &&
+                    availableRegieRoles.length === 0 ? (
                       <div className="py-4 px-2 text-center text-[11px] text-slate-500 dark:text-gray-400">
-                        Aucun instrument, rôle vocal ou tessiture renseigné
+                        Aucun instrument, rôle vocal ou rôle Régie renseigné
                       </div>
                     ) : (
                       <>
@@ -999,6 +1036,52 @@ export const MembersDirectory: React.FC = () => {
                                     {active && <Check className="w-3 h-3" />}
                                   </span>
                                   <span className="truncate">{tess}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {availableRegieRoles.length > 0 && (
+                          <div className="space-y-0.5">
+                            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
+                              Régie
+                            </div>
+                            {availableRegieRoles.map(regie => {
+                              const active = skillFilters.some(
+                                s => s.toLowerCase() === regie.toLowerCase()
+                              );
+                              return (
+                                <button
+                                  key={`regie-${regie}`}
+                                  type="button"
+                                  role="menuitemcheckbox"
+                                  aria-checked={active}
+                                  onClick={() =>
+                                    setSkillFilters(prev =>
+                                      toggleMultiFilterValue(
+                                        prev,
+                                        regie,
+                                        (a, b) => a.toLowerCase() === b.toLowerCase()
+                                      )
+                                    )
+                                  }
+                                  className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                    active
+                                      ? 'bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 font-semibold'
+                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                      active
+                                        ? 'bg-cyan-600 border-cyan-600 text-white'
+                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
+                                    }`}
+                                  >
+                                    {active && <Check className="w-3 h-3" />}
+                                  </span>
+                                  <span className="truncate">{regie}</span>
                                 </button>
                               );
                             })}
@@ -1333,6 +1416,7 @@ export const MembersDirectory: React.FC = () => {
             const isSelf = currentUser?.uid === member.uid;
             const instruments = member.instruments || [];
             const vocalRoles = member.vocalRoles || [];
+            const regieRoles = member.regieRoles || [];
             const memberTeamsList = planningTeamsByUid.get(member.uid) || [];
             const upcoming = upcomingServicesByUid.get(member.uid) || [];
             const editable = canEditMember(member);
@@ -1417,6 +1501,16 @@ export const MembersDirectory: React.FC = () => {
                               {formatVocalProfileSummary(member.vocalProfile)}
                             </div>
                           )}
+                        </div>
+                      </div>
+                    )}
+
+                    {regieRoles.length > 0 && (
+                      <div className="flex items-start gap-2">
+                        <Monitor className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
+                        <div className="min-w-0 text-slate-700 dark:text-gray-300 truncate">
+                          <span className="text-slate-500 dark:text-gray-400">Régie : </span>
+                          {regieRoles.join(' · ')}
                         </div>
                       </div>
                     )}
@@ -1591,6 +1685,23 @@ export const MembersDirectory: React.FC = () => {
                         </span>
                       )}
                     </div>
+                  </div>
+                </div>
+
+                {/* Régie Roles */}
+                <div className="space-y-1">
+                  <div className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
+                    <Monitor className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                    <span>Régie</span>
+                  </div>
+                  <div className="text-slate-700 dark:text-gray-300">
+                    {inspectingMember.regieRoles && inspectingMember.regieRoles.length > 0 ? (
+                      inspectingMember.regieRoles.join(' · ')
+                    ) : (
+                      <span className="text-slate-400 dark:text-gray-500">
+                        Aucun rôle Régie renseigné
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -2020,6 +2131,79 @@ export const MembersDirectory: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Régie Roles (multi) */}
+                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-[#222224]">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
+                      <Monitor className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                      <span>Rôles Régie (cumulables)</span>
+                    </label>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                        {draftRegieRoles.length} sélectionné{draftRegieRoles.length > 1 ? 's' : ''}
+                      </span>
+                      {canEditRegieCatalog && (
+                        <button
+                          type="button"
+                          onClick={() => setSkillsModalTab('regieRoles')}
+                          title="Modifier les rôles Régie de cette bibliothèque"
+                          aria-label="Modifier les rôles Régie de cette bibliothèque"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-500/12 hover:bg-cyan-500/20 active:scale-[0.98] border border-cyan-500/40 hover:border-cyan-500/60 text-[11px] font-semibold text-cyan-800 dark:text-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50"
+                        >
+                          <Sliders className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                          <span>Gérer</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {Array.from(new Set([...defaultRegieRoles, ...draftRegieRoles])).map(role => {
+                      const active = draftRegieRoles.some(
+                        r => r.toLowerCase() === role.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => setDraftRegieRoles(prev => toggleItem(prev, role).slice(0, MAX_MEMBER_REGIE_ROLES))}
+                          className={`px-2.5 py-1 rounded-md border font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-cyan-600 text-white border-cyan-500'
+                              : 'bg-[#F4F6F9] dark:bg-[#17171C] border-slate-200 dark:border-[#2A2A32] text-slate-700 dark:text-gray-300 hover:border-slate-400'
+                          }`}
+                        >
+                          {active && <Check className="w-3 h-3 shrink-0" />}
+                          <span>{role}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={customRegieInput}
+                      onChange={(e) => setCustomRegieInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddCustomRegie();
+                        }
+                      }}
+                      placeholder="Autre rôle Régie (ex: Streaming, Broadcast)..."
+                      maxLength={80}
+                      className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomRegie}
+                      className="px-2.5 py-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-800 dark:text-gray-200 font-semibold cursor-pointer flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Ajouter</span>
+                    </button>
+                  </div>
+                </div>
+
                 {/* Cumulative Teams Assignment + Pole & Role (Managers & Admins) */}
                 {canManageTeams && planningTeams.length > 0 && (
                   <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-[#222224]">
@@ -2399,6 +2583,7 @@ export const MembersDirectory: React.FC = () => {
                           const skillsPreview = [
                             ...(user.instruments || []),
                             ...(user.vocalRoles || []),
+                            ...(user.regieRoles || []),
                             ...(user.vocalProfile?.voiceType ? [user.vocalProfile.voiceType] : [])
                           ].join(' · ');
                           return (
@@ -2497,11 +2682,13 @@ export const MembersDirectory: React.FC = () => {
             draftInstruments,
             draftVocalRoles,
             mutation,
-            draftVocalProfile
+            draftVocalProfile,
+            draftRegieRoles
           );
           if (synced.changed) {
             setDraftInstruments(synced.instruments);
             setDraftVocalRoles(synced.vocalRoles);
+            setDraftRegieRoles(synced.regieRoles);
             if (synced.vocalProfileChanged) {
               setDraftVocalProfile(synced.vocalProfile);
             }

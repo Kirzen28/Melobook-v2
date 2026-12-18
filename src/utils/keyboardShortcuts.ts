@@ -89,6 +89,11 @@ export const PRESENTATION_SHORTCUTS: ShortcutDefinition[] = [
     description: 'Masquer les paroles/versets tout en gardant le fond',
   },
   {
+    keys: ['G'],
+    label: 'Figer l’écran',
+    description: 'Geler la sortie salle pour préparer la suite sans coupure',
+  },
+  {
     keys: ['+', '-', '0'],
     label: 'Taille texte',
     description: 'Agrandir, réduire ou réinitialiser la taille de projection',

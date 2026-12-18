@@ -18,6 +18,7 @@ import {
   MapPin,
   MessageSquarePlus,
   Mic2,
+  Monitor,
   Music2,
   Pause,
   Pencil,
@@ -79,7 +80,11 @@ import { AvailabilityRequestModal } from './AvailabilityRequestModal';
 import { VocalTessituraModal } from './VocalTessituraModal';
 import { MemberSkillsModal, MemberSkillsModalTab } from './MemberSkillsModal';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
-import { applySkillsMutationToProfile } from '../utils/memberSkillsUtils';
+import {
+  MAX_MEMBER_REGIE_ROLES,
+  applySkillsMutationToProfile,
+  resolveEffectiveRegieRoles
+} from '../utils/memberSkillsUtils';
 
 function getDaysUntilLabel(targetIso: string, todayIso: string): string {
   if (!isValidIsoDate(targetIso) || !isValidIsoDate(todayIso)) return '';
@@ -175,6 +180,7 @@ export const MemberDashboard: React.FC = () => {
     canAccessMembers,
     canAccessStage,
     canManagePlanning,
+    canManageGroups,
     canAccessSettings,
     memberNotifications,
     unreadNotificationsCount,
@@ -332,9 +338,11 @@ export const MemberDashboard: React.FC = () => {
   const [draftLastName, setDraftLastName] = useState('');
   const [draftInstruments, setDraftInstruments] = useState<string[]>([]);
   const [draftVocalRoles, setDraftVocalRoles] = useState<string[]>([]);
+  const [draftRegieRoles, setDraftRegieRoles] = useState<string[]>([]);
   const [draftVocalProfile, setDraftVocalProfile] = useState<VocalProfile | null>(null);
   const [customInstrumentInput, setCustomInstrumentInput] = useState('');
   const [customVocalInput, setCustomVocalInput] = useState('');
+  const [customRegieInput, setCustomRegieInput] = useState('');
   const [isTessituraOpen, setIsTessituraOpen] = useState(false);
   const [skillsModalTab, setSkillsModalTab] = useState<MemberSkillsModalTab | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -585,6 +593,13 @@ export const MemberDashboard: React.FC = () => {
 
   const defaultInstruments = memberSkillsConfig?.instruments || [];
   const defaultVocalRoles = memberSkillsConfig?.vocalRoles || [];
+  const defaultRegieRoles = useMemo(
+    () => resolveEffectiveRegieRoles(memberSkillsConfig, currentGroup),
+    [memberSkillsConfig, currentGroup]
+  );
+  const canEditRegieCatalog = Boolean(
+    currentGroup && (isSuperAdmin || canManageGroups || currentGroup.ownerId === currentUser?.uid)
+  );
 
   const openProfileEditor = () => {
     const parts = splitMemberNameParts(currentMemberRecord);
@@ -592,9 +607,11 @@ export const MemberDashboard: React.FC = () => {
     setDraftLastName(parts.lastName || '');
     setDraftInstruments(currentMemberRecord?.instruments || []);
     setDraftVocalRoles(currentMemberRecord?.vocalRoles || []);
+    setDraftRegieRoles(currentMemberRecord?.regieRoles || []);
     setDraftVocalProfile(currentMemberRecord?.vocalProfile || null);
     setCustomInstrumentInput('');
     setCustomVocalInput('');
+    setCustomRegieInput('');
     setIsEditingProfile(true);
   };
 
@@ -608,6 +625,7 @@ export const MemberDashboard: React.FC = () => {
         lastName: draftLastName,
         instruments: draftInstruments,
         vocalRoles: draftVocalRoles,
+        regieRoles: draftRegieRoles,
         vocalProfile: draftVocalProfile
       });
       setIsEditingProfile(false);
@@ -2181,6 +2199,14 @@ export const MemberDashboard: React.FC = () => {
                     : ''}
                 </div>
               </div>
+              <div className="sm:col-span-2">
+                <div className="text-[11px] text-slate-500 dark:text-gray-400">Régie</div>
+                <div className="font-medium text-slate-900 dark:text-white mt-0.5">
+                  {currentMemberRecord?.regieRoles && currentMemberRecord.regieRoles.length > 0
+                    ? currentMemberRecord.regieRoles.join(', ')
+                    : 'Non renseigné'}
+                </div>
+              </div>
             </div>
 
             <div className="pt-2 border-t border-slate-200 dark:border-[#222224] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-gray-400 tabular-nums">
@@ -2354,6 +2380,76 @@ export const MemberDashboard: React.FC = () => {
                       setDraftVocalRoles((prev) => [...prev, val].slice(0, 10));
                     }
                     setCustomVocalInput('');
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-xs font-semibold cursor-pointer"
+                >
+                  Ajouter
+                </button>
+              </div>
+            </div>
+
+            {/* Rôles Régie */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 flex items-center gap-1.5">
+                  <Monitor className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
+                  <span>Rôles Régie</span>
+                </span>
+                {canEditRegieCatalog && (
+                  <button
+                    type="button"
+                    onClick={() => setSkillsModalTab('regieRoles')}
+                    title="Modifier les rôles Régie de cette bibliothèque"
+                    aria-label="Modifier les rôles Régie de cette bibliothèque"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-500/12 hover:bg-cyan-500/20 active:scale-[0.98] border border-cyan-500/40 hover:border-cyan-500/60 text-[11px] font-semibold text-cyan-800 dark:text-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50"
+                  >
+                    <Sliders className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                    <span>Gérer</span>
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {Array.from(new Set([...defaultRegieRoles, ...draftRegieRoles])).map((role) => {
+                  const active = draftRegieRoles.some(r => r.toLowerCase() === role.toLowerCase());
+                  return (
+                    <button
+                      key={role}
+                      type="button"
+                      onClick={() =>
+                        setDraftRegieRoles((prev) =>
+                          prev.some(r => r.toLowerCase() === role.toLowerCase())
+                            ? prev.filter(r => r.toLowerCase() !== role.toLowerCase())
+                            : [...prev, role].slice(0, MAX_MEMBER_REGIE_ROLES)
+                        )
+                      }
+                      className={`px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-cyan-600 text-white border-cyan-600'
+                          : 'bg-[#F4F6F9] dark:bg-[#18181B] border-slate-200 dark:border-[#2A2A2D] text-slate-700 dark:text-gray-300'
+                      }`}
+                    >
+                      {role}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={customRegieInput}
+                  onChange={(e) => setCustomRegieInput(e.target.value)}
+                  placeholder="Autre rôle Régie..."
+                  maxLength={80}
+                  className="flex-1 bg-[#F4F6F9] dark:bg-[#18181B] border border-slate-300 dark:border-[#2A2A2D] rounded-md px-2.5 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const val = customRegieInput.trim().slice(0, 80);
+                    if (val && !draftRegieRoles.some(r => r.toLowerCase() === val.toLowerCase())) {
+                      setDraftRegieRoles((prev) => [...prev, val].slice(0, MAX_MEMBER_REGIE_ROLES));
+                    }
+                    setCustomRegieInput('');
                   }}
                   className="px-2.5 py-1 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-xs font-semibold cursor-pointer"
                 >
@@ -2664,11 +2760,13 @@ export const MemberDashboard: React.FC = () => {
             draftInstruments,
             draftVocalRoles,
             mutation,
-            draftVocalProfile
+            draftVocalProfile,
+            draftRegieRoles
           );
           if (synced.changed) {
             setDraftInstruments(synced.instruments);
             setDraftVocalRoles(synced.vocalRoles);
+            setDraftRegieRoles(synced.regieRoles);
             if (synced.vocalProfileChanged) {
               setDraftVocalProfile(synced.vocalProfile);
             }

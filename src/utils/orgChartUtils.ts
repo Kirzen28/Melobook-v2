@@ -77,6 +77,7 @@ function memberMatchesQuery(
     member.email,
     ...(member.instruments || []),
     ...(member.vocalRoles || []),
+    ...(member.regieRoles || []),
     member.vocalProfile?.voiceType,
     formatAccessSummary(accesses),
     ...extraTokens

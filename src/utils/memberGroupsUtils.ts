@@ -95,9 +95,14 @@ export function inferPrimaryMemberRoleForTeam(
   if (member.vocalProfile?.voiceType?.trim()) {
     return { pole: 'chant', roleLabel: member.vocalProfile.voiceType.trim().slice(0, 80) };
   }
+  const firstRegie = (member.regieRoles || []).find(s => s.trim().length > 0);
+  if (firstRegie) {
+    return { pole: 'regie', roleLabel: firstRegie.trim().slice(0, 80) };
+  }
   const accs = resolveMemberAccesses(currentGroup, member.uid, member.role, member.accesses);
   if (accs.includes('regie') && !accs.includes('admin')) {
-    return { pole: 'regie', roleLabel: 'Sonorisation (Façade)' };
+    const defaultRegie = currentGroup?.regieRoles?.[0]?.trim() || 'Projection';
+    return { pole: 'regie', roleLabel: defaultRegie.slice(0, 80) };
   }
   return { pole: 'musique', roleLabel: 'Autre' };
 }

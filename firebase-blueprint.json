@@ -38,6 +38,7 @@
         "googleDriveFolderId": { "type": "string", "maxLength": 128 },
         "googleDriveFolderUrl": { "type": "string", "maxLength": 500 },
         "googleDriveFolderName": { "type": "string", "maxLength": 200 },
+        "regieRoles": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -69,6 +70,7 @@
         "accesses": { "type": "array" },
         "instruments": { "type": "array" },
         "vocalRoles": { "type": "array" },
+        "regieRoles": { "type": "array" },
         "vocalProfile": { "type": "object" },
         "joinedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -406,6 +408,7 @@
         "instruments": { "type": "array" },
         "vocalRoles": { "type": "array" },
         "voiceTypes": { "type": "array" },
+        "regieRoles": { "type": "array" },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

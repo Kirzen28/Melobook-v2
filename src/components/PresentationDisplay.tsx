@@ -25,7 +25,9 @@ import {
   formatRemainingTime,
   getCountdownTheme,
   cleanBibleVerseText,
-  getPresentationFontSizeCss
+  getPresentationFontSizeCss,
+  isSamePresentationDisplayState,
+  sendDisplayPresence
 } from '../utils/presentationUtils';
 import { BIBLE_TRANSLATIONS } from '../services/bibleService';
 import { BIBLE_BOOKS } from '../data/bibleBooksData';
@@ -51,11 +53,12 @@ export const PresentationDisplay: React.FC = () => {
 
   useEffect(() => {
     if (!displayState?.countdown?.isActive) return;
+    setCurrentNow(Date.now());
     const interval = setInterval(() => {
       setCurrentNow(Date.now());
     }, 1000);
     return () => clearInterval(interval);
-  }, [displayState?.countdown?.isActive]);
+  }, [displayState?.countdown?.isActive, displayState?.countdown?.targetTimestamp]);
 
   // Résolution du nom complet d'une version de Bible
   const getFullBibleVersionName = useCallback((codeOrName?: string): string => {
@@ -269,35 +272,7 @@ export const PresentationDisplay: React.FC = () => {
     }
     setDisplayState(prev => {
       // Éviter tout re-render si le contenu visible est identique
-      if (
-        prev &&
-        prev.slideIndex === incoming.slideIndex &&
-        prev.songTitle === incoming.songTitle &&
-        prev.isBlackout === incoming.isBlackout &&
-        Boolean(prev.isTextHidden) === Boolean(incoming.isTextHidden) &&
-        prev.itemType === incoming.itemType &&
-        prev.bibleReference === incoming.bibleReference &&
-        prev.lines.length === incoming.lines.length &&
-        prev.lines.every((l, i) => l === incoming.lines[i]) &&
-        prev.fontScale === incoming.fontScale &&
-        prev.baseFontSize === incoming.baseFontSize &&
-        prev.backgroundImage === incoming.backgroundImage &&
-        prev.backgroundOverlay === incoming.backgroundOverlay &&
-        areTextAnimationsEqual(prev.textAnimation, incoming.textAnimation) &&
-        prev.isBilingual === incoming.isBilingual &&
-        prev.bilingualFormat === incoming.bilingualFormat &&
-        prev.primaryLanguage === incoming.primaryLanguage &&
-        prev.secondaryLanguage === incoming.secondaryLanguage &&
-        prev.secondarySongTitle === incoming.secondarySongTitle &&
-        prev.secondaryLines?.length === incoming.secondaryLines?.length &&
-        (prev.secondaryLines || []).every((l, i) => l === (incoming.secondaryLines || [])[i]) &&
-        prev.media?.isActive === incoming.media?.isActive &&
-        prev.media?.url === incoming.media?.url &&
-        prev.media?.type === incoming.media?.type &&
-        prev.media?.title === incoming.media?.title &&
-        prev.media?.isLoop === incoming.media?.isLoop &&
-        prev.media?.isMuted === incoming.media?.isMuted
-      ) {
+      if (isSamePresentationDisplayState(prev, incoming)) {
         return prev;
       }
       return incoming;
@@ -331,6 +306,24 @@ export const PresentationDisplay: React.FC = () => {
     });
     return () => unsub();
   }, [updateStateIfNewer]);
+
+  // 5b. Signalement de présence vers la régie (heartbeat + fermeture fenêtre)
+  useEffect(() => {
+    sendDisplayPresence('alive');
+    const interval = setInterval(() => {
+      sendDisplayPresence('alive');
+    }, 1500);
+    const handleClose = () => {
+      sendDisplayPresence('closed');
+    };
+    window.addEventListener('beforeunload', handleClose);
+    window.addEventListener('pagehide', handleClose);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('beforeunload', handleClose);
+      window.removeEventListener('pagehide', handleClose);
+    };
+  }, []);
 
   // 6. Polling serveur HTTP de secours (toutes les 800ms, filtré par timestamp)
   useEffect(() => {

@@ -31,6 +31,7 @@ import {
   Repeat,
   Search,
   Share2,
+  Sliders,
   Sparkles,
   Trash2,
   Unlink,
@@ -131,6 +132,7 @@ import {
   PlanningTimeSelect
 } from './PlanningLogisticsControls';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
+import { MemberSkillsModal } from './MemberSkillsModal';
 import { AppSelect } from './AppSelect';
 import {
   compareMembersByFirstName,
@@ -212,6 +214,7 @@ export const PlanningManager: React.FC = () => {
     setSelectedPlanningTargetId,
     canManagePlanning,
     canManageSetlists,
+    canManageGroups,
     canAccessStage,
     setSelectedSetlist,
     setSelectedSong,
@@ -235,9 +238,13 @@ export const PlanningManager: React.FC = () => {
   } = useApp();
 
   const poleMetaMap = useMemo(
-    () => buildPlanningPoleMetaMap(memberSkillsConfig),
-    [memberSkillsConfig]
+    () => buildPlanningPoleMetaMap(memberSkillsConfig, currentGroup),
+    [memberSkillsConfig, currentGroup]
   );
+  const canEditRegieCatalog = Boolean(
+    currentGroup && (isSuperAdmin || canManageGroups || currentGroup.ownerId === currentUser?.uid)
+  );
+  const [isRegieSkillsModalOpen, setIsRegieSkillsModalOpen] = useState(false);
 
   const todayIso = getTodayIsoDate();
   const [todayY, todayM] = useMemo(() => {
@@ -1629,10 +1636,11 @@ export const PlanningManager: React.FC = () => {
     return map;
   }, [planningAvailabilities]);
 
-  const { matrixAvailableInstruments, matrixAvailableVocalRoles, matrixAvailableTessituras } = useMemo(() => {
+  const { matrixAvailableInstruments, matrixAvailableVocalRoles, matrixAvailableTessituras, matrixAvailableRegieRoles } = useMemo(() => {
     const instSet = new Set<string>();
     const vocalRoleSet = new Set<string>();
     const tessituraSet = new Set<string>();
+    const regieSet = new Set<string>();
     for (const u of allUsers) {
       for (const inst of u.instruments || []) {
         if (inst.trim()) instSet.add(inst.trim());
@@ -1640,13 +1648,17 @@ export const PlanningManager: React.FC = () => {
       for (const v of u.vocalRoles || []) {
         if (v.trim() && !isStandardTessitura(v)) vocalRoleSet.add(v.trim());
       }
+      for (const r of u.regieRoles || []) {
+        if (r.trim()) regieSet.add(r.trim());
+      }
       const vt = u.vocalProfile?.voiceType?.trim();
       if (vt) tessituraSet.add(vt);
     }
     return {
       matrixAvailableInstruments: Array.from(instSet).sort((a, b) => a.localeCompare(b, 'fr')),
       matrixAvailableVocalRoles: Array.from(vocalRoleSet).sort((a, b) => a.localeCompare(b, 'fr')),
-      matrixAvailableTessituras: Array.from(tessituraSet).sort((a, b) => a.localeCompare(b, 'fr'))
+      matrixAvailableTessituras: Array.from(tessituraSet).sort((a, b) => a.localeCompare(b, 'fr')),
+      matrixAvailableRegieRoles: Array.from(regieSet).sort((a, b) => a.localeCompare(b, 'fr'))
     };
   }, [allUsers]);
 
@@ -1683,6 +1695,7 @@ export const PlanningManager: React.FC = () => {
       const allSkills = [
         ...(u.instruments || []),
         ...(u.vocalRoles || []),
+        ...(u.regieRoles || []),
         ...(u.vocalProfile?.voiceType ? [u.vocalProfile.voiceType] : [])
       ];
       if (!matchesAnySkillFilter(allSkills, matrixSkillFilters)) {
@@ -1707,6 +1720,7 @@ export const PlanningManager: React.FC = () => {
           u.email,
           ...(u.instruments || []),
           ...(u.vocalRoles || []),
+          ...(u.regieRoles || []),
           u.vocalProfile?.voiceType || '',
           ...uTeams.map(t => t.name),
           formatAccessSummary(accs)
@@ -3688,12 +3702,12 @@ export const PlanningManager: React.FC = () => {
                   >
                     <span className="min-w-0 flex items-center gap-1.5 truncate">
                       {matrixSkillFilters.length === 0 ? (
-                        <span className="truncate">Tous instruments &amp; voix</span>
+                        <span className="truncate">Toutes compétences</span>
                       ) : matrixSkillFilters.length === 1 ? (
                         <span className="truncate">{matrixSkillFilters[0]}</span>
                       ) : (
                         <>
-                          <span className="truncate">Instruments &amp; voix</span>
+                          <span className="truncate">Compétences</span>
                           <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
                             ({matrixSkillFilters.length})
                           </span>
@@ -3710,7 +3724,7 @@ export const PlanningManager: React.FC = () => {
                   {openMatrixFilterMenu === 'skills' && (
                     <div
                       role="menu"
-                      aria-label="Instruments et voix"
+                      aria-label="Instruments, voix et régie"
                       className="absolute left-0 right-0 lg:right-auto lg:w-72 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
                     >
                       <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
@@ -3728,7 +3742,7 @@ export const PlanningManager: React.FC = () => {
                               : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
                           }`}
                         >
-                          <span className="truncate">Tous instruments &amp; voix</span>
+                          <span className="truncate">Toutes compétences</span>
                           {matrixSkillFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
                         </button>
                       </div>
@@ -3736,9 +3750,10 @@ export const PlanningManager: React.FC = () => {
                       <div className="max-h-64 overflow-y-auto p-1.5 space-y-2">
                         {matrixAvailableInstruments.length === 0 &&
                         matrixAvailableVocalRoles.length === 0 &&
-                        matrixAvailableTessituras.length === 0 ? (
+                        matrixAvailableTessituras.length === 0 &&
+                        matrixAvailableRegieRoles.length === 0 ? (
                           <div className="py-4 px-2 text-center text-[11px] text-slate-500 dark:text-gray-400">
-                            Aucun instrument, rôle vocal ou tessiture renseigné
+                            Aucun instrument, rôle vocal ou rôle Régie renseigné
                           </div>
                         ) : (
                           <>
@@ -3874,6 +3889,52 @@ export const PlanningManager: React.FC = () => {
                                         {active && <Check className="w-3 h-3" />}
                                       </span>
                                       <span className="truncate">{tess}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {matrixAvailableRegieRoles.length > 0 && (
+                              <div className="space-y-0.5">
+                                <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
+                                  Régie
+                                </div>
+                                {matrixAvailableRegieRoles.map(regie => {
+                                  const active = matrixSkillFilters.some(
+                                    s => s.toLowerCase() === regie.toLowerCase()
+                                  );
+                                  return (
+                                    <button
+                                      key={`matrix-regie-${regie}`}
+                                      type="button"
+                                      role="menuitemcheckbox"
+                                      aria-checked={active}
+                                      onClick={() =>
+                                        setMatrixSkillFilters(prev =>
+                                          toggleMultiFilterValue(
+                                            prev,
+                                            regie,
+                                            (a, b) => a.toLowerCase() === b.toLowerCase()
+                                          )
+                                        )
+                                      }
+                                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
+                                        active
+                                          ? 'bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 font-semibold'
+                                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                                          active
+                                            ? 'bg-cyan-600 border-cyan-600 text-white'
+                                            : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
+                                        }`}
+                                      >
+                                        {active && <Check className="w-3 h-3" />}
+                                      </span>
+                                      <span className="truncate">{regie}</span>
                                     </button>
                                   );
                                 })}
@@ -4204,6 +4265,7 @@ export const PlanningManager: React.FC = () => {
                           const skillsHint = [
                             ...(user.instruments || []),
                             ...(user.vocalRoles || []),
+                            ...(user.regieRoles || []),
                             ...(user.vocalProfile?.voiceType ? [user.vocalProfile.voiceType] : [])
                           ].join(' · ');
                           return (
@@ -5928,13 +5990,27 @@ export const PlanningManager: React.FC = () => {
                                                           ? 'Choisir une voix'
                                                           : 'Choisir un poste'}
                                                     </span>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => setSlotExternalMode(true)}
-                                                      className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                                                    >
-                                                      Invité
-                                                    </button>
+                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                      {pole === 'regie' && canEditRegieCatalog && (
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => setIsRegieSkillsModalOpen(true)}
+                                                          title="Personnaliser la liste des postes Régie"
+                                                          aria-label="Personnaliser la liste des postes Régie"
+                                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/12 hover:bg-cyan-500/20 border border-cyan-500/40 text-[11px] font-semibold text-cyan-800 dark:text-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                                        >
+                                                          <Sliders className="w-3 h-3 text-cyan-600 dark:text-cyan-400 shrink-0" />
+                                                          <span>Gérer</span>
+                                                        </button>
+                                                      )}
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => setSlotExternalMode(true)}
+                                                        className="px-2 py-0.5 rounded-md bg-white dark:bg-[#1E1E24] border border-slate-200 dark:border-[#2E2E36] text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                                                      >
+                                                        Invité
+                                                      </button>
+                                                    </div>
                                                   </div>
 
                                                   <div className="space-y-2">
@@ -5986,7 +6062,11 @@ export const PlanningManager: React.FC = () => {
 
                                                       {visibleSkillChoices.length === 0 && (
                                                         <div className="col-span-2 px-3 py-4 text-center text-xs text-slate-500 dark:text-gray-400">
-                                                          Aucun instrument disponible.
+                                                          {pole === 'musique'
+                                                            ? 'Aucun instrument disponible.'
+                                                            : pole === 'chant'
+                                                              ? 'Aucune voix disponible.'
+                                                              : 'Aucun poste Régie disponible.'}
                                                         </div>
                                                       )}
                                                     </div>
@@ -8261,6 +8341,12 @@ export const PlanningManager: React.FC = () => {
         isSuperAdmin={isSuperAdmin}
         onSaveEventTypes={savePlanningEventTypesConfig}
         onResetEventTypes={resetPlanningEventTypesConfig}
+      />
+
+      <MemberSkillsModal
+        isOpen={isRegieSkillsModalOpen}
+        initialTab="regieRoles"
+        onClose={() => setIsRegieSkillsModalOpen(false)}
       />
     </div>
   );

@@ -54,6 +54,12 @@ import {
 import { getDateBadgePartsFr } from '../utils/dashboardUtils';
 import { includesAllTokensIgnoreAccents } from '../utils/songSearchUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
+import {
+  readScopedStoragePref,
+  resolveSetlistFilterPref,
+  resolveSetlistSortPref,
+  writeScopedStoragePref,
+} from '../utils/viewPrefsUtils';
 
 type SetlistSortMode = 'recent' | 'name' | 'songs';
 
@@ -191,9 +197,28 @@ export const SetlistsView: React.FC = () => {
 
   const songsById = useMemo(() => new Map<string, Song>(songs.map(s => [s.id, s])), [songs]);
 
+  const defaultFilterMode: SetlistListFilter = canManageSetlists ? 'all_admin' : 'assigned';
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterMode, setFilterMode] = useState<SetlistListFilter>('assigned');
-  const [sortMode, setSortMode] = useState<SetlistSortMode>('recent');
+  const [filterMode, setFilterMode] = useState<SetlistListFilter>(() =>
+    resolveSetlistFilterPref(readScopedStoragePref('melobook_setlists_filter', uid), canManageSetlists)
+  );
+  const [sortMode, setSortMode] = useState<SetlistSortMode>(() =>
+    resolveSetlistSortPref(readScopedStoragePref('melobook_setlists_sort', uid))
+  );
+  const loadedPrefsScopeRef = useRef<string>(`${uid || 'guest'}:${canManageSetlists ? '1' : '0'}`);
+  useEffect(() => {
+    const scope = `${uid || 'guest'}:${canManageSetlists ? '1' : '0'}`;
+    if (loadedPrefsScopeRef.current !== scope) {
+      loadedPrefsScopeRef.current = scope;
+      setFilterMode(resolveSetlistFilterPref(readScopedStoragePref('melobook_setlists_filter', uid), canManageSetlists));
+      setSortMode(resolveSetlistSortPref(readScopedStoragePref('melobook_setlists_sort', uid)));
+      return;
+    }
+    if (canManageSetlists) {
+      writeScopedStoragePref('melobook_setlists_filter', uid, filterMode);
+    }
+    writeScopedStoragePref('melobook_setlists_sort', uid, sortMode);
+  }, [uid, canManageSetlists, filterMode, sortMode]);
   const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
   const sortMenuRef = useRef<HTMLDivElement>(null);
   const [expandedSetlistId, setExpandedSetlistId] = useState<string | null>(() =>
@@ -654,17 +679,6 @@ export const SetlistsView: React.FC = () => {
           <div className="flex md:hidden items-center gap-1.5 min-w-0">
             <button
               type="button"
-              onClick={() => setFilterMode('assigned')}
-              className={`h-8 px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
-                filterMode === 'assigned'
-                  ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-[#18181C] border-slate-200 dark:border-[#26262C] text-slate-600 dark:text-gray-300 font-medium'
-              }`}
-            >
-              Assigné ({counts.assigned})
-            </button>
-            <button
-              type="button"
               onClick={() => setFilterMode('all_admin')}
               className={`h-8 px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
                 filterMode === 'all_admin'
@@ -673,6 +687,17 @@ export const SetlistsView: React.FC = () => {
               }`}
             >
               Toutes ({counts.all})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterMode('assigned')}
+              className={`h-8 px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+                filterMode === 'assigned'
+                  ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
+                  : 'bg-white dark:bg-[#18181C] border-slate-200 dark:border-[#26262C] text-slate-600 dark:text-gray-300 font-medium'
+              }`}
+            >
+              Assigné ({counts.assigned})
             </button>
           </div>
         )}
@@ -719,17 +744,6 @@ export const SetlistsView: React.FC = () => {
             <div className="hidden md:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setFilterMode('assigned')}
-                className={`h-[34px] px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
-                  filterMode === 'assigned'
-                    ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                    : 'bg-[#F4F6F9] dark:bg-[#18181C] border-slate-200 dark:border-[#26262C] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white font-medium'
-                }`}
-              >
-                Assigné ({counts.assigned})
-              </button>
-              <button
-                type="button"
                 onClick={() => setFilterMode('all_admin')}
                 className={`h-[34px] px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
                   filterMode === 'all_admin'
@@ -738,6 +752,17 @@ export const SetlistsView: React.FC = () => {
                 }`}
               >
                 Toutes ({counts.all})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterMode('assigned')}
+                className={`h-[34px] px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+                  filterMode === 'assigned'
+                    ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
+                    : 'bg-[#F4F6F9] dark:bg-[#18181C] border-slate-200 dark:border-[#26262C] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white font-medium'
+                }`}
+              >
+                Assigné ({counts.assigned})
               </button>
             </div>
           )}
@@ -819,13 +844,13 @@ export const SetlistsView: React.FC = () => {
               ? 'Essayez un autre mot-clé ou réinitialisez vos filtres.'
               : 'Les setlists libres et celles des événements où vous êtes assigné (avec au moins 1 chant) apparaissent ici.'}
           </p>
-          {(searchQuery || filterMode !== 'assigned') && (
+          {(searchQuery || filterMode !== defaultFilterMode) && (
             <div className="pt-2">
               <button
                 type="button"
                 onClick={() => {
                   setSearchQuery('');
-                  setFilterMode('assigned');
+                  setFilterMode(defaultFilterMode);
                 }}
                 className="px-3 py-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 cursor-pointer"
               >

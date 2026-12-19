@@ -107,3 +107,15 @@ export function summarizeRepeatedSections(
     overflowCount: Math.max(0, repeatedItems.length - limit),
   };
 }
+
+export function clampRepeatPass(currentPass: number, totalRepeats: number): number {
+  const safeTotal = clampSectionRepeat(totalRepeats);
+  if (!Number.isFinite(currentPass) || currentPass <= 0) return 0;
+  return Math.min(safeTotal, Math.floor(currentPass));
+}
+
+export function advanceRepeatPass(currentPass: number, totalRepeats: number): number {
+  const safeTotal = clampSectionRepeat(totalRepeats);
+  const clamped = clampRepeatPass(currentPass, safeTotal);
+  return clamped >= safeTotal ? 0 : clamped + 1;
+}

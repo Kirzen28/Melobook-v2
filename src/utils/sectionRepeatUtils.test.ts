@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {
+  advanceRepeatPass,
   buildEffectiveSectionRepeats,
+  clampRepeatPass,
   clampSectionRepeat,
   computeUpdatedSectionRepeatsOverride,
   resolveSongSectionTitle,
@@ -58,5 +60,14 @@ assert.deepEqual(
   ['Refrain', 'Pont']
 );
 assert.equal(summary.overflowCount, 1);
+
+// 6. Session repeat pass tracker clamping & cycling
+assert.equal(clampRepeatPass(-1, 3), 0);
+assert.equal(clampRepeatPass(2, 3), 2);
+assert.equal(clampRepeatPass(5, 3), 3);
+assert.equal(clampRepeatPass(Number.NaN, 3), 0);
+assert.equal(advanceRepeatPass(0, 3), 1);
+assert.equal(advanceRepeatPass(2, 3), 3);
+assert.equal(advanceRepeatPass(3, 3), 0);
 
 console.log('sectionRepeatUtils.test.ts passed');

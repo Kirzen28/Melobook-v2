@@ -859,26 +859,26 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
     leadMetaPart = (
       <span
         onClick={(e) => e.stopPropagation()}
-        className={`relative inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 border border-slate-200/80 dark:border-[#272732] bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] focus-within:ring-2 focus-within:ring-blue-500/60 transition-colors max-w-full ${
-          hasExplicitLead
-            ? 'text-blue-600 dark:text-blue-400 font-medium border-blue-500/35 dark:border-blue-400/30'
-            : resolvedLead.name
-              ? 'text-slate-600 dark:text-gray-300'
-              : 'text-slate-400 dark:text-gray-500'
-        }`}
+        onKeyDown={(e) => e.stopPropagation()}
+        className="inline-flex items-center gap-1 min-w-0 max-w-full"
       >
-        <span className="truncate">Lead : {resolvedLead.name || 'Aucun'}</span>
-        <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
+        <span className="text-slate-500 dark:text-gray-400 shrink-0">Lead</span>
         <PlanningLeadMemberSelect
           valueUid={resolvedLead.uid}
           valueName={resolvedLead.name}
           users={allUsers}
           availabilitiesForDate={availabilitiesForDate}
-          emptyLabel="Aucun lead"
+          emptyLabel="Aucun"
           allowEmpty={!hasDirector}
           ariaLabel={`Lead pour ${cleanTitle}`}
           onChange={(next) => onUpdateLead(song.id, next)}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          className={`h-[22px] max-w-full rounded-md px-1.5 py-0 border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            hasExplicitLead
+              ? 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-blue-500/35 dark:border-blue-400/30 text-blue-600 dark:text-blue-400'
+              : resolvedLead.name
+                ? 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-slate-200/80 dark:border-[#272732] text-slate-600 dark:text-gray-300'
+                : 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-slate-200/80 dark:border-[#272732] text-slate-400 dark:text-gray-500'
+          }`}
         />
       </span>
     );

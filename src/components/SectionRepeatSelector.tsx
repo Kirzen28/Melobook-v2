@@ -13,6 +13,7 @@ interface SectionRepeatSelectorProps {
   onChange: (newRepeat: number) => void | Promise<void>;
   sectionTitle?: string;
   headerSize?: number;
+  popoverPlacement?: 'bottom' | 'top';
 }
 
 export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
@@ -22,6 +23,7 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
   onChange,
   sectionTitle,
   headerSize = 12,
+  popoverPlacement = 'bottom',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -54,7 +56,11 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
       <span
         className="inline-flex items-center gap-1 px-2 py-0.5 rounded border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 font-bold font-mono tabular-nums select-none print:bg-neutral-100 print:border-neutral-400 print:text-neutral-900 print:text-[9.5pt]"
         style={{ fontSize: `${Math.max(10, Math.round(headerSize * 0.9))}px` }}
-        title={`Répété ${safeRepeat} fois`}
+        title={
+          popoverPlacement === 'top'
+            ? `Fin de section · Répété ${safeRepeat} fois`
+            : `Répété ${safeRepeat} fois`
+        }
       >
         <Repeat
           style={{
@@ -88,7 +94,11 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
               : 'bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
           }`}
           style={{ fontSize: `${Math.max(10, Math.round(headerSize * 0.9))}px` }}
-          title={`Répété ${safeRepeat} fois (cliquer pour modifier)`}
+          title={
+            popoverPlacement === 'top'
+              ? `Fin de section · Répété ${safeRepeat} fois (cliquer pour modifier)`
+              : `Répété ${safeRepeat} fois (cliquer pour modifier)`
+          }
         >
           <Repeat
             style={{
@@ -130,7 +140,7 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
         <div
           role="dialog"
           aria-label={sectionTitle ? `Répétition · ${sectionTitle}` : 'Répétition de section'}
-          className="no-print absolute left-0 top-full mt-1.5 z-50 w-56 max-w-[calc(100vw-2rem)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border text-xs"
+          className={`no-print absolute left-0 ${popoverPlacement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} z-50 w-56 max-w-[calc(100vw-2rem)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border text-xs`}
         >
           <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200 dark:border-[#26262E]">
             <span className="font-semibold text-slate-800 dark:text-gray-200 text-[11px] truncate">

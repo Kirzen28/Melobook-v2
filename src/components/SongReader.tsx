@@ -38,7 +38,6 @@ import {
   exitFullscreenSafe, 
   addFullscreenChangeListener 
 } from '../utils/fullscreen';
-import { MetronomeStageControl } from './MetronomeStageControl';
 import { MidiStatusIndicator } from './MidiStatusIndicator';
 import { useMidi } from '../context/MidiContext';
 import { VocalArrangementSelector } from './editor/VocalArrangementSelector';
@@ -48,10 +47,29 @@ import { metronomeAudio } from '../utils/metronomeAudio';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
 import { resolveSetlistSongLead } from '../utils/planningUtils';
 import {
+  advanceRepeatPass,
+  clampRepeatPass,
   clampSectionRepeat,
   computeUpdatedSectionRepeatsOverride,
 } from '../utils/sectionRepeatUtils';
 import { SectionRepeatSelector } from './SectionRepeatSelector';
+import {
+  MAX_SCROLL_SPEED,
+  MIN_SCROLL_SPEED,
+  clampScrollSpeed,
+  resolveHorizontalSwipeDirection,
+  resolveInitialDockExpanded,
+  stepScrollSpeed,
+} from '../utils/stageDockUtils';
+import {
+  buildSectionJumpItems,
+  findActiveSectionIndex,
+} from '../utils/sectionJumpUtils';
+import { ResponsivePopoverSheet } from './ResponsivePopoverSheet';
+import {
+  readScopedStoragePref,
+  writeScopedStoragePref,
+} from '../utils/viewPrefsUtils';
 import { 
   Play, 
   Pause, 
@@ -215,6 +233,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
     isGuest
   } = useApp();
 
+  const prefUid = !isGuest ? currentUser?.uid || null : null;
   const metaVis = displaySettings.metadataVisibility || DEFAULT_SONG_METADATA_VISIBILITY;
 
   const { registerActionHandler } = useMidi();
@@ -335,12 +354,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const handleToggleBilingualMode = useCallback(() => {
     setIsBilingualMode(prev => {
       const next = !prev;
-      try {
-        localStorage.setItem('melobook_bilingual_mode', String(next));
-      } catch {}
+      writeScopedStoragePref('melobook_bilingual_mode', prefUid, String(next));
       return next;
     });
-  }, []);
+  }, [prefUid]);
 
   const getCurrentIndexInSetlist = useCallback((): number => {
     if (setlistPosition && setlistPosition.current > 0) {
@@ -423,7 +440,53 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const lastScrollTimeRef = useRef<number>(performance.now());
   const scrollPosRef = useRef<number>(0);
   const isAutoScrollingRef = useRef<boolean>(false);
-  const [scrollSpeedMultiplier, setScrollSpeedMultiplier] = useState<number>(1);
+  const loadedStagePrefsScopeRef = useRef<string>(prefUid || 'guest');
+  const [scrollSpeedMultiplier, setScrollSpeedMultiplier] = useState<number>(() => {
+    const raw = readScopedStoragePref('melobook_autoscroll_speed', prefUid);
+    return raw ? clampScrollSpeed(Number(raw)) : 1;
+  });
+
+  const [isDockExpanded, setIsDockExpanded] = useState<boolean>(() => {
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+    return resolveInitialDockExpanded(readScopedStoragePref('melobook_stage_dock_expanded', prefUid), isMobile);
+  });
+  const toggleDockExpanded = useCallback(() => {
+    setIsDockExpanded((prev) => {
+      const next = !prev;
+      writeScopedStoragePref('melobook_stage_dock_expanded', prefUid, String(next));
+      return next;
+    });
+  }, [prefUid]);
+
+  const swipeStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const handleStageTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) {
+      swipeStartRef.current = null;
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, textarea, select, [role="dialog"], [role="menu"], .overflow-x-auto')) {
+      swipeStartRef.current = null;
+      return;
+    }
+    const touch = e.touches[0];
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY, t: Date.now() };
+  }, []);
+  const handleStageTouchEnd = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    if (!(hasPrev && onPrev) && !(hasNext && onNext)) return;
+    const touch = e.changedTouches[0];
+    const dir = resolveHorizontalSwipeDirection(
+      touch.clientX - start.x,
+      touch.clientY - start.y,
+      Date.now() - start.t
+    );
+    if (dir === 'next' && hasNext && onNext) onNext();
+    else if (dir === 'prev' && hasPrev && onPrev) onPrev();
+  }, [hasNext, hasPrev, onNext, onPrev]);
+
   const [localShowFloatingAutoScroll, setLocalShowFloatingAutoScroll] = useState<boolean>(false);
   const showFloatingAutoScroll = autoScrollPanelOpen !== undefined ? autoScrollPanelOpen : localShowFloatingAutoScroll;
   const setShowFloatingAutoScroll = useCallback((open: boolean) => {
@@ -439,6 +502,85 @@ export const SongReader: React.FC<SongReaderProps> = ({
     if (!song) return null;
     return parseChordPro(song.contentChordPro);
   }, [song?.contentChordPro]);
+
+  // Quick Section Jump Bar (persisted per user UID locally)
+  const [showSectionJumpBar, setShowSectionJumpBar] = useState<boolean>(() => {
+    const saved = readScopedStoragePref('melobook_section_jump_visible', prefUid);
+    return saved === null ? true : saved === 'true';
+  });
+  const toggleSectionJumpBar = useCallback((next?: boolean) => {
+    setShowSectionJumpBar((prev) => {
+      const resolved = typeof next === 'boolean' ? next : !prev;
+      writeScopedStoragePref('melobook_section_jump_visible', prefUid, String(resolved));
+      return resolved;
+    });
+  }, [prefUid]);
+
+  useEffect(() => {
+    const scope = prefUid || 'guest';
+    if (loadedStagePrefsScopeRef.current !== scope) {
+      loadedStagePrefsScopeRef.current = scope;
+      const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+      const rawSpeed = readScopedStoragePref('melobook_autoscroll_speed', prefUid);
+      setScrollSpeedMultiplier(rawSpeed ? clampScrollSpeed(Number(rawSpeed)) : 1);
+      setIsDockExpanded(
+        resolveInitialDockExpanded(readScopedStoragePref('melobook_stage_dock_expanded', prefUid), isMobile)
+      );
+      const rawJump = readScopedStoragePref('melobook_section_jump_visible', prefUid);
+      setShowSectionJumpBar(rawJump === null ? true : rawJump === 'true');
+      return;
+    }
+    writeScopedStoragePref('melobook_autoscroll_speed', prefUid, String(scrollSpeedMultiplier));
+  }, [prefUid, scrollSpeedMultiplier]);
+  const sectionJumpBarRef = useRef<HTMLDivElement>(null);
+  const [activeSectionIdx, setActiveSectionIdx] = useState<number>(0);
+
+  const sectionJumpItems = useMemo(
+    () => buildSectionJumpItems(parsedData?.sections, setlistOverride?.sectionRepeats),
+    [parsedData?.sections, setlistOverride?.sectionRepeats]
+  );
+
+  useEffect(() => {
+    setActiveSectionIdx(0);
+  }, [song?.id]);
+
+  const updateActiveSectionFromScroll = useCallback((scrollTop: number) => {
+    const container = containerRef.current;
+    if (!container) return;
+    const cards = container.querySelectorAll<HTMLElement>('[data-primary-section="true"]');
+    if (cards.length < 2) return;
+    const containerTop = container.getBoundingClientRect().top;
+    const tops: number[] = [];
+    cards.forEach((card) => {
+      tops.push(card.getBoundingClientRect().top - containerTop + scrollTop);
+    });
+    const nextIdx = findActiveSectionIndex(tops, scrollTop, 96);
+    setActiveSectionIdx((prev) => (prev === nextIdx ? prev : nextIdx));
+  }, []);
+
+  useEffect(() => {
+    if (!showSectionJumpBar || sectionJumpItems.length < 2) return;
+    const bar = sectionJumpBarRef.current;
+    if (!bar) return;
+    const chip = bar.querySelector<HTMLElement>(`[data-jump-index="${activeSectionIdx}"]`);
+    if (!chip) return;
+    const targetLeft = chip.offsetLeft - bar.clientWidth / 2 + chip.clientWidth / 2;
+    bar.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+  }, [activeSectionIdx, showSectionJumpBar, sectionJumpItems.length]);
+
+  const handleJumpToSection = useCallback((index: number) => {
+    const container = containerRef.current;
+    if (!container) return;
+    const card = container.querySelector<HTMLElement>(
+      `[data-primary-section="true"][data-section-index="${index}"]`
+    );
+    if (!card) return;
+    const containerTop = container.getBoundingClientRect().top;
+    const targetTop = Math.max(0, card.getBoundingClientRect().top - containerTop + container.scrollTop - 12);
+    scrollPosRef.current = targetTop;
+    setActiveSectionIdx(index);
+    container.scrollTo({ top: targetTop, behavior: 'smooth' });
+  }, []);
 
   // Versions liées linguistiques
   const linkedVersions = useMemo(() => {
@@ -667,15 +809,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
   // État du métronome et du flash écran
   const [isMetronomePlaying, setIsMetronomePlaying] = useState<boolean>(() => metronome.getIsPlaying());
   const [enableScreenFlash, setEnableScreenFlash] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('songbook_metronome_flash') === 'true';
-    } catch {
-      return false;
-    }
+    return readScopedStoragePref('songbook_metronome_flash', prefUid) === 'true';
   });
   const [flashActive, setFlashActive] = useState<'accent' | 'beat' | null>(null);
   const flashTimeoutRef = useRef<number | null>(null);
   const enableScreenFlashRef = useRef<boolean>(enableScreenFlash);
+  const loadedFlashPrefsScopeRef = useRef<string>(prefUid || 'guest');
 
   // Édition directe du tempo dans le popover "Réglage du tempo"
   const [isEditingTempoPopover, setIsEditingTempoPopover] = useState(false);
@@ -684,12 +823,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   // État du module Pad (replier / déplier - plié par défaut)
   const [isPadCollapsed, setIsPadCollapsed] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('melobook_pad_collapsed_v2');
-      return saved !== null ? saved === 'true' : true;
-    } catch {
-      return true;
-    }
+    const saved = readScopedStoragePref('melobook_pad_collapsed_v2', prefUid);
+    return saved !== null ? saved === 'true' : true;
   });
   const [isPadPlaying, setIsPadPlaying] = useState<boolean>(() => padAudio.getIsRunning());
   const [activePadSemitone, setActivePadSemitone] = useState<number>(() => padAudio.getCurrentSemitone());
@@ -704,11 +839,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const togglePadCollapse = () => {
     setIsPadCollapsed(prev => {
       const next = !prev;
-      try {
-        localStorage.setItem('melobook_pad_collapsed_v2', String(next));
-      } catch {
-        // ignore
-      }
+      writeScopedStoragePref('melobook_pad_collapsed_v2', prefUid, String(next));
       return next;
     });
   };
@@ -831,6 +962,28 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const [zoomPopoverStyle, setZoomPopoverStyle] = useState<React.CSSProperties>({ left: 0 });
   const [settingsPopoverStyle, setSettingsPopoverStyle] = useState<React.CSSProperties>({ right: 0 });
 
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(() => {
+    return readScopedStoragePref('melobook_header_collapsed', prefUid) === 'true';
+  });
+
+  const toggleHeaderCollapsed = () => {
+    setIsHeaderCollapsed(prev => {
+      const next = !prev;
+      writeScopedStoragePref('melobook_header_collapsed', prefUid, String(next));
+      return next;
+    });
+  };
+
+  const loadedPanelPrefsScopeRef = useRef<string>(prefUid || 'guest');
+  useEffect(() => {
+    const scope = prefUid || 'guest';
+    if (loadedPanelPrefsScopeRef.current === scope) return;
+    loadedPanelPrefsScopeRef.current = scope;
+    const savedPad = readScopedStoragePref('melobook_pad_collapsed_v2', prefUid);
+    setIsPadCollapsed(savedPad !== null ? savedPad === 'true' : true);
+    setIsHeaderCollapsed(readScopedStoragePref('melobook_header_collapsed', prefUid) === 'true');
+  }, [prefUid]);
+
   useEffect(() => {
     if (showTempoMenu) {
       const update = () => setTempoPopoverStyle(calculatePopoverPos(tempoButtonRef.current));
@@ -842,7 +995,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         window.removeEventListener('scroll', update, true);
       };
     }
-  }, [showTempoMenu]);
+  }, [showTempoMenu, isHeaderCollapsed]);
 
   useEffect(() => {
     if (showCapoMenu) {
@@ -855,7 +1008,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         window.removeEventListener('scroll', update, true);
       };
     }
-  }, [showCapoMenu]);
+  }, [showCapoMenu, isHeaderCollapsed]);
 
   useEffect(() => {
     if (showKeyMenu) {
@@ -868,7 +1021,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         window.removeEventListener('scroll', update, true);
       };
     }
-  }, [showKeyMenu]);
+  }, [showKeyMenu, isHeaderCollapsed]);
 
   useEffect(() => {
     if (showZoomMenu) {
@@ -881,25 +1034,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         window.removeEventListener('scroll', update, true);
       };
     }
-  }, [showZoomMenu]);
-
-  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('melobook_header_collapsed') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const toggleHeaderCollapsed = () => {
-    setIsHeaderCollapsed(prev => {
-      const next = !prev;
-      try {
-        localStorage.setItem('melobook_header_collapsed', String(next));
-      } catch {}
-      return next;
-    });
-  };
+  }, [showZoomMenu, isHeaderCollapsed]);
 
   const zoomPercentage = Math.round(((displaySettings.typography?.lyricsSize || 18) / 18) * 100);
 
@@ -1041,6 +1176,31 @@ export const SongReader: React.FC<SongReaderProps> = ({
   };
 
   // Section Repeat Permissions & Handlers
+  const [repeatPassCounts, setRepeatPassCounts] = useState<Record<number, number>>({});
+  useEffect(() => {
+    setRepeatPassCounts({});
+  }, [song?.id]);
+
+  const handleAdvanceRepeatPass = useCallback((sectionIdx: number, totalRepeats: number) => {
+    setRepeatPassCounts((prev) => {
+      const nextVal = advanceRepeatPass(prev[sectionIdx] || 0, totalRepeats);
+      if (nextVal === 0) {
+        if (!(sectionIdx in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[sectionIdx];
+        return copy;
+      }
+      return { ...prev, [sectionIdx]: nextVal };
+    });
+  }, []);
+  const hasActiveRepeatPasses = useMemo(
+    () => Object.values<number>(repeatPassCounts).some((count) => count > 0),
+    [repeatPassCounts]
+  );
+  const handleResetRepeatPasses = useCallback(() => {
+    setRepeatPassCounts({});
+  }, []);
+
   const canEditSectionRepeats = Boolean(
     song && (isSetlistMode && currentSetlist ? canManageSetlists : canManageSongs)
   );
@@ -1175,11 +1335,17 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   // Synchronisation avec la préférence du flash écran
   useEffect(() => {
+    const scope = prefUid || 'guest';
+    if (loadedFlashPrefsScopeRef.current !== scope) {
+      loadedFlashPrefsScopeRef.current = scope;
+      const saved = readScopedStoragePref('songbook_metronome_flash', prefUid) === 'true';
+      enableScreenFlashRef.current = saved;
+      setEnableScreenFlash(saved);
+      return;
+    }
     enableScreenFlashRef.current = enableScreenFlash;
-    try {
-      localStorage.setItem('songbook_metronome_flash', enableScreenFlash ? 'true' : 'false');
-    } catch {}
-  }, [enableScreenFlash]);
+    writeScopedStoragePref('songbook_metronome_flash', prefUid, enableScreenFlash ? 'true' : 'false');
+  }, [prefUid, enableScreenFlash]);
 
   // Déclenchement du flash écran visuel discret
   const triggerScreenFlash = useCallback((isAccent: boolean) => {
@@ -1238,9 +1404,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
     const nextVal = !enableScreenFlash;
     setEnableScreenFlash(nextVal);
     enableScreenFlashRef.current = nextVal;
-    try {
-      localStorage.setItem('songbook_metronome_flash', nextVal ? 'true' : 'false');
-    } catch {}
+    writeScopedStoragePref('songbook_metronome_flash', prefUid, nextVal ? 'true' : 'false');
     if (nextVal) {
       triggerScreenFlash(true);
     } else {
@@ -1249,7 +1413,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       }
       setFlashActive(null);
     }
-  }, [enableScreenFlash, triggerScreenFlash]);
+  }, [enableScreenFlash, prefUid, triggerScreenFlash]);
 
   // Validation de la saisie libre du tempo
   const commitTempoInput = useCallback(async () => {
@@ -1385,8 +1549,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
         scrollPosRef.current = scrollTop;
       }
       updateScrollProgressUI(scrollTop, scrollHeight, clientHeight);
+      if (showSectionJumpBar && sectionJumpItems.length >= 2) {
+        updateActiveSectionFromScroll(scrollTop);
+      }
     }
-  }, [updateScrollProgressUI]);
+  }, [updateScrollProgressUI, showSectionJumpBar, sectionJumpItems.length, updateActiveSectionFromScroll]);
 
   // Keyboard Shortcuts (Space, Up/Down, Left/Right, Page Turner pedals, F, R, +/-, M, ?)
   useEffect(() => {
@@ -1432,14 +1599,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
       } else if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
         e.preventDefault();
         setScrollSpeedMultiplier((prev) => {
-          const next = Math.min(3, Number((prev + 0.25).toFixed(2)));
+          const next = stepScrollSpeed(prev, 1);
           showFeedbackToast(`Vitesse auto-scroll : ${next}x`);
           return next;
         });
       } else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') {
         e.preventDefault();
         setScrollSpeedMultiplier((prev) => {
-          const next = Math.max(0.5, Number((prev - 0.25).toFixed(2)));
+          const next = stepScrollSpeed(prev, -1);
           showFeedbackToast(`Vitesse auto-scroll : ${next}x`);
           return next;
         });
@@ -2133,72 +2300,138 @@ export const SongReader: React.FC<SongReaderProps> = ({
         ? 'space-y-2' 
         : 'space-y-3';
 
+      const showRepeatReminder = !isTranslatedCol && sectionRepeat > 1;
+      const footerMarginClass = isUltraCompact
+        ? 'mt-1.5'
+        : isCompact
+        ? 'mt-2'
+        : 'mt-3';
+
       return (
         <div 
           key={sIdx}
           data-section-card="true"
+          data-section-index={sIdx}
+          data-primary-section={isTranslatedCol ? undefined : 'true'}
           className={`rounded-lg ${cardPaddingClass} transition-all ${isTranslatedCol ? 'bg-white/60 dark:bg-[#121217]/60' : ''} print:break-inside-avoid print:page-break-inside-avoid print:p-0 print:mb-3 print:bg-transparent print:border-none print:shadow-none`}
           style={getSectionBorderStyles(secColor, displaySettings.sectionBorders)}
         >
-          {hasVisibleHeader && (
-            <div className={`flex items-center justify-between gap-2 ${headerMarginClass} flex-wrap print:mb-1 print:gap-1.5`}>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {isSectionHeaderVisible && sectionTitle ? (
-                  <span
-                    className="inline-block font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border shadow-xs text-left select-none print:px-2 print:py-0.5 print:bg-neutral-100 print:text-neutral-900 print:border-neutral-300 print:text-[9.5pt] print:shadow-none"
-                    style={{
-                      fontSize: `${displaySettings.typography.headerSize}px`,
-                      color: secColor,
-                      borderColor: `${secColor}50`,
-                      backgroundColor: `${secColor}1C`
-                    }}
-                  >
-                    {sectionTitle}
-                  </span>
-                ) : null}
+          <div
+            data-repeat-rail={showRepeatReminder ? 'true' : undefined}
+            className={
+              showRepeatReminder
+                ? 'border-l-[3px] border-emerald-500/80 dark:border-emerald-400/75 pl-3 print:border-l-2 print:border-neutral-800 print:pl-2.5'
+                : undefined
+            }
+          >
+            {hasVisibleHeader && (
+              <div className={`flex items-center justify-between gap-2 ${headerMarginClass} flex-wrap print:mb-1 print:gap-1.5`}>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {isSectionHeaderVisible && sectionTitle ? (
+                    <span
+                      className="inline-block font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border shadow-xs text-left select-none print:px-2 print:py-0.5 print:bg-neutral-100 print:text-neutral-900 print:border-neutral-300 print:text-[9.5pt] print:shadow-none"
+                      style={{
+                        fontSize: `${displaySettings.typography.headerSize}px`,
+                        color: secColor,
+                        borderColor: `${secColor}50`,
+                        backgroundColor: `${secColor}1C`
+                      }}
+                    >
+                      {sectionTitle}
+                    </span>
+                  ) : null}
 
-                {(section.isChorusRecall || section.isSectionRecall) && (
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-blue-700 dark:text-blue-300/80 border border-blue-500/30 bg-blue-50 dark:bg-blue-950/30 px-1.5 py-0.5 rounded print:text-neutral-700 print:border-neutral-400">
-                    Rappel
-                  </span>
-                )}
+                  {(section.isChorusRecall || section.isSectionRecall) && (
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-blue-700 dark:text-blue-300/80 border border-blue-500/30 bg-blue-50 dark:bg-blue-950/30 px-1.5 py-0.5 rounded print:text-neutral-700 print:border-neutral-400">
+                      Rappel
+                    </span>
+                  )}
 
-                <SectionRepeatSelector
-                  repeat={sectionRepeat}
-                  catalogRepeat={section.repeat || 1}
-                  canEdit={!isTranslatedCol && canEditSectionRepeats}
-                  onChange={(nextRepeat) => handleUpdateSectionRepeat(sIdx, nextRepeat)}
-                  sectionTitle={sectionTitle || undefined}
-                  headerSize={displaySettings.typography?.headerSize || 12}
-                />
+                  <SectionRepeatSelector
+                    repeat={sectionRepeat}
+                    catalogRepeat={section.repeat || 1}
+                    canEdit={!isTranslatedCol && canEditSectionRepeats}
+                    onChange={(nextRepeat) => handleUpdateSectionRepeat(sIdx, nextRepeat)}
+                    sectionTitle={sectionTitle || undefined}
+                    headerSize={displaySettings.typography?.headerSize || 12}
+                  />
 
-                {(section.key || section.transposeOffset || section.tempo || section.timeSignature || section.gridShape?.raw) && (
-                  <span className="text-[11px] font-mono text-slate-700 dark:text-gray-300/90 print:text-neutral-700">
-                    {[
-                      section.gridShape?.raw ? `Grille ${section.gridShape.raw}` : '',
-                      section.key ? `Ton: ${transposeChord(section.key, semitonesOffset, stageSettings.notation)}` : '',
-                      section.transposeOffset ? `${section.transposeOffset > 0 ? '+' : ''}${section.transposeOffset}t` : '',
-                      section.tempo ? `${section.tempo} BPM` : '',
-                      section.timeSignature || ''
-                    ].filter(Boolean).join(' · ')}
-                  </span>
+                  {(section.key || section.transposeOffset || section.tempo || section.timeSignature || section.gridShape?.raw) && (
+                    <span className="text-[11px] font-mono text-slate-700 dark:text-gray-300/90 print:text-neutral-700">
+                      {[
+                        section.gridShape?.raw ? `Grille ${section.gridShape.raw}` : '',
+                        section.key ? `Ton: ${transposeChord(section.key, semitonesOffset, stageSettings.notation)}` : '',
+                        section.transposeOffset ? `${section.transposeOffset > 0 ? '+' : ''}${section.transposeOffset}t` : '',
+                        section.tempo ? `${section.tempo} BPM` : '',
+                        section.timeSignature || ''
+                      ].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </div>
+
+                {!isTranslatedCol && metaVis.vocalArrangement && (
+                  <div className="no-print flex items-center gap-1.5 flex-wrap ml-auto">
+                    <VocalArrangementSelector
+                      vocals={section.vocals || (section.vocal ? [section.vocal] : [])}
+                      onChange={(newVocals) => handleUpdateSectionVocals(sIdx, newVocals)}
+                      canEdit={canManageSongs}
+                      discreet={true}
+                    />
+                  </div>
                 )}
               </div>
+            )}
 
-              {!isTranslatedCol && metaVis.vocalArrangement && (
-                <div className="no-print flex items-center gap-1.5 flex-wrap ml-auto">
-                  <VocalArrangementSelector
-                    vocals={section.vocals || (section.vocal ? [section.vocal] : [])}
-                    onChange={(newVocals) => handleUpdateSectionVocals(sIdx, newVocals)}
-                    canEdit={canManageSongs}
-                    discreet={true}
+            {renderSectionLinesList(section, effectiveSectionOffset, linesSpacingClass, isTranslatedCol, sectionRefKey)}
+
+            {showRepeatReminder && (() => {
+              const currentPass = clampRepeatPass(repeatPassCounts[sIdx] || 0, sectionRepeat);
+              const isPassDone = currentPass >= sectionRepeat;
+              const passFontSize = `${Math.max(10, Math.round((displaySettings.typography?.headerSize || 12) * 0.9))}px`;
+              return (
+                <div className={`flex items-center gap-1.5 ${footerMarginClass} print:mt-1.5`}>
+                  <span
+                    aria-hidden="true"
+                    className="inline-block w-2.5 -ml-3 h-0 border-b-[3px] border-emerald-500/80 dark:border-emerald-400/75 shrink-0 print:w-2 print:-ml-2.5 print:border-b-2 print:border-neutral-800"
                   />
+                  <SectionRepeatSelector
+                    repeat={sectionRepeat}
+                    catalogRepeat={section.repeat || 1}
+                    canEdit={canEditSectionRepeats}
+                    onChange={(nextRepeat) => handleUpdateSectionRepeat(sIdx, nextRepeat)}
+                    sectionTitle={sectionTitle || undefined}
+                    headerSize={displaySettings.typography?.headerSize || 12}
+                    popoverPlacement="top"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleAdvanceRepeatPass(sIdx, sectionRepeat)}
+                    style={{ fontSize: passFontSize }}
+                    aria-label={
+                      isPassDone
+                        ? `Passages terminés (${currentPass}/${sectionRepeat}). Cliquer pour remettre à zéro.`
+                        : `Compter un passage (${currentPass}/${sectionRepeat})`
+                    }
+                    title={
+                      isPassDone
+                        ? `Passages terminés (${currentPass}/${sectionRepeat}) · Cliquer pour réinitialiser`
+                        : `Passage ${currentPass}/${sectionRepeat} · Cliquer pour incrémenter`
+                    }
+                    className={`no-print inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono tabular-nums font-bold select-none transition-all active:scale-95 cursor-pointer ${
+                      isPassDone
+                        ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white shadow-xs'
+                        : currentPass > 0
+                        ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/60 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-white dark:bg-[#16161C] hover:bg-slate-100 dark:hover:bg-[#22222C] border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300'
+                    }`}
+                  >
+                    {isPassDone && <Check className="w-3 h-3 shrink-0" />}
+                    <span>{currentPass}/{sectionRepeat}</span>
+                  </button>
                 </div>
-              )}
-            </div>
-          )}
-
-          {renderSectionLinesList(section, effectiveSectionOffset, linesSpacingClass, isTranslatedCol, sectionRefKey)}
+              );
+            })()}
+          </div>
         </div>
       );
     });
@@ -2210,11 +2443,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
     displaySettings.sectionBorders,
     displaySettings.sectionColors,
     displaySettings.typography?.headerSize,
+    handleAdvanceRepeatPass,
     handleUpdateSectionRepeat,
     handleUpdateSectionVocals,
     metaVis.sectionHeaders,
     metaVis.vocalArrangement,
     renderSectionLinesList,
+    repeatPassCounts,
     setlistOverride?.sectionRepeats,
     stageSettings.notation
   ]);
@@ -2272,6 +2507,340 @@ export const SongReader: React.FC<SongReaderProps> = ({
     ? 'relative flex-1 w-full h-full min-h-0'
     : (isFullscreen ? 'fixed inset-0 top-0 z-50' : 'fixed inset-0 top-16 md:top-16 z-30');
 
+  const renderKeyMenuSheet = () =>
+    showKeyMenu ? (
+      <ResponsivePopoverSheet
+        onClose={() => setShowKeyMenu(false)}
+        ariaLabel="Tonalité du chant"
+        mobileTitle="Tonalité"
+        desktopStyle={keyPopoverStyle}
+        desktopClassName="absolute top-full mt-1.5 z-50 w-[295px] sm:w-[325px] max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2E] rounded-xl shadow-2xl p-2.5 animate-in fade-in zoom-in-95 duration-100 box-border"
+      >
+        {canEditSharedKey ? (
+          <div className="mb-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2A2A32]">
+            <button
+              type="button"
+              onClick={() => setKeyEditScope('personal')}
+              className={`py-1.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                keyEditScope === 'personal'
+                  ? 'bg-white dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <User className="w-3 h-3 shrink-0" />
+              <span>Pour moi</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setKeyEditScope('shared')}
+              className={`py-1.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                keyEditScope === 'shared'
+                  ? 'bg-white dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Users className="w-3 h-3 shrink-0" />
+              <span>{isSetlistMode ? 'Pour tous (Setlist)' : 'Pour tous (Répert.)'}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="mb-2 px-1 flex items-center justify-between text-[11px] text-slate-600 dark:text-gray-400">
+            <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+              <User className="w-3 h-3 shrink-0" />
+              <span>Transposition personnelle</span>
+            </span>
+            <span>{isSetlistMode ? 'Setlist' : 'Répertoire'} : <strong className="font-mono text-slate-800 dark:text-gray-200">{defaultBaseKeyDisplay}</strong></span>
+          </div>
+        )}
+
+        <KeySelectorKeypad
+          currentKey={(canEditSharedKey && keyEditScope === 'shared') ? defaultBaseKey : baseKey}
+          onKeyChange={(targetKey) => {
+            void handleSetBaseKey(targetKey);
+          }}
+          onClose={() => setShowKeyMenu(false)}
+          modeLock={isSongOriginallyMinor ? 'minor' : 'major'}
+          title={(canEditSharedKey && keyEditScope === 'shared')
+            ? (isSetlistMode ? 'Tonalité setlist :' : 'Tonalité répertoire :')
+            : 'Ma tonalité :'}
+          className="!w-full !bg-transparent !border-0 !shadow-none !p-0 !rounded-none"
+        />
+
+        <div className="mt-2 pt-2 border-t border-slate-200 dark:border-white/10 space-y-1.5">
+          <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
+            {canEditSharedKey && keyEditScope === 'shared'
+              ? (isSetlistMode
+                ? 'Synchronise tous les musiciens en direct et réinitialise les capos.'
+                : 'Modifie la tonalité de la fiche dans le répertoire partagé.')
+              : (isGuest
+                ? 'Affichage personnel sur cet appareil uniquement.'
+                : 'Sauvegardé sur votre compte sans modifier la tonalité du groupe.')}
+          </p>
+          {canEditSharedKey && keyEditScope === 'shared' && isSetlistMode && currentSetlist && setlistOverride?.key && setlistOverride.key !== catalogBaseKey && (
+            <button
+              type="button"
+              onClick={async () => {
+                await updateSetlistSongOverride(currentSetlist.id, song.id, { key: null });
+                showFeedbackToast(`Tonalité setlist rétablie sur le catalogue (${catalogBaseKey})`);
+              }}
+              className="w-full py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#27272E] border border-slate-200 dark:border-[#32323A] text-slate-700 dark:text-gray-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3 shrink-0" />
+              <span>Rétablir la tonalité du chant ({catalogBaseKey})</span>
+            </button>
+          )}
+          {hasPersonalKey && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (!capoStorageKey) return;
+                await setPersonalKey(capoStorageKey, null);
+                showFeedbackToast(`Tonalité rétablie sur ${defaultBaseKeyDisplay}`);
+              }}
+              className="w-full py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3 shrink-0" />
+              <span>Revenir à la tonalité {isSetlistMode ? 'de la setlist' : 'du répertoire'} ({defaultBaseKeyDisplay})</span>
+            </button>
+          )}
+        </div>
+      </ResponsivePopoverSheet>
+    ) : null;
+
+  const renderTempoMenuSheet = () =>
+    showTempoMenu ? (
+      <ResponsivePopoverSheet
+        onClose={() => {
+          setShowTempoMenu(false);
+          setIsEditingTempoPopover(false);
+        }}
+        ariaLabel="Tempo et métronome"
+        mobileTitle="Tempo & Métronome"
+        desktopStyle={tempoPopoverStyle}
+        desktopClassName="absolute top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-3 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border"
+      >
+        {/* En-tête */}
+        <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 pb-2 mb-2 border-b border-slate-300 dark:border-[#282830] flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <Gauge className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>Métronome Scène (Chant)</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {isMetronomePlaying && (
+              <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-sans font-medium px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Actif
+              </span>
+            )}
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-bold">{effectiveTempo} BPM</span>
+          </div>
+        </div>
+
+        {/* Stepper rapide avec Tempo Éditable au clic */}
+        <div className="flex items-center justify-between gap-1 mb-2.5">
+          <button
+            type="button"
+            onClick={() => handleUpdateTempo(Math.max(30, effectiveTempo - 5))}
+            className="px-2 py-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
+            title="-5 BPM"
+          >
+            -5
+          </button>
+          <button
+            type="button"
+            onClick={() => handleUpdateTempo(Math.max(30, effectiveTempo - 1))}
+            className="p-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
+            title="-1 BPM"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Valeur du tempo : Clic pour éditer directement */}
+          {isEditingTempoPopover ? (
+            <div className="flex flex-col items-center justify-center min-w-20">
+              <div className="flex items-center gap-1">
+                <input
+                  ref={tempoInputRef}
+                  type="number"
+                  min="30"
+                  max="280"
+                  value={tempoInputValue}
+                  onChange={(e) => setTempoInputValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitTempoInput();
+                    } else if (e.key === 'Escape') {
+                      setIsEditingTempoPopover(false);
+                      setTempoInputValue(String(effectiveTempo));
+                    }
+                  }}
+                  onBlur={commitTempoInput}
+                  autoFocus
+                  className="w-16 px-1 py-0.5 text-center font-mono font-bold text-base text-emerald-600 dark:text-emerald-400 bg-white dark:bg-[#0E0E12] border-2 border-emerald-500 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-400 shadow-inner"
+                />
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    commitTempoInput();
+                  }}
+                  className="p-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer shadow-xs"
+                  title="Valider"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <span className="text-[8px] text-emerald-600 dark:text-emerald-400/80 font-sans tracking-tight mt-0.5">
+                Entrée pour valider
+              </span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setTempoInputValue(String(effectiveTempo));
+                setIsEditingTempoPopover(true);
+                setTimeout(() => {
+                  tempoInputRef.current?.focus();
+                  tempoInputRef.current?.select();
+                }, 50);
+              }}
+              className="group flex flex-col items-center justify-center px-2 py-0.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-[#202028] border border-transparent hover:border-emerald-500/40 transition-all cursor-pointer min-w-16"
+              title="Cliquer pour saisir directement une valeur de tempo"
+            >
+              <div className="flex items-center gap-1">
+                <span className="font-mono font-bold text-lg text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-800 dark:group-hover:text-emerald-300 transition-colors">
+                  {effectiveTempo}
+                </span>
+              </div>
+              <div className="text-[9px] text-gray-500 group-hover:text-gray-400 font-sans uppercase">
+                BPM
+              </div>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => handleUpdateTempo(Math.min(260, effectiveTempo + 1))}
+            className="p-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
+            title="+1 BPM"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleUpdateTempo(Math.min(260, effectiveTempo + 5))}
+            className="px-2 py-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
+            title="+5 BPM"
+          >
+            +5
+          </button>
+        </div>
+
+        {/* Boutons Play Métronome & Flash Écran */}
+        <div className="grid grid-cols-2 gap-2 mb-2.5">
+          <button
+            type="button"
+            onClick={handleToggleMetronome}
+            className={`py-2 px-3 rounded-lg font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              isMetronomePlaying
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/40 animate-pulse'
+                : 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
+            }`}
+            title={isMetronomePlaying ? 'Arrêter le métronome' : 'Lancer le métronome'}
+          >
+            {isMetronomePlaying ? (
+              <>
+                <Pause className="w-3.5 h-3.5 fill-current" />
+                <span>Pause</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                <span>Play</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleScreenFlash}
+            className={`py-2 px-3 rounded-lg font-medium text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              enableScreenFlash
+                ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border border-amber-500/50 shadow-xs'
+                : 'bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 border border-slate-300 dark:border-[#30303A]'
+            }`}
+            title={enableScreenFlash ? 'Flash d’écran actif (cliquer pour désactiver)' : 'Activer le flash d’écran sur le tempo'}
+          >
+            <Zap className={`w-3.5 h-3.5 ${enableScreenFlash ? 'fill-amber-400 text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-gray-400'}`} />
+            <span>{enableScreenFlash ? 'Flash actif' : 'Flash écran'}</span>
+          </button>
+        </div>
+
+        {/* Tap Tempo */}
+        <button
+          type="button"
+          onClick={handleTapTempo}
+          className="w-full py-1.5 px-3 rounded-lg bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 hover:text-emerald-800 dark:hover:text-emerald-300 border border-slate-300 dark:border-[#30303A] hover:border-emerald-500/40 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <Gauge className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span>Tapez le tempo (Tap)</span>
+        </button>
+      </ResponsivePopoverSheet>
+    ) : null;
+
+  const renderCapoMenuSheet = () =>
+    showCapoMenu ? (
+      <ResponsivePopoverSheet
+        onClose={() => setShowCapoMenu(false)}
+        ariaLabel="Capodastre personnel"
+        mobileTitle="Capodastre"
+        desktopStyle={capoPopoverStyle}
+        desktopClassName="absolute top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border"
+      >
+        <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 pb-2 mb-2 border-b border-slate-300 dark:border-[#282830] flex items-center justify-between">
+          <span className="flex items-center gap-1.5 text-purple-700 dark:text-purple-300">
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Capodastre (Personnel)</span>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-4 gap-1.5 text-xs">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((fret) => {
+            const isSelected = effectiveCapo === fret;
+            return (
+              <button
+                key={fret}
+                type="button"
+                onClick={() => handleSetCapo(fret)}
+                className={`py-2 px-1.5 rounded-lg font-mono transition-colors cursor-pointer flex items-center justify-center whitespace-nowrap ${
+                  isSelected
+                    ? 'bg-purple-600 text-white font-bold shadow-xs'
+                    : 'bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#25252D] hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#2E2E36]'
+                }`}
+              >
+                <span className={`font-bold ${fret === 0 ? 'text-[11px] font-sans' : 'text-xs'}`}>
+                  {fret === 0 ? 'Sans capo' : fret}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {effectiveCapo > 0 && capoPlayedKey && (
+          <div className="mt-2 p-1.5 rounded bg-purple-500/10 border border-purple-500/25 text-[10px] text-purple-700 dark:text-purple-200 leading-tight">
+            Capo {effectiveCapo} : accords affichés en <strong className="font-mono text-slate-900 dark:text-white">{capoPlayedKey}</strong> (sonne en <strong className="font-mono text-blue-700 dark:text-blue-300">{baseKeyDisplay}</strong>).
+          </div>
+        )}
+        <p className="mt-2 pt-1.5 border-t border-slate-200 dark:border-[#282830] text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
+          {isSetlistMode
+            ? 'Réglage individuel sauvegardé • Réinitialisé si la tonalité de la setlist change.'
+            : (isGuest ? 'Réglage individuel sur cet appareil.' : 'Réglage individuel sauvegardé sur votre compte.')}
+        </p>
+      </ResponsivePopoverSheet>
+    ) : null;
+
   return (
     <div 
       data-song-reader-root="true"
@@ -2299,18 +2868,88 @@ export const SongReader: React.FC<SongReaderProps> = ({
         />
       </div>
 
-      {/* Settings Popover (compact, anchored to the settings button) */}
-      {showSettingsDrawer && (
-        <>
-          {/* Backdrop to close */}
+      {/* Quick Section Jump Bar (minimal, glanceable, repeat badges, persisted locally) */}
+      {showSectionJumpBar && sectionJumpItems.length >= 2 && (
+        <div className="no-print shrink-0 flex items-center gap-1.5 px-2 sm:px-4 py-1.5 bg-slate-50/95 dark:bg-[#111115]/95 border-b border-slate-200 dark:border-[#222228] backdrop-blur-md">
           <div
-            className="fixed inset-0 z-40"
-            onClick={() => setShowSettingsDrawer(false)}
-          />
-          <div
-            style={settingsPopoverStyle}
-            className="no-print absolute z-50 w-[340px] sm:w-[420px] max-w-[calc(100vw-20px)] max-h-[85vh] overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-2xl shadow-2xl p-3 sm:p-4 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border text-xs"
+            ref={sectionJumpBarRef}
+            role="tablist"
+            aria-label="Accès rapide aux sections du chant"
+            className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scrollbar-none"
           >
+            {sectionJumpItems.map((item) => {
+              const secColor = getSectionColor(item.type, displaySettings.sectionColors);
+              const isActive = item.index === activeSectionIdx;
+              return (
+                <button
+                  key={item.index}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  data-jump-index={item.index}
+                  onClick={() => handleJumpToSection(item.index)}
+                  title={`${item.fullTitle}${item.repeat > 1 ? ` (×${item.repeat})` : ''}`}
+                  className={`h-8 sm:h-7 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer ${
+                    isActive
+                      ? 'shadow-xs'
+                      : 'bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border-slate-300/80 dark:border-[#2C2C34] text-slate-700 dark:text-gray-300'
+                  }`}
+                  style={
+                    isActive
+                      ? {
+                          color: secColor,
+                          borderColor: secColor,
+                          backgroundColor: `${secColor}22`,
+                        }
+                      : undefined
+                  }
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: secColor }}
+                  />
+                  <span>{item.shortLabel}</span>
+                  {item.repeat > 1 && (
+                    <span className="font-mono tabular-nums text-[10px] font-bold px-1 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300">
+                      ×{item.repeat}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {hasActiveRepeatPasses && (
+            <button
+              type="button"
+              onClick={handleResetRepeatPasses}
+              aria-label="Réinitialiser les compteurs de passages"
+              title="Réinitialiser tous les compteurs de passages"
+              className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 transition-colors cursor-pointer active:scale-95"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => toggleSectionJumpBar(false)}
+            aria-label="Masquer la barre de sections"
+            title="Masquer la barre de sections (réactivable dans Réglages)"
+            className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-white dark:bg-[#18181D] hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-slate-300/80 dark:border-[#2C2C34] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Settings Popover (desktop anchored popover / mobile bottom sheet) */}
+      {showSettingsDrawer && (
+        <ResponsivePopoverSheet
+          onClose={() => setShowSettingsDrawer(false)}
+          ariaLabel="Réglages du chant"
+          desktopStyle={settingsPopoverStyle}
+          desktopClassName="no-print absolute z-50 w-[340px] sm:w-[420px] max-w-[calc(100vw-20px)] max-h-[85vh] overflow-y-auto custom-scrollbar bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-2xl shadow-2xl p-3 sm:p-4 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border text-xs"
+        >
             {/* En-tête */}
             <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-300 dark:border-[#282830]">
               <div className="flex items-center gap-1.5">
@@ -2473,6 +3112,44 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* Barre de sections (Accès rapide) */}
+                {sectionJumpItems.length >= 2 && (
+                  <div className="flex items-center justify-between p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                        <Layers className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-800 dark:text-gray-200">Barre de sections</div>
+                      </div>
+                    </div>
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] shadow-inner shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleSectionJumpBar(true)}
+                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                          showSectionJumpBar
+                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 shadow-xs font-bold'
+                            : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <span>Affichée</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleSectionJumpBar(false)}
+                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                          !showSectionJumpBar
+                            ? 'bg-[#EDF1F5] dark:bg-[#24242E] text-slate-900 dark:text-white shadow-xs font-bold'
+                            : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <span>Masquée</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Notation */}
                 <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors">
@@ -2942,8 +3619,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 </div>
               )}
             </div>
-          </div>
-        </>
+        </ResponsivePopoverSheet>
       )}
 
 
@@ -2951,8 +3627,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
       <div 
         ref={containerRef}
         onScroll={handleScroll}
+        onTouchStart={handleStageTouchStart}
+        onTouchEnd={handleStageTouchEnd}
         data-stage-sheet="true"
-        className={`flex-1 overflow-y-auto ${isWideLayout ? 'px-3 sm:px-6 lg:px-8' : 'px-3 sm:px-8 md:px-12'} pt-1.5 sm:pt-3 pb-28 sm:pb-32 ${stageSettings.isAutoScrolling ? 'scroll-auto' : 'scroll-smooth'} print-sheet print:p-0 print:m-0 print:overflow-visible print:h-auto print:w-full print:max-w-none`}
+        className={`flex-1 overflow-y-auto ${isWideLayout ? 'px-3 sm:px-6 lg:px-8' : 'px-3 sm:px-8 md:px-12'} pt-1.5 sm:pt-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pb-28 ${stageSettings.isAutoScrolling ? 'scroll-auto' : 'scroll-smooth'} print-sheet print:p-0 print:m-0 print:overflow-visible print:h-auto print:w-full print:max-w-none`}
         style={{ 
           lineHeight: displaySettings.typography.lineSpacing,
           scrollBehavior: stageSettings.isAutoScrolling ? 'auto' : undefined
@@ -3096,48 +3774,84 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                   {metaVis.controlsBar && (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsHeaderCollapsed(false);
-                          setShowKeyMenu(true);
-                        }}
-                        className={`px-2 py-0.5 rounded border font-mono font-bold cursor-pointer text-xs ${
-                          hasPersonalKey
-                            ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-500/50 text-amber-700 dark:text-amber-300'
-                            : 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E36] text-blue-600 dark:text-blue-400 hover:border-blue-500/50'
-                        }`}
-                        title={
-                          hasPersonalKey
-                            ? `Tonalité personnelle : ${baseKeyDisplay} (Groupe : ${defaultBaseKeyDisplay})`
-                            : 'Tonalité (cliquer pour modifier)'
-                        }
-                      >
-                        {baseKeyDisplay}
-                        {hasPersonalKey && (
-                          <span className="ml-1 text-[10px] font-sans font-semibold opacity-90">
-                            (Perso)
-                          </span>
-                        )}
-                        {effectiveCapo > 0 && (
-                          <span className="text-purple-600 dark:text-purple-400 ml-1 text-[10px]">
-                            (Capo {effectiveCapo})
-                          </span>
-                        )}
-                      </button>
+                      <div className="relative inline-block shrink-0">
+                        <button
+                          ref={keyButtonRef}
+                          type="button"
+                          onClick={() => {
+                            const next = !showKeyMenu;
+                            setShowKeyMenu(next);
+                            setShowCapoMenu(false);
+                            setShowTempoMenu(false);
+                            if (next) setKeyEditScope((canManageSetlistKeys && !isGuest) ? 'shared' : 'personal');
+                          }}
+                          className={`px-2 py-1 sm:py-0.5 rounded border font-mono font-bold cursor-pointer text-xs transition-colors ${
+                            hasPersonalKey
+                              ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-500/50 text-amber-700 dark:text-amber-300'
+                              : 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E36] text-blue-600 dark:text-blue-400 hover:border-blue-500/50'
+                          }`}
+                          title={
+                            hasPersonalKey
+                              ? `Tonalité personnelle : ${baseKeyDisplay} (Groupe : ${defaultBaseKeyDisplay})`
+                              : 'Tonalité (cliquer pour modifier)'
+                          }
+                        >
+                          {baseKeyDisplay}
+                          {hasPersonalKey && (
+                            <span className="ml-1 text-[10px] font-sans font-semibold opacity-90">
+                              (Perso)
+                            </span>
+                          )}
+                        </button>
+                        {renderKeyMenuSheet()}
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsHeaderCollapsed(false);
-                          setShowTempoMenu(true);
-                        }}
-                        className="px-2 py-0.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2E2E36] font-mono font-bold text-emerald-600 dark:text-emerald-400 hover:border-emerald-500/50 cursor-pointer text-xs flex items-center gap-1"
-                        title="Tempo / BPM (cliquer pour modifier)"
-                      >
-                        <Gauge className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                        <span>{effectiveTempo}</span>
-                      </button>
+                      <div className="relative inline-block shrink-0">
+                        <button
+                          ref={capoButtonRef}
+                          type="button"
+                          onClick={() => {
+                            const next = !showCapoMenu;
+                            setShowCapoMenu(next);
+                            setShowKeyMenu(false);
+                            setShowTempoMenu(false);
+                            if (next) {
+                              setCapoPopoverStyle(calculatePopoverPos(capoButtonRef.current));
+                            }
+                          }}
+                          className={`px-2 py-1 sm:py-0.5 rounded border font-mono font-bold cursor-pointer text-xs flex items-center gap-1 transition-colors ${
+                            showCapoMenu || effectiveCapo > 0
+                              ? 'bg-purple-50 dark:bg-purple-950/30 border-purple-500/50 text-purple-700 dark:text-purple-300'
+                              : 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E36] text-purple-600 dark:text-purple-400 hover:border-purple-500/50'
+                          }`}
+                          title={effectiveCapo > 0 && capoPlayedKey ? `Capodastre ${effectiveCapo} (Joué ${capoPlayedKey})` : 'Capodastre (cliquer pour modifier)'}
+                          aria-label={`Capodastre ${effectiveCapo > 0 ? effectiveCapo : '0'}`}
+                        >
+                          <SlidersHorizontal className="w-3 h-3 text-purple-600 dark:text-purple-400 shrink-0" />
+                          <span>{effectiveCapo > 0 ? effectiveCapo : '0'}</span>
+                        </button>
+                        {renderCapoMenuSheet()}
+                      </div>
+
+                      <div className="relative inline-block shrink-0">
+                        <button
+                          ref={tempoButtonRef}
+                          type="button"
+                          onClick={() => {
+                            const next = !showTempoMenu;
+                            setShowTempoMenu(next);
+                            setShowKeyMenu(false);
+                            setShowCapoMenu(false);
+                            if (!next) setIsEditingTempoPopover(false);
+                          }}
+                          className="px-2 py-1 sm:py-0.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2E2E36] font-mono font-bold text-emerald-600 dark:text-emerald-400 hover:border-emerald-500/50 cursor-pointer text-xs flex items-center gap-1 transition-colors"
+                          title="Tempo / BPM (cliquer pour modifier)"
+                        >
+                          <Gauge className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                          <span>{effectiveTempo}</span>
+                        </button>
+                        {renderTempoMenuSheet()}
+                      </div>
                     </>
                   )}
 
@@ -3211,12 +3925,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
                           </button>
 
                           {showLanguageMenu && (
-                            <>
-                              <div 
-                                className="fixed inset-0 z-40" 
-                                onClick={() => setShowLanguageMenu(false)} 
-                              />
-                              <div className="absolute left-0 top-full mt-1.5 z-50 w-76 max-w-[calc(100vw-32px)] bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md">
+                            <ResponsivePopoverSheet
+                              onClose={() => setShowLanguageMenu(false)}
+                              ariaLabel="Langue et versions du chant"
+                              mobileTitle="Langue & Versions"
+                              desktopClassName="absolute left-0 top-full mt-1.5 z-50 w-76 max-w-[calc(100vw-32px)] bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md"
+                            >
                                 {/* Bannière mode setlist si actif */}
                                 {(isInSetlist || isSetlistMode) && currentSetlist && (
                                   <div className="mb-2.5 p-2 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-500/30 flex items-center justify-between">
@@ -3363,9 +4077,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                   Mode consultation • Gestion des versions réservée aux responsables
                                 </div>
                               )}
-                            </div>
-                          </>
-                        )}
+                            </ResponsivePopoverSheet>
+                          )}
                       </div>
 
 
@@ -3514,107 +4227,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   <ChevronDown className={`w-3 h-3 transition-transform ${hasPersonalKey ? 'text-amber-600 dark:text-amber-400/80' : 'text-blue-600 dark:text-blue-400/80'} ${showKeyMenu ? 'rotate-180' : ''}`} style={{ width: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px`, height: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px` }} />
                 </button>
 
-                {showKeyMenu && (
-                  <>
-                    <div 
-                      className="fixed inset-0 z-40" 
-                      onClick={() => setShowKeyMenu(false)} 
-                    />
-                    <div 
-                      style={keyPopoverStyle}
-                      className="absolute top-full mt-1.5 z-50 w-[295px] sm:w-[325px] max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2E] rounded-xl shadow-2xl p-2.5 animate-in fade-in zoom-in-95 duration-100 box-border"
-                    >
-                      {canEditSharedKey ? (
-                        <div className="mb-2 grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2A2A32]">
-                          <button
-                            type="button"
-                            onClick={() => setKeyEditScope('personal')}
-                            className={`py-1.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                              keyEditScope === 'personal'
-                                ? 'bg-white dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-xs'
-                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                          >
-                            <User className="w-3 h-3 shrink-0" />
-                            <span>Pour moi</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setKeyEditScope('shared')}
-                            className={`py-1.5 px-2 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                              keyEditScope === 'shared'
-                                ? 'bg-white dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-xs'
-                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                          >
-                            <Users className="w-3 h-3 shrink-0" />
-                            <span>{isSetlistMode ? 'Pour tous (Setlist)' : 'Pour tous (Répert.)'}</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="mb-2 px-1 flex items-center justify-between text-[11px] text-slate-600 dark:text-gray-400">
-                          <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
-                            <User className="w-3 h-3 shrink-0" />
-                            <span>Transposition personnelle</span>
-                          </span>
-                          <span>{isSetlistMode ? 'Setlist' : 'Répertoire'} : <strong className="font-mono text-slate-800 dark:text-gray-200">{defaultBaseKeyDisplay}</strong></span>
-                        </div>
-                      )}
-
-                      <KeySelectorKeypad
-                        currentKey={(canEditSharedKey && keyEditScope === 'shared') ? defaultBaseKey : baseKey}
-                        onKeyChange={(targetKey) => {
-                          void handleSetBaseKey(targetKey);
-                        }}
-                        onClose={() => setShowKeyMenu(false)}
-                        modeLock={isSongOriginallyMinor ? 'minor' : 'major'}
-                        title={(canEditSharedKey && keyEditScope === 'shared')
-                          ? (isSetlistMode ? 'Tonalité setlist :' : 'Tonalité répertoire :')
-                          : 'Ma tonalité :'}
-                        className="!w-full !bg-transparent !border-0 !shadow-none !p-0 !rounded-none"
-                      />
-
-                      <div className="mt-2 pt-2 border-t border-slate-200 dark:border-white/10 space-y-1.5">
-                        <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
-                          {canEditSharedKey && keyEditScope === 'shared'
-                            ? (isSetlistMode
-                              ? 'Synchronise tous les musiciens en direct et réinitialise les capos.'
-                              : 'Modifie la tonalité de la fiche dans le répertoire partagé.')
-                            : (isGuest
-                              ? 'Affichage personnel sur cet appareil uniquement.'
-                              : 'Sauvegardé sur votre compte sans modifier la tonalité du groupe.')}
-                        </p>
-                        {canEditSharedKey && keyEditScope === 'shared' && isSetlistMode && currentSetlist && setlistOverride?.key && setlistOverride.key !== catalogBaseKey && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await updateSetlistSongOverride(currentSetlist.id, song.id, { key: null });
-                              showFeedbackToast(`Tonalité setlist rétablie sur le catalogue (${catalogBaseKey})`);
-                            }}
-                            className="w-full py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#27272E] border border-slate-200 dark:border-[#32323A] text-slate-700 dark:text-gray-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            <RotateCcw className="w-3 h-3 shrink-0" />
-                            <span>Rétablir la tonalité du chant ({catalogBaseKey})</span>
-                          </button>
-                        )}
-                        {hasPersonalKey && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (!capoStorageKey) return;
-                              await setPersonalKey(capoStorageKey, null);
-                              showFeedbackToast(`Tonalité rétablie sur ${defaultBaseKeyDisplay}`);
-                            }}
-                            className="w-full py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            <RotateCcw className="w-3 h-3 shrink-0" />
-                            <span>Revenir à la tonalité {isSetlistMode ? 'de la setlist' : 'du répertoire'} ({defaultBaseKeyDisplay})</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </>
-                )}
+                {renderKeyMenuSheet()}
               </div>
 
               {/* Capodastre : Icône + valeur courte */}
@@ -3651,58 +4264,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   <ChevronDown className={`w-3 h-3 text-purple-600 dark:text-purple-400/80 transition-transform ${showCapoMenu ? 'rotate-180' : ''}`} style={{ width: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px`, height: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px` }} />
                 </button>
 
-                {showCapoMenu && (
-                  <>
-                    <div 
-                      className="fixed inset-0 z-40" 
-                      onClick={() => setShowCapoMenu(false)} 
-                    />
-                    <div 
-                      style={capoPopoverStyle}
-                      className="absolute top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border"
-                    >
-                      <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 pb-2 mb-2 border-b border-slate-300 dark:border-[#282830] flex items-center justify-between">
-                        <span className="flex items-center gap-1.5 text-purple-700 dark:text-purple-300">
-                          <SlidersHorizontal className="w-3.5 h-3.5" />
-                          <span>Capodastre (Personnel)</span>
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-4 gap-1.5 text-xs">
-                        {[0, 1, 2, 3, 4, 5, 6, 7].map((fret) => {
-                          const isSelected = effectiveCapo === fret;
-                          return (
-                            <button
-                              key={fret}
-                              type="button"
-                              onClick={() => handleSetCapo(fret)}
-                              className={`py-2 px-1.5 rounded-lg font-mono transition-colors cursor-pointer flex items-center justify-center whitespace-nowrap ${
-                                isSelected
-                                  ? 'bg-purple-600 text-white font-bold shadow-xs'
-                                  : 'bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#25252D] hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#2E2E36]'
-                              }`}
-                            >
-                              <span className={`font-bold ${fret === 0 ? 'text-[11px] font-sans' : 'text-xs'}`}>
-                                {fret === 0 ? 'Sans capo' : fret}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {effectiveCapo > 0 && capoPlayedKey && (
-                        <div className="mt-2 p-1.5 rounded bg-purple-500/10 border border-purple-500/25 text-[10px] text-purple-700 dark:text-purple-200 leading-tight">
-                          Capo {effectiveCapo} : accords affichés en <strong className="font-mono text-slate-900 dark:text-white">{capoPlayedKey}</strong> (sonne en <strong className="font-mono text-blue-700 dark:text-blue-300">{baseKeyDisplay}</strong>).
-                        </div>
-                      )}
-                      <p className="mt-2 pt-1.5 border-t border-slate-200 dark:border-[#282830] text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
-                        {isSetlistMode
-                          ? 'Réglage individuel sauvegardé • Réinitialisé si la tonalité de la setlist change.'
-                          : (isGuest ? 'Réglage individuel sur cet appareil.' : 'Réglage individuel sauvegardé sur votre compte.')}
-                      </p>
-                    </div>
-                  </>
-                )}
+                {renderCapoMenuSheet()}
               </div>
 
               {/* Tempo / BPM : Icône + valeur courte */}
@@ -3740,190 +4302,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   <ChevronDown className={`w-3 h-3 text-emerald-600 dark:text-emerald-400/80 transition-transform ${showTempoMenu ? 'rotate-180' : ''}`} style={{ width: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px`, height: `${Math.max(11, Math.round(displaySettings.typography.metadataSize * 0.8))}px` }} />
                 </button>
 
-                {showTempoMenu && (
-                  <>
-                    <div 
-                      className="fixed inset-0 z-40" 
-                      onClick={() => {
-                        setShowTempoMenu(false);
-                        setIsEditingTempoPopover(false);
-                      }} 
-                    />
-                    <div 
-                      style={tempoPopoverStyle}
-                      className="absolute top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-3 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border"
-                    >
-                      {/* En-tête */}
-                      <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 pb-2 mb-2 border-b border-slate-300 dark:border-[#282830] flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <Gauge className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          <span>Métronome Scène (Chant)</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {isMetronomePlaying && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-sans font-medium px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                              Actif
-                            </span>
-                          )}
-                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-bold">{effectiveTempo} BPM</span>
-                        </div>
-                      </div>
-
-                      {/* Stepper rapide avec Tempo Éditable au clic */}
-                      <div className="flex items-center justify-between gap-1 mb-2.5">
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateTempo(Math.max(30, effectiveTempo - 5))}
-                          className="px-2 py-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
-                          title="-5 BPM"
-                        >
-                          -5
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateTempo(Math.max(30, effectiveTempo - 1))}
-                          className="p-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
-                          title="-1 BPM"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-
-                        {/* Valeur du tempo : Clic pour éditer directement */}
-                        {isEditingTempoPopover ? (
-                          <div className="flex flex-col items-center justify-center min-w-20">
-                            <div className="flex items-center gap-1">
-                              <input
-                                ref={tempoInputRef}
-                                type="number"
-                                min="30"
-                                max="280"
-                                value={tempoInputValue}
-                                onChange={(e) => setTempoInputValue(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    commitTempoInput();
-                                  } else if (e.key === 'Escape') {
-                                    setIsEditingTempoPopover(false);
-                                    setTempoInputValue(String(effectiveTempo));
-                                  }
-                                }}
-                                onBlur={commitTempoInput}
-                                autoFocus
-                                className="w-16 px-1 py-0.5 text-center font-mono font-bold text-base text-emerald-600 dark:text-emerald-400 bg-white dark:bg-[#0E0E12] border-2 border-emerald-500 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-400 shadow-inner"
-                              />
-                              <button
-                                type="button"
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
-                                  commitTempoInput();
-                                }}
-                                className="p-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer shadow-xs"
-                                title="Valider"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            <span className="text-[8px] text-emerald-600 dark:text-emerald-400/80 font-sans tracking-tight mt-0.5">
-                              Entrée pour valider
-                            </span>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTempoInputValue(String(effectiveTempo));
-                              setIsEditingTempoPopover(true);
-                              setTimeout(() => {
-                                tempoInputRef.current?.focus();
-                                tempoInputRef.current?.select();
-                              }, 50);
-                            }}
-                            className="group flex flex-col items-center justify-center px-2 py-0.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-[#202028] border border-transparent hover:border-emerald-500/40 transition-all cursor-pointer min-w-16"
-                            title="Cliquer pour saisir directement une valeur de tempo"
-                          >
-                            <div className="flex items-center gap-1">
-                              <span className="font-mono font-bold text-lg text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-800 dark:group-hover:text-emerald-300 transition-colors">
-                                {effectiveTempo}
-                              </span>
-                            </div>
-                            <div className="text-[9px] text-gray-500 group-hover:text-gray-400 font-sans uppercase">
-                              BPM
-                            </div>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateTempo(Math.min(260, effectiveTempo + 1))}
-                          className="p-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
-                          title="+1 BPM"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateTempo(Math.min(260, effectiveTempo + 5))}
-                          className="px-2 py-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
-                          title="+5 BPM"
-                        >
-                          +5
-                        </button>
-                      </div>
-
-                      {/* Boutons Play Métronome & Flash Écran */}
-                      <div className="grid grid-cols-2 gap-2 mb-2.5">
-                        <button
-                          type="button"
-                          onClick={handleToggleMetronome}
-                          className={`py-2 px-3 rounded-lg font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                            isMetronomePlaying
-                              ? 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/40 animate-pulse'
-                              : 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
-                          }`}
-                          title={isMetronomePlaying ? 'Arrêter le métronome' : 'Lancer le métronome'}
-                        >
-                          {isMetronomePlaying ? (
-                            <>
-                              <Pause className="w-3.5 h-3.5 fill-current" />
-                              <span>Pause</span>
-                            </>
-                          ) : (
-                            <>
-                              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                              <span>Play</span>
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={handleToggleScreenFlash}
-                          className={`py-2 px-3 rounded-lg font-medium text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                            enableScreenFlash
-                              ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border border-amber-500/50 shadow-xs'
-                              : 'bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 border border-slate-300 dark:border-[#30303A]'
-                          }`}
-                          title={enableScreenFlash ? 'Flash d’écran actif (cliquer pour désactiver)' : 'Activer le flash d’écran sur le tempo'}
-                        >
-                          <Zap className={`w-3.5 h-3.5 ${enableScreenFlash ? 'fill-amber-400 text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-gray-400'}`} />
-                          <span>{enableScreenFlash ? 'Flash actif' : 'Flash écran'}</span>
-                        </button>
-                      </div>
-
-                      {/* Tap Tempo */}
-                      <button
-                        type="button"
-                        onClick={handleTapTempo}
-                        className="w-full py-1.5 px-3 rounded-lg bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 hover:text-emerald-800 dark:hover:text-emerald-300 border border-slate-300 dark:border-[#30303A] hover:border-emerald-500/40 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Gauge className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                        <span>Tapez le tempo (Tap)</span>
-                      </button>
-                    </div>
-                  </>
-                )}
+                {renderTempoMenuSheet()}
               </div>
             </div>
             )}
@@ -4220,124 +4599,227 @@ export const SongReader: React.FC<SongReaderProps> = ({
         </div>
       </div>
 
-      {/* Floating Auto-Scroll Control Widget (compact et minimaliste) */}
-      {(showFloatingAutoScroll || stageSettings.isAutoScrolling) && (
-        <div className="no-print fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 p-1.5 rounded-xl bg-slate-50/95 dark:bg-[#16161C]/95 border border-slate-300 dark:border-[#33333F] shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-3 duration-200 text-xs max-w-[calc(100vw-32px)]">
-          {/* Multiplicateur de vitesse */}
-          <div className="flex items-center bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#262630] rounded-lg p-0.5 shrink-0">
+      {/* Unified Bottom Stage Dock (safe-area aware, 44px mobile targets, toggleable & persisted) */}
+      <nav
+        aria-label="Contrôles de lecture du chant"
+        data-stage-dock="true"
+        className={`no-print fixed left-1/2 -translate-x-1/2 z-40 transition-all max-w-[calc(100vw-16px)] ${
+          showAudioPlayer && isAudioPlayerMinimized
+            ? 'bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.75rem)] sm:bottom-5'
+            : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:bottom-5'
+        } ${
+          showAudioPlayer && !isAudioPlayerMinimized ? 'opacity-0 pointer-events-none sm:opacity-100 sm:pointer-events-auto' : ''
+        }`}
+      >
+        {!isDockExpanded ? (
+          <div className="flex items-center gap-1 p-1 rounded-2xl bg-slate-50/95 dark:bg-[#16161C]/95 border border-slate-300 dark:border-[#33333F] shadow-2xl backdrop-blur-md">
             <button
               type="button"
-              onClick={() => setScrollSpeedMultiplier(prev => Math.max(0.5, Number((prev - 0.25).toFixed(2))))}
-              className="w-6 h-6 rounded flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors font-bold text-xs cursor-pointer"
-              title="Ralentir (-0.25x)"
-              aria-label="Ralentir le défilement (-0.25x)"
+              onClick={toggleDockExpanded}
+              aria-expanded={false}
+              aria-label="Déplier la barre de contrôle"
+              title="Déplier la barre de contrôle"
+              className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
             >
-              -
+              <ChevronUp className="w-4 h-4" />
             </button>
-            <span className="text-[11px] font-mono tabular-nums font-bold text-blue-600 dark:text-blue-400 min-w-[32px] text-center px-0.5">
-              {scrollSpeedMultiplier}x
-            </span>
-            <button
-              type="button"
-              onClick={() => setScrollSpeedMultiplier(prev => Math.min(3, Number((prev + 0.25).toFixed(2))))}
-              className="w-6 h-6 rounded flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors font-bold text-xs cursor-pointer"
-              title="Accélérer (+0.25x)"
-              aria-label="Accélérer le défilement (+0.25x)"
-            >
-              +
-            </button>
-          </div>
 
-          {/* Bouton bascule Pause / Reprendre (icône seule) */}
-          <button
-            type="button"
-            onClick={handleToggleAutoScroll}
-            className={`p-2 rounded-lg font-bold transition-all cursor-pointer shadow-md active:scale-95 shrink-0 flex items-center justify-center ${
-              stageSettings.isAutoScrolling
-                ? 'bg-amber-500 hover:bg-amber-400 text-black shadow-amber-500/25 ring-1 ring-amber-400/40'
-                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-950/40 ring-1 ring-emerald-400/40'
-            }`}
-            title={stageSettings.isAutoScrolling ? "Mettre en pause le défilement" : "Reprendre le défilement"}
-            aria-label={stageSettings.isAutoScrolling ? "Mettre en pause le défilement" : "Reprendre le défilement"}
-            aria-pressed={stageSettings.isAutoScrolling}
-          >
-            {stageSettings.isAutoScrolling ? (
-              <Pause className="w-3.5 h-3.5 fill-current" />
-            ) : (
-              <Play className="w-3.5 h-3.5 fill-current" />
+            <button
+              type="button"
+              onClick={handleToggleAutoScroll}
+              aria-label={stageSettings.isAutoScrolling ? 'Mettre en pause le défilement' : 'Activer le défilement automatique'}
+              aria-pressed={stageSettings.isAutoScrolling}
+              title={
+                stageSettings.isAutoScrolling
+                  ? `Mettre en pause (${scrollSpeedMultiplier}x)`
+                  : `Activer le défilement automatique (${effectiveDuration})`
+              }
+              className={`h-11 sm:h-9 rounded-xl font-bold transition-all cursor-pointer shadow-xs active:scale-95 shrink-0 flex items-center justify-center gap-1.5 border ${
+                stageSettings.isAutoScrolling
+                  ? 'px-3 bg-amber-500 hover:bg-amber-400 border-amber-400 text-black'
+                  : 'w-11 sm:w-9 bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
+              }`}
+            >
+              {stageSettings.isAutoScrolling ? (
+                <>
+                  <Pause className="w-4 h-4 fill-current shrink-0" />
+                  <span className="text-[11px] font-mono tabular-nums">{scrollSpeedMultiplier}x</span>
+                </>
+              ) : (
+                <Play className="w-4 h-4 fill-current shrink-0" />
+              )}
+            </button>
+
+            {showBackToTop && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (containerRef.current) containerRef.current.scrollTop = 0;
+                }}
+                aria-label="Revenir en haut du chant"
+                title="Revenir en haut du chant"
+                className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+              >
+                <ArrowUp className="w-4 h-4" />
+              </button>
             )}
-          </button>
 
-          {/* Arrêter et fermer */}
-          <button
-            type="button"
-            onClick={() => {
-              updateStageSettings({ isAutoScrolling: false });
-              setShowFloatingAutoScroll(false);
-            }}
-            className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#202028] transition-colors cursor-pointer shrink-0"
-            title="Désactiver et fermer le défilement"
-            aria-label="Désactiver et fermer le défilement"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+            {(hasPrev && onPrev) || (hasNext && onNext) ? (
+              <div className="flex items-center gap-1 pl-1 ml-0.5 border-l border-slate-300 dark:border-[#2E2E38]">
+                {hasPrev && onPrev && (
+                  <button
+                    type="button"
+                    onClick={onPrev}
+                    aria-label="Chant précédent"
+                    title="Chant précédent"
+                    className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+                  >
+                    <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4" />
+                  </button>
+                )}
+                {hasNext && onNext && (
+                  <button
+                    type="button"
+                    onClick={onNext}
+                    aria-label="Chant suivant"
+                    title="Chant suivant"
+                    className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white shadow-xs flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+                  >
+                    <ChevronRight className="w-5 h-5 sm:w-4 sm:h-4" />
+                  </button>
+                )}
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row items-center gap-1.5 p-1.5 rounded-2xl bg-slate-50/95 dark:bg-[#16161C]/95 border border-slate-300 dark:border-[#33333F] shadow-2xl backdrop-blur-md">
+            {/* Row 1 (mobile) / Left group (desktop): Auto-scroll speed steppers & Play/Pause */}
+            <div className="flex items-center gap-1.5 w-full sm:w-auto justify-center">
+              <div className="flex items-center bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E38] rounded-xl p-0.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={scrollSpeedMultiplier <= MIN_SCROLL_SPEED}
+                  onClick={() => setScrollSpeedMultiplier((prev) => stepScrollSpeed(prev, -1))}
+                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-200/70 dark:hover:bg-[#22222C] disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer"
+                  title="Ralentir (-0.25x)"
+                  aria-label="Ralentir le défilement (-0.25x)"
+                >
+                  <Minus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                </button>
+                <span className="text-xs font-mono tabular-nums font-bold text-blue-600 dark:text-blue-400 min-w-[44px] sm:min-w-[38px] text-center px-1 select-none">
+                  {scrollSpeedMultiplier}x
+                </span>
+                <button
+                  type="button"
+                  disabled={scrollSpeedMultiplier >= MAX_SCROLL_SPEED}
+                  onClick={() => setScrollSpeedMultiplier((prev) => stepScrollSpeed(prev, 1))}
+                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-200/70 dark:hover:bg-[#22222C] disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer"
+                  title="Accélérer (+0.25x)"
+                  aria-label="Accélérer le défilement (+0.25x)"
+                >
+                  <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                </button>
+              </div>
 
-      {/* Floating Bottom Quick Controls (Scroll Reset, Auto-Scroll & Setlist Navigation) */}
-      <div className={`no-print fixed right-4 z-40 flex items-center gap-2 transition-all ${
-        (showFloatingAutoScroll || stageSettings.isAutoScrolling) ? 'bottom-16 sm:bottom-4' : 'bottom-4'
-      }`}>
-        {showBackToTop && (
-          <button
-            onClick={() => {
-              if (containerRef.current) containerRef.current.scrollTop = 0;
-            }}
-            className="p-2.5 rounded-full bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] shadow-lg backdrop-blur-md transition-transform active:scale-95"
-            title="Revenir en haut du chant"
-          >
-            <ArrowUp className="w-4 h-4" />
-          </button>
+              <button
+                type="button"
+                onClick={handleToggleAutoScroll}
+                className={`w-11 h-11 sm:w-9 sm:h-9 rounded-xl font-bold transition-all cursor-pointer shadow-xs active:scale-95 shrink-0 flex items-center justify-center border ${
+                  stageSettings.isAutoScrolling
+                    ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-black'
+                    : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
+                }`}
+                title={
+                  stageSettings.isAutoScrolling
+                    ? 'Mettre en pause le défilement'
+                    : `Activer le défilement automatique (${effectiveDuration})`
+                }
+                aria-label={
+                  stageSettings.isAutoScrolling
+                    ? 'Mettre en pause le défilement'
+                    : 'Activer le défilement automatique'
+                }
+                aria-pressed={stageSettings.isAutoScrolling}
+              >
+                {stageSettings.isAutoScrolling ? (
+                  <Pause className="w-4 h-4 fill-current" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current" />
+                )}
+              </button>
+
+              {(showFloatingAutoScroll || stageSettings.isAutoScrolling) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateStageSettings({ isAutoScrolling: false });
+                    setShowFloatingAutoScroll(false);
+                  }}
+                  className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                  title="Arrêter le défilement"
+                  aria-label="Arrêter le défilement"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Row 2 (mobile) / Right group (desktop): Collapse, Top & Large Prev/Next */}
+            <div className="flex items-center gap-1.5 w-full sm:w-auto justify-center pt-1.5 sm:pt-0 border-t sm:border-t-0 sm:border-l border-slate-300/80 dark:border-[#2E2E38] sm:pl-1.5">
+              <button
+                type="button"
+                onClick={toggleDockExpanded}
+                aria-expanded={true}
+                aria-label="Réduire la barre de contrôle"
+                title="Réduire la barre de contrôle"
+                className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+
+              {showBackToTop && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (containerRef.current) containerRef.current.scrollTop = 0;
+                  }}
+                  aria-label="Revenir en haut du chant"
+                  title="Revenir en haut du chant"
+                  className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+                >
+                  <ArrowUp className="w-4 h-4" />
+                </button>
+              )}
+
+              {hasPrev && onPrev && (
+                <button
+                  type="button"
+                  onClick={onPrev}
+                  aria-label="Chant précédent"
+                  title="Chant précédent"
+                  className="h-11 px-3 sm:h-9 sm:w-9 sm:px-0 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 font-semibold text-xs flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0"
+                >
+                  <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="sm:hidden">Préc.</span>
+                </button>
+              )}
+
+              {hasNext && onNext && (
+                <button
+                  type="button"
+                  onClick={onNext}
+                  aria-label="Chant suivant"
+                  title="Chant suivant"
+                  className="h-11 px-3 sm:h-9 sm:w-9 sm:px-0 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-xs flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0"
+                >
+                  <span className="sm:hidden">Suiv.</span>
+                  <ChevronRight className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
+                </button>
+              )}
+            </div>
+          </div>
         )}
-
-        {!(showFloatingAutoScroll || stageSettings.isAutoScrolling) && (
-          <button
-            type="button"
-            onClick={handleToggleAutoScroll}
-            className="p-2.5 rounded-lg border shadow-lg backdrop-blur-md transition-all active:scale-95 flex items-center justify-center cursor-pointer bg-[#EDF1F5]/55 dark:bg-[#1C1C1E]/55 hover:bg-slate-200/80 dark:hover:bg-[#2A2A2D]/80 text-slate-800 dark:text-gray-200 border-slate-300/60 dark:border-[#333]/60 opacity-75 hover:opacity-100 focus-visible:opacity-100"
-            title={`Activer le défilement automatique (${effectiveDuration})`}
-            aria-label="Activer le défilement automatique"
-            aria-pressed={stageSettings.isAutoScrolling}
-          >
-            <Play className="w-4 h-4 fill-current" />
-          </button>
-        )}
-
-        {/* Setlist Next/Prev if in a setlist */}
-        {hasPrev && onPrev && (
-          <button
-            type="button"
-            onClick={onPrev}
-            className="p-2.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] shadow-lg backdrop-blur-md transition-all active:scale-95 flex items-center justify-center cursor-pointer"
-            title="Chant précédent"
-            aria-label="Chant précédent"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-        )}
-
-        {hasNext && onNext && (
-          <button
-            type="button"
-            onClick={onNext}
-            className="p-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-900/20 backdrop-blur-md transition-all active:scale-95 flex items-center justify-center cursor-pointer"
-            title="Chant suivant"
-            aria-label="Chant suivant"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        )}
-      </div>
+      </nav>
 
       {/* Modals & Popups (Hidden in Print) */}
       <div className="no-print">
@@ -4654,9 +5136,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
       {/* Floating Toast Feedback for setlist modifications */}
       {feedbackToast && (
-        <div className="no-print fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#EDF1F5]/95 dark:bg-[#1A1A20]/95 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 px-4 py-2.5 rounded-xl shadow-2xl backdrop-blur-md text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
+        <div className="no-print fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.75rem)] sm:bottom-20 left-1/2 -translate-x-1/2 z-50 bg-[#EDF1F5]/95 dark:bg-[#1A1A20]/95 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 px-4 py-2.5 rounded-xl shadow-2xl backdrop-blur-md text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200 max-w-[calc(100vw-24px)]">
           <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span>{feedbackToast}</span>
+          <span className="truncate">{feedbackToast}</span>
         </div>
       )}
 

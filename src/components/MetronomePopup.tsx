@@ -24,6 +24,7 @@ import {
   MetronomeSubdivision 
 } from '../utils/metronomeAudio';
 import { metronome } from '../utils/chordUtils';
+import { readScopedStoragePref, writeScopedStoragePref } from '../utils/viewPrefsUtils';
 
 export interface SignatureOption {
   label: string;
@@ -73,7 +74,8 @@ export const SOUND_OPTIONS: SoundOption[] = [
 const TIME_SIGNATURE_PRESETS = SIGNATURE_OPTIONS;
 
 export const MetronomePopup: React.FC = () => {
-  const { isMetronomeOpen, setIsMetronomeOpen } = useApp();
+  const { isMetronomeOpen, setIsMetronomeOpen, currentUser, isGuest } = useApp();
+  const prefUid = !isGuest ? currentUser?.uid || null : null;
 
   const [isPlaying, setIsPlaying] = useState<boolean>(() => metronomeAudio.getState().isPlaying);
   const [bpm, setBpm] = useState<number>(() => metronomeAudio.getState().bpm);
@@ -88,19 +90,20 @@ export const MetronomePopup: React.FC = () => {
   const [isAccentBeat, setIsAccentBeat] = useState<boolean>(false);
   const [activeSubBeat, setActiveSubBeat] = useState<number>(0);
   const [enableScreenFlash, setEnableScreenFlash] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('songbook_standalone_metronome_flash') === 'true';
-    } catch {
-      return false;
-    }
+    return readScopedStoragePref('songbook_standalone_metronome_flash', prefUid) === 'true';
   });
   const [flashActive, setFlashActive] = useState<boolean>(false);
+  const loadedFlashScopeRef = useRef<string>(prefUid || 'guest');
 
   useEffect(() => {
-    try {
-      localStorage.setItem('songbook_standalone_metronome_flash', enableScreenFlash ? 'true' : 'false');
-    } catch {}
-  }, [enableScreenFlash]);
+    const scope = prefUid || 'guest';
+    if (loadedFlashScopeRef.current !== scope) {
+      loadedFlashScopeRef.current = scope;
+      setEnableScreenFlash(readScopedStoragePref('songbook_standalone_metronome_flash', prefUid) === 'true');
+      return;
+    }
+    writeScopedStoragePref('songbook_standalone_metronome_flash', prefUid, enableScreenFlash ? 'true' : 'false');
+  }, [prefUid, enableScreenFlash]);
 
   // Tap tempo state
   const tapTimesRef = useRef<number[]>([]);

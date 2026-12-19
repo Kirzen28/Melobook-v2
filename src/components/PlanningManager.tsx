@@ -156,6 +156,12 @@ import {
   normalizeMemberGroupColor,
   toggleMultiFilterValue
 } from '../utils/memberGroupsUtils';
+import {
+  readScopedStoragePref,
+  resolvePlanningScopePref,
+  resolvePlanningSubTabPref,
+  writeScopedStoragePref,
+} from '../utils/viewPrefsUtils';
 
 type PlanningSubTab = 'planning' | 'matrix';
 type CalendarScope = 'all' | 'mine';
@@ -252,10 +258,39 @@ export const PlanningManager: React.FC = () => {
     return [parts[0], parts[1] - 1];
   }, [todayIso]);
 
-  const [subTab, setSubTab] = useState<PlanningSubTab>('planning');
-  const [calendarScope, setCalendarScope] = useState<CalendarScope>('all');
   const canFilterMyServices = Boolean(currentUser && !isGuest);
+  const prefUid = !isGuest ? currentUser?.uid || null : null;
+  const [subTab, setSubTab] = useState<PlanningSubTab>(() =>
+    resolvePlanningSubTabPref(readScopedStoragePref('melobook_planning_subtab', prefUid), canManagePlanning)
+  );
+  const [calendarScope, setCalendarScope] = useState<CalendarScope>(() =>
+    canFilterMyServices
+      ? resolvePlanningScopePref(readScopedStoragePref('melobook_planning_scope', prefUid))
+      : 'all'
+  );
   const effectiveCalendarScope: CalendarScope = canFilterMyServices ? calendarScope : 'all';
+  const loadedPrefsScopeRef = useRef<string>(
+    `${prefUid || 'guest'}:${canManagePlanning ? '1' : '0'}:${canFilterMyServices ? '1' : '0'}`
+  );
+  useEffect(() => {
+    const scope = `${prefUid || 'guest'}:${canManagePlanning ? '1' : '0'}:${canFilterMyServices ? '1' : '0'}`;
+    if (loadedPrefsScopeRef.current !== scope) {
+      loadedPrefsScopeRef.current = scope;
+      setSubTab(resolvePlanningSubTabPref(readScopedStoragePref('melobook_planning_subtab', prefUid), canManagePlanning));
+      setCalendarScope(
+        canFilterMyServices
+          ? resolvePlanningScopePref(readScopedStoragePref('melobook_planning_scope', prefUid))
+          : 'all'
+      );
+      return;
+    }
+    if (canManagePlanning) {
+      writeScopedStoragePref('melobook_planning_subtab', prefUid, subTab);
+    }
+    if (canFilterMyServices) {
+      writeScopedStoragePref('melobook_planning_scope', prefUid, calendarScope);
+    }
+  }, [prefUid, canManagePlanning, canFilterMyServices, subTab, calendarScope]);
 
   const [calYear, setCalYear] = useState<number>(todayY);
   const [calMonth, setCalMonth] = useState<number>(todayM);

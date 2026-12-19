@@ -31,6 +31,7 @@ import {
 } from '../utils/categoryUtils';
 import { parseArtistsString } from '../utils/artistUtils';
 import { getSongSearchScore, includesIgnoreAccents } from '../utils/songSearchUtils';
+import { readScopedStoragePref, writeScopedStoragePref } from '../utils/viewPrefsUtils';
 import { 
   Search, 
   Plus, 
@@ -111,8 +112,11 @@ export const SongList: React.FC = () => {
     importSong,
     songCardMetadata,
     autoDetectSongLanguages,
-    canManageSongs
+    canManageSongs,
+    isGuest
   } = useApp();
+
+  const prefUid = !isGuest ? currentUser?.uid || null : null;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'title' | 'artist' | 'tempo' | 'duration' | 'recent'>('title');
@@ -130,12 +134,20 @@ export const SongList: React.FC = () => {
 
   // Mode affichage: grille ou alphabetique avec alphabetique par defaut
   const [viewMode, setViewMode] = useState<'grid' | 'alphabetical'>(() => {
-    const saved = localStorage.getItem('songbook_view_mode');
+    const saved = readScopedStoragePref('songbook_view_mode', prefUid);
     if (saved === 'grid' || saved === 'alphabetical') {
       return saved;
     }
     return 'alphabetical';
   });
+  const loadedViewModeScopeRef = useRef<string>(prefUid || 'guest');
+  useEffect(() => {
+    const scope = prefUid || 'guest';
+    if (loadedViewModeScopeRef.current === scope) return;
+    loadedViewModeScopeRef.current = scope;
+    const saved = readScopedStoragePref('songbook_view_mode', prefUid);
+    setViewMode(saved === 'grid' || saved === 'alphabetical' ? saved : 'alphabetical');
+  }, [prefUid]);
 
   const [isMobile, setIsMobile] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -155,7 +167,7 @@ export const SongList: React.FC = () => {
   const handleSetViewMode = (mode: 'grid' | 'alphabetical') => {
     if (isMobile && mode === 'grid') return;
     setViewMode(mode);
-    localStorage.setItem('songbook_view_mode', mode);
+    writeScopedStoragePref('songbook_view_mode', prefUid, mode);
   };
 
   // A-Z grid modal state (rail activeLetter/scrubbingInfo isolated in SongAlphabetRail)

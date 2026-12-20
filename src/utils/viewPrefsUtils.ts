@@ -1,5 +1,6 @@
 export type PersistedSetlistFilter = 'assigned' | 'all_admin';
 export type PersistedSetlistSort = 'recent' | 'name' | 'songs';
+export type PersistedSongSort = 'title' | 'artist' | 'tempo' | 'duration' | 'recent';
 export type PersistedPlanningSubTab = 'planning' | 'matrix';
 export type PersistedPlanningScope = 'all' | 'mine';
 
@@ -15,6 +16,19 @@ export function resolveSetlistFilterPref(
 export function resolveSetlistSortPref(saved: string | null): PersistedSetlistSort {
   if (saved === 'recent' || saved === 'name' || saved === 'songs') return saved;
   return 'recent';
+}
+
+export function resolveSongSortPref(saved: string | null): PersistedSongSort {
+  if (
+    saved === 'title' ||
+    saved === 'artist' ||
+    saved === 'tempo' ||
+    saved === 'duration' ||
+    saved === 'recent'
+  ) {
+    return saved;
+  }
+  return 'title';
 }
 
 export function resolvePlanningSubTabPref(

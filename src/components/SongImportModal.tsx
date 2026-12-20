@@ -26,6 +26,8 @@ import { parseChordPro, cleanImportedChordPro } from '../utils/chordUtils';
 import { normalizeSearchString } from '../utils/songSearchUtils';
 import { decodeHtmlEntities, decodeTextBuffer } from '../utils/htmlEntities';
 import { useModalEscape } from '../hooks/useModalEscape';
+import { useApp } from '../context/AppContext';
+import { filterExcludedCategoryTags } from '../utils/categoryUtils';
 import { AppSelect } from './AppSelect';
 
 interface SongImportModalProps {
@@ -59,6 +61,9 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
   onImportAndEdit,
   initialSource = 'search'
 }) => {
+  const { songCategoriesConfig } = useApp();
+  const excludedTags = songCategoriesConfig.excludedTags;
+
   const [activeTab, setActiveTab] = useState<'search' | 'file' | 'chordpro'>(
     initialSource === 'file'
       ? 'file'
@@ -195,8 +200,11 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
         normalizeSearchString(song.snippet).includes(q) ||
         song.tags.some(t => normalizeSearchString(t).includes(q))
       );
-    });
-  }, [searchQuery, selectedSource]);
+    }).map(song => ({
+      ...song,
+      tags: filterExcludedCategoryTags(song.tags, excludedTags)
+    }));
+  }, [searchQuery, selectedSource, excludedTags]);
 
   // Combined results with priority given to real external site queries
   const allResults = useMemo(() => {
@@ -250,7 +258,10 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
             artist: decodeHtmlEntities(data.song.artist || songItem.artist, 2),
             key: data.song.key || songItem.key,
             tempo: data.song.tempo || songItem.tempo,
-            tags: (data.song.tags || songItem.tags || []).map((t: string) => decodeHtmlEntities(t, 2)),
+            tags: filterExcludedCategoryTags(
+              (data.song.tags || songItem.tags || []).map((t: string) => decodeHtmlEntities(t, 2)),
+              excludedTags
+            ),
             contentChordPro: cleanImportedChordPro(decodeHtmlEntities(data.song.contentChordPro || songItem.contentChordPro, 2))
           };
 
@@ -306,7 +317,9 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
           title: decodeHtmlEntities(r.title, 2),
           artist: decodeHtmlEntities(r.artist, 2),
           snippet: decodeHtmlEntities(r.snippet, 2),
-          tags: Array.isArray(r.tags) ? r.tags.map(t => decodeHtmlEntities(t, 2)) : r.tags,
+          tags: Array.isArray(r.tags)
+            ? filterExcludedCategoryTags(r.tags.map(t => decodeHtmlEntities(t, 2)), excludedTags)
+            : [],
           contentChordPro: r.contentChordPro ? cleanImportedChordPro(decodeHtmlEntities(r.contentChordPro, 2)) : r.contentChordPro
         })));
       }
@@ -334,7 +347,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
         key: fullSong.key || parsed.key || 'C',
         tempo: fullSong.tempo || parsed.tempo || 100,
         timeSignature: fullSong.timeSignature || parsed.timeSignature || '4/4',
-        tags: fullSong.tags || [],
+        tags: filterExcludedCategoryTags(fullSong.tags || [], excludedTags),
         ccli: fullSong.ccli || parsed.ccli,
         copyright: fullSong.copyright || parsed.copyright,
         contentChordPro: cleanedChordPro
@@ -365,7 +378,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
           key: fullSong.key || parsed.key || 'C',
           tempo: fullSong.tempo || parsed.tempo || 100,
           timeSignature: fullSong.timeSignature || parsed.timeSignature || '4/4',
-          tags: fullSong.tags || [],
+          tags: filterExcludedCategoryTags(fullSong.tags || [], excludedTags),
           ccli: fullSong.ccli || parsed.ccli,
           copyright: fullSong.copyright || parsed.copyright,
           contentChordPro: cleanedChordPro

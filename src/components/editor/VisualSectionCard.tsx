@@ -23,6 +23,7 @@ import {
   Italic,
   Square,
   Highlighter,
+  Eye,
   EyeOff,
   Link2,
   Unlink2
@@ -84,6 +85,7 @@ interface VisualSectionCardProps {
   onAddSection?: (type: string, customTitle?: string, afterIndex?: number) => void;
   onOpenCustomSectionModal?: () => void;
   onSplitSection?: (sectionId: string, headLines: VisualLine[], tailLines: VisualLine[]) => void;
+  quickEditMode?: boolean;
 }
 
 const DEFAULT_TAB_LINES = [
@@ -118,7 +120,8 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
   onToggleCollapse,
   onAddSection,
   onOpenCustomSectionModal,
-  onSplitSection
+  onSplitSection,
+  quickEditMode = false
 }) => {
   const { canManageSongs, displaySettings } = useApp();
   const sectionColor = useMemo(() => {
@@ -126,7 +129,7 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
   }, [section.type, displaySettings?.sectionColors]);
   const chordColor = displaySettings?.chordColor || '#60a5fa';
   const [localCollapsed, setLocalCollapsed] = useState(false);
-  const isSectionCollapsed = controlledIsCollapsed !== undefined ? controlledIsCollapsed : localCollapsed;
+  const isSectionCollapsed = quickEditMode ? false : (controlledIsCollapsed !== undefined ? controlledIsCollapsed : localCollapsed);
 
   const effectiveBlockKind: 'lyrics' | 'grid' | 'tab' | 'chorus_recall' =
     section.blockKind === 'chorus_recall' || (section.isChorusRecall && !section.linkGroupId && section.lines.length === 0)
@@ -1138,14 +1141,101 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
 
   };
 
+  if (section.hidden && !quickEditMode) {
+    const hiddenTitle = section.title?.trim() || getSectionTypeConfig(section.type).label || section.type || 'Section';
+    return (
+      <div
+        ref={cardRef}
+        draggable
+        onDragStart={() => onDragStart && onDragStart(index)}
+        onDragOver={(e) => onDragOver && onDragOver(e, index)}
+        onDrop={() => onDrop && onDrop(index)}
+        style={{
+          zIndex: totalSections - index,
+          borderLeftColor: sectionColor,
+        }}
+        className={`group relative flex items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-xl border border-dashed border-l-[6px] border-slate-300 dark:border-white/15 bg-slate-100/80 dark:bg-[#141418]/80 text-slate-600 dark:text-gray-400 transition-all duration-150 ${
+          isDragging ? 'opacity-40 scale-[0.98] ring-2 ring-blue-500/40' : 'hover:border-slate-400 dark:hover:border-white/25'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            className="cursor-grab active:cursor-grabbing p-1 rounded hover:bg-slate-200/70 dark:hover:bg-[#252528] text-slate-500 dark:text-gray-500 hover:text-slate-900 dark:hover:text-white transition-colors shrink-0"
+            title="Glisser-déposer pour réordonner la section"
+          >
+            <GripVertical className="w-4 h-4" />
+          </div>
+          <EyeOff className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-gray-500" />
+          <span
+            className="text-xs font-bold uppercase tracking-wider truncate line-through decoration-slate-400/70 dark:decoration-gray-500/70"
+            title={hiddenTitle}
+          >
+            {hiddenTitle}
+          </span>
+          <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md border border-slate-300 dark:border-white/15 bg-white/80 dark:bg-[#1C1C22] text-slate-600 dark:text-gray-400 shrink-0">
+            Masquée
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onUpdateSection({ ...section, hidden: undefined })}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-500/35 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            title="Réafficher cette section dans le lecteur, la scène, la projection et le PDF"
+            aria-label="Réafficher cette section"
+          >
+            <Eye className="w-3.5 h-3.5 shrink-0" />
+            <span>Réafficher</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onMoveSection(index, index - 1)}
+            disabled={index === 0}
+            className="p-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-slate-200/70 dark:hover:bg-[#222229] text-slate-600 dark:text-gray-400 disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+            title="Monter la section"
+            aria-label="Monter la section"
+          >
+            <ArrowUp className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onMoveSection(index, index + 1)}
+            disabled={index === totalSections - 1}
+            className="p-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-slate-200/70 dark:hover:bg-[#222229] text-slate-600 dark:text-gray-400 disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+            title="Descendre la section"
+            aria-label="Descendre la section"
+          >
+            <ArrowDown className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleDeleteClick}
+            onDoubleClick={handleDoubleClickDelete}
+            className={`p-1.5 rounded-md border transition-colors cursor-pointer shrink-0 ${
+              confirmDelete
+                ? 'bg-rose-600 hover:bg-rose-500 border-rose-500 text-white'
+                : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-rose-500/15 hover:border-rose-500/35 text-slate-500 dark:text-gray-400 hover:text-rose-700 dark:hover:text-rose-300'
+            }`}
+            title={confirmDelete ? 'Cliquer à nouveau pour confirmer la suppression' : 'Supprimer la section (double-cliquer)'}
+            aria-label={confirmDelete ? 'Confirmer la suppression de la section' : 'Supprimer la section'}
+          >
+            {confirmDelete ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : <Trash2 className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div 
       ref={cardRef}
-      draggable
-      onDragStart={() => onDragStart && onDragStart(index)}
-      onDragOver={(e) => onDragOver && onDragOver(e, index)}
-      onDrop={() => onDrop && onDrop(index)}
-      style={{ 
+      draggable={!quickEditMode}
+      onDragStart={() => !quickEditMode && onDragStart && onDragStart(index)}
+      onDragOver={(e) => !quickEditMode && onDragOver && onDragOver(e, index)}
+      onDrop={() => !quickEditMode && onDrop && onDrop(index)}
+      style={quickEditMode ? undefined : { 
         zIndex: (isTypeMenuOpen || isNumberMenuOpen) ? totalSections + 50 : totalSections - index,
         backgroundColor: `${sectionColor}0D`,
         borderColor: `${sectionColor}40`,
@@ -1156,14 +1246,18 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
             ? 'dashed dashed dashed solid'
             : undefined
       }}
-      className={`group relative border-2 border-l-[6px] rounded-xl shadow-sm transition-all duration-200 ${
-        isDragging 
-          ? 'opacity-40 scale-[0.98] border-dashed ring-2 ring-blue-500/40' 
-          : 'hover:shadow-md'
-      }`}
+      className={quickEditMode
+        ? 'relative'
+        : `group relative border-2 border-l-[6px] rounded-xl shadow-sm transition-all duration-200 ${
+            isDragging 
+              ? 'opacity-40 scale-[0.98] border-dashed ring-2 ring-blue-500/40' 
+              : 'hover:shadow-md'
+          }`
+      }
     >
       
       {/* Section Header */}
+      {!quickEditMode && (
       <div 
         style={{ 
           backgroundColor: `${sectionColor}15`,
@@ -1567,6 +1661,15 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
             >
               <Copy className="w-3.5 h-3.5" />
             </button>
+            <button
+              type="button"
+              onClick={() => onUpdateSection({ ...section, hidden: true })}
+              className="p-1.5 rounded-md border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-amber-500/15 hover:border-amber-500/40 text-slate-700 dark:text-gray-300 hover:text-amber-700 dark:hover:text-amber-300 transition-colors cursor-pointer shrink-0"
+              title="Masquer cette section sans la supprimer (lecteur, scène, projection et PDF)"
+              aria-label="Masquer cette section"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
@@ -1791,10 +1894,11 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Section Content */}
       {!isSectionCollapsed && (
-        <div className="p-3 sm:p-4">
+        <div className={quickEditMode ? 'p-0' : 'p-3 sm:p-4'}>
         {effectiveBlockKind === 'chorus_recall' ? (
           <div className="rounded-lg border border-amber-500/30 bg-amber-50 dark:bg-amber-950/15 p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1924,20 +2028,22 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
                           </button>
                         );
                       })}
-                      <div className="ml-auto pl-1.5 border-l border-slate-200 dark:border-white/10">
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={handlePerformSplitSection}
-                          disabled={!rawText.trim()}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-500/25 bg-blue-500/10 hover:bg-blue-500/20 disabled:opacity-35 text-blue-700 dark:text-blue-300 font-medium transition-all cursor-pointer disabled:cursor-not-allowed active:scale-95"
-                          title={`Couper la section « ${selectedDisplayLabel} » à la position du curseur`}
-                          aria-label={`Découper la section « ${selectedDisplayLabel} »`}
-                        >
-                          <Scissors className="w-3.5 h-3.5" />
-                          <span>Découper</span>
-                        </button>
-                      </div>
+                      {!quickEditMode && (
+                        <div className="ml-auto pl-1.5 border-l border-slate-200 dark:border-white/10">
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={handlePerformSplitSection}
+                            disabled={!rawText.trim()}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-500/25 bg-blue-500/10 hover:bg-blue-500/20 disabled:opacity-35 text-blue-700 dark:text-blue-300 font-medium transition-all cursor-pointer disabled:cursor-not-allowed active:scale-95"
+                            title={`Couper la section « ${selectedDisplayLabel} » à la position du curseur`}
+                            aria-label={`Découper la section « ${selectedDisplayLabel} »`}
+                          >
+                            <Scissors className="w-3.5 h-3.5" />
+                            <span>Découper</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {activeOption && (
@@ -2087,27 +2193,28 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
           </>
         )}
 
-        {/* Bouton de suppression de section en bas et centré (double-clic au même endroit, uniquement icônes sans texte) */}
-        <div className="flex justify-center pt-2.5">
-          <button
-            type="button"
-            onClick={handleDeleteClick}
-            onDoubleClick={handleDoubleClickDelete}
-            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-              confirmDelete
-                ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-md shadow-rose-950/60 ring-2 ring-rose-500/50 scale-105'
-                : 'bg-slate-50/75 dark:bg-[#18181C]/75 hover:bg-rose-500/20 text-gray-500 hover:text-rose-800 dark:hover:text-rose-400 border border-slate-200 dark:border-white/5 hover:border-rose-500/30'
-            }`}
-            title={confirmDelete ? "Cliquer à nouveau pour confirmer la suppression" : "Supprimer la section (double-cliquer)"}
-            aria-label={confirmDelete ? "Confirmer la suppression de la section" : "Supprimer la section"}
-          >
-            {confirmDelete ? (
-              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-            ) : (
-              <Trash2 className="w-3.5 h-3.5" />
-            )}
-          </button>
-        </div>
+        {!quickEditMode && (
+          <div className="flex justify-center pt-2.5">
+            <button
+              type="button"
+              onClick={handleDeleteClick}
+              onDoubleClick={handleDoubleClickDelete}
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+                confirmDelete
+                  ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-md shadow-rose-950/60 ring-2 ring-rose-500/50 scale-105'
+                  : 'bg-slate-50/75 dark:bg-[#18181C]/75 hover:bg-rose-500/20 text-gray-500 hover:text-rose-800 dark:hover:text-rose-400 border border-slate-200 dark:border-white/5 hover:border-rose-500/30'
+              }`}
+              title={confirmDelete ? "Cliquer à nouveau pour confirmer la suppression" : "Supprimer la section (double-cliquer)"}
+              aria-label={confirmDelete ? "Confirmer la suppression de la section" : "Supprimer la section"}
+            >
+              {confirmDelete ? (
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        )}
 
       </div>
       )}

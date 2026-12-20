@@ -694,7 +694,7 @@ export const Navbar: React.FC = () => {
   return (
     <>
     <header className="no-print bg-white/95 dark:bg-[#111112]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#222224] text-slate-900 dark:text-[#E0E0E0] select-none">
-      <div className="max-w-7xl mx-auto px-2.5 sm:px-6">
+      <div className="max-w-7xl mx-auto pl-[max(0.625rem,var(--safe-left))] pr-[max(0.625rem,var(--safe-right))] sm:px-6">
         <div className={`relative flex items-center justify-between gap-2 transition-[height] duration-150 ${isLiveHeaderActive ? 'h-11' : 'h-14 sm:h-16'}`}>
           
           {/* Logo */}
@@ -900,7 +900,7 @@ export const Navbar: React.FC = () => {
                     exit={POPOVER_MOTION.exit}
                     transition={POPOVER_MOTION.transition}
                     style={{ transformOrigin: 'top right' }}
-                    className="absolute right-0 mt-2 w-64 max-h-[calc(100vh-4.5rem)] overflow-y-auto bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl shadow-2xl py-2 z-50 text-xs divide-y divide-slate-200 dark:divide-[#222224]"
+                    className="absolute right-0 mt-2 w-64 max-h-[calc(100dvh-var(--app-header-offset)-var(--safe-bottom)-0.75rem)] overflow-y-auto bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl shadow-2xl py-2 z-50 text-xs divide-y divide-slate-200 dark:divide-[#222224]"
                   >
                   {/* En-tête profil compact */}
                   <div className="px-3 py-2 bg-slate-50 dark:bg-[#141417] flex items-center justify-between gap-2.5">

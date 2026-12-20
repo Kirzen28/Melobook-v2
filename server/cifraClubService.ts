@@ -61,7 +61,7 @@ export async function searchCifraClub(query: string, limit = 25): Promise<Extern
         key: '',
         tempo: 0,
         timeSignature: '4/4',
-        tags: ['Cifras', 'Guitare', album].filter(Boolean),
+        tags: [album].filter(Boolean),
         snippet,
         contentChordPro: '',
         tabUrl: detailUrl,

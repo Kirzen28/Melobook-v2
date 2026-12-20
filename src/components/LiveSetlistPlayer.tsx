@@ -248,7 +248,7 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
 
   if (!liveSetlist || setlistSongs.length === 0) {
     return (
-      <div className="fixed inset-0 top-14 sm:top-16 z-40 bg-[#F4F6F9] dark:bg-[#0A0A0B] flex flex-col items-center justify-center p-6 text-center text-slate-900 dark:text-[#E0E0E0]">
+      <div className="fixed inset-0 top-[var(--app-header-offset)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] z-40 bg-[#F4F6F9] dark:bg-[#0A0A0B] flex flex-col items-center justify-center p-6 text-center text-slate-900 dark:text-[#E0E0E0]">
         <ListMusic className="w-12 h-12 text-slate-500 dark:text-gray-600 mb-4" />
         <h2 className="text-base font-bold text-slate-800 dark:text-gray-200">Cette setlist ne contient aucun chant</h2>
         <p className="text-xs text-gray-500 mt-1 mb-6">
@@ -266,7 +266,7 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
 
   return (
     <div 
-      className={`fixed inset-0 ${isFullscreen ? 'top-0 z-50' : 'top-11 z-30'} bg-[#F4F6F9] dark:bg-[#0A0A0B] flex flex-col text-slate-900 dark:text-[#E0E0E0] overflow-hidden transition-all print:static print:inset-auto print:top-0 print:w-full print:h-auto print:overflow-visible print:bg-white print:text-black`}
+      className={`fixed inset-0 ${isFullscreen ? 'top-0 pt-[var(--safe-top)] z-50' : 'top-[var(--app-header-offset)] z-30'} pl-[var(--safe-left)] pr-[var(--safe-right)] bg-[#F4F6F9] dark:bg-[#0A0A0B] flex flex-col text-slate-900 dark:text-[#E0E0E0] overflow-hidden transition-all print:static print:inset-auto print:top-0 print:pt-0 print:px-0 print:w-full print:h-auto print:overflow-visible print:bg-white print:text-black`}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >

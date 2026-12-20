@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_SONG_DURATION,
   DEFAULT_SONG_DURATION_SECONDS,
+  fetchYouTubeDuration,
   getSongDuration,
   isSongDurationAuto,
   isSongDurationDefault,
@@ -74,4 +75,104 @@ assert.deepEqual(
   { duration: '05:00', isDefault: false, seconds: 300 }
 );
 
+// 7. fetchYouTubeDuration caches API success, falls back to YT.Player on 404, and cleans up
+async function testFetchYouTubeDuration() {
+  const origFetch = globalThis.fetch;
+  const origWindow = (globalThis as any).window;
+  const origDocument = (globalThis as any).document;
+
+  try {
+    let fetchCalls = 0;
+    let destroyed = 0;
+    let removed = 0;
+    const fakeBody = {
+      appendChild: (node: any) => node,
+    };
+    (globalThis as any).document = {
+      body: fakeBody,
+      createElement: () => ({
+        style: { cssText: '' },
+        appendChild: () => {},
+        remove: () => { removed += 1; }
+      }),
+      querySelector: () => null,
+      head: { appendChild: () => {} }
+    };
+
+    // Case A: API succeeds and second call hits cache
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({ ok: true, seconds: 213, formatted: '03:33' })
+      } as Response;
+    }) as typeof fetch;
+
+    const r1 = await fetchYouTubeDuration('https://www.youtube.com/watch?v=AAAAAAAAAAA');
+    const r2 = await fetchYouTubeDuration('https://youtu.be/AAAAAAAAAAA');
+    assert.deepEqual(r1, { seconds: 213, formatted: '03:33' });
+    assert.deepEqual(r2, { seconds: 213, formatted: '03:33' });
+    assert.equal(fetchCalls, 1);
+
+    // Case B: API returns 404 (bot block) -> falls back to YT.Player
+    globalThis.fetch = (async () => ({ ok: false, status: 404 } as Response)) as typeof fetch;
+    (globalThis as any).window = {
+      YT: {
+        Player: class {
+          getDuration() {
+            return 279;
+          }
+          destroy() {
+            destroyed += 1;
+          }
+          constructor(_el: unknown, opts: any) {
+            queueMicrotask(() => opts.events.onReady({ target: this }));
+          }
+        }
+      }
+    };
+
+    const r3 = await fetchYouTubeDuration('https://www.youtube.com/watch?v=BBBBBBBBBBB');
+    assert.deepEqual(r3, { seconds: 279, formatted: '04:39' });
+    assert.equal(destroyed, 1);
+    assert.equal(removed, 1);
+
+    // Case C: Both API and IFrame fail -> returns null without throwing or caching failure
+    let shouldFail = true;
+    (globalThis as any).window = {
+      YT: {
+        Player: class {
+          getDuration() {
+            return 185;
+          }
+          destroy() {
+            destroyed += 1;
+          }
+          constructor(_el: unknown, opts: any) {
+            queueMicrotask(() => {
+              if (shouldFail) {
+                opts.events.onError();
+              } else {
+                opts.events.onReady({ target: this });
+              }
+            });
+          }
+        }
+      }
+    };
+
+    const r4 = await fetchYouTubeDuration('https://www.youtube.com/watch?v=CCCCCCCCCCC');
+    assert.equal(r4, null);
+    shouldFail = false;
+    const r5 = await fetchYouTubeDuration('https://www.youtube.com/watch?v=CCCCCCCCCCC');
+    assert.deepEqual(r5, { seconds: 185, formatted: '03:05' });
+  } finally {
+    globalThis.fetch = origFetch;
+    (globalThis as any).window = origWindow;
+    (globalThis as any).document = origDocument;
+  }
+}
+
+await testFetchYouTubeDuration();
 console.log('songDuration tests passed');
+

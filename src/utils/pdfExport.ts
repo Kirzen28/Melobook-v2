@@ -386,9 +386,12 @@ export async function generateSetlistPdf(
     currentY += headerHeight + 5;
 
     // --- Song Sections (Couplets, Refrains, etc.) ---
-    const sections: ParsedSection[] = parsedData.sections.length > 0
-      ? parsedData.sections
-      : [{ type: 'general', lines: [] }];
+    const visibleSections = parsedData.sections.filter((sec) => !sec.hidden);
+    const sections: ParsedSection[] = visibleSections.length > 0
+      ? visibleSections
+      : parsedData.sections.length > 0
+        ? [{ type: 'general', title: 'Toutes les sections sont masquées', lines: [] }]
+        : [{ type: 'general', lines: [] }];
 
     for (let secIdx = 0; secIdx < sections.length; secIdx++) {
       const section = sections[secIdx];

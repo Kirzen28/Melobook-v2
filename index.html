@@ -73,18 +73,25 @@
             }
           }
 
+          var metaStatusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
           if (isPresentation) {
             document.documentElement.classList.add('dark');
+            if (metaStatusBar) metaStatusBar.setAttribute('content', 'black-translucent');
             return;
           }
           var theme = parsedSettings ? parsedSettings.theme : 'dark';
           var metaTheme = document.querySelector('meta[name="theme-color"]');
+          var rootStyles = getComputedStyle(document.documentElement);
           if (theme === 'light') {
             document.documentElement.classList.remove('dark');
-            if (metaTheme) metaTheme.setAttribute('content', '#F4F6F9');
+            var lightHeader = (rootStyles.getPropertyValue('--app-surface-light') || '').trim() || '#FFFFFF';
+            if (metaTheme) metaTheme.setAttribute('content', lightHeader);
+            if (metaStatusBar) metaStatusBar.setAttribute('content', 'default');
           } else {
             document.documentElement.classList.add('dark');
-            if (metaTheme) metaTheme.setAttribute('content', '#090d16');
+            var darkHeader = (rootStyles.getPropertyValue('--app-surface-dark') || '').trim() || '#111112';
+            if (metaTheme) metaTheme.setAttribute('content', darkHeader);
+            if (metaStatusBar) metaStatusBar.setAttribute('content', 'black-translucent');
           }
         } catch (err) {
           document.documentElement.classList.add('dark');

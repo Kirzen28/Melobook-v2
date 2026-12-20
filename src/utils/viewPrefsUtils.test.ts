@@ -5,6 +5,7 @@ import {
   resolvePlanningSubTabPref,
   resolveSetlistFilterPref,
   resolveSetlistSortPref,
+  resolveSongSortPref,
 } from './viewPrefsUtils.ts';
 
 assert.equal(resolveSetlistFilterPref(null, true), 'all_admin');
@@ -17,6 +18,13 @@ assert.equal(resolveSetlistSortPref(null), 'recent');
 assert.equal(resolveSetlistSortPref('name'), 'name');
 assert.equal(resolveSetlistSortPref('songs'), 'songs');
 assert.equal(resolveSetlistSortPref('invalid'), 'recent');
+
+assert.equal(resolveSongSortPref(null), 'title');
+assert.equal(resolveSongSortPref('artist'), 'artist');
+assert.equal(resolveSongSortPref('tempo'), 'tempo');
+assert.equal(resolveSongSortPref('duration'), 'duration');
+assert.equal(resolveSongSortPref('recent'), 'recent');
+assert.equal(resolveSongSortPref('invalid'), 'title');
 
 assert.equal(resolvePlanningSubTabPref('matrix', true), 'matrix');
 assert.equal(resolvePlanningSubTabPref('matrix', false), 'planning');

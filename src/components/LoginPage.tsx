@@ -468,7 +468,7 @@ export const LoginPage: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen w-full bg-[#F4F6F9] dark:bg-[#09090B] text-slate-900 dark:text-[#E0E0E0] flex flex-col justify-center items-center p-4 relative overflow-hidden font-sans selection:bg-blue-600/30 selection:text-blue-200">
+    <div className="min-h-dvh w-full bg-[#F4F6F9] dark:bg-[#09090B] text-slate-900 dark:text-[#E0E0E0] flex flex-col justify-center items-center pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] relative overflow-hidden font-sans selection:bg-blue-600/30 selection:text-blue-200">
       {/* Subtle Ambient Background Glow */}
       <div
         className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[540px] h-[540px] rounded-full pointer-events-none blur-[120px] opacity-25"

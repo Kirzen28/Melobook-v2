@@ -576,7 +576,7 @@ export const PresentationDisplay: React.FC = () => {
       onClick={handleScreenClick}
       onMouseMove={handleUserActivity}
       onTouchStart={handleUserActivity}
-      className="fixed inset-0 w-screen h-screen bg-black text-white select-none flex flex-col justify-between overflow-hidden font-sans cursor-pointer bg-cover bg-center bg-no-repeat transition-all duration-500"
+      className="fixed inset-0 w-screen h-dvh bg-black text-white select-none flex flex-col justify-between overflow-hidden font-sans cursor-pointer bg-cover bg-center bg-no-repeat transition-all duration-500"
       style={backgroundImage ? { backgroundImage: `url("${backgroundImage}")` } : undefined}
     >
       {/* Filtre sombre automatique protecteur de contraste et de lisibilité */}
@@ -592,8 +592,8 @@ export const PresentationDisplay: React.FC = () => {
         onClick={(e) => e.stopPropagation()}
         className={`${
           (isBibleContentActive || isMediaActive)
-            ? 'absolute top-2.5 right-3'
-            : 'w-full flex items-center justify-end px-4 py-3 relative shrink-0'
+            ? 'absolute top-[max(0.625rem,var(--safe-top))] right-[max(0.75rem,var(--safe-right))]'
+            : 'w-full flex items-center justify-end pt-[max(0.75rem,var(--safe-top))] pr-[max(1rem,var(--safe-right))] pl-[max(1rem,var(--safe-left))] pb-3 relative shrink-0'
         } z-30 transition-opacity duration-300 ${
           isControlsActive ? 'opacity-100' : 'opacity-0 hover:opacity-100 focus-within:opacity-100'
         }`}
@@ -614,10 +614,10 @@ export const PresentationDisplay: React.FC = () => {
       {/* Zone centrale des paroles avec mise à l'échelle dynamique ou Décompte avant événement */}
       <main className={`flex-1 min-h-0 flex relative z-20 ${
         isBibleContentActive
-          ? `flex-col px-4 sm:px-6 md:px-8 pt-3 pb-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isShortBibleText ? 'text-center' : 'text-left'}`
+          ? `flex-col pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] sm:px-6 md:px-8 pt-3 pb-[max(0.25rem,var(--safe-bottom))] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isShortBibleText ? 'text-center' : 'text-left'}`
           : isVisualMediaActive
           ? 'items-center justify-center p-0 text-center'
-          : 'items-center justify-center px-6 sm:px-12 md:px-20 text-center'
+          : 'items-center justify-center pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))] pb-[var(--safe-bottom)] sm:px-12 md:px-20 text-center'
       }`}>
         <AnimatePresence mode="wait">
           {isBlackout ? (

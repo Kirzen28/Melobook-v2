@@ -4,7 +4,11 @@ import { RefreshCw, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { STAGE_EASE } from '../utils/motionPresets';
 
-export const UpdateBanner: React.FC = React.memo(() => {
+interface UpdateBannerProps {
+  includeSafeTop?: boolean;
+}
+
+export const UpdateBanner: React.FC<UpdateBannerProps> = React.memo(({ includeSafeTop = false }) => {
   const {
     isUpdateAvailable,
     isUpdateDismissed,
@@ -25,7 +29,9 @@ export const UpdateBanner: React.FC = React.memo(() => {
           transition={{ duration: 0.18, ease: STAGE_EASE }}
           role="region"
           aria-label="Mise à jour de l'application disponible"
-          className="no-print w-full bg-[#EDF1F5] dark:bg-[#10182B] border-b border-blue-500/40 text-blue-50 select-none"
+          className={`no-print w-full bg-[#EDF1F5] dark:bg-[#10182B] border-b border-blue-500/40 text-blue-50 select-none ${
+            includeSafeTop ? 'pt-[var(--safe-top)] pl-[var(--safe-left)] pr-[var(--safe-right)]' : ''
+          }`}
         >
           <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-10 flex items-center justify-between gap-2">
             <button

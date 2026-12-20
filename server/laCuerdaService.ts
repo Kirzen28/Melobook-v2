@@ -133,7 +133,7 @@ export async function searchLaCuerda(query: string, limit = 25): Promise<Externa
             key: 'C',
             tempo: 80,
             timeSignature: '4/4',
-            tags: ['Espagnol', 'Alabanza', 'Guitare'],
+            tags: ['Espagnol', 'Alabanza'],
             snippet: `Partition guitare et accords espagnols sur LaCuerda.net`,
             contentChordPro: '', // loaded on demand
             tabUrl: songUrl,

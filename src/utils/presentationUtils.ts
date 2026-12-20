@@ -681,6 +681,7 @@ function extractSongSectionsForProjection(
 
   for (let origIdx = 0; origIdx < parsed.sections.length; origIdx++) {
     const section = parsed.sections[origIdx];
+    if (section.hidden) continue;
     const secTitle = resolveSongSectionTitle(section, origIdx);
     const typeLower = (section.type || '').toLowerCase();
 
@@ -781,9 +782,10 @@ export function buildPresentationSlides(
     });
   });
 
-  // Fallback si le chant n'a pas de paroles reconnues
+  // Fallback si le chant n'a pas de paroles reconnues (sans réafficher des sections volontairement masquées)
+  const allSectionsHidden = parsed.sections.length > 0 && parsed.sections.every(s => s.hidden);
   if (rawSlides.length === 0) {
-    const fallbackLines = (chordProText || '')
+    const fallbackLines = allSectionsHidden ? [] : (chordProText || '')
       .split('\n')
       .filter(l => !l.trim().startsWith('#'))
       .map(l => l.replace(/\[[^\]]*\]/g, '').replace(/\{[^}]*\}/g, '').trim())

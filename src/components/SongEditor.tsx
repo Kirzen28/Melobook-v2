@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
 import { Song } from '../types';
 import { NAV_SPRING } from '../utils/motionPresets';
+import { DEFAULT_CATEGORY_SUGGESTIONS, normalizeCategoryKey } from '../utils/categoryUtils';
 import { 
   parseChordPro, 
   getVocalBadgeStyle,
@@ -35,7 +36,8 @@ import {
   syncLinkedSectionUpdate,
   unlinkVisualSection,
   cleanupOrphanLinkGroups,
-  getSectionPreviewLine
+  getSectionPreviewLine,
+  EDITOR_FOCUS_SECTION_KEY
 } from '../utils/visualEditorUtils';
 import { getSectionColor } from '../utils/displayDefaults';
 import { VisualSectionCard } from './editor/VisualSectionCard';
@@ -121,20 +123,6 @@ Dans la [D]joie et dans la [G]paix
 [Em]Tu es le Roi des [D]rois
 {eob}`;
 
-const DEFAULT_CATEGORY_SUGGESTIONS = [
-  'Louange',
-  'Adoration',
-  'Célébration',
-  'Action de grâce',
-  'Prière',
-  'Méditation',
-  'Gospel',
-  'Noël',
-  'Pâques',
-  'Jeunesse',
-  'Communion'
-];
-
 export const SongEditor: React.FC = () => {
   const { 
     selectedSong, 
@@ -152,7 +140,10 @@ export const SongEditor: React.FC = () => {
     liveSetlistOriginTab,
     showNotification,
     canManageSongs,
-    displaySettings
+    displaySettings,
+    libraryCustomCategories: customCategories,
+    libraryHiddenCategories: hiddenCategories,
+    createLibraryCategory
   } = useApp();
 
   // Basic Song Metadata
@@ -222,6 +213,9 @@ export const SongEditor: React.FC = () => {
     return resolveSongDurationInfo(selectedSong).duration;
   });
   const ytDurationUrlRef = useRef<string>('');
+  const ytDurationRequestIdRef = useRef<number>(0);
+  const [isFetchingYtDuration, setIsFetchingYtDuration] = useState(false);
+  const [ytDurationError, setYtDurationError] = useState<string | null>(null);
   const [capo, setCapo] = useState<number>(selectedSong?.capo || 0);
   const [language, setLanguage] = useState<string>(() => {
     if (selectedSong?.language) return selectedSong.language;
@@ -354,6 +348,16 @@ export const SongEditor: React.FC = () => {
   const [isDuplicateExistingOpen, setIsDuplicateExistingOpen] = useState(false);
   const duplicateDropdownRef = useRef<HTMLDivElement>(null);
   const sectionCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [highlightedSectionId, setHighlightedSectionId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
 
   // Custom Section Modal state
   const [showCustomSectionModal, setShowCustomSectionModal] = useState(false);
@@ -384,14 +388,6 @@ export const SongEditor: React.FC = () => {
   // Category multi-select popover
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [categorySearchQuery, setCategorySearchQuery] = useState('');
-  const [customCategories, setCustomCategories] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('melobook_custom_categories');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
   const categoryDropdownRef = useRef<HTMLDivElement>(null);
 
   // Add section dropdown state
@@ -551,8 +547,11 @@ export const SongEditor: React.FC = () => {
 
   // Compute all available categories
   const allAvailableCategories = useMemo(() => {
+    const hiddenKeys = new Set(hiddenCategories.map(normalizeCategoryKey));
     const set = new Set<string>();
-    DEFAULT_CATEGORY_SUGGESTIONS.forEach(c => set.add(c));
+    DEFAULT_CATEGORY_SUGGESTIONS.forEach(c => {
+      if (!hiddenKeys.has(normalizeCategoryKey(c))) set.add(c);
+    });
     songs.forEach(s => {
       s.tags?.forEach(t => {
         if (t && t.trim()) set.add(t.trim());
@@ -561,7 +560,7 @@ export const SongEditor: React.FC = () => {
     customCategories.forEach(c => set.add(c));
     categories.forEach(c => set.add(c));
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
-  }, [songs, customCategories, categories]);
+  }, [songs, customCategories, hiddenCategories, categories]);
 
   const filteredCategoryList = useMemo(() => {
     if (!categorySearchQuery.trim()) return allAvailableCategories;
@@ -574,18 +573,10 @@ export const SongEditor: React.FC = () => {
     );
   };
 
-  const handleCreateCategory = () => {
+  const handleCreateCategory = async () => {
     const trimmed = categorySearchQuery.trim();
     if (!trimmed) return;
-    if (!customCategories.includes(trimmed)) {
-      const updated = [...customCategories, trimmed];
-      setCustomCategories(updated);
-      try {
-        localStorage.setItem('melobook_custom_categories', JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
-      }
-    }
+    await createLibraryCategory(trimmed);
     if (!categories.includes(trimmed)) {
       setCategories(prev => [...prev, trimmed]);
     }
@@ -623,6 +614,9 @@ export const SongEditor: React.FC = () => {
       ytDurationUrlRef.current = (songDurationMode === 'auto' && selectedSong.duration && getYouTubeVideoId(initialYoutube))
         ? normalizeYouTubeUrl(initialYoutube)
         : '';
+      ytDurationRequestIdRef.current += 1;
+      setIsFetchingYtDuration(false);
+      setYtDurationError(null);
       setAudioUrl(selectedSong.audioUrl || parsedMeta.audioUrl || '');
       setSpotifyUrl(selectedSong.spotifyUrl || parsedMeta.spotifyUrl || '');
 
@@ -630,7 +624,41 @@ export const SongEditor: React.FC = () => {
       setCategories(selectedSong.tags || []);
       setNotes(selectedSong.notes || '');
       setContentChordPro(selectedSong.contentChordPro);
-      setVisualSections(chordProToVisualSections(selectedSong.contentChordPro));
+      const loadedSections = chordProToVisualSections(selectedSong.contentChordPro);
+      setVisualSections(loadedSections);
+
+      try {
+        const rawFocus = sessionStorage.getItem(EDITOR_FOCUS_SECTION_KEY);
+        if (rawFocus) {
+          const parsedFocus = JSON.parse(rawFocus) as { songId?: string; sectionIndex?: number };
+          if (parsedFocus?.songId === selectedSong.id && typeof parsedFocus.sectionIndex === 'number') {
+            sessionStorage.removeItem(EDITOR_FOCUS_SECTION_KEY);
+            const target = loadedSections[parsedFocus.sectionIndex];
+            if (target) {
+              setEditorSubTab('chords');
+              setIsStructureView(false);
+              setCollapsedSectionIds(prev => {
+                if (!prev.has(target.id)) return prev;
+                const next = new Set(prev);
+                next.delete(target.id);
+                return next;
+              });
+              setHighlightedSectionId(target.id);
+              if (highlightTimerRef.current !== null) {
+                window.clearTimeout(highlightTimerRef.current);
+              }
+              highlightTimerRef.current = window.setTimeout(() => {
+                setHighlightedSectionId(null);
+              }, 2200);
+              window.setTimeout(() => {
+                sectionCardRefs.current[target.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 100);
+            }
+          }
+        }
+      } catch {
+        // ignore invalid or unavailable sessionStorage
+      }
     } else {
       setTitle('');
       setArtist('');
@@ -643,6 +671,9 @@ export const SongEditor: React.FC = () => {
       setDurationMode('auto');
       setDuration(DEFAULT_SONG_DURATION);
       ytDurationUrlRef.current = '';
+      ytDurationRequestIdRef.current += 1;
+      setIsFetchingYtDuration(false);
+      setYtDurationError(null);
       setCapo(0);
       setCcli('');
       setCopyright('');
@@ -665,8 +696,10 @@ export const SongEditor: React.FC = () => {
   // Auto-resolve duration from YouTube link when present and in auto mode
   useEffect(() => {
     const cleanYt = normalizeYouTubeUrl(youtubeUrl);
+    setYtDurationError(null);
     if (!cleanYt || !getYouTubeVideoId(cleanYt)) {
       ytDurationUrlRef.current = '';
+      setIsFetchingYtDuration(false);
       if (durationMode === 'auto') {
         setDuration(DEFAULT_SONG_DURATION);
       }
@@ -676,21 +709,29 @@ export const SongEditor: React.FC = () => {
     if (ytDurationUrlRef.current === cleanYt) return;
 
     let cancelled = false;
+    const reqId = ++ytDurationRequestIdRef.current;
     const timer = window.setTimeout(async () => {
+      if (cancelled || reqId !== ytDurationRequestIdRef.current) return;
+      setIsFetchingYtDuration(true);
       const ytDur = await fetchYouTubeDuration(cleanYt);
-      if (cancelled) return;
+      if (cancelled || reqId !== ytDurationRequestIdRef.current) return;
+      setIsFetchingYtDuration(false);
       if (ytDur?.formatted) {
         ytDurationUrlRef.current = cleanYt;
         setDuration(ytDur.formatted);
+        setYtDurationError(null);
       } else {
         ytDurationUrlRef.current = '';
-        setDuration(DEFAULT_SONG_DURATION);
+        setYtDurationError('Durée YouTube introuvable');
       }
     }, 400);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      if (reqId === ytDurationRequestIdRef.current) {
+        setIsFetchingYtDuration(false);
+      }
     };
   }, [youtubeUrl, durationMode]);
 
@@ -1145,7 +1186,11 @@ export const SongEditor: React.FC = () => {
           }
         }
       }
-      setDuration(resolvedDuration || DEFAULT_SONG_DURATION);
+      if (resolvedDuration) {
+        setDuration(resolvedDuration);
+      } else if (!duration.trim()) {
+        setDuration(DEFAULT_SONG_DURATION);
+      }
     }
 
     // Ensure ChordPro content is up to date from visual sections
@@ -1762,25 +1807,36 @@ export const SongEditor: React.FC = () => {
                       {hasValidYt ? (
                         <button
                           type="button"
+                          disabled={isFetchingYtDuration}
                           onClick={async () => {
-                            setDurationMode('auto');
+                            const reqId = ++ytDurationRequestIdRef.current;
+                            setYtDurationError(null);
+                            setIsFetchingYtDuration(true);
                             const ytDur = await fetchYouTubeDuration(cleanYt);
+                            if (reqId !== ytDurationRequestIdRef.current) return;
+                            setIsFetchingYtDuration(false);
                             if (ytDur?.formatted) {
                               ytDurationUrlRef.current = cleanYt;
+                              setDurationMode('auto');
                               setDuration(ytDur.formatted);
+                              setYtDurationError(null);
                             } else {
-                              ytDurationUrlRef.current = '';
-                              setDuration(DEFAULT_SONG_DURATION);
+                              setYtDurationError('Durée YouTube introuvable');
                             }
                           }}
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded border transition-colors cursor-pointer ${
-                            hasYtDuration
-                              ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
-                              : 'bg-[#EDF1F5] dark:bg-[#1A1A1E] border-slate-300 dark:border-[#33333A] text-slate-600 dark:text-gray-400 hover:text-cyan-800 dark:hover:text-cyan-300 hover:border-cyan-500/40'
+                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border transition-colors ${
+                            isFetchingYtDuration
+                              ? 'opacity-70 cursor-wait bg-[#EDF1F5] dark:bg-[#1A1A1E] border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                              : ytDurationError
+                                ? 'cursor-pointer bg-red-500/10 border-red-500/40 text-red-700 dark:text-red-300 hover:border-red-500/60'
+                                : hasYtDuration
+                                  ? 'cursor-pointer bg-cyan-500/20 border-cyan-500/40 text-cyan-700 dark:text-cyan-300'
+                                  : 'cursor-pointer bg-[#EDF1F5] dark:bg-[#1A1A1E] border-slate-300 dark:border-[#33333A] text-slate-600 dark:text-gray-400 hover:text-cyan-800 dark:hover:text-cyan-300 hover:border-cyan-500/40'
                           }`}
-                          title="Récupérer la durée depuis le lien YouTube"
+                          title={ytDurationError ? `${ytDurationError} — cliquer pour réessayer` : 'Récupérer la durée depuis le lien YouTube'}
                         >
-                          YouTube
+                          {isFetchingYtDuration && <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />}
+                          <span>YouTube</span>
                         </button>
                       ) : durationMode === 'custom' ? (
                         <button
@@ -1788,6 +1844,7 @@ export const SongEditor: React.FC = () => {
                           onClick={() => {
                             setDurationMode('auto');
                             ytDurationUrlRef.current = '';
+                            setYtDurationError(null);
                             setDuration(DEFAULT_SONG_DURATION);
                           }}
                           className="text-[10px] font-bold px-1.5 py-0.5 rounded border bg-[#EDF1F5] dark:bg-[#1A1A1E] border-slate-300 dark:border-[#33333A] text-slate-600 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300 hover:border-amber-500/40 transition-colors cursor-pointer"
@@ -1808,9 +1865,10 @@ export const SongEditor: React.FC = () => {
                       type="text"
                       placeholder={DEFAULT_SONG_DURATION}
                       value={duration}
-                      title={isDefaultState ? `Durée par défaut : ${DEFAULT_SONG_DURATION} (non définie)` : 'Durée du chant (MM:SS)'}
+                      title={ytDurationError || (isDefaultState ? `Durée par défaut : ${DEFAULT_SONG_DURATION} (non définie)` : 'Durée du chant (MM:SS)')}
                       onChange={(e) => {
                         setDurationMode('custom');
+                        setYtDurationError(null);
                         setDuration(e.target.value);
                       }}
                       onBlur={() => {
@@ -1828,11 +1886,18 @@ export const SongEditor: React.FC = () => {
                         }
                       }}
                       className={`w-full h-10 bg-[#EDF1F5] dark:bg-[#1A1A1E] border hover:border-slate-400 dark:hover:border-[#4B4B55] rounded-xl px-2 text-sm font-mono tabular-nums font-bold focus:outline-none focus:ring-1 text-center transition-all shadow-2xs ${
-                        isDefaultState
-                          ? 'border-amber-500/40 focus:border-amber-500 text-amber-600 dark:text-amber-400 focus:ring-amber-400/30'
-                          : 'border-slate-300 dark:border-[#33333A] focus:border-cyan-400 text-cyan-700 dark:text-cyan-300 focus:ring-cyan-400/30'
+                        ytDurationError
+                          ? 'border-red-500/50 focus:border-red-500 text-red-700 dark:text-red-300 focus:ring-red-400/30'
+                          : isDefaultState
+                            ? 'border-amber-500/40 focus:border-amber-500 text-amber-600 dark:text-amber-400 focus:ring-amber-400/30'
+                            : 'border-slate-300 dark:border-[#33333A] focus:border-cyan-400 text-cyan-700 dark:text-cyan-300 focus:ring-cyan-400/30'
                       }`}
                     />
+                    {ytDurationError && (
+                      <p role="alert" className="mt-1 text-[10px] font-medium text-red-600 dark:text-red-400 text-center leading-tight">
+                        {ytDurationError}
+                      </p>
+                    )}
                   </div>
                 );
               })()}
@@ -2468,6 +2533,11 @@ export const SongEditor: React.FC = () => {
                       ref={(el) => {
                         sectionCardRefs.current[sec.id] = el;
                       }}
+                      className={`rounded-xl transition-all duration-300 ${
+                        highlightedSectionId === sec.id
+                          ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-white dark:ring-offset-[#0E0E11] shadow-lg shadow-blue-500/20'
+                          : ''
+                      }`}
                     >
                       <VisualSectionCard
                         section={sec}
@@ -2797,7 +2867,7 @@ export const SongEditor: React.FC = () => {
       )}
 
       {/* Boutons d'actions flottants (Annuler & Mettre à jour / Enregistrer - bas à droite, icônes uniquement) */}
-      <div className="fixed bottom-6 right-6 sm:bottom-8 sm:right-8 z-40 flex items-center gap-2.5">
+      <div className="fixed bottom-[max(1.5rem,var(--safe-bottom))] right-[max(1.5rem,var(--safe-right))] sm:bottom-[max(2rem,var(--safe-bottom))] sm:right-[max(2rem,var(--safe-right))] z-40 flex items-center gap-2.5">
         {/* Bouton Annuler (icône uniquement) */}
         <button
           type="button"

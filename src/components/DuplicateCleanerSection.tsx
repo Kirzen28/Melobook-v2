@@ -7,10 +7,7 @@ import {
   saveCustomArtists
 } from '../utils/artistUtils';
 import {
-  DEFAULT_CATEGORY_SUGGESTIONS,
-  getCustomCategories,
-  getHiddenCategories,
-  saveCustomCategories
+  DEFAULT_CATEGORY_SUGGESTIONS
 } from '../utils/categoryUtils';
 import {
   NameDuplicateGroup,
@@ -105,7 +102,16 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
   isOpen = true,
   onToggle
 }) => {
-  const { songs, setlists, updateSetlist, deleteSong, updateSong } = useApp();
+  const {
+    songs,
+    setlists,
+    updateSetlist,
+    deleteSong,
+    updateSong,
+    libraryCustomCategories,
+    libraryHiddenCategories,
+    renameLibraryCategory
+  } = useApp();
 
   const [activeTab, setActiveTab] = useState<CleanerTab>('songs');
   const [criteria, setCriteria] = useState<DetectionCriteria>('title_only');
@@ -329,8 +335,8 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
   );
 
   const categoryVariantsMap = useMemo(
-    () => collectCategoryVariants(songs, getCustomCategories(), DEFAULT_CATEGORY_SUGGESTIONS, getHiddenCategories()),
-    [songs, customListVersion]
+    () => collectCategoryVariants(songs, libraryCustomCategories, DEFAULT_CATEGORY_SUGGESTIONS, libraryHiddenCategories),
+    [songs, libraryCustomCategories, libraryHiddenCategories]
   );
 
   const artistDuplicateGroups = useMemo<NameDuplicateGroup[]>(
@@ -443,16 +449,17 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
           `${totalVariantsToMergeCount} variante(s) d'artiste fusionnée(s) (${updates.length} chant(s) mis à jour).`
         );
       } else if (activeTab === 'categories') {
-        const updates = buildCategoryMergeUpdates(songs, nameReplacementMap);
+        const entries = Object.entries(nameReplacementMap);
+        let updatedTotal = 0;
         let done = 0;
-        for (const u of updates) {
-          await updateSong(u.id, { tags: u.tags });
+        for (const [fromName, toName] of entries) {
+          const result = await renameLibraryCategory(fromName, toName);
+          updatedTotal += result.updatedSongs;
           done++;
-          setNameMergeProgress({ current: done, total: updates.length });
+          setNameMergeProgress({ current: done, total: entries.length });
         }
-        saveCustomCategories(cleanCustomNameList(getCustomCategories(), nameReplacementMap));
         setLastCleanResult(
-          `${totalVariantsToMergeCount} catégorie(s) en double fusionnée(s) (${updates.length} chant(s) mis à jour).`
+          `${totalVariantsToMergeCount} catégorie(s) en double fusionnée(s) (${updatedTotal} chant(s) mis à jour).`
         );
       }
 

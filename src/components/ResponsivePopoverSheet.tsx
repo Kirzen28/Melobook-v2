@@ -97,7 +97,7 @@ export const ResponsivePopoverSheet: React.FC<ResponsivePopoverSheetProps> = ({
           transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
           transition: dragY > 0 ? 'none' : 'transform 180ms ease-out',
         }}
-        className="no-print fixed inset-x-0 bottom-0 z-[71] max-h-[85dvh] flex flex-col bg-slate-50 dark:bg-[#16161A] border-t border-slate-300 dark:border-[#2E2E36] rounded-t-2xl shadow-2xl pb-[max(0.75rem,env(safe-area-inset-bottom))] animate-in slide-in-from-bottom duration-200 box-border text-xs"
+        className="no-print fixed inset-x-0 bottom-0 z-[71] max-h-[calc(100dvh-var(--safe-top)-1rem)] flex flex-col bg-slate-50 dark:bg-[#16161A] border-t border-slate-300 dark:border-[#2E2E36] rounded-t-2xl shadow-2xl pb-[max(0.75rem,var(--safe-bottom))] pl-[var(--safe-left)] pr-[var(--safe-right)] animate-in slide-in-from-bottom duration-200 box-border text-xs"
       >
         <div
           onTouchStart={handleTouchStart}

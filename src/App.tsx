@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AppProvider, useApp } from './context/AppContext';
 import { VIEW_VARIANTS } from './utils/motionPresets';
@@ -13,6 +13,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { IOSInstallGuideModal } from './components/IOSInstallGuideModal';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { loadFontsForTypography } from './utils/googleFonts';
+import { MediaPlayerProvider } from './context/MediaPlayerContext';
 
 const SongList = lazyWithRetry(() => import('./components/SongList').then(m => ({ default: m.SongList })));
 const SetlistsView = lazyWithRetry(() => import('./components/SetlistsView').then(m => ({ default: m.SetlistsView })));
@@ -130,14 +131,48 @@ const AppContent: React.FC = () => {
     return <PresentationManager />;
   };
 
+  const headerShellRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = headerShellRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const updateOffset = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0) {
+        root.style.setProperty('--app-header-offset', `${h}px`);
+      }
+    };
+    updateOffset();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateOffset);
+      observer.observe(el);
+      return () => {
+        observer.disconnect();
+        root.style.removeProperty('--app-header-offset');
+      };
+    }
+    window.addEventListener('resize', updateOffset);
+    window.addEventListener('orientationchange', updateOffset);
+    return () => {
+      window.removeEventListener('resize', updateOffset);
+      window.removeEventListener('orientationchange', updateOffset);
+      root.style.removeProperty('--app-header-offset');
+    };
+  }, []);
+
   return (
-    <div className="min-h-screen bg-[#F4F6F9] dark:bg-[#0A0A0B] text-slate-900 dark:text-[#E0E0E0] flex flex-col font-sans selection:bg-blue-600/20 dark:selection:bg-blue-600/30 selection:text-blue-900 dark:selection:text-blue-200 transition-colors duration-150">
-      <div className="sticky top-0 z-40 no-print">
+    <MediaPlayerProvider>
+    <div className="min-h-dvh bg-[#F4F6F9] dark:bg-[#0A0A0B] text-slate-900 dark:text-[#E0E0E0] flex flex-col font-sans selection:bg-blue-600/20 dark:selection:bg-blue-600/30 selection:text-blue-900 dark:selection:text-blue-200 transition-colors duration-150">
+      <div
+        ref={headerShellRef}
+        className="fixed top-0 inset-x-0 z-40 no-print pt-[var(--safe-top)] bg-white dark:bg-[#111112] backdrop-blur-md"
+      >
         <UpdateBanner />
         <Navbar />
       </div>
 
-      <main className="flex-1 relative overflow-x-hidden">
+      <main className="flex-1 relative overflow-x-hidden pt-[var(--app-header-offset)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)]">
         <ErrorBoundary>
           <Suspense fallback={<ViewLoadingFallback />}>
             <AnimatePresence mode="wait">
@@ -172,6 +207,7 @@ const AppContent: React.FC = () => {
         <IOSInstallGuideModal />
       </div>
     </div>
+    </MediaPlayerProvider>
   );
 };
 
@@ -180,7 +216,7 @@ const AppRoot: React.FC = () => {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen w-full bg-[#F4F6F9] dark:bg-[#09090B] text-slate-900 dark:text-[#E0E0E0] flex flex-col items-center justify-center gap-4 transition-colors">
+      <div className="min-h-dvh w-full bg-[#F4F6F9] dark:bg-[#09090B] text-slate-900 dark:text-[#E0E0E0] flex flex-col items-center justify-center gap-4 pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] transition-colors">
         <div className="p-3 rounded-2xl bg-white dark:bg-[#141417] border border-slate-200 dark:border-[#222225] shadow-xl animate-in fade-in zoom-in-95 duration-200">
           <MelobookLogo className="w-11 h-11 animate-pulse" />
         </div>
@@ -196,8 +232,8 @@ const AppRoot: React.FC = () => {
         animate={{ opacity: 1 }}
         transition={{ duration: 0.18 }}
       >
-        <div className="sticky top-0 z-40 no-print">
-          <UpdateBanner />
+        <div className="fixed top-0 inset-x-0 z-40 no-print">
+          <UpdateBanner includeSafeTop />
         </div>
         <LoginPage />
       </motion.div>

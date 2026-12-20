@@ -53,6 +53,8 @@ export interface Group {
   googleDriveFolderUrl?: string | null;
   googleDriveFolderName?: string | null;
   regieRoles?: string[] | null;
+  customCategories?: string[];
+  hiddenCategories?: string[];
   description?: string;
   createdAt?: any;
 }
@@ -543,6 +545,13 @@ export interface PlanningEventTypesConfig {
 export interface PlanningMomentTypesConfig {
   id: 'moment_types';
   momentTypes: PlanningMomentTypeOption[];
+  updatedBy?: string;
+  updatedAt?: any;
+}
+
+export interface SongCategoriesConfig {
+  id: 'song_categories';
+  excludedTags: string[];
   updatedBy?: string;
   updatedAt?: any;
 }

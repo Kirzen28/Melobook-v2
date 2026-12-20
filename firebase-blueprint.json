@@ -39,6 +39,8 @@
         "googleDriveFolderUrl": { "type": "string", "maxLength": 500 },
         "googleDriveFolderName": { "type": "string", "maxLength": 200 },
         "regieRoles": { "type": "array" },
+        "customCategories": { "type": "array" },
+        "hiddenCategories": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -457,6 +459,18 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "groups", "desktopNavOrder", "updatedBy", "updatedAt"]
+    },
+    "SongCategoriesConfig": {
+      "title": "SongCategoriesConfig",
+      "description": "Global excluded song category tags filtered on import and cleanup, managed exclusively by the Supreme Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "excludedTags": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "excludedTags", "updatedBy", "updatedAt"]
     },
     "OpenGraphConfig": {
       "title": "OpenGraphConfig",

@@ -2,11 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Song, Setlist } from '../types';
 import { resolveSongDurationInfo, stripParentheses } from '../utils/chordUtils';
 import { 
-  DEFAULT_CATEGORY_SUGGESTIONS, 
-  getCustomCategories, 
-  saveCustomCategories, 
-  getHiddenCategories, 
-  saveHiddenCategories 
+  DEFAULT_CATEGORY_SUGGESTIONS
 } from '../utils/categoryUtils';
 import { parseArtistsString } from '../utils/artistUtils';
 import { getSongSearchScore, includesIgnoreAccents } from '../utils/songSearchUtils';
@@ -60,8 +56,6 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [isCategoryFilterOpen, setIsCategoryFilterOpen] = useState(false);
   const [categoryFilterSearch, setCategoryFilterSearch] = useState('');
-  const [customCategories, setCustomCategories] = useState<string[]>(() => getCustomCategories());
-  const [hiddenCategories, setHiddenCategories] = useState<string[]>(() => getHiddenCategories());
 
   // Author filter state
   const [selectedAuthors, setSelectedAuthors] = useState<string[]>([]);
@@ -78,7 +72,16 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
   const [isLanguageFilterOpen, setIsLanguageFilterOpen] = useState(false);
   const [languageFilterSearch, setLanguageFilterSearch] = useState('');
 
-  const { canManageSongs, importSong, setSelectedSong, setActiveTab, setEditorReturnTarget } = useApp();
+  const {
+    canManageSongs,
+    importSong,
+    setSelectedSong,
+    setActiveTab,
+    setEditorReturnTarget,
+    libraryCustomCategories: customCategories,
+    libraryHiddenCategories: hiddenCategories,
+    createLibraryCategory
+  } = useApp();
 
   // Nouveau Chant dropdown & import modal state
   const [isNewSongDropdownOpen, setIsNewSongDropdownOpen] = useState(false);
@@ -187,21 +190,10 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
     );
   };
 
-  const handleCreateCategory = (nameToCreate?: string) => {
+  const handleCreateCategory = async (nameToCreate?: string) => {
     const trimmed = (nameToCreate || categoryFilterSearch).trim();
     if (!trimmed) return;
-    
-    if (hiddenCategories.includes(trimmed)) {
-      const updatedHidden = hiddenCategories.filter(c => c !== trimmed);
-      setHiddenCategories(updatedHidden);
-      saveHiddenCategories(updatedHidden);
-    }
-
-    if (!customCategories.includes(trimmed)) {
-      const updated = [...customCategories, trimmed];
-      setCustomCategories(updated);
-      saveCustomCategories(updated);
-    }
+    await createLibraryCategory(trimmed);
     if (!selectedCategories.includes(trimmed)) {
       setSelectedCategories(prev => [...prev, trimmed]);
     }

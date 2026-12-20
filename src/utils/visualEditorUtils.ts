@@ -48,6 +48,7 @@ export interface VisualSection {
   recallLabel?: string;
   linkGroupId?: string;
   isLinkedRecall?: boolean;
+  hidden?: boolean;
   lines: VisualLine[];
 }
 
@@ -201,6 +202,7 @@ export function chordProToVisualSections(chordProText: string): VisualSection[] 
       ...(sec.isChorusRecall ? { isChorusRecall: true } : {}),
       ...(isRecall ? { isLinkedRecall: true } : {}),
       ...(sec.recallLabel ? { recallLabel: sec.recallLabel } : {}),
+      ...(sec.hidden ? { hidden: true } : {}),
       lines
     };
   });
@@ -551,6 +553,9 @@ export function visualSectionsToChordPro(
               attrs.push(`vocal="${escapeChordProAttr(cleanVocals.join(', '))}"`);
             }
           }
+          if (sec.hidden) {
+            attrs.push('hidden="true"');
+          }
           lines.push(attrs.length > 0 ? `{chorus: ${attrs.join(' ')}}` : '{chorus}');
         } else {
           const recallType = effectiveKind === 'grid'
@@ -572,6 +577,9 @@ export function visualSectionsToChordPro(
             if (cleanVocals.length > 0) {
               attrs.push(`vocal="${escapeChordProAttr(cleanVocals.join(', '))}"`);
             }
+          }
+          if (sec.hidden) {
+            attrs.push('hidden="true"');
           }
           lines.push(attrs.length > 0 ? `{recall: ${attrs.join(' ')}}` : '{recall}');
         }
@@ -598,6 +606,9 @@ export function visualSectionsToChordPro(
           attrs.push(`vocal="${escapeChordProAttr(cleanVocals.join(', '))}"`);
         }
       }
+      if (sec.hidden) {
+        attrs.push('hidden="true"');
+      }
       lines.push(attrs.length > 0 ? `{chorus: ${attrs.join(' ')}}` : '{chorus}');
       if (sIdx < sections.length - 1) lines.push('');
       return;
@@ -609,7 +620,7 @@ export function visualSectionsToChordPro(
         : (SECTION_TAG_SERIALIZATION_MAP[(sec.type || '').toLowerCase()] || 'part');
 
     const label = escapeChordProAttr(sec.title || getSectionTypeConfig(sec.type).label || 'Section');
-    lines.push(`{start_of_${typeKey}: label="${label}"}`);
+    lines.push(`{start_of_${typeKey}: label="${label}"${sec.hidden ? ' hidden="true"' : ''}}`);
 
     // Dedicated ChordPro v6 block-scoped directives
     if (sec.repeat && sec.repeat > 1) {
@@ -1039,3 +1050,5 @@ export const COMMON_VOCAL_PRESETS = [
   'Basse',
   'Tous'
 ];
+
+export const EDITOR_FOCUS_SECTION_KEY = 'melobook_editor_focus_section';

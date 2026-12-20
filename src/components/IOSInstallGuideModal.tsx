@@ -26,7 +26,7 @@ export const IOSInstallGuideModal: React.FC = () => {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: STAGE_EASE }}
-          className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm pt-[var(--safe-top)] px-0 sm:p-4 sm:pt-[max(1rem,var(--safe-top))] sm:pb-[max(1rem,var(--safe-bottom))]"
           onClick={() => setIsIOSInstallGuideOpen(false)}
           role="dialog"
           aria-modal="true"
@@ -38,7 +38,7 @@ export const IOSInstallGuideModal: React.FC = () => {
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.18, ease: STAGE_EASE }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#141417] border border-slate-200 dark:border-[#27272A] shadow-2xl p-6 text-slate-900 dark:text-[#E0E0E0]"
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#141417] border border-slate-200 dark:border-[#27272A] shadow-2xl p-6 pb-[max(1.5rem,var(--safe-bottom))] sm:pb-6 pl-[max(1.5rem,var(--safe-left))] pr-[max(1.5rem,var(--safe-right))] text-slate-900 dark:text-[#E0E0E0]"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">

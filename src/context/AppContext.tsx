@@ -40,7 +40,8 @@ import {
   PlanningSlotStatus,
   PianoNoteDisplayMode,
   OpenGraphConfig,
-  NavigationMenuConfig
+  NavigationMenuConfig,
+  SongCategoriesConfig
 } from '../types';
 import { subscribeChangelogEntries } from '../services/changelogService';
 import { buildMemberNotifications } from '../utils/dashboardUtils';
@@ -63,6 +64,20 @@ import {
   sanitizeNavigationMenuConfig,
   writeCachedNavigationMenuConfig
 } from '../utils/navigationMenuUtils';
+import {
+  DEFAULT_CATEGORY_SUGGESTIONS,
+  DEFAULT_SONG_CATEGORIES_CONFIG,
+  MAX_CUSTOM_CATEGORIES,
+  MAX_HIDDEN_CATEGORIES,
+  collectExcludedTagUsage,
+  filterExcludedCategoryTags,
+  loadCachedSongCategoriesConfig,
+  normalizeCategoryKey,
+  renameTagInList,
+  sanitizeCategoryList,
+  sanitizeSongCategoriesConfig,
+  saveCachedSongCategoriesConfig
+} from '../utils/categoryUtils';
 import {
   DEFAULT_MEMBER_SKILLS_CONFIG,
   MAX_DEFAULT_REGIE_ROLES,
@@ -442,6 +457,18 @@ interface AppContextType {
   navigationMenuConfig: NavigationMenuConfig;
   saveNavigationMenuConfig: (nextConfig: NavigationMenuConfig) => Promise<void>;
   resetNavigationMenuConfig: () => Promise<void>;
+  // Global Song Category Exclusions (Supreme Admin only writes, all users read)
+  songCategoriesConfig: SongCategoriesConfig;
+  saveSongCategoriesConfig: (nextExcludedTags: string[]) => Promise<void>;
+  resetSongCategoriesConfig: () => Promise<void>;
+  // Per-Library Shared Song Categories (members with chants or admin access write)
+  libraryCustomCategories: string[];
+  libraryHiddenCategories: string[];
+  createLibraryCategory: (name: string) => Promise<boolean>;
+  renameLibraryCategory: (oldName: string, newName: string) => Promise<{ updatedSongs: number; ok: boolean }>;
+  deleteLibraryCategory: (name: string, removeFromSongs: boolean) => Promise<{ updatedSongs: number; ok: boolean }>;
+  restoreDefaultLibraryCategories: () => Promise<void>;
+  cleanExcludedTagsFromSongs: () => Promise<{ cleanedSongs: number; removedOccurrences: number }>;
   fetchLibraryMembersForSuperAdmin: (groupId: string) => Promise<UserProfile[]>;
   updateGroupMemberAccessesForSuperAdmin: (groupId: string, userId: string, newAccesses: AccessPermission[]) => Promise<void>;
   
@@ -1815,7 +1842,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     root.classList.toggle('reduce-motion', Boolean(stageSettings.reduceMotion));
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isLight ? '#F4F6F9' : '#090d16');
+      const rootStyles = getComputedStyle(root);
+      const headerColor = isLight
+        ? (rootStyles.getPropertyValue('--app-surface-light').trim() || '#FFFFFF')
+        : (rootStyles.getPropertyValue('--app-surface-dark').trim() || '#111112');
+      metaTheme.setAttribute('content', headerColor);
+    }
+    const metaStatusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (metaStatusBar) {
+      metaStatusBar.setAttribute('content', isLight ? 'default' : 'black-translucent');
     }
   }, [stageSettings.theme, stageSettings.reduceMotion]);
 
@@ -3662,6 +3697,252 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     await saveNavigationMenuConfig(DEFAULT_NAVIGATION_MENU_CONFIG);
   }, [saveNavigationMenuConfig]);
 
+  // Configuration globale des catégories de chants exclues (lecture universelle, écriture Admin Suprême)
+  const [songCategoriesConfig, setSongCategoriesConfig] = useState<SongCategoriesConfig>(
+    () => loadCachedSongCategoriesConfig()
+  );
+
+  useEffect(() => {
+    const catRef = doc(db, 'app_config', 'song_categories');
+    const unsubCat = onSnapshot(catRef, (snap) => {
+      if (snap.exists()) {
+        const clean = sanitizeSongCategoriesConfig({ id: 'song_categories', ...snap.data() });
+        setSongCategoriesConfig(clean);
+        saveCachedSongCategoriesConfig(clean);
+      } else {
+        setSongCategoriesConfig(DEFAULT_SONG_CATEGORIES_CONFIG);
+      }
+    }, (err) => {
+      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
+        console.warn('Song categories config sync note:', err.message);
+      }
+    });
+    return () => unsubCat();
+  }, []);
+
+  const saveSongCategoriesConfig = useCallback(async (nextExcludedTags: string[]): Promise<void> => {
+    const authUid = auth.currentUser?.uid;
+    if (!isSuperAdmin || !authUid) {
+      showNotification("Seul l'Admin Suprême peut modifier la liste globale d'exclusion", 'error');
+      throw new Error('Unauthorized');
+    }
+    const clean = sanitizeSongCategoriesConfig({ id: 'song_categories', excludedTags: nextExcludedTags });
+    setSongCategoriesConfig(clean);
+    saveCachedSongCategoriesConfig(clean);
+
+    try {
+      await setDoc(doc(db, 'app_config', 'song_categories'), {
+        id: 'song_categories',
+        excludedTags: clean.excludedTags,
+        updatedBy: authUid,
+        updatedAt: serverTimestamp()
+      });
+      showNotification({
+        title: 'Exclusions enregistrées',
+        message: `${clean.excludedTags.length} catégorie(s) exclue(s) appliquée(s) globalement.`,
+        type: 'success'
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'app_config/song_categories');
+    }
+  }, [isSuperAdmin, showNotification]);
+
+  const resetSongCategoriesConfig = useCallback(async (): Promise<void> => {
+    await saveSongCategoriesConfig(DEFAULT_SONG_CATEGORIES_CONFIG.excludedTags);
+  }, [saveSongCategoriesConfig]);
+
+  // Catégories de chants partagées par bibliothèque (stockées sur /groups/{groupId})
+  const libraryCustomCategories = useMemo(
+    () => sanitizeCategoryList(currentGroup?.customCategories, MAX_CUSTOM_CATEGORIES),
+    [currentGroup?.customCategories]
+  );
+  const libraryHiddenCategories = useMemo(
+    () => sanitizeCategoryList(currentGroup?.hiddenCategories, MAX_HIDDEN_CATEGORIES),
+    [currentGroup?.hiddenCategories]
+  );
+
+  const persistGroupCategories = useCallback(async (
+    nextCustom: string[],
+    nextHidden: string[]
+  ): Promise<boolean> => {
+    if (blockIfGuest()) return false;
+    const groupId = currentGroup?.id;
+    if (!groupId) {
+      showNotification('Aucune bibliothèque active sélectionnée', 'error');
+      return false;
+    }
+    if (!permissionsRef.current.canManageSongs) {
+      showNotification("Vous n'avez pas les droits pour modifier les catégories de cette bibliothèque", 'error');
+      return false;
+    }
+    const cleanCustom = sanitizeCategoryList(nextCustom, MAX_CUSTOM_CATEGORIES);
+    const cleanHidden = sanitizeCategoryList(nextHidden, MAX_HIDDEN_CATEGORIES);
+
+    try {
+      await updateDoc(doc(db, 'groups', groupId), {
+        customCategories: cleanCustom,
+        hiddenCategories: cleanHidden,
+        updatedAt: serverTimestamp()
+      });
+      setAllGroups(prev => prev.map(g => (
+        g.id === groupId ? { ...g, customCategories: cleanCustom, hiddenCategories: cleanHidden } : g
+      )));
+      setCurrentGroup(prev => (
+        prev && prev.id === groupId ? { ...prev, customCategories: cleanCustom, hiddenCategories: cleanHidden } : prev
+      ));
+      return true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `groups/${groupId}`);
+      return false;
+    }
+  }, [blockIfGuest, currentGroup?.id, showNotification]);
+
+  const commitSongTagPatches = useCallback(async (
+    patches: Array<{ songId: string; tags: string[] }>
+  ): Promise<number> => {
+    const groupId = currentGroup?.id;
+    if (!groupId || patches.length === 0) return 0;
+
+    const BATCH_LIMIT = 400;
+    for (let i = 0; i < patches.length; i += BATCH_LIMIT) {
+      const slice = patches.slice(i, i + BATCH_LIMIT);
+      const batch = writeBatch(db);
+      for (const patch of slice) {
+        batch.update(doc(db, 'groups', groupId, 'songs', patch.songId), {
+          tags: patch.tags,
+          updatedAt: serverTimestamp()
+        });
+      }
+      await batch.commit();
+    }
+
+    const patchMap = new Map(patches.map(p => [p.songId, p.tags]));
+    setSongs(prev => prev.map(s => (patchMap.has(s.id) ? { ...s, tags: patchMap.get(s.id)! } : s)));
+    setSelectedSong(prev => (prev && patchMap.has(prev.id) ? { ...prev, tags: patchMap.get(prev.id)! } : prev));
+    return patches.length;
+  }, [currentGroup?.id]);
+
+  const createLibraryCategory = useCallback(async (name: string): Promise<boolean> => {
+    const trimmed = name.trim().slice(0, 60);
+    if (!trimmed) return false;
+    const key = normalizeCategoryKey(trimmed);
+    const nextHidden = libraryHiddenCategories.filter(c => normalizeCategoryKey(c) !== key);
+    const alreadyCustom = libraryCustomCategories.some(c => normalizeCategoryKey(c) === key);
+    const nextCustom = alreadyCustom ? libraryCustomCategories : [...libraryCustomCategories, trimmed];
+    if (alreadyCustom && nextHidden.length === libraryHiddenCategories.length) return true;
+    return persistGroupCategories(nextCustom, nextHidden);
+  }, [libraryCustomCategories, libraryHiddenCategories, persistGroupCategories]);
+
+  const renameLibraryCategory = useCallback(async (
+    oldName: string,
+    newName: string
+  ): Promise<{ updatedSongs: number; ok: boolean }> => {
+    if (blockIfGuest()) return { updatedSongs: 0, ok: false };
+    const groupId = currentGroup?.id;
+    const trimmedOld = oldName.trim();
+    const trimmedNew = newName.trim().slice(0, 60);
+    if (!groupId || !trimmedOld || !trimmedNew || !permissionsRef.current.canManageSongs) {
+      return { updatedSongs: 0, ok: false };
+    }
+    const oldKey = normalizeCategoryKey(trimmedOld);
+    const newKey = normalizeCategoryKey(trimmedNew);
+    if (trimmedOld === trimmedNew) return { updatedSongs: 0, ok: true };
+
+    const isDefaultOld = DEFAULT_CATEGORY_SUGGESTIONS.some(c => normalizeCategoryKey(c) === oldKey);
+    const isDefaultNew = DEFAULT_CATEGORY_SUGGESTIONS.some(c => normalizeCategoryKey(c) === newKey);
+
+    let nextCustom = libraryCustomCategories.filter(c => normalizeCategoryKey(c) !== oldKey);
+    if (!isDefaultNew && !nextCustom.some(c => normalizeCategoryKey(c) === newKey)) {
+      nextCustom = [...nextCustom, trimmedNew];
+    }
+
+    let nextHidden = libraryHiddenCategories.filter(c => normalizeCategoryKey(c) !== newKey);
+    if (isDefaultOld && oldKey !== newKey) {
+      const canonicalOld = DEFAULT_CATEGORY_SUGGESTIONS.find(c => normalizeCategoryKey(c) === oldKey) || trimmedOld;
+      if (!nextHidden.some(c => normalizeCategoryKey(c) === oldKey)) {
+        nextHidden = [...nextHidden, canonicalOld];
+      }
+    }
+
+    const ok = await persistGroupCategories(nextCustom, nextHidden);
+    if (!ok) return { updatedSongs: 0, ok: false };
+
+    const patches: Array<{ songId: string; tags: string[] }> = [];
+    for (const song of songs) {
+      const { nextTags, changed } = renameTagInList(song.tags, trimmedOld, trimmedNew);
+      if (changed) {
+        patches.push({ songId: song.id, tags: nextTags });
+      }
+    }
+
+    try {
+      const updatedSongs = await commitSongTagPatches(patches);
+      return { updatedSongs, ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `groups/${groupId}/songs`);
+      return { updatedSongs: 0, ok: false };
+    }
+  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, libraryCustomCategories, libraryHiddenCategories, persistGroupCategories, songs]);
+
+  const deleteLibraryCategory = useCallback(async (
+    name: string,
+    removeFromSongs: boolean
+  ): Promise<{ updatedSongs: number; ok: boolean }> => {
+    if (blockIfGuest()) return { updatedSongs: 0, ok: false };
+    const groupId = currentGroup?.id;
+    const trimmed = name.trim();
+    if (!groupId || !trimmed || !permissionsRef.current.canManageSongs) return { updatedSongs: 0, ok: false };
+    const key = normalizeCategoryKey(trimmed);
+
+    const nextCustom = libraryCustomCategories.filter(c => normalizeCategoryKey(c) !== key);
+    const defaultMatch = DEFAULT_CATEGORY_SUGGESTIONS.find(c => normalizeCategoryKey(c) === key);
+    const nextHidden = defaultMatch && !libraryHiddenCategories.some(c => normalizeCategoryKey(c) === key)
+      ? [...libraryHiddenCategories, defaultMatch]
+      : libraryHiddenCategories;
+
+    const ok = await persistGroupCategories(nextCustom, nextHidden);
+    if (!ok) return { updatedSongs: 0, ok: false };
+
+    if (!removeFromSongs) return { updatedSongs: 0, ok: true };
+
+    const patches: Array<{ songId: string; tags: string[] }> = [];
+    for (const song of songs) {
+      if (!song.tags?.some(t => normalizeCategoryKey(t) === key)) continue;
+      const nextTags = song.tags.filter(t => normalizeCategoryKey(t) !== key);
+      patches.push({ songId: song.id, tags: nextTags });
+    }
+
+    try {
+      const updatedSongs = await commitSongTagPatches(patches);
+      return { updatedSongs, ok: true };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `groups/${groupId}/songs`);
+      return { updatedSongs: 0, ok: false };
+    }
+  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, libraryCustomCategories, libraryHiddenCategories, persistGroupCategories, songs]);
+
+  const restoreDefaultLibraryCategories = useCallback(async (): Promise<void> => {
+    await persistGroupCategories(libraryCustomCategories, []);
+  }, [libraryCustomCategories, persistGroupCategories]);
+
+  const cleanExcludedTagsFromSongs = useCallback(async (): Promise<{ cleanedSongs: number; removedOccurrences: number }> => {
+    if (blockIfGuest() || !permissionsRef.current.canManageSongs || !currentGroup?.id) {
+      return { cleanedSongs: 0, removedOccurrences: 0 };
+    }
+    const usage = collectExcludedTagUsage(songs, songCategoriesConfig.excludedTags);
+    if (usage.affectedSongs.length === 0) {
+      return { cleanedSongs: 0, removedOccurrences: 0 };
+    }
+    try {
+      const patches = usage.affectedSongs.map(a => ({ songId: a.songId, tags: a.remainingTags }));
+      const cleanedSongs = await commitSongTagPatches(patches);
+      return { cleanedSongs, removedOccurrences: usage.totalRemovedOccurrences };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `groups/${currentGroup.id}/songs`);
+      return { cleanedSongs: 0, removedOccurrences: 0 };
+    }
+  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, songCategoriesConfig.excludedTags, songs]);
+
   // Song Actions (scopées dans /groups/{groupId}/songs)
   const createSong = useCallback(async (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => {
     if (blockIfGuest()) return '';
@@ -3766,8 +4047,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [currentGroup?.id, showNotification]);
 
   const importSong = useCallback(async (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => {
-    return await createSong(songData);
-  }, [createSong]);
+    const cleanedTags = filterExcludedCategoryTags(songData.tags, songCategoriesConfig.excludedTags);
+    return await createSong({ ...songData, tags: cleanedTags });
+  }, [createSong, songCategoriesConfig.excludedTags]);
 
   const updateSong = useCallback(async (id: string, songData: Partial<Song>) => {
     if (blockIfGuest()) return;
@@ -6838,6 +7120,16 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       navigationMenuConfig,
       saveNavigationMenuConfig,
       resetNavigationMenuConfig,
+      songCategoriesConfig,
+      saveSongCategoriesConfig,
+      resetSongCategoriesConfig,
+      libraryCustomCategories,
+      libraryHiddenCategories,
+      createLibraryCategory,
+      renameLibraryCategory,
+      deleteLibraryCategory,
+      restoreDefaultLibraryCategories,
+      cleanExcludedTagsFromSongs,
       fetchLibraryMembersForSuperAdmin,
       updateGroupMemberAccessesForSuperAdmin,
       allUsers,
@@ -7040,6 +7332,16 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       navigationMenuConfig,
       saveNavigationMenuConfig,
       resetNavigationMenuConfig,
+      songCategoriesConfig,
+      saveSongCategoriesConfig,
+      resetSongCategoriesConfig,
+      libraryCustomCategories,
+      libraryHiddenCategories,
+      createLibraryCategory,
+      renameLibraryCategory,
+      deleteLibraryCategory,
+      restoreDefaultLibraryCategories,
+      cleanExcludedTagsFromSongs,
       fetchLibraryMembersForSuperAdmin,
       updateGroupMemberAccessesForSuperAdmin,
       allUsers,

@@ -7,8 +7,6 @@ import {
   formatSetlistDuration,
   resolveSongDurationInfo,
   stripParentheses,
-  getYouTubeEmbedUrl,
-  getSpotifyEmbedUrl,
   fetchYouTubeDuration,
   normalizeYouTubeUrl,
   getYouTubeVideoId,
@@ -21,17 +19,21 @@ import { LanguageVersionModal } from './LanguageVersionModal';
 import { VoiceSearchControl } from './VoiceSearchControl';
 import { SongListCard } from './SongListCard';
 import { SongAlphabetRail } from './SongAlphabetRail';
+import { CategoryManagerModal } from './CategoryManagerModal';
+import { AppSelect } from './AppSelect';
 import { PRESET_LANGUAGES, getLanguageMeta, detectSongLanguage } from '../utils/languageUtils';
 import { 
-  DEFAULT_CATEGORY_SUGGESTIONS, 
-  getCustomCategories, 
-  saveCustomCategories, 
-  getHiddenCategories, 
-  saveHiddenCategories 
+  DEFAULT_CATEGORY_SUGGESTIONS,
+  collectExcludedTagUsage
 } from '../utils/categoryUtils';
 import { parseArtistsString } from '../utils/artistUtils';
 import { getSongSearchScore, includesIgnoreAccents } from '../utils/songSearchUtils';
-import { readScopedStoragePref, writeScopedStoragePref } from '../utils/viewPrefsUtils';
+import {
+  PersistedSongSort,
+  readScopedStoragePref,
+  resolveSongSortPref,
+  writeScopedStoragePref
+} from '../utils/viewPrefsUtils';
 import { 
   Search, 
   Plus, 
@@ -71,9 +73,7 @@ import {
   Copyright,
   Play,
   Radio,
-  ExternalLink,
-  Minimize2,
-  Maximize2
+  ExternalLink
 } from 'lucide-react';
 
 const toSortableDateString = (val: unknown): string => {
@@ -94,6 +94,14 @@ const toSortableDateString = (val: unknown): string => {
   return String(val);
 };
 
+const SONG_SORT_OPTIONS: { value: PersistedSongSort; label: string }[] = [
+  { value: 'title', label: 'Titre' },
+  { value: 'artist', label: 'Auteur' },
+  { value: 'tempo', label: 'Tempo' },
+  { value: 'duration', label: 'Durée' },
+  { value: 'recent', label: 'Récents' }
+];
+
 export const SongList: React.FC = () => {
   const { 
     songs, 
@@ -104,6 +112,12 @@ export const SongList: React.FC = () => {
     currentUser, 
     deleteSong, 
     updateSong,
+    libraryCustomCategories: customCategories,
+    libraryHiddenCategories: hiddenCategories,
+    songCategoriesConfig,
+    createLibraryCategory,
+    deleteLibraryCategory,
+    restoreDefaultLibraryCategories,
     updateSetlist,
     selectedSetlist,
     showNotification,
@@ -119,7 +133,9 @@ export const SongList: React.FC = () => {
   const prefUid = !isGuest ? currentUser?.uid || null : null;
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'title' | 'artist' | 'tempo' | 'duration' | 'recent'>('title');
+  const [sortBy, setSortBy] = useState<PersistedSongSort>(() =>
+    resolveSongSortPref(readScopedStoragePref('melobook_songs_sort', prefUid))
+  );
   const existingSongIdsSet = useMemo(() => new Set(songs.map(s => s.id)), [songs]);
 
   // Key filter state (multi-select dropdown with checkboxes)
@@ -147,6 +163,12 @@ export const SongList: React.FC = () => {
     loadedViewModeScopeRef.current = scope;
     const saved = readScopedStoragePref('songbook_view_mode', prefUid);
     setViewMode(saved === 'grid' || saved === 'alphabetical' ? saved : 'alphabetical');
+    setSortBy(resolveSongSortPref(readScopedStoragePref('melobook_songs_sort', prefUid)));
+  }, [prefUid]);
+
+  const handleSetSortBy = useCallback((nextSort: PersistedSongSort) => {
+    setSortBy(nextSort);
+    writeScopedStoragePref('melobook_songs_sort', prefUid, nextSort);
   }, [prefUid]);
 
   const [isMobile, setIsMobile] = useState<boolean>(() => {
@@ -180,12 +202,16 @@ export const SongList: React.FC = () => {
     'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '#'
   ], []);
 
-  // Category filter state & custom categories synced via localStorage
+  // Category filter state (shared per library in Firestore)
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [isCategoryFilterOpen, setIsCategoryFilterOpen] = useState(false);
+  const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
   const [categoryFilterSearch, setCategoryFilterSearch] = useState('');
-  const [customCategories, setCustomCategories] = useState<string[]>(() => getCustomCategories());
-  const [hiddenCategories, setHiddenCategories] = useState<string[]>(() => getHiddenCategories());
+
+  const excludedCategoryUsageCount = useMemo(
+    () => collectExcludedTagUsage(songs, songCategoriesConfig.excludedTags).affectedSongs.length,
+    [songs, songCategoriesConfig.excludedTags]
+  );
 
   // Author filter state (multi-select dropdown with checkboxes)
   const [selectedAuthors, setSelectedAuthors] = useState<string[]>([]);
@@ -245,100 +271,6 @@ export const SongList: React.FC = () => {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [exportNotification, setExportNotification] = useState<string | null>(null);
   const [songToExportPdf, setSongToExportPdf] = useState<Song | null>(null);
-
-  // Quick Media Popup State (YouTube & Spotify)
-  const [quickMediaSong, setQuickMediaSong] = useState<Song | null>(null);
-  const [quickYoutubeInput, setQuickYoutubeInput] = useState('');
-  const [quickSpotifyInput, setQuickSpotifyInput] = useState('');
-  const [activeQuickEditSource, setActiveQuickEditSource] = useState<'youtube' | 'spotify' | null>(null);
-  const [isSavingQuickMedia, setIsSavingQuickMedia] = useState(false);
-
-  // Floating Media Player State in SongList
-  const [floatingPlayer, setFloatingPlayer] = useState<{
-    song: Song;
-    source: 'youtube' | 'spotify';
-  } | null>(null);
-  const [isFloatingPlayerMinimized, setIsFloatingPlayerMinimized] = useState(false);
-
-  const handleOpenQuickMediaPopup = useCallback((song: Song) => {
-    setQuickMediaSong(song);
-    setQuickYoutubeInput(song.youtubeUrl || '');
-    setQuickSpotifyInput(song.spotifyUrl || '');
-    if (!song.youtubeUrl) {
-      setActiveQuickEditSource('youtube');
-    } else if (!song.spotifyUrl) {
-      setActiveQuickEditSource('spotify');
-    } else {
-      setActiveQuickEditSource(null);
-    }
-  }, []);
-
-  const handleSaveYoutubeLink = async () => {
-    if (!quickMediaSong) return;
-    setIsSavingQuickMedia(true);
-    try {
-      const rawUrl = quickYoutubeInput.trim();
-      const url = rawUrl ? normalizeYouTubeUrl(rawUrl) : '';
-      const updates: Partial<Song> = { youtubeUrl: url };
-      if (quickMediaSong.contentChordPro) {
-        const synced = syncYoutubeDirectiveInChordPro(quickMediaSong.contentChordPro, url);
-        if (synced !== quickMediaSong.contentChordPro) {
-          updates.contentChordPro = synced;
-        }
-      }
-      const prevYt = (quickMediaSong.youtubeUrl || '').trim();
-      const shouldAutoDuration = quickMediaSong.durationMode !== 'custom' || !quickMediaSong.duration || quickMediaSong.duration === '03:30' || url !== prevYt;
-      if (url && getYouTubeVideoId(url) && shouldAutoDuration) {
-        const ytDur = await fetchYouTubeDuration(url);
-        if (ytDur?.formatted) {
-          updates.duration = ytDur.formatted;
-          updates.durationMode = 'auto';
-        }
-      } else if (!url && quickMediaSong.durationMode === 'auto') {
-        updates.duration = '';
-      }
-      await updateSong(quickMediaSong.id, updates);
-      setQuickMediaSong(prev => prev ? { ...prev, ...updates } : null);
-      if (!quickMediaSong.spotifyUrl) {
-        setActiveQuickEditSource('spotify');
-      } else {
-        setActiveQuickEditSource(null);
-      }
-      showNotification('Lien YouTube enregistré');
-    } catch (err) {
-      console.error(err);
-      showNotification('Erreur lors de l’enregistrement');
-    } finally {
-      setIsSavingQuickMedia(false);
-    }
-  };
-
-  const handleSaveSpotifyLink = async () => {
-    if (!quickMediaSong) return;
-    setIsSavingQuickMedia(true);
-    try {
-      const url = quickSpotifyInput.trim();
-      await updateSong(quickMediaSong.id, { spotifyUrl: url });
-      setQuickMediaSong(prev => prev ? { ...prev, spotifyUrl: url } : null);
-      setActiveQuickEditSource(null);
-      showNotification('Lien Spotify enregistré');
-    } catch (err) {
-      console.error(err);
-      showNotification('Erreur lors de l’enregistrement');
-    } finally {
-      setIsSavingQuickMedia(false);
-    }
-  };
-
-  const handleLaunchPlayer = (source: 'youtube' | 'spotify') => {
-    if (!quickMediaSong) return;
-    setFloatingPlayer({
-      song: quickMediaSong,
-      source
-    });
-    setIsFloatingPlayerMinimized(false);
-    setQuickMediaSong(null);
-  };
 
   // External YouTube, Spotify & Audio Link Modal State
   const [audioLinkSong, setAudioLinkSong] = useState<Song | null>(null);
@@ -679,22 +611,10 @@ export const SongList: React.FC = () => {
     await updateSong(songId, { tags: updatedTags });
   };
 
-  const handleCreateCategory = (nameToCreate?: string) => {
+  const handleCreateCategory = async (nameToCreate?: string) => {
     const trimmed = (nameToCreate || categoryFilterSearch).trim();
     if (!trimmed) return;
-    
-    // Unhide if was hidden
-    if (hiddenCategories.includes(trimmed)) {
-      const updatedHidden = hiddenCategories.filter(c => c !== trimmed);
-      setHiddenCategories(updatedHidden);
-      saveHiddenCategories(updatedHidden);
-    }
-
-    if (!customCategories.includes(trimmed)) {
-      const updated = [...customCategories, trimmed];
-      setCustomCategories(updated);
-      saveCustomCategories(updated);
-    }
+    await createLibraryCategory(trimmed);
     if (!selectedCategories.includes(trimmed)) {
       setSelectedCategories(prev => [...prev, trimmed]);
     }
@@ -705,18 +625,7 @@ export const SongList: React.FC = () => {
     const trimmed = (nameToCreate || quickCatInput).trim();
     if (!trimmed) return;
 
-    // Unhide if was hidden
-    if (hiddenCategories.includes(trimmed)) {
-      const updatedHidden = hiddenCategories.filter(c => c !== trimmed);
-      setHiddenCategories(updatedHidden);
-      saveHiddenCategories(updatedHidden);
-    }
-
-    if (!customCategories.includes(trimmed)) {
-      const updated = [...customCategories, trimmed];
-      setCustomCategories(updated);
-      saveCustomCategories(updated);
-    }
+    await createLibraryCategory(trimmed);
 
     const targetSong = songs.find(s => s.id === songId);
     if (targetSong) {
@@ -730,35 +639,13 @@ export const SongList: React.FC = () => {
   };
 
   const handleQuickDeleteCategory = async (catName: string) => {
-    // 1. Remove from custom categories
-    if (customCategories.includes(catName)) {
-      const updatedCustom = customCategories.filter(c => c !== catName);
-      setCustomCategories(updatedCustom);
-      saveCustomCategories(updatedCustom);
-    }
-
-    // 2. If default category, hide it
-    if (DEFAULT_CATEGORY_SUGGESTIONS.includes(catName)) {
-      const updatedHidden = Array.from(new Set([...hiddenCategories, catName]));
-      setHiddenCategories(updatedHidden);
-      saveHiddenCategories(updatedHidden);
-    }
-
-    // 3. Remove tag from any song that has it
-    const songsWithTag = songs.filter(s => s.tags?.some(t => t.trim().toLowerCase() === catName.toLowerCase()));
-    for (const s of songsWithTag) {
-      const updatedTags = (s.tags || []).filter(t => t.trim().toLowerCase() !== catName.toLowerCase());
-      await updateSong(s.id, { tags: updatedTags });
-    }
-
-    // 4. Remove from selected categories
+    await deleteLibraryCategory(catName, true);
     setSelectedCategories(prev => prev.filter(c => c.toLowerCase() !== catName.toLowerCase()));
     setDeletingCatName(null);
   };
 
-  const handleResetDefaultCategories = () => {
-    setHiddenCategories([]);
-    saveHiddenCategories([]);
+  const handleResetDefaultCategories = async () => {
+    await restoreDefaultLibraryCategories();
   };
 
   // Filtered & Sorted Songs
@@ -1175,22 +1062,10 @@ export const SongList: React.FC = () => {
   };
 
   // Quick create category in batch modal
-  const handleQuickCreateBatchCategory = (catNameToCreate?: string) => {
+  const handleQuickCreateBatchCategory = async (catNameToCreate?: string) => {
     const trimmed = (catNameToCreate || multiCategoryInput).trim();
     if (!trimmed) return;
-
-    if (hiddenCategories.includes(trimmed)) {
-      const updatedHidden = hiddenCategories.filter(c => c !== trimmed);
-      setHiddenCategories(updatedHidden);
-      saveHiddenCategories(updatedHidden);
-    }
-
-    if (!customCategories.includes(trimmed)) {
-      const updated = [...customCategories, trimmed];
-      setCustomCategories(updated);
-      saveCustomCategories(updated);
-    }
-
+    await createLibraryCategory(trimmed);
     if (!selectedBatchCategories.some(c => c.toLowerCase() === trimmed.toLowerCase())) {
       setSelectedBatchCategories(prev => [...prev, trimmed]);
     }
@@ -1605,7 +1480,6 @@ export const SongList: React.FC = () => {
       onToggleSelection={toggleSongSelection}
       onToggleMobileActions={handleToggleMobileActions}
       onCloseMobileActions={handleCloseMobileActions}
-      onOpenQuickMedia={handleOpenQuickMediaPopup}
       onExportPdf={setSongToExportPdf}
       onEditSong={handleEditSong}
     />
@@ -1953,25 +1827,41 @@ export const SongList: React.FC = () => {
                 </div>
 
                 {/* Footer bar */}
-                <div className="flex items-center justify-between pt-2 mt-2 border-t border-slate-200 dark:border-[#222224]">
-                  {selectedCategories.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCategories([])}
-                      className="text-[11px] text-slate-600 dark:text-gray-400 hover:text-rose-800 dark:hover:text-rose-400 transition-colors"
-                    >
-                      Tout désélectionner
-                    </button>
-                  ) : (
-                    <span />
-                  )}
+                <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-200 dark:border-[#222224]">
                   <button
                     type="button"
-                    onClick={() => setIsCategoryFilterOpen(false)}
-                    className="px-3 py-1 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-700 dark:text-gray-300 text-[11px] font-medium border border-slate-300 dark:border-[#333] transition-colors"
+                    onClick={() => {
+                      setIsCategoryFilterOpen(false);
+                      setIsCategoryManagerOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-[11px] font-semibold border border-blue-300 dark:border-blue-800/50 transition-colors cursor-pointer"
                   >
-                    Fermer
+                    <Tag className="w-3 h-3" />
+                    <span>Gérer</span>
+                    {excludedCategoryUsageCount > 0 && (
+                      <span className="px-1 rounded bg-amber-500 text-white text-[9px] font-bold">
+                        {excludedCategoryUsageCount}
+                      </span>
+                    )}
                   </button>
+                  <div className="flex items-center gap-1.5">
+                    {selectedCategories.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategories([])}
+                        className="px-2 py-1 rounded bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-[11px] font-medium text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800/40 transition-colors cursor-pointer"
+                      >
+                        Effacer
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsCategoryFilterOpen(false)}
+                      className="px-3 py-1 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-700 dark:text-gray-300 text-[11px] font-medium border border-slate-300 dark:border-[#333] transition-colors cursor-pointer"
+                    >
+                      Fermer
+                    </button>
+                  </div>
                 </div>
 
               </div>
@@ -2387,6 +2277,40 @@ export const SongList: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* Sort Dropdown */}
+          <div className="col-span-2 md:col-span-1 w-full md:w-auto min-w-0">
+            <AppSelect
+              value={sortBy}
+              onChange={(val) => handleSetSortBy(resolveSongSortPref(val))}
+              options={SONG_SORT_OPTIONS}
+              ariaLabel="Trier les chants"
+              title="Trier les chants"
+              menuAlign="right"
+              menuMinWidth={160}
+              searchable={false}
+              className="w-full md:w-auto"
+              leftIcon={
+                <ArrowUpDown
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    sortBy !== 'title'
+                      ? 'text-blue-600 dark:text-blue-400'
+                      : 'text-slate-600 dark:text-gray-400'
+                  }`}
+                />
+              }
+              labelClassName={`truncate text-[11px] sm:text-xs ${
+                sortBy !== 'title'
+                  ? 'text-blue-700 dark:text-blue-300 font-semibold'
+                  : 'text-slate-700 dark:text-gray-300'
+              }`}
+              triggerClassName={`h-[34px] w-full border hover:border-slate-400 dark:hover:border-[#444] rounded-md px-2 sm:px-2.5 py-1 text-xs ${
+                sortBy !== 'title'
+                  ? 'border-blue-500/50 bg-blue-50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300'
+                  : 'border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-800 dark:text-gray-200'
+              }`}
+            />
+          </div>
         </div>
       </div>
 
@@ -2537,7 +2461,7 @@ export const SongList: React.FC = () => {
                   className="scroll-mt-24 [content-visibility:auto] [contain-intrinsic-size:auto_220px]"
                 >
                   {/* Sticky Letter Header */}
-                  <div className="sticky top-16 z-20 py-1.5 px-3 bg-[#F4F6F9]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#222224] flex items-center justify-between mb-2 rounded-lg">
+                  <div className="sticky top-[var(--app-header-offset)] z-20 py-1.5 px-3 bg-[#F4F6F9]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#222224] flex items-center justify-between mb-2 rounded-lg">
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -3198,7 +3122,7 @@ export const SongList: React.FC = () => {
       {/* Floating Multi-Select Action Bar - Appears only when at least one song is selected */}
       <AnimatePresence>
         {selectedSongIds.length > 0 && (
-          <div className="fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-16px)] sm:max-w-fit">
+          <div className="fixed bottom-[max(1rem,var(--safe-bottom))] sm:bottom-[max(1.25rem,var(--safe-bottom))] left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-16px-var(--safe-left)-var(--safe-right))] sm:max-w-fit">
             <motion.div
               {...SHEET_PANEL_MOTION}
               id="floating-selection-toolbar"
@@ -4573,7 +4497,7 @@ export const SongList: React.FC = () => {
 
       {/* Toast Notification for Export */}
       {exportNotification && (
-        <div className="fixed top-6 left-6 z-50 bg-slate-50 dark:bg-[#18181B] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333] shadow-2xl rounded-xl px-4 py-2.5 flex items-center gap-2 text-xs font-medium animate-in fade-in slide-in-from-top-3 duration-200">
+        <div className="fixed top-[calc(var(--app-header-offset)+0.75rem)] left-[max(1rem,var(--safe-left))] z-50 bg-slate-50 dark:bg-[#18181B] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333] shadow-2xl rounded-xl px-4 py-2.5 flex items-center gap-2 text-xs font-medium animate-in fade-in slide-in-from-top-3 duration-200">
           <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span>{exportNotification}</span>
         </div>
@@ -4770,491 +4694,12 @@ export const SongList: React.FC = () => {
         </div>
       )}
 
-      {/* Petit Pop-up de sélection et configuration rapide YouTube / Spotify */}
-      {quickMediaSong && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-150"
-          onClick={() => setQuickMediaSong(null)}
-        >
-          <div 
-            className="w-full max-w-sm sm:max-w-md bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E38] rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="p-3.5 sm:p-4 border-b border-slate-200 dark:border-[#24242C] bg-[#EDF1F5] dark:bg-[#1A1A20] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                  <Play className="w-4 h-4 fill-current" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
-                    Lecteur & Liens Multimédias
-                  </h3>
-                  <p className="text-xs text-slate-600 dark:text-gray-400 truncate">
-                    {quickMediaSong.title} {quickMediaSong.artist ? `• ${quickMediaSong.artist}` : ''}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setQuickMediaSong(null)}
-                className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#262630] transition-colors cursor-pointer"
-                title="Fermer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Contenu : Design identique à la capture d'écran */}
-            <div className="p-4 space-y-3.5">
-              {/* En-tête : ÉCOUTER LE CHANT + LECTEURS */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800 dark:text-gray-200 tracking-wider uppercase">
-                  <Play className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 fill-blue-400/20" />
-                  <span>Écouter le chant</span>
-                </div>
-                <span className="text-[10px] text-slate-600 dark:text-gray-400 font-medium bg-[#EDF1F5] dark:bg-[#1F1F27] px-2.5 py-0.5 rounded-full border border-slate-300 dark:border-[#2D2D38] tracking-wider">
-                  Lecteurs
-                </span>
-              </div>
-
-              {/* Cartes 2 colonnes YouTube & Spotify (Design identique) */}
-              <div className="grid grid-cols-2 gap-2.5">
-                {/* Carte YouTube */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (quickMediaSong.youtubeUrl) {
-                      handleLaunchPlayer('youtube');
-                    } else {
-                      setActiveQuickEditSource(activeQuickEditSource === 'youtube' ? null : 'youtube');
-                    }
-                  }}
-                  className="flex items-center gap-2 p-2.5 rounded-xl bg-gradient-to-br from-red-50 dark:from-red-600/25 via-red-50 dark:via-red-900/15 to-white dark:to-[#16161C] hover:from-red-100 dark:hover:from-red-600/35 hover:via-red-100 dark:hover:via-red-900/25 border border-red-500/40 hover:border-red-400 text-slate-900 dark:text-white font-bold text-xs transition-all cursor-pointer group shadow-md shadow-red-950/30 hover:shadow-red-950/50 active:scale-98 text-left"
-                  title={quickMediaSong.youtubeUrl ? "Lancer le lecteur YouTube" : "Ajouter un lien YouTube"}
-                >
-                  <div className="w-7 h-7 rounded-lg bg-red-600/20 border border-red-500/30 flex items-center justify-center text-red-500 shrink-0 group-hover:scale-110 group-hover:bg-red-600/30 transition-transform shadow-xs">
-                    <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-                      <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-xs text-slate-900 dark:text-white group-hover:text-red-800 dark:group-hover:text-red-200 transition-colors">
-                      YouTube
-                    </div>
-                    <div className="text-[10px] text-red-700 dark:text-red-300/80 font-medium truncate flex items-center gap-1">
-                      {quickMediaSong.youtubeUrl ? (
-                        <>
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" />
-                          <span>Lecteur prêt</span>
-                        </>
-                      ) : (
-                        <span>+ Lier la vidéo</span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-
-                {/* Carte Spotify */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (quickMediaSong.spotifyUrl) {
-                      handleLaunchPlayer('spotify');
-                    } else {
-                      setActiveQuickEditSource(activeQuickEditSource === 'spotify' ? null : 'spotify');
-                    }
-                  }}
-                  className="flex items-center gap-2 p-2.5 rounded-xl bg-gradient-to-br from-emerald-50 dark:from-emerald-600/25 via-emerald-50 dark:via-emerald-900/15 to-white dark:to-[#16161C] hover:from-emerald-100 dark:hover:from-emerald-600/35 hover:via-emerald-100 dark:hover:via-emerald-900/25 border border-emerald-500/40 hover:border-emerald-400 text-slate-900 dark:text-white font-bold text-xs transition-all cursor-pointer group shadow-md shadow-emerald-950/30 hover:shadow-emerald-950/50 active:scale-98 text-left"
-                  title={quickMediaSong.spotifyUrl ? "Lancer le lecteur Spotify" : "Ajouter un lien Spotify"}
-                >
-                  <div className="w-7 h-7 rounded-lg bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0 group-hover:scale-110 group-hover:bg-emerald-600/30 transition-transform shadow-xs">
-                    <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-                      <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/>
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-xs text-slate-900 dark:text-white group-hover:text-emerald-800 dark:group-hover:text-emerald-200 transition-colors">
-                      Spotify
-                    </div>
-                    <div className="text-[10px] text-emerald-700 dark:text-emerald-300/80 font-medium truncate flex items-center gap-1">
-                      {quickMediaSong.spotifyUrl ? (
-                        <>
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          <span>Lecteur prêt</span>
-                        </>
-                      ) : (
-                        <span>+ Lier le morceau</span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-              </div>
-
-              {/* Raccourcis de modification ou ouverture externe si des liens existent */}
-              {(quickMediaSong.youtubeUrl || quickMediaSong.spotifyUrl) && (
-                <div className="flex items-center justify-between text-[11px] px-1 text-slate-600 dark:text-gray-400 pt-1 border-t border-slate-200 dark:border-[#222228]">
-                  <div className="flex items-center gap-2">
-                    {quickMediaSong.youtubeUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveQuickEditSource(activeQuickEditSource === 'youtube' ? null : 'youtube')}
-                        className="text-red-600 dark:text-red-400/90 hover:text-red-800 dark:hover:text-red-300 hover:underline cursor-pointer flex items-center gap-1"
-                      >
-                        <Pen className="w-2.5 h-2.5" />
-                        <span>Modifier YouTube</span>
-                      </button>
-                    )}
-                    {quickMediaSong.youtubeUrl && quickMediaSong.spotifyUrl && <span>•</span>}
-                    {quickMediaSong.spotifyUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveQuickEditSource(activeQuickEditSource === 'spotify' ? null : 'spotify')}
-                        className="text-emerald-600 dark:text-emerald-400/90 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline cursor-pointer flex items-center gap-1"
-                      >
-                        <Pen className="w-2.5 h-2.5" />
-                        <span>Modifier Spotify</span>
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {quickMediaSong.youtubeUrl && (
-                      <a
-                        href={quickMediaSong.youtubeUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-0.5 hover:underline"
-                        title="Ouvrir sur YouTube"
-                      >
-                        <span>YouTube</span>
-                        <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
-                    )}
-                    {quickMediaSong.spotifyUrl && (
-                      <a
-                        href={quickMediaSong.spotifyUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-0.5 hover:underline"
-                        title="Ouvrir sur Spotify"
-                      >
-                        <span>Spotify</span>
-                        <ExternalLink className="w-2.5 h-2.5" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Champ de saisie rapide s'il n'y a pas de lien ou si l'utilisateur clique pour lier/modifier */}
-              {activeQuickEditSource && (
-                <div className="p-3 rounded-xl bg-white dark:bg-[#121216] border border-slate-300 dark:border-[#262630] space-y-2 animate-in slide-in-from-top-1 duration-150">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-800 dark:text-gray-200 flex items-center gap-1.5">
-                      {activeQuickEditSource === 'youtube' ? (
-                        <>
-                          <span className="w-2 h-2 rounded-full bg-red-500" />
-                          <span>Lien YouTube</span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                          <span>Lien Spotify</span>
-                        </>
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveQuickEditSource(null)}
-                      className="text-[11px] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                    >
-                      Fermer
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="url"
-                      placeholder={
-                        activeQuickEditSource === 'youtube'
-                          ? "https://www.youtube.com/watch?v=..."
-                          : "https://open.spotify.com/track/..."
-                      }
-                      value={activeQuickEditSource === 'youtube' ? quickYoutubeInput : quickSpotifyInput}
-                      onChange={(e) => {
-                        if (activeQuickEditSource === 'youtube') setQuickYoutubeInput(e.target.value);
-                        else setQuickSpotifyInput(e.target.value);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          if (activeQuickEditSource === 'youtube') handleSaveYoutubeLink();
-                          else handleSaveSpotifyLink();
-                        }
-                      }}
-                      className="flex-1 bg-[#EDF1F5] dark:bg-[#1A1A20] border border-slate-300 dark:border-[#333] focus:border-blue-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 outline-none"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (activeQuickEditSource === 'youtube') handleSaveYoutubeLink();
-                        else handleSaveSpotifyLink();
-                      }}
-                      disabled={
-                        isSavingQuickMedia ||
-                        (activeQuickEditSource === 'youtube' ? !quickYoutubeInput.trim() : !quickSpotifyInput.trim())
-                      }
-                      className={`px-3 py-1.5 rounded-lg text-white text-xs font-bold transition-all cursor-pointer shrink-0 disabled:opacity-50 ${
-                        activeQuickEditSource === 'youtube'
-                          ? 'bg-red-600 hover:bg-red-500'
-                          : 'bg-emerald-600 hover:bg-emerald-500'
-                      }`}
-                    >
-                      {isSavingQuickMedia ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Enregistrer'}
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[10px] text-slate-600 dark:text-gray-400 pt-0.5">
-                    {activeQuickEditSource === 'youtube' ? (
-                      <a
-                        href={`https://www.youtube.com/results?search_query=${encodeURIComponent([quickMediaSong.title, quickMediaSong.artist].filter(Boolean).join(' '))}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-red-600 dark:text-red-400 hover:underline flex items-center gap-1"
-                      >
-                        <Search className="w-2.5 h-2.5" />
-                        <span>Chercher sur YouTube</span>
-                      </a>
-                    ) : (
-                      <a
-                        href={`https://open.spotify.com/search/${encodeURIComponent([quickMediaSong.title, quickMediaSong.artist].filter(Boolean).join(' '))}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
-                      >
-                        <Search className="w-2.5 h-2.5" />
-                        <span>Chercher sur Spotify</span>
-                      </a>
-                    )}
-
-                    {(activeQuickEditSource === 'youtube' ? quickMediaSong.youtubeUrl : quickMediaSong.spotifyUrl) && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (activeQuickEditSource === 'youtube') {
-                            setQuickYoutubeInput('');
-                            const updates: Partial<Song> = { youtubeUrl: '' };
-                            if (quickMediaSong.contentChordPro) {
-                              const synced = syncYoutubeDirectiveInChordPro(quickMediaSong.contentChordPro, '');
-                              if (synced !== quickMediaSong.contentChordPro) {
-                                updates.contentChordPro = synced;
-                              }
-                            }
-                            if (quickMediaSong.durationMode === 'auto') {
-                              updates.duration = '';
-                            }
-                            await updateSong(quickMediaSong.id, updates);
-                            setQuickMediaSong(prev => prev ? { ...prev, ...updates } : null);
-                          } else {
-                            setQuickSpotifyInput('');
-                            await updateSong(quickMediaSong.id, { spotifyUrl: '' });
-                            setQuickMediaSong(prev => prev ? { ...prev, spotifyUrl: '' } : null);
-                          }
-                          showNotification('Lien retiré');
-                        }}
-                        className="text-gray-500 hover:text-red-800 dark:hover:text-red-400 transition-colors cursor-pointer"
-                      >
-                        Retirer ce lien
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="p-3 border-t border-slate-200 dark:border-[#24242C] bg-slate-50 dark:bg-[#16161A] flex justify-end">
-              <button
-                type="button"
-                onClick={() => setQuickMediaSong(null)}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#24242E] border border-slate-300 dark:border-[#333] transition-colors cursor-pointer"
-              >
-                Fermer
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Lecteur Multimédia Flottant en bas de page pour SongList */}
-      {floatingPlayer && (
-        isFloatingPlayerMinimized ? (
-          <div className={`no-print fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-50 flex items-center gap-2 p-1.5 pl-3 rounded-full bg-[#16161A]/95 shadow-2xl backdrop-blur-md animate-in fade-in duration-150 border ${
-            floatingPlayer.source === 'spotify' ? 'border-emerald-500/50' : 'border-red-500/50'
-          }`}>
-            <span className={`w-2 h-2 rounded-full animate-ping shrink-0 ${
-              floatingPlayer.source === 'spotify' ? 'bg-emerald-400' : 'bg-red-500'
-            }`} />
-            <span className="text-xs font-bold text-slate-900 dark:text-white max-w-[130px] truncate">{floatingPlayer.song.title}</span>
-            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
-              floatingPlayer.source === 'spotify' 
-                ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' 
-                : 'bg-red-500/20 text-red-700 dark:text-red-300 border border-red-500/30'
-            }`}>
-              {floatingPlayer.source === 'spotify' ? 'Spotify' : 'YouTube'}
-            </span>
-            <button
-              type="button"
-              onClick={() => setIsFloatingPlayerMinimized(false)}
-              className="p-1 rounded-full text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#282830] transition-colors cursor-pointer"
-              title="Agrandir le lecteur"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setFloatingPlayer(null)}
-              className="p-1 rounded-full text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#282830] transition-colors cursor-pointer"
-              title="Fermer le lecteur"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        ) : (
-          <div className="no-print fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-50 w-[calc(100vw-24px)] sm:w-96 max-w-sm bg-slate-50/95 dark:bg-[#16161A]/95 border border-slate-300 dark:border-[#333] shadow-2xl rounded-2xl p-3 backdrop-blur-md animate-in fade-in slide-in-from-bottom-3 duration-200">
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-300 dark:border-[#282830]">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                  floatingPlayer.source === 'spotify' 
-                    ? 'bg-emerald-600/20 text-emerald-600 dark:text-emerald-400' 
-                    : 'bg-red-600/20 text-red-600 dark:text-red-400'
-                }`}>
-                  {floatingPlayer.source === 'spotify' ? (
-                    <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
-                  ) : (
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{floatingPlayer.song.title}</div>
-                  <div className="text-[10px] text-slate-600 dark:text-gray-400 truncate">
-                    {floatingPlayer.source === 'spotify' ? 'Lecteur Spotify' : 'Lecteur YouTube'}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setIsFloatingPlayerMinimized(true)}
-                  className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#25252D] transition-colors cursor-pointer"
-                  title="Réduire"
-                >
-                  <Minimize2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFloatingPlayer(null)}
-                  className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#25252D] transition-colors cursor-pointer"
-                  title="Fermer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Switch source si les deux liens existent */}
-            {floatingPlayer.song.youtubeUrl && floatingPlayer.song.spotifyUrl && (
-              <div className="flex items-center gap-1 mb-2 p-1 bg-white dark:bg-[#101014] rounded-lg border border-slate-200 dark:border-[#25252E]">
-                <button
-                  type="button"
-                  onClick={() => setFloatingPlayer(prev => prev ? { ...prev, source: 'youtube' } : null)}
-                  className={`flex-1 py-1 px-2 rounded-md text-[10px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                    floatingPlayer.source === 'youtube'
-                      ? 'bg-red-600/30 text-red-700 dark:text-red-200 border border-red-500/40'
-                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>YouTube</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFloatingPlayer(prev => prev ? { ...prev, source: 'spotify' } : null)}
-                  className={`flex-1 py-1 px-2 rounded-md text-[10px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer ${
-                    floatingPlayer.source === 'spotify'
-                      ? 'bg-emerald-600/30 text-emerald-700 dark:text-emerald-200 border border-emerald-500/40'
-                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>Spotify</span>
-                </button>
-              </div>
-            )}
-
-            {/* Player content */}
-            {floatingPlayer.source === 'spotify' && (
-              <div className="rounded-xl overflow-hidden border border-slate-300 dark:border-[#2A2A32] bg-white dark:bg-[#121212] shadow-md">
-                {getSpotifyEmbedUrl(floatingPlayer.song.spotifyUrl) ? (
-                  <iframe
-                    src={getSpotifyEmbedUrl(floatingPlayer.song.spotifyUrl)!}
-                    title={`Spotify: ${floatingPlayer.song.title}`}
-                    className="w-full h-[152px] border-0"
-                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="p-4 text-center text-xs text-slate-600 dark:text-gray-400">
-                    <p className="mb-2">Lien Spotify externe :</p>
-                    <a
-                      href={floatingPlayer.song.spotifyUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold"
-                    >
-                      <span>Ouvrir sur Spotify</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {floatingPlayer.source === 'youtube' && (() => {
-              const query = [floatingPlayer.song.title, floatingPlayer.song.artist].filter(Boolean).join(' ');
-              const embedUrl = floatingPlayer.song.youtubeUrl
-                ? getYouTubeEmbedUrl(floatingPlayer.song.youtubeUrl)
-                : `https://www.youtube-nocookie.com/embed?listType=search&list=${encodeURIComponent(query)}&autoplay=1`;
-
-              if (embedUrl) {
-                return (
-                  <div className="rounded-lg overflow-hidden border border-slate-300 dark:border-[#2A2A32] bg-black aspect-video shadow-md">
-                    <iframe
-                      src={embedUrl}
-                      title={floatingPlayer.song.title}
-                      className="w-full h-full border-0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                    />
-                  </div>
-                );
-              }
-              return (
-                <div className="p-3 bg-white dark:bg-[#111114] rounded-lg text-center">
-                  <a
-                    href={floatingPlayer.song.youtubeUrl || `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Ouvrir sur YouTube</span>
-                  </a>
-                </div>
-              );
-            })()}
-          </div>
-        )
-      )}
+      <CategoryManagerModal
+        isOpen={isCategoryManagerOpen}
+        onClose={() => setIsCategoryManagerOpen(false)}
+        selectedCategories={selectedCategories}
+        onToggleCategory={toggleCategoryFilter}
+      />
 
     </div>
   );

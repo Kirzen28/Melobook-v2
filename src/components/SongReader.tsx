@@ -70,6 +70,7 @@ import {
   readScopedStoragePref,
   writeScopedStoragePref,
 } from '../utils/viewPrefsUtils';
+import { EDITOR_FOCUS_SECTION_KEY } from '../utils/visualEditorUtils';
 import { 
   Play, 
   Pause, 
@@ -138,6 +139,10 @@ import {
 import { SetlistPdfModal } from './SetlistPdfModal';
 import { ChordModal } from './ChordModal';
 import { LanguageVersionModal } from './LanguageVersionModal';
+
+const QuickSectionEditModal = React.lazy(() =>
+  import('./QuickSectionEditModal').then(m => ({ default: m.QuickSectionEditModal }))
+);
 import { PadControl } from './PadControl';
 import { padAudio, CHROMATIC_NOTES } from '../utils/padAudio';
 import { PRESET_LANGUAGES, getLanguageMeta, getLinkedSongVersions } from '../utils/languageUtils';
@@ -250,10 +255,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
     }
   }, [song]);
 
+  const [quickEditSectionIndex, setQuickEditSectionIndex] = useState<number | null>(null);
+
   useEffect(() => {
     setShowYoutubeConfig(false);
     setYoutubeConfigError(null);
     setShowBackToTop(false);
+    setQuickEditSectionIndex(null);
     if (scrollProgressBarRef.current) {
       scrollProgressBarRef.current.style.transform = 'scaleX(0)';
     }
@@ -744,6 +752,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
     const diagramNotation: NotationSystem = stageSettings.notation === 'latin' ? 'latin' : 'standard';
     const set = new Set<string>();
     parsedData.sections.forEach(sec => {
+      if (sec.hidden) return;
       const secOffset = visualChordTransposeSemitones + (sec.transposeOffset || 0);
       sec.lines.forEach(l => {
         if (l.type === 'grid_row' && l.gridBars) {
@@ -1236,6 +1245,27 @@ export const SongReader: React.FC<SongReaderProps> = ({
       setSelectedSong({ ...selectedSong, contentChordPro: updatedContent });
     }
   }, [song, canManageSongs, updateSong, selectedSong, setSelectedSong]);
+
+  const handleOpenSectionInEditor = useCallback((sectionIdx: number, updatedContentChordPro?: string) => {
+    if (!song || !canManageSongs) return;
+    try {
+      sessionStorage.setItem(
+        EDITOR_FOCUS_SECTION_KEY,
+        JSON.stringify({ songId: song.id, sectionIndex: sectionIdx })
+      );
+    } catch {
+      // ignore storage errors
+    }
+    setQuickEditSectionIndex(null);
+    setSelectedSong(
+      updatedContentChordPro !== undefined
+        ? { ...song, contentChordPro: updatedContentChordPro }
+        : song
+    );
+    setEditorReturnTarget(isInSetlist ? 'setlistLive' : 'stage');
+    setEditorSubTab('chords');
+    setActiveTab('editor');
+  }, [song, canManageSongs, setSelectedSong, setEditorReturnTarget, isInSetlist, setEditorSubTab, setActiveTab]);
 
   // Reset Overrides
   const handleResetOverridesToDefaults = async () => {
@@ -2247,6 +2277,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
     columnBaseKey: string = catalogBaseKey
   ) => {
     return sectionsToRender.map((section, sIdx) => {
+      if (section.hidden) return null;
       const secColor = getSectionColor(section.type, displaySettings.sectionColors);
       const sectionRepeat = (!isTranslatedCol && setlistOverride?.sectionRepeats && setlistOverride.sectionRepeats[sIdx] !== undefined)
         ? setlistOverride.sectionRepeats[sIdx]
@@ -2275,12 +2306,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
         section.type && section.type !== 'general' ? section.type : ''
       );
 
+      const canQuickEdit = !isTranslatedCol && canManageSongs;
       const hasSectionMeta = Boolean(section.isChorusRecall || section.isSectionRecall || section.key || section.tempo || section.timeSignature || section.transposeOffset || section.gridShape?.raw);
       const isSectionHeaderVisible = metaVis.sectionHeaders !== false;
       const hasVisibleHeader = Boolean(
         (isSectionHeaderVisible && sectionTitle) ||
         sectionRepeat > 1 ||
         hasSectionMeta ||
+        canQuickEdit ||
         (!isTranslatedCol && metaVis.vocalArrangement && (section.vocals?.length || section.vocal))
       );
 
@@ -2369,14 +2402,27 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   )}
                 </div>
 
-                {!isTranslatedCol && metaVis.vocalArrangement && (
+                {(canQuickEdit || (!isTranslatedCol && metaVis.vocalArrangement)) && (
                   <div className="no-print flex items-center gap-1.5 flex-wrap ml-auto">
-                    <VocalArrangementSelector
-                      vocals={section.vocals || (section.vocal ? [section.vocal] : [])}
-                      onChange={(newVocals) => handleUpdateSectionVocals(sIdx, newVocals)}
-                      canEdit={canManageSongs}
-                      discreet={true}
-                    />
+                    {!isTranslatedCol && metaVis.vocalArrangement && (
+                      <VocalArrangementSelector
+                        vocals={section.vocals || (section.vocal ? [section.vocal] : [])}
+                        onChange={(newVocals) => handleUpdateSectionVocals(sIdx, newVocals)}
+                        canEdit={canManageSongs}
+                        discreet={true}
+                      />
+                    )}
+                    {canQuickEdit && (
+                      <button
+                        type="button"
+                        onClick={() => setQuickEditSectionIndex(sIdx)}
+                        className="p-1.5 rounded-md border border-slate-300/80 dark:border-white/15 bg-white/80 dark:bg-[#1B1B22]/80 hover:bg-amber-50 dark:hover:bg-amber-500/15 hover:border-amber-500/50 text-slate-600 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors cursor-pointer"
+                        title="Édition rapide de cette section"
+                        aria-label={`Éditer rapidement la section ${sectionTitle || sIdx + 1}`}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -2456,6 +2502,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   const renderedMainSections = useMemo(() => {
     if (!parsedData) return null;
+    if (parsedData.sections.length > 0 && parsedData.sections.every((s) => s.hidden)) {
+      return (
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#141418]/70 px-4 py-8 text-center text-xs text-slate-600 dark:text-gray-400">
+          Toutes les sections de ce chant sont actuellement masquées. Réaffichez-les depuis l'éditeur de chant.
+        </div>
+      );
+    }
     return renderSongSections(parsedData.sections, visualChordTransposeSemitones, false);
   }, [parsedData, renderSongSections, visualChordTransposeSemitones]);
 
@@ -2505,7 +2558,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const isEmbedded = Boolean(propSong || setlistId || onBack);
   const containerClasses = isEmbedded
     ? 'relative flex-1 w-full h-full min-h-0'
-    : (isFullscreen ? 'fixed inset-0 top-0 z-50' : 'fixed inset-0 top-16 md:top-16 z-30');
+    : (isFullscreen ? 'fixed inset-0 top-0 pt-[var(--safe-top)] pl-[var(--safe-left)] pr-[var(--safe-right)] z-50' : 'fixed inset-0 top-[var(--app-header-offset)] pl-[var(--safe-left)] pr-[var(--safe-right)] z-30');
 
   const renderKeyMenuSheet = () =>
     showKeyMenu ? (
@@ -5145,7 +5198,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       {/* Floating Audio, YouTube & Spotify Player */}
       {showAudioPlayer && (
         isAudioPlayerMinimized ? (
-          <div className={`no-print fixed bottom-3 right-3 sm:bottom-6 sm:right-6 z-50 flex items-center gap-2 p-1.5 pl-3 rounded-full bg-[#16161A]/95 shadow-2xl backdrop-blur-md animate-in fade-in duration-150 border ${
+          <div className={`no-print fixed bottom-[max(0.75rem,var(--safe-bottom))] right-[max(0.75rem,var(--safe-right))] sm:bottom-[max(1.5rem,var(--safe-bottom))] sm:right-[max(1.5rem,var(--safe-right))] z-50 flex items-center gap-2 p-1.5 pl-3 rounded-full bg-[#16161A]/95 shadow-2xl backdrop-blur-md animate-in fade-in duration-150 border ${
             activeAudioSource === 'spotify' ? 'border-emerald-500/50' : 'border-red-500/50'
           }`}>
             <span className={`w-2 h-2 rounded-full animate-ping shrink-0 ${
@@ -5177,7 +5230,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
             </button>
           </div>
         ) : (
-          <div className="no-print fixed bottom-3 right-3 sm:bottom-6 sm:right-6 z-50 w-[calc(100vw-24px)] sm:w-96 max-w-sm bg-slate-50/95 dark:bg-[#16161A]/95 border border-slate-300 dark:border-[#333] shadow-2xl rounded-2xl p-3 backdrop-blur-md animate-in fade-in slide-in-from-bottom-3 duration-200">
+          <div className="no-print fixed bottom-[max(0.75rem,var(--safe-bottom))] right-[max(0.75rem,var(--safe-right))] sm:bottom-[max(1.5rem,var(--safe-bottom))] sm:right-[max(1.5rem,var(--safe-right))] z-50 w-[calc(100vw-24px-var(--safe-left)-var(--safe-right))] sm:w-96 max-w-sm bg-slate-50/95 dark:bg-[#16161A]/95 border border-slate-300 dark:border-[#333] shadow-2xl rounded-2xl p-3 backdrop-blur-md animate-in fade-in slide-in-from-bottom-3 duration-200">
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-300 dark:border-[#282830]">
               <div className="flex items-center gap-2 min-w-0">
                 <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
@@ -5385,6 +5438,17 @@ export const SongReader: React.FC<SongReaderProps> = ({
             )}
           </div>
         )
+      )}
+
+      {quickEditSectionIndex !== null && song && canManageSongs && (
+        <React.Suspense fallback={null}>
+          <QuickSectionEditModal
+            song={song}
+            sectionIndex={quickEditSectionIndex}
+            onClose={() => setQuickEditSectionIndex(null)}
+            onOpenInEditor={handleOpenSectionInEditor}
+          />
+        </React.Suspense>
       )}
 
       <KeyboardShortcutsModal

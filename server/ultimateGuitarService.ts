@@ -89,7 +89,6 @@ export async function searchUltimateGuitar(query: string, limit = 25): Promise<E
 
       const ratingText = item.rating ? `Note : ${Number(item.rating).toFixed(1)} / 5 • ${item.votes || 0} avis` : 'Partition Guitare';
       const keyVal = item.tonality_name || '';
-      const versionTag = item.version ? `v${item.version}` : '';
 
       results.push({
         id: `ug-${item.id || Math.random().toString(36).substring(2, 9)}`,
@@ -99,7 +98,7 @@ export async function searchUltimateGuitar(query: string, limit = 25): Promise<E
         key: keyVal,
         tempo: item.bpm || 0,
         timeSignature: '4/4',
-        tags: ['Guitare', item.type || 'Chords', versionTag].filter(Boolean),
+        tags: [],
         snippet: ratingText,
         contentChordPro: '', // loaded on demand
         tabUrl: item.tab_url,

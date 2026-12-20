@@ -16,7 +16,7 @@ export const OfflineIndicator: React.FC = React.memo(() => {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.96 }}
           transition={{ duration: 0.18, ease: STAGE_EASE }}
-          className="fixed bottom-3 left-3 z-40"
+          className="fixed bottom-[max(0.75rem,var(--safe-bottom))] left-[max(0.75rem,var(--safe-left))] z-40"
           role="status"
           aria-live="polite"
         >

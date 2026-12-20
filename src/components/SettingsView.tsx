@@ -1618,7 +1618,7 @@ export const SettingsView: React.FC = () => {
   };
 
   return (
-    <div className="h-[calc(100vh-64px)] flex flex-col bg-[#F4F6F9] dark:bg-[#0A0A0B] text-slate-900 dark:text-white overflow-hidden">
+    <div className="h-[calc(100dvh-var(--app-header-offset))] flex flex-col bg-[#F4F6F9] dark:bg-[#0A0A0B] text-slate-900 dark:text-white overflow-hidden">
       
       {/* Top Header Bar */}
       <div className="settings-header-bar border-b border-slate-200 dark:border-[#222224] bg-white/90 dark:bg-[#111112]/90 backdrop-blur-md px-4 sm:px-6 lg:px-8 py-3 shrink-0 z-30">
@@ -2248,7 +2248,7 @@ export const SettingsView: React.FC = () => {
         id="btn-mobile-floating-preview"
         type="button"
         onClick={() => setIsMobilePreviewFullscreen(!isMobilePreviewFullscreen)}
-        className={`lg:hidden fixed bottom-6 right-6 z-[120] flex items-center gap-2 px-4 py-3 rounded-full font-bold text-sm shadow-xl active:scale-95 transition-all ${
+        className={`lg:hidden fixed bottom-[max(1.5rem,var(--safe-bottom))] right-[max(1.5rem,var(--safe-right))] z-[120] flex items-center gap-2 px-4 py-3 rounded-full font-bold text-sm shadow-xl active:scale-95 transition-all ${
           isMobilePreviewFullscreen
             ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-amber-950/60 border border-amber-400/40'
             : 'bg-blue-600 hover:bg-blue-500 text-white shadow-blue-950/60 border border-blue-400/30'

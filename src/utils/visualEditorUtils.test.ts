@@ -11,6 +11,8 @@ import {
   unlinkVisualSection,
   visualSectionsToChordPro,
 } from './visualEditorUtils';
+import { parseChordPro } from './chordUtils';
+import { buildPresentationSlides } from './presentationUtils';
 
 // 1. Parsing and composing section titles with manual numbers
 assert.deepEqual(parseSectionTitleNumber('Couplet 2', 'verse'), {
@@ -151,5 +153,50 @@ assert.equal(afterDeleteFirst[0].isLinkedRecall, false);
 assert.equal(afterDeleteFirst[1].isLinkedRecall, true);
 assert.equal(afterDeleteFirst[0].linkGroupId, afterDeleteFirst[1].linkGroupId);
 assert.ok(visualSectionsToChordPro(afterDeleteFirst).includes('{start_of_verse: label="Couplet A"}'));
+
+// 11. Hidden section roundtrip preserves content, stays independent on linked recalls, and is excluded from slides
+const hiddenSource = [
+  '{title: Test Hidden}',
+  '{start_of_chorus: label="Refrain" hidden="true"}',
+  '[C]Lignes du refrain',
+  '{end_of_chorus}',
+  '',
+  '{start_of_verse: label="Couplet 1"}',
+  '[G]Lignes visibles',
+  '{end_of_verse}',
+  '',
+  '{chorus}',
+].join('\n');
+
+const parsedHidden = parseChordPro(hiddenSource);
+assert.equal(parsedHidden.sections.length, 3);
+assert.equal(parsedHidden.sections[0].hidden, true);
+assert.equal(parsedHidden.sections[1].hidden, undefined);
+assert.equal(parsedHidden.sections[2].hidden, undefined);
+assert.ok(parsedHidden.sections[2].lines.some((l) => l.items.some((it) => it.lyrics.includes('Lignes du refrain'))));
+
+const visHidden = chordProToVisualSections(hiddenSource);
+assert.equal(visHidden[0].hidden, true);
+assert.equal(visHidden[2].hidden, undefined);
+const toggled = syncLinkedSectionUpdate(visHidden, { ...visHidden[2], hidden: true });
+assert.equal(toggled[0].hidden, true);
+assert.equal(toggled[2].hidden, true);
+const serializedHidden = visualSectionsToChordPro(toggled, { title: 'Test Hidden' });
+assert.ok(serializedHidden.includes('{start_of_chorus: label="Refrain" hidden="true"}'));
+assert.ok(serializedHidden.includes('{chorus: hidden="true"}'));
+
+const slidesPartial = buildPresentationSlides(hiddenSource, 'Test Hidden');
+assert.equal(slidesPartial.some((s) => s.lines.some((l) => l.includes('Lignes visibles'))), true);
+assert.equal(slidesPartial.filter((s) => s.lines.some((l) => l.includes('Lignes du refrain'))).length, 1);
+
+const allHiddenChordPro = [
+  '{title: Tout masqué}',
+  '{start_of_verse: label="Couplet 1" hidden="true"}',
+  '[C]Texte caché',
+  '{end_of_verse}',
+].join('\n');
+const slidesAllHidden = buildPresentationSlides(allHiddenChordPro, 'Tout masqué');
+assert.equal(slidesAllHidden.length, 1);
+assert.deepEqual(slidesAllHidden[0].lines, ['Tout masqué']);
 
 console.log('visualEditorUtils.test.ts passed');

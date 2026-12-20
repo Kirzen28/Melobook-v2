@@ -87,7 +87,7 @@ export const MidiStatusIndicator: React.FC<MidiStatusIndicatorProps> = ({
 
       {/* Discreet Live Action Toast (Musician feedback on stage) */}
       {toastMessage && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-[max(1.5rem,var(--safe-bottom))] left-1/2 -translate-x-1/2 z-50 pointer-events-none animate-in fade-in slide-in-from-bottom-3 duration-200">
           <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-600/90 text-slate-900 dark:text-white font-semibold text-xs shadow-2xl backdrop-blur-md border border-blue-400/40">
             <Zap className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 animate-pulse" />
             <span>MIDI : {toastMessage}</span>

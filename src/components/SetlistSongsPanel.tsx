@@ -29,6 +29,7 @@ import { buildSongLeadOverridePatch, resolveSetlistSongLead } from '../utils/pla
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
 import { KeySelectorKeypad, parseKey } from './KeySelectorKeypad';
 import { PlanningLeadMemberSelect } from './PlanningLogisticsControls';
+import { MediaPlayerActionButton } from './MediaPlayerActionButton';
 
 interface SetlistSongsPanelProps {
   setlist: Setlist;
@@ -972,6 +973,12 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
             </span>
           </button>
 
+          {!isMobileReorderActive && (
+            <div className="sm:hidden shrink-0">
+              <MediaPlayerActionButton song={song} />
+            </div>
+          )}
+
           {showMobileRowMenu && (
             <div
               data-setlist-song-menu={entryKey}
@@ -1063,12 +1070,16 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
         )}
       </div>
 
-      {/* Right quick affordances: desktop hover/focus actions, or mobile Remove in Reorder mode */}
+      {/* Right quick affordances: YouTube button always visible when available, desktop hover/focus actions, or mobile Remove in Reorder mode */}
       <div
         className={`${
           isMobileReorderActive ? 'flex' : 'hidden sm:flex'
         } items-center gap-1 shrink-0`}
       >
+        {!isMobileReorderActive && (
+          <MediaPlayerActionButton song={song} className="hidden sm:inline-flex" />
+        )}
+
         {canAccessStage && (
           <button
             type="button"

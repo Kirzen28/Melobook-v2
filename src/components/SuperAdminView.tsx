@@ -38,7 +38,9 @@ import {
   Sliders,
   Map as RoadmapIcon,
   LayoutDashboard,
-  Download
+  Download,
+  Tag,
+  Plus
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -95,8 +97,16 @@ import {
   renameGroupInConfig,
   sanitizeNavigationMenuConfig
 } from '../utils/navigationMenuUtils';
+import {
+  DEFAULT_EXCLUDED_CATEGORY_TAGS,
+  MAX_CATEGORY_LENGTH,
+  MAX_EXCLUDED_CATEGORY_TAGS,
+  getExcludedTagReason,
+  normalizeCategoryKey,
+  sanitizeCategoryList
+} from '../utils/categoryUtils';
 
-type SuperAdminSubTab = 'libraries' | 'branding' | 'navigation';
+type SuperAdminSubTab = 'libraries' | 'branding' | 'navigation' | 'categories';
 
 export const SuperAdminView: React.FC = () => {
   const {
@@ -118,7 +128,10 @@ export const SuperAdminView: React.FC = () => {
     resetOpenGraphConfig,
     navigationMenuConfig,
     saveNavigationMenuConfig,
-    resetNavigationMenuConfig
+    resetNavigationMenuConfig,
+    songCategoriesConfig,
+    saveSongCategoriesConfig,
+    resetSongCategoriesConfig
   } = useApp();
 
   const [subTab, setSubTab] = useState<SuperAdminSubTab>('libraries');
@@ -168,6 +181,76 @@ export const SuperAdminView: React.FC = () => {
   );
   const [isSavingMenu, setIsSavingMenu] = useState(false);
   const [isConfirmingResetMenu, setIsConfirmingResetMenu] = useState(false);
+
+  // --- Sub-tab 4: Global Excluded Song Categories State ---
+  const [excludedTagsDraft, setExcludedTagsDraft] = useState<string[]>(() => songCategoriesConfig.excludedTags);
+  const [newExcludedTag, setNewExcludedTag] = useState('');
+  const [excludedSearch, setExcludedSearch] = useState('');
+  const [excludedTestInput, setExcludedTestInput] = useState('');
+  const [isSavingExcluded, setIsSavingExcluded] = useState(false);
+  const [isConfirmingResetExcluded, setIsConfirmingResetExcluded] = useState(false);
+
+  const hasUnsavedExcludedChanges = useMemo(() => {
+    const a = excludedTagsDraft.map(normalizeCategoryKey).sort().join('|');
+    const b = songCategoriesConfig.excludedTags.map(normalizeCategoryKey).sort().join('|');
+    return a !== b;
+  }, [excludedTagsDraft, songCategoriesConfig.excludedTags]);
+
+  useEffect(() => {
+    if (!hasUnsavedExcludedChanges) {
+      setExcludedTagsDraft(songCategoriesConfig.excludedTags);
+    }
+  }, [songCategoriesConfig.excludedTags]);
+
+  const filteredExcludedTags = useMemo(() => {
+    const q = normalizeCategoryKey(excludedSearch);
+    const sorted = [...excludedTagsDraft].sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+    if (!q) return sorted;
+    return sorted.filter(t => normalizeCategoryKey(t).includes(q));
+  }, [excludedTagsDraft, excludedSearch]);
+
+  const excludedTestReason = useMemo(
+    () => (excludedTestInput.trim() ? getExcludedTagReason(excludedTestInput, excludedTagsDraft) : null),
+    [excludedTestInput, excludedTagsDraft]
+  );
+
+  const handleAddExcludedTag = () => {
+    const trimmed = newExcludedTag.trim().slice(0, MAX_CATEGORY_LENGTH);
+    if (!trimmed) return;
+    if (excludedTagsDraft.length >= MAX_EXCLUDED_CATEGORY_TAGS) return;
+    const key = normalizeCategoryKey(trimmed);
+    if (excludedTagsDraft.some(t => normalizeCategoryKey(t) === key)) {
+      setNewExcludedTag('');
+      return;
+    }
+    setExcludedTagsDraft(prev => sanitizeCategoryList([...prev, trimmed], MAX_EXCLUDED_CATEGORY_TAGS));
+    setNewExcludedTag('');
+  };
+
+  const handleRemoveExcludedTag = (tagToRemove: string) => {
+    const key = normalizeCategoryKey(tagToRemove);
+    setExcludedTagsDraft(prev => prev.filter(t => normalizeCategoryKey(t) !== key));
+  };
+
+  const handleSaveExcludedTags = async () => {
+    setIsSavingExcluded(true);
+    try {
+      await saveSongCategoriesConfig(excludedTagsDraft);
+    } finally {
+      setIsSavingExcluded(false);
+    }
+  };
+
+  const handleResetExcludedTags = async () => {
+    setIsSavingExcluded(true);
+    try {
+      await resetSongCategoriesConfig();
+      setExcludedTagsDraft([...DEFAULT_EXCLUDED_CATEGORY_TAGS]);
+      setIsConfirmingResetExcluded(false);
+    } finally {
+      setIsSavingExcluded(false);
+    }
+  };
 
   // Sync draft when remote appBranding updates (and no dirty local override)
   const hasUnsavedBrandingChanges = useMemo(() => {
@@ -620,6 +703,18 @@ export const SuperAdminView: React.FC = () => {
           >
             <ListOrdered className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Menus &amp; Navigation</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('categories')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              subTab === 'categories'
+                ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Tag className="w-3.5 h-3.5 text-rose-500" />
+            <span>Catégories exclues</span>
           </button>
         </div>
       </div>
@@ -1902,6 +1997,206 @@ export const SuperAdminView: React.FC = () => {
                     ))}
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 4: EXCLUDED SONG CATEGORIES ==================== */}
+      {subTab === 'categories' && (
+        <div className="space-y-5">
+          {/* Header actions */}
+          <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Tag className="w-4 h-4 text-rose-500 shrink-0" />
+                <span>Catégories de chants exclues</span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
+                Supprimées automatiquement lors des imports et proposées au nettoyage dans toutes les bibliothèques.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {isConfirmingResetExcluded ? (
+                <div className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/50 rounded-lg px-2 py-1">
+                  <span className="text-[11px] font-medium text-amber-800 dark:text-amber-200">Réinitialiser ?</span>
+                  <button
+                    type="button"
+                    disabled={isSavingExcluded}
+                    onClick={handleResetExcludedTags}
+                    className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 border border-amber-700/40 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Oui
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingExcluded}
+                    onClick={() => setIsConfirmingResetExcluded(false)}
+                    className="px-2 py-1 rounded bg-white dark:bg-[#1E1E24] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 text-[11px] font-medium cursor-pointer"
+                  >
+                    Non
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSavingExcluded}
+                  onClick={() => setIsConfirmingResetExcluded(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#26262C] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Par défaut</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!hasUnsavedExcludedChanges || isSavingExcluded}
+                onClick={handleSaveExcludedTags}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed border border-blue-500/40 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+              >
+                {isSavingExcluded ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>Enregistrer</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left column: Manage list */}
+            <div className="lg:col-span-8 space-y-4">
+              {/* Auto version rule info */}
+              <div className="bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/40 rounded-xl p-3.5 flex items-start gap-2.5">
+                <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                <div className="text-xs text-slate-700 dark:text-gray-300 space-y-1">
+                  <div className="font-semibold text-blue-900 dark:text-blue-200">
+                    Règle automatique de versions (toujours active)
+                  </div>
+                  <p className="text-[11px] leading-relaxed">
+                    Toutes les étiquettes de type <span className="font-mono px-1 py-0.5 rounded bg-white dark:bg-[#141418] border border-blue-200 dark:border-blue-800/50">v1</span>,{' '}
+                    <span className="font-mono px-1 py-0.5 rounded bg-white dark:bg-[#141418] border border-blue-200 dark:border-blue-800/50">v2</span>,{' '}
+                    <span className="font-mono px-1 py-0.5 rounded bg-white dark:bg-[#141418] border border-blue-200 dark:border-blue-800/50">v3</span>,{' '}
+                    <span className="font-mono px-1 py-0.5 rounded bg-white dark:bg-[#141418] border border-blue-200 dark:border-blue-800/50">ver 2</span> ou{' '}
+                    <span className="font-mono px-1 py-0.5 rounded bg-white dark:bg-[#141418] border border-blue-200 dark:border-blue-800/50">version 2</span> sont filtrées automatiquement, sans correspondance partielle sur les mots légitimes.
+                  </p>
+                </div>
+              </div>
+
+              {/* Add + list panel */}
+              <section className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl overflow-hidden">
+                <div className="p-4 border-b border-slate-200 dark:border-[#222224] bg-slate-50/70 dark:bg-[#151518] space-y-3">
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1">
+                      <Tag className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        maxLength={MAX_CATEGORY_LENGTH}
+                        value={newExcludedTag}
+                        onChange={(e) => setNewExcludedTag(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddExcludedTag();
+                          }
+                        }}
+                        placeholder="Ex: guitare, chords, tablature, cifras..."
+                        className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!newExcludedTag.trim() || excludedTagsDraft.length >= MAX_EXCLUDED_CATEGORY_TAGS}
+                      onClick={handleAddExcludedTag}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 disabled:cursor-not-allowed border border-rose-500/40 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Exclure</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={excludedSearch}
+                        onChange={(e) => setExcludedSearch(e.target.value)}
+                        placeholder="Filtrer la liste..."
+                        className="w-full bg-white dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#2E2E36] rounded-md pl-8 pr-3 py-1.5 text-xs text-slate-800 dark:text-gray-200 placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-gray-400 tabular-nums whitespace-nowrap">
+                      {excludedTagsDraft.length} / {MAX_EXCLUDED_CATEGORY_TAGS}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-4">
+                  {filteredExcludedTags.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-slate-500 dark:text-gray-400">
+                      Aucune catégorie exclue ne correspond à la recherche.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {filteredExcludedTags.map(tag => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-lg bg-slate-100 dark:bg-[#1A1A1F] border border-slate-300 dark:border-[#2E2E36] text-xs font-medium text-slate-800 dark:text-gray-200"
+                        >
+                          <span>{tag}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveExcludedTag(tag)}
+                            aria-label={`Retirer ${tag} de la liste d'exclusion`}
+                            className="p-0.5 rounded bg-white dark:bg-[#25252C] hover:bg-rose-100 dark:hover:bg-rose-950/50 border border-slate-300 dark:border-[#3A3A44] text-slate-500 hover:text-rose-600 dark:text-gray-400 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            {/* Right column: Live filter tester */}
+            <div className="lg:col-span-4 lg:sticky lg:top-20 space-y-4">
+              <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>Tester une étiquette</span>
+                  </span>
+                  <span className="text-[10px] text-slate-500 dark:text-gray-400">
+                    {hasUnsavedExcludedChanges ? 'Non enregistré' : 'Synchronisé'}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={excludedTestInput}
+                  onChange={(e) => setExcludedTestInput(e.target.value)}
+                  placeholder="Ex: v4, Guitare, Louange..."
+                  className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                />
+                {excludedTestInput.trim() ? (
+                  excludedTestReason ? (
+                    <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-800/50 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        <strong>Exclue</strong> ({excludedTestReason === 'version' ? 'motif de version auto' : 'liste globale'})
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800/50 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span><strong>Autorisée</strong> et conservée à l&apos;import</span>
+                    </div>
+                  )
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-gray-400">
+                    La comparaison est insensible à la casse et aux accents.
+                  </p>
+                )}
               </div>
             </div>
           </div>

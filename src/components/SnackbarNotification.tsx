@@ -77,7 +77,7 @@ export const SnackbarNotification: React.FC = React.memo(() => {
   return (
     <aside
       aria-label="Notifications"
-      className="fixed bottom-4 left-4 sm:bottom-6 sm:left-6 z-[9999] flex flex-col items-start gap-1.5 pointer-events-none"
+      className="fixed bottom-[max(1rem,var(--safe-bottom))] left-[max(1rem,var(--safe-left))] sm:bottom-[max(1.5rem,var(--safe-bottom))] sm:left-[max(1.5rem,var(--safe-left))] z-[9999] flex flex-col items-start gap-1.5 pointer-events-none"
     >
       <AnimatePresence mode="popLayout">
         {notifications.map((notif) => (

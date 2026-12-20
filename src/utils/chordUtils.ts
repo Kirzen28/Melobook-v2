@@ -334,6 +334,7 @@ export interface ParsedSection {
   recallLabel?: string;
   recallType?: string;
   gridShape?: GridShape;
+  hidden?: boolean;
   lines: ParsedLine[];
 }
 
@@ -645,6 +646,7 @@ export function parseChordProSectionValue(rawValue: string): {
   vocal?: string;
   repeat?: number;
   type?: string;
+  hidden?: boolean;
 } {
   const trimmed = (rawValue || '').trim();
   if (!trimmed) return { label: '', vocals: [] };
@@ -656,6 +658,7 @@ export function parseChordProSectionValue(rawValue: string): {
   let label = '';
   let repeat: number | undefined;
   let sectionType: string | undefined;
+  let hidden: boolean | undefined;
   const vocals: string[] = [];
 
   while ((match = attrRegex.exec(trimmed)) !== null) {
@@ -671,6 +674,8 @@ export function parseChordProSectionValue(rawValue: string): {
       if (!isNaN(n) && n > 0) repeat = n;
     } else if (key === 'vocal' || key === 'vocals' || key === 'voix') {
       val.split(',').map(v => v.trim()).filter(Boolean).forEach(v => vocals.push(v));
+    } else if (key === 'hidden' || key === 'hide' || key === 'masque') {
+      if (/^(true|1|yes|oui)$/i.test(val)) hidden = true;
     }
   }
 
@@ -682,7 +687,8 @@ export function parseChordProSectionValue(rawValue: string): {
       vocals: mergedVocals,
       vocal: mergedVocals.length > 0 ? mergedVocals.join(', ') : undefined,
       repeat: repeat || (legacy.repeat > 1 ? legacy.repeat : undefined),
-      type: sectionType
+      type: sectionType,
+      ...(hidden ? { hidden: true } : {})
     };
   }
 
@@ -1397,6 +1403,7 @@ export function parseChordPro(chordProText: string): ParsedSongData {
           vocal: attr.vocal,
           repeat: attr.repeat,
           transposeOffset: globalTransposeOffset !== 0 ? globalTransposeOffset : undefined,
+          ...(attr.hidden ? { hidden: true } : {}),
           lines: []
         };
 
@@ -1430,6 +1437,7 @@ export function parseChordPro(chordProText: string): ParsedSongData {
           repeat: attr.repeat,
           transposeOffset: globalTransposeOffset !== 0 ? globalTransposeOffset : undefined,
           gridShape: gridMeta?.gridShape,
+          ...(attr.hidden ? { hidden: true } : {}),
           lines: []
         };
       } else if (isEndSectionTag(tag)) {
@@ -1479,6 +1487,7 @@ export function parseChordPro(chordProText: string): ParsedSongData {
             vocal: attr.vocal,
             repeat: attr.repeat,
             transposeOffset: globalTransposeOffset !== 0 ? globalTransposeOffset : undefined,
+            ...(attr.hidden ? { hidden: true } : {}),
             lines: []
           };
         }
@@ -1812,29 +1821,211 @@ export function calculateSongAutoDuration(
   };
 }
 
-/**
- * Fetch exact YouTube video duration via backend /api/youtube-duration.
- */
-export async function fetchYouTubeDuration(youtubeUrl?: string): Promise<{ seconds: number; formatted: string } | null> {
-  if (!youtubeUrl || !getYouTubeVideoId(youtubeUrl) || typeof fetch !== 'function') return null;
-  try {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
-    const res = await fetch(`/api/youtube-duration?url=${encodeURIComponent(youtubeUrl.trim())}`, {
-      signal: controller?.signal
-    });
-    if (timeoutId) clearTimeout(timeoutId);
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data?.ok && typeof data.seconds === 'number' && data.seconds > 0) {
-      return {
-        seconds: data.seconds,
-        formatted: data.formatted || formatDurationToMMSS(data.seconds)
+interface YouTubeIframePlayer {
+  getDuration: () => number;
+  destroy: () => void;
+}
+
+interface YouTubeGlobal {
+  Player?: new (
+    element: HTMLElement,
+    options: {
+      videoId: string;
+      width?: number;
+      height?: number;
+      playerVars?: Record<string, number | string>;
+      events?: {
+        onReady?: (event: { target: YouTubeIframePlayer }) => void;
+        onError?: () => void;
       };
     }
+  ) => YouTubeIframePlayer;
+}
+
+type WindowWithYouTube = Window & {
+  YT?: YouTubeGlobal;
+  onYouTubeIframeAPIReady?: () => void;
+};
+
+const youtubeDurationClientCache = new Map<string, { seconds: number; formatted: string }>();
+const youtubeDurationInFlight = new Map<string, Promise<{ seconds: number; formatted: string } | null>>();
+let youtubeIframeApiPromise: Promise<YouTubeGlobal | null> | null = null;
+
+function loadYouTubeIframeApi(): Promise<YouTubeGlobal | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const win = window as WindowWithYouTube;
+  if (win.YT?.Player) {
+    return Promise.resolve(win.YT);
+  }
+  if (youtubeIframeApiPromise) {
+    return youtubeIframeApiPromise;
+  }
+
+  youtubeIframeApiPromise = new Promise<YouTubeGlobal | null>((resolve) => {
+    let settled = false;
+    const finish = (yt: YouTubeGlobal | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      if (!yt) youtubeIframeApiPromise = null;
+      resolve(yt);
+    };
+
+    const timeoutId = setTimeout(() => finish(win.YT?.Player ? win.YT : null), 8000);
+    const prevReady = win.onYouTubeIframeAPIReady;
+    win.onYouTubeIframeAPIReady = () => {
+      try {
+        if (typeof prevReady === 'function') prevReady();
+      } catch {}
+      finish(win.YT?.Player ? win.YT : null);
+    };
+
+    if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      script.onerror = () => finish(null);
+      document.head.appendChild(script);
+    }
+  });
+
+  return youtubeIframeApiPromise;
+}
+
+async function fetchYouTubeDurationViaIframe(videoId: string): Promise<{ seconds: number; formatted: string } | null> {
+  const yt = await loadYouTubeIframeApi();
+  if (!yt?.Player || typeof document === 'undefined' || !document.body) return null;
+
+  return new Promise<{ seconds: number; formatted: string } | null>((resolve) => {
+    const container = document.createElement('div');
+    container.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden;';
+    const host = document.createElement('div');
+    container.appendChild(host);
+    document.body.appendChild(container);
+
+    let settled = false;
+    let pollId: ReturnType<typeof setInterval> | null = null;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let player: YouTubeIframePlayer | null = null;
+
+    const cleanup = () => {
+      if (pollId) clearInterval(pollId);
+      if (timeoutId) clearTimeout(timeoutId);
+      try {
+        player?.destroy();
+      } catch {}
+      container.remove();
+    };
+
+    const finish = (result: { seconds: number; formatted: string } | null) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    timeoutId = setTimeout(() => finish(null), 8000);
+
+    try {
+      player = new yt.Player(host, {
+        videoId,
+        width: 1,
+        height: 1,
+        playerVars: {
+          autoplay: 0,
+          controls: 0,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1
+        },
+        events: {
+          onReady: (event) => {
+            const readDuration = () => {
+              try {
+                const raw = event.target.getDuration();
+                if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+                  const seconds = Math.round(raw);
+                  finish({ seconds, formatted: formatDurationToMMSS(seconds) });
+                  return true;
+                }
+              } catch {}
+              return false;
+            };
+
+            if (readDuration()) return;
+            let attempts = 0;
+            pollId = setInterval(() => {
+              attempts += 1;
+              if (readDuration() || attempts >= 20) {
+                finish(null);
+              }
+            }, 150);
+          },
+          onError: () => finish(null)
+        }
+      });
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+/**
+ * Fetch exact YouTube video duration via backend /api/youtube-duration,
+ * falling back to the client-side YouTube IFrame Player API when the server is blocked.
+ */
+export async function fetchYouTubeDuration(youtubeUrl?: string): Promise<{ seconds: number; formatted: string } | null> {
+  const videoId = getYouTubeVideoId(youtubeUrl);
+  if (!youtubeUrl || !videoId) return null;
+
+  const cached = youtubeDurationClientCache.get(videoId);
+  if (cached) return cached;
+
+  const existing = youtubeDurationInFlight.get(videoId);
+  if (existing) return existing;
+
+  const task = (async (): Promise<{ seconds: number; formatted: string } | null> => {
+    if (typeof fetch === 'function') {
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
+        const res = await fetch(`/api/youtube-duration?url=${encodeURIComponent(youtubeUrl.trim())}`, {
+          signal: controller?.signal
+        });
+        if (timeoutId) clearTimeout(timeoutId);
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.ok && typeof data.seconds === 'number' && data.seconds > 0) {
+            const result = {
+              seconds: data.seconds,
+              formatted: data.formatted || formatDurationToMMSS(data.seconds)
+            };
+            youtubeDurationClientCache.set(videoId, result);
+            return result;
+          }
+        }
+      } catch {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
+    }
+
+    const iframeResult = await fetchYouTubeDurationViaIframe(videoId);
+    if (iframeResult) {
+      youtubeDurationClientCache.set(videoId, iframeResult);
+      return iframeResult;
+    }
+
     return null;
-  } catch {
-    return null;
+  })();
+
+  youtubeDurationInFlight.set(videoId, task);
+  try {
+    return await task;
+  } finally {
+    youtubeDurationInFlight.delete(videoId);
   }
 }
 

@@ -2351,7 +2351,7 @@ export const PresentationManager: React.FC = () => {
   const cdInfo = formatRemainingTime(cdRemaining);
 
   return (
-    <div ref={regieContainerRef} className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0] min-h-[calc(100vh-64px)] bg-[#F7F9FB] dark:bg-[#0D0D0F]">
+    <div ref={regieContainerRef} className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0] min-h-[calc(100dvh-var(--app-header-offset))] bg-[#F7F9FB] dark:bg-[#0D0D0F]">
       
       {/* 1. Barre d'action de régie */}
       <div className="flex items-center justify-end gap-2 flex-wrap mb-4">

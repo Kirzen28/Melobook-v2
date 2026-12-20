@@ -385,7 +385,7 @@ export const MiniPianoPopup: React.FC = () => {
           animate={MODAL_BACKDROP_MOTION.animate}
           exit={MODAL_BACKDROP_MOTION.exit}
           transition={MODAL_BACKDROP_MOTION.transition}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/50 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center pt-[max(0.75rem,var(--safe-top))] pb-[max(0.75rem,var(--safe-bottom))] pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] bg-black/50 backdrop-blur-[2px]"
           onClick={() => setIsPianoOpen(false)}
           role="dialog"
           aria-modal="true"

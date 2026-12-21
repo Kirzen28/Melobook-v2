@@ -36,7 +36,7 @@ export const ResponsivePopoverSheet: React.FC<ResponsivePopoverSheetProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         e.stopPropagation();
         onClose();
       }
@@ -118,7 +118,7 @@ export const ResponsivePopoverSheet: React.FC<ResponsivePopoverSheetProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer"
-                className="w-8 h-8 rounded-lg bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 flex items-center justify-center cursor-pointer shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
               >
                 <X className="w-4 h-4" />
               </button>

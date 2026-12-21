@@ -109,12 +109,12 @@ const AppContent: React.FC = () => {
     if (activeTab === 'changelog') return <ChangelogView />;
     if (!isGuest && activeTab === 'superadmin' && isSuperAdmin) return <SuperAdminView />;
     if (!isGuest && isRegieOnly) {
-      if (isSuperAdmin && activeTab === 'dashboard') return <MemberDashboard />;
+      if (activeTab === 'dashboard') return <MemberDashboard />;
       if (activeTab === 'planning') return <PlanningManager />;
       if (activeTab === 'members') return <MembersDirectory />;
       return <PresentationManager />;
     }
-    if (!isGuest && isSuperAdmin && activeTab === 'dashboard') return <MemberDashboard />;
+    if (!isGuest && activeTab === 'dashboard') return <MemberDashboard />;
     if (activeTab === 'repertoire' && canAccessRepertoire) return <SongList />;
     if (activeTab === 'setlists' && canAccessSetlistsView) return <SetlistsView />;
     if (activeTab === 'planning' && canAccessPlanning) return <PlanningManager />;
@@ -177,7 +177,7 @@ const AppContent: React.FC = () => {
           <Suspense fallback={<ViewLoadingFallback />}>
             <AnimatePresence mode="wait">
               <motion.div
-                key={activeTab === 'roadmap' ? 'roadmap' : activeTab === 'changelog' ? 'changelog' : (!isGuest && isRegieOnly ? (activeTab === 'dashboard' && isSuperAdmin ? 'dashboard' : activeTab === 'planning' ? 'planning' : activeTab === 'members' ? 'members' : 'presentation') : activeTab)}
+                key={activeTab === 'roadmap' ? 'roadmap' : activeTab === 'changelog' ? 'changelog' : (!isGuest && isRegieOnly ? (activeTab === 'dashboard' ? 'dashboard' : activeTab === 'planning' ? 'planning' : activeTab === 'members' ? 'members' : 'presentation') : activeTab)}
                 variants={viewVariants}
                 initial="initial"
                 animate="animate"

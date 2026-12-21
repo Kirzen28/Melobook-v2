@@ -27,6 +27,7 @@ export interface UserProfile {
   displayName: string;
   firstName?: string;
   lastName?: string;
+  phone?: string;
   currentGroupId: string | null;
   role: UserRole;
   accesses?: AccessPermission[];

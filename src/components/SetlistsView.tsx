@@ -27,6 +27,7 @@ import { SetlistAddSongsModal } from './SetlistAddSongsModal';
 import { SetlistPdfModal } from './SetlistPdfModal';
 import { LiveSetlistPlayer } from './LiveSetlistPlayer';
 import { DarkDateInput } from './SetlistDatePickerModal';
+import { useModalEscape } from '../hooks/useModalEscape';
 import {
   PlanningEventTypeSelector,
   PlanningLeadMemberSelect,
@@ -266,6 +267,11 @@ export const SetlistsView: React.FC = () => {
   const [eventIncludeTeamSlots, setEventIncludeTeamSlots] = useState(true);
   const [eventNotes, setEventNotes] = useState('');
   const [isCreatingEvent, setIsCreatingEvent] = useState(false);
+
+  useModalEscape(isQuickCreateOpen, () => setIsQuickCreateOpen(false), isCreatingSetlist);
+  useModalEscape(Boolean(editingSetlist), () => setEditingSetlist(null));
+  useModalEscape(Boolean(linkModalSetlist), () => setLinkModalSetlist(null), isLinkingEvent);
+  useModalEscape(Boolean(createEventSetlist), () => setCreateEventSetlist(null), isCreatingEvent);
 
   useEffect(() => {
     if (!canManageSetlists && filterMode === 'all_admin') {
@@ -680,10 +686,10 @@ export const SetlistsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setFilterMode('all_admin')}
-              className={`h-8 px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+              className={`h-11 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-md text-xs border whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
                 filterMode === 'all_admin'
                   ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-[#18181C] border-slate-200 dark:border-[#26262C] text-slate-600 dark:text-gray-300 font-medium'
+                  : 'bg-white dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#22222C] font-medium'
               }`}
             >
               Toutes ({counts.all})
@@ -691,10 +697,10 @@ export const SetlistsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setFilterMode('assigned')}
-              className={`h-8 px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+              className={`h-11 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-md text-xs border whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
                 filterMode === 'assigned'
                   ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-[#18181C] border-slate-200 dark:border-[#26262C] text-slate-600 dark:text-gray-300 font-medium'
+                  : 'bg-white dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#22222C] font-medium'
               }`}
             >
               Assigné ({counts.assigned})
@@ -706,7 +712,7 @@ export const SetlistsView: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenQuickCreate}
-            className="h-8 flex items-center gap-1.5 px-2.5 sm:px-3 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-xs transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer ml-auto"
+            className="h-11 sm:h-8 flex items-center gap-1.5 px-3 rounded-xl sm:rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 whitespace-nowrap shrink-0 cursor-pointer ml-auto"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -726,14 +732,14 @@ export const SetlistsView: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Rechercher par titre, chant ou événement..."
-              className="w-full h-[34px] bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-gray-100 placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors"
+              className="w-full h-11 sm:h-[34px] bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-xl sm:rounded-md pl-8 pr-9 py-1.5 text-xs text-slate-900 dark:text-gray-100 placeholder-slate-500 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Effacer la recherche"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer p-0.5"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-6 sm:h-6 rounded-lg sm:rounded-md bg-white dark:bg-[#141418] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -745,10 +751,10 @@ export const SetlistsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setFilterMode('all_admin')}
-                className={`h-[34px] px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+                className={`h-[34px] px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
                   filterMode === 'all_admin'
                     ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                    : 'bg-[#F4F6F9] dark:bg-[#18181C] border-slate-200 dark:border-[#26262C] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white font-medium'
+                    : 'bg-[#F4F6F9] dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white font-medium'
                 }`}
               >
                 Toutes ({counts.all})
@@ -756,10 +762,10 @@ export const SetlistsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setFilterMode('assigned')}
-                className={`h-[34px] px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors cursor-pointer tabular-nums ${
+                className={`h-[34px] px-2.5 rounded-md text-xs border whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
                   filterMode === 'assigned'
                     ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                    : 'bg-[#F4F6F9] dark:bg-[#18181C] border-slate-200 dark:border-[#26262C] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white font-medium'
+                    : 'bg-[#F4F6F9] dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white font-medium'
                 }`}
               >
                 Assigné ({counts.assigned})
@@ -775,7 +781,7 @@ export const SetlistsView: React.FC = () => {
               aria-expanded={isSortMenuOpen}
               aria-haspopup="menu"
               title="Trier les setlists"
-              className={`h-[34px] px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`h-11 sm:h-[34px] px-3 sm:px-2.5 rounded-xl sm:rounded-md border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 sortMode !== 'recent'
                   ? 'border-blue-500/50 bg-blue-50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300'
                   : 'border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-700 dark:text-gray-200 hover:border-slate-400 dark:hover:border-[#444]'
@@ -795,7 +801,7 @@ export const SetlistsView: React.FC = () => {
               <div
                 role="menu"
                 aria-label="Options de tri"
-                className="absolute right-0 top-full mt-1.5 w-48 rounded-lg bg-white dark:bg-[#141416] border border-slate-200 dark:border-[#2A2A2D] shadow-xl py-1 z-30 text-xs"
+                className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2E2E38] shadow-xl p-1.5 space-y-1 z-30 text-xs"
               >
                 {(
                   [
@@ -815,14 +821,14 @@ export const SetlistsView: React.FC = () => {
                         setSortMode(opt.id);
                         setIsSortMenuOpen(false);
                       }}
-                      className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      className={`w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-2 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                         active
-                          ? 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 font-semibold'
-                          : 'text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1F1F24]'
+                          ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-400/70 dark:border-blue-500/60 text-blue-800 dark:text-blue-200 font-semibold shadow-xs'
+                          : 'bg-white dark:bg-[#101014] border-slate-200/80 dark:border-[#262630] text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442]'
                       }`}
                     >
                       <span>{opt.label}</span>
-                      {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      {active && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />}
                     </button>
                   );
                 })}
@@ -906,13 +912,13 @@ export const SetlistsView: React.FC = () => {
                   aria-expanded={isRowMenuOpen}
                   aria-label="Plus d'actions"
                   title="Plus d'actions"
-                  className="h-8 w-8 rounded-md bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors"
+                  className="h-11 w-11 sm:h-8 sm:w-8 rounded-xl sm:rounded-md bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
                 >
                   <MoreHorizontal className="w-4 h-4" />
                 </button>
 
                 {isRowMenuOpen && (
-                  <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1.5 z-30">
+                  <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E38] shadow-xl p-1.5 space-y-1 z-30">
                     {canManageSetlists && (
                       <button
                         type="button"
@@ -920,7 +926,7 @@ export const SetlistsView: React.FC = () => {
                           setOpenMoreMenuSetlistId(null);
                           handleOpenEditInfo(setlist);
                         }}
-                        className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                        className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
                         <span>Modifier les infos</span>
@@ -933,7 +939,7 @@ export const SetlistsView: React.FC = () => {
                         setOpenMoreMenuSetlistId(null);
                         setPdfModalSetlist(setlist);
                       }}
-                      className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                      className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                     >
                       <Share2 className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
                       <span>Partager / Export PDF</span>
@@ -947,7 +953,7 @@ export const SetlistsView: React.FC = () => {
                           handleOpenInPlanning(primaryAssignment.id);
                         }}
                         title={`Ouvrir « ${primaryAssignment.title} » dans le Planning`}
-                        className="w-full px-3 py-2 text-left text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                        className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-left text-xs font-semibold text-blue-700 dark:text-blue-300 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                       >
                         <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
                         <span>Ouvrir dans le Planning</span>
@@ -962,7 +968,7 @@ export const SetlistsView: React.FC = () => {
                             setOpenMoreMenuSetlistId(null);
                             handleOpenLinkEventModal(setlist);
                           }}
-                          className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                          className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                         >
                           <Link2 className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
                           <span>Connecter à un autre événement</span>
@@ -975,7 +981,7 @@ export const SetlistsView: React.FC = () => {
                               void unlinkSetlistFromAssignment(setlist.id, primaryAssignment.id);
                             }}
                             title="Délier la setlist de cet événement (la setlist reste conservée)"
-                            className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 flex items-center gap-2.5 cursor-pointer"
+                            className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-300 dark:hover:border-rose-800/60 hover:text-rose-700 dark:hover:text-rose-300 text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 cursor-pointer"
                           >
                             <Link2Off className="w-3.5 h-3.5 shrink-0" />
                             <span>Délier de l'événement</span>
@@ -992,7 +998,7 @@ export const SetlistsView: React.FC = () => {
                             setOpenMoreMenuSetlistId(null);
                             handleOpenLinkEventModal(setlist);
                           }}
-                          className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                          className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                         >
                           <Link2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                           <span>Lier à un événement</span>
@@ -1003,7 +1009,7 @@ export const SetlistsView: React.FC = () => {
                             setOpenMoreMenuSetlistId(null);
                             handleOpenCreateEventModal(setlist);
                           }}
-                          className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                          className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                         >
                           <CalendarPlus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                           <span>Créer un événement</span>
@@ -1019,13 +1025,13 @@ export const SetlistsView: React.FC = () => {
                             setOpenMoreMenuSetlistId(null);
                             void handleDuplicate(setlist);
                           }}
-                          className="w-full px-3 py-2 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                          className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                         >
                           <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
                           <span>Dupliquer en setlist libre</span>
                         </button>
 
-                        <div className="mt-1 pt-1 border-t border-slate-200/80 dark:border-[#24242C]">
+                        <div className="pt-1 border-t border-slate-200/80 dark:border-[#24242C]">
                           <button
                             type="button"
                             onClick={async () => {
@@ -1038,10 +1044,10 @@ export const SetlistsView: React.FC = () => {
                                 setConfirmDeleteId(setlist.id);
                               }
                             }}
-                            className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center gap-2.5 cursor-pointer transition-colors ${
+                            className={`w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border text-left text-xs font-medium flex items-center gap-2.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 ${
                               confirmDeleteId === setlist.id
-                                ? 'bg-rose-600 text-white font-semibold'
-                                : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                                ? 'bg-rose-600 border-rose-500 text-white font-semibold'
+                                : 'bg-white dark:bg-[#101014] border-rose-200/80 dark:border-rose-900/50 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-300 dark:hover:border-rose-700/60'
                             }`}
                           >
                             {confirmDeleteId === setlist.id ? (
@@ -1153,7 +1159,7 @@ export const SetlistsView: React.FC = () => {
                         onKeyDown={(e) => e.stopPropagation()}
                         aria-label="Ajouter des chants"
                         title="Ajouter des chants"
-                        className="hidden sm:inline-flex h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        className="hidden sm:inline-flex h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
                       >
                         <Plus className="w-3.5 h-3.5 shrink-0" />
                         <span>Chants</span>
@@ -1173,9 +1179,9 @@ export const SetlistsView: React.FC = () => {
                         onKeyDown={(e) => e.stopPropagation()}
                         title="Lancer le Mode Live"
                         aria-label={`Lancer ${setlist.name} en Mode Live`}
-                        className="h-8 w-8 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                        className="h-11 w-11 sm:h-8 sm:w-8 rounded-xl sm:rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
                       >
-                        <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                        <Play className="w-4 h-4 sm:w-3.5 sm:h-3.5 fill-current shrink-0" />
                       </button>
                     )}
 
@@ -1212,7 +1218,7 @@ export const SetlistsView: React.FC = () => {
                               }}
                               aria-label="Ajouter des chants"
                               title="Ajouter des chants"
-                              className="h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                              className="h-11 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
                             >
                               <Plus className="w-3.5 h-3.5 shrink-0" />
                               <span>Chants</span>
@@ -1229,10 +1235,10 @@ export const SetlistsView: React.FC = () => {
                                   );
                                 }}
                                 aria-pressed={reorderingSetlistId === setlist.id}
-                                className={`h-8 px-2.5 rounded-md border text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                className={`h-11 px-3 rounded-xl border text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                                   reorderingSetlistId === setlist.id
                                     ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                                    : 'bg-[#F4F6F9] dark:bg-[#18181D] border-slate-200 dark:border-[#2A2A32] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white font-medium'
+                                    : 'bg-[#F4F6F9] dark:bg-[#18181D] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white font-medium'
                                 }`}
                               >
                                 {reorderingSetlistId === setlist.id ? (
@@ -1299,7 +1305,7 @@ export const SetlistsView: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => handleOpenInPlanning(ev.id)}
-                                    className="px-2 py-1 rounded text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                                    className="min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded-lg sm:rounded-md bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
                                   >
                                     <span>Planning</span>
                                     <ArrowUpRight className="w-3 h-3" />
@@ -1309,7 +1315,7 @@ export const SetlistsView: React.FC = () => {
                                       type="button"
                                       onClick={() => void unlinkSetlistFromAssignment(setlist.id, ev.id)}
                                       title="Délier la setlist de cet événement (la setlist reste conservée)"
-                                      className="px-2 py-1 rounded text-[11px] font-medium text-slate-500 dark:text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                                      className="min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded-lg sm:rounded-md bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#2E2E38] text-[11px] font-medium text-slate-700 dark:text-gray-300 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-300 dark:hover:border-rose-800/60 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60"
                                     >
                                       <Link2Off className="w-3 h-3" />
                                       <span>Délier</span>
@@ -1378,7 +1384,7 @@ export const SetlistsView: React.FC = () => {
                   type="button"
                   onClick={() => setIsQuickCreateOpen(false)}
                   aria-label="Fermer"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1490,7 +1496,7 @@ export const SetlistsView: React.FC = () => {
                   type="button"
                   onClick={() => setEditingSetlist(null)}
                   aria-label="Fermer"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1590,7 +1596,7 @@ export const SetlistsView: React.FC = () => {
                   type="button"
                   onClick={() => setLinkModalSetlist(null)}
                   aria-label="Fermer"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1686,15 +1692,15 @@ export const SetlistsView: React.FC = () => {
                     setLinkModalSetlist(null);
                     handleOpenCreateEventModal(target);
                   }}
-                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[34px] px-3 py-1.5 rounded-xl sm:rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 inline-flex items-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                 >
                   <CalendarPlus className="w-3.5 h-3.5" />
-                  <span>Ou créer un nouvel événement</span>
+                  <span>Nouvel événement</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setLinkModalSetlist(null)}
-                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2E2E38] text-xs font-semibold text-slate-700 dark:text-gray-300 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[34px] px-3.5 py-1.5 rounded-xl sm:rounded-lg bg-white dark:bg-[#1C1C22] hover:bg-slate-100 dark:hover:bg-[#262630] border border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-700 dark:text-gray-200 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                 >
                   Fermer
                 </button>
@@ -1730,7 +1736,7 @@ export const SetlistsView: React.FC = () => {
                   type="button"
                   onClick={() => setCreateEventSetlist(null)}
                   aria-label="Fermer"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>

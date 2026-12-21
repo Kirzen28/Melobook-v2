@@ -272,15 +272,19 @@ export const MetronomePopup: React.FC = () => {
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
         e.preventDefault();
         handleBpmStep(e.shiftKey ? -5 : -1);
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' && !e.defaultPrevented) {
         e.preventDefault();
-        setIsMetronomeOpen(false);
+        if (activeDropdown) {
+          setActiveDropdown(null);
+        } else {
+          setIsMetronomeOpen(false);
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMetronomeOpen, togglePlay, handleBpmStep, setIsMetronomeOpen]);
+  }, [isMetronomeOpen, activeDropdown, togglePlay, handleBpmStep, setIsMetronomeOpen]);
 
   const currentSignature = SIGNATURE_OPTIONS.find(s => s.beats === beatsPerMeasure) || {
     label: `${beatsPerMeasure}/4`,
@@ -312,17 +316,17 @@ export const MetronomePopup: React.FC = () => {
             animate={SHEET_PANEL_MOTION.animate}
             exit={SHEET_PANEL_MOTION.exit}
             transition={SHEET_PANEL_MOTION.transition}
-            className={`w-full sm:max-w-lg bg-[#141416] border ${
+            className={`w-full sm:max-w-lg bg-slate-50 dark:bg-[#141416] border ${
               flashActive ? 'border-amber-400 shadow-amber-500/20' : 'border-slate-300 dark:border-[#2B2B30]'
-            } rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-[#E0E0E0] transition-colors`}
+            } rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-[#E0E0E0] transition-colors`}
             role="dialog"
             aria-modal="true"
             aria-label="Métronome"
           >
         {/* Header Bar */}
-        <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#18181B] border-b border-slate-200 dark:border-[#26262B] flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-2.5 bg-white dark:bg-[#18181B] border-b border-slate-200 dark:border-[#26262B] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2">
-            <div className={`p-1.5 rounded-md ${isPlaying ? 'bg-blue-600/20 text-blue-600 dark:text-blue-400' : 'bg-[#EDF1F5] dark:bg-[#222] text-slate-600 dark:text-gray-400'}`}>
+            <div className={`p-1.5 rounded-md border ${isPlaying ? 'bg-blue-600/15 border-blue-500/35 text-blue-700 dark:text-blue-400' : 'bg-slate-100 dark:bg-[#222] border-slate-200 dark:border-[#32323A] text-slate-600 dark:text-gray-400'}`}>
               <MetronomeIcon className="w-4 h-4" />
             </div>
             <div>
@@ -334,16 +338,17 @@ export const MetronomePopup: React.FC = () => {
             {/* Flash Screen Toggle Button */}
             <button
               type="button"
+              aria-pressed={enableScreenFlash}
               onClick={() => setEnableScreenFlash(prev => !prev)}
-              className={`p-1.5 rounded-md border transition-all cursor-pointer flex items-center gap-1.5 ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-xl sm:rounded-md border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer flex items-center justify-center gap-1.5 ${
                 enableScreenFlash 
-                  ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40 shadow-xs' 
-                  : 'bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-slate-200 dark:hover:bg-[#28282F] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#333]'
+                  ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/50 shadow-xs' 
+                  : 'bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-slate-200 dark:hover:bg-[#28282F] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#333]'
               }`}
               title={enableScreenFlash ? "Désactiver le flash visuel de l'écran" : "Activer le flash visuel de l'écran à chaque temps"}
               aria-label="Flash visuel"
             >
-              <Zap className={`w-4 h-4 ${enableScreenFlash ? 'text-amber-600 dark:text-amber-400 fill-amber-400' : 'text-slate-600 dark:text-gray-400'}`} />
+              <Zap className={`w-4 h-4 ${enableScreenFlash ? 'text-amber-600 dark:text-amber-400 fill-amber-400' : 'text-slate-700 dark:text-gray-300'}`} />
               <span className="text-[11px] font-semibold hidden sm:inline">
                 {enableScreenFlash ? 'Flash On' : 'Flash'}
               </span>
@@ -351,11 +356,14 @@ export const MetronomePopup: React.FC = () => {
 
             {/* Volume & Mute */}
             <button
+              type="button"
+              aria-pressed={isMuted}
+              aria-label={isMuted ? 'Activer le son' : 'Couper le son'}
               onClick={handleToggleMute}
-              className={`p-1.5 rounded-md border text-gray-300 hover:text-white transition-colors cursor-pointer ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-xl sm:rounded-md border inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
                 isMuted 
-                  ? 'bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/30' 
-                  : 'bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-slate-200 dark:hover:bg-[#28282F] border-slate-300 dark:border-[#333]'
+                  ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/45' 
+                  : 'bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-slate-200 dark:hover:bg-[#28282F] text-slate-700 dark:text-gray-200 border-slate-300 dark:border-[#333]'
               }`}
               title={isMuted ? 'Activer le son' : 'Couper le son'}
             >
@@ -364,8 +372,10 @@ export const MetronomePopup: React.FC = () => {
 
             {/* Close */}
             <button
+              type="button"
+              aria-label="Fermer le métronome"
               onClick={() => setIsMetronomeOpen(false)}
-              className="p-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-rose-100 dark:hover:bg-rose-900/30 text-slate-600 dark:text-gray-400 hover:text-rose-800 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-xl sm:rounded-md bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-rose-100 dark:hover:bg-rose-900/30 text-slate-700 dark:text-gray-300 hover:text-rose-800 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 cursor-pointer"
               title="Fermer le métronome"
             >
               <X className="w-4 h-4" />
@@ -397,8 +407,8 @@ export const MetronomePopup: React.FC = () => {
                             ? 'bg-amber-400 text-black scale-110 shadow-lg shadow-amber-400/50 ring-2 ring-amber-300'
                             : 'bg-blue-500 text-white scale-110 shadow-lg shadow-blue-500/50 ring-2 ring-blue-300'
                           : isDownbeat
-                          ? 'bg-[#EDF1F5] dark:bg-[#25252B] text-amber-700 dark:text-amber-300/80 border border-amber-500/40'
-                          : 'bg-[#EDF1F5] dark:bg-[#1C1C20] text-gray-500 border border-slate-300 dark:border-[#2C2C32]'
+                          ? 'bg-[#EDF1F5] dark:bg-[#25252B] text-amber-800 dark:text-amber-300 border border-amber-500/45'
+                          : 'bg-[#EDF1F5] dark:bg-[#1C1C20] text-slate-600 dark:text-gray-400 border border-slate-300 dark:border-[#2C2C32]'
                       }`}
                     >
                       {index + 1}
@@ -411,7 +421,7 @@ export const MetronomePopup: React.FC = () => {
                           <div
                             key={sIdx}
                             className={`w-1 h-1 rounded-full transition-colors ${
-                              activeSubBeat === sIdx ? 'bg-white' : 'bg-gray-600'
+                              activeSubBeat === sIdx ? 'bg-blue-600 dark:bg-white' : 'bg-slate-400 dark:bg-gray-600'
                             }`}
                           />
                         ))}
@@ -429,24 +439,28 @@ export const MetronomePopup: React.FC = () => {
               {/* Decrement buttons */}
               <div className="flex items-center gap-1">
                 <button
+                  type="button"
                   onClick={() => handleBpmStep(-5)}
-                  className="px-2 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#2F2F36] text-xs font-semibold transition-all active:scale-95 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-xl sm:rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] text-xs font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   title="-5 BPM"
+                  aria-label="Diminuer de 5 BPM"
                 >
                   -5
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleBpmStep(-1)}
-                  className="p-2 rounded-lg bg-[#EDF1F5] dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#2F2F36] transition-all active:scale-95 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl sm:rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   title="-1 BPM"
+                  aria-label="Diminuer de 1 BPM"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Large BPM number */}
-              <div className="flex flex-col items-center px-4 py-1 min-w-[130px]">
-                <span className="text-4xl sm:text-5xl font-black font-mono tracking-tight text-slate-900 dark:text-white leading-none">
+              <div className="flex flex-col items-center px-2 sm:px-4 py-1 min-w-[100px] sm:min-w-[130px]">
+                <span className="text-4xl sm:text-5xl font-black font-mono tabular-nums tracking-tight text-slate-900 dark:text-white leading-none">
                   {bpm}
                 </span>
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 uppercase tracking-widest mt-1">
@@ -457,16 +471,20 @@ export const MetronomePopup: React.FC = () => {
               {/* Increment buttons */}
               <div className="flex items-center gap-1">
                 <button
+                  type="button"
                   onClick={() => handleBpmStep(1)}
-                  className="p-2 rounded-lg bg-[#EDF1F5] dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#2F2F36] transition-all active:scale-95 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl sm:rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   title="+1 BPM"
+                  aria-label="Augmenter de 1 BPM"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleBpmStep(5)}
-                  className="px-2 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#2F2F36] text-xs font-semibold transition-all active:scale-95 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-xl sm:rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] text-xs font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   title="+5 BPM"
+                  aria-label="Augmenter de 5 BPM"
                 >
                   +5
                 </button>
@@ -480,10 +498,11 @@ export const MetronomePopup: React.FC = () => {
                 min={30}
                 max={260}
                 value={bpm}
+                aria-label="Régler le tempo en BPM"
                 onChange={(e) => handleBpmChange(Number(e.target.value))}
-                className="w-full h-2 bg-[#EDF1F5] dark:bg-[#232328] rounded-lg appearance-none cursor-pointer accent-blue-500"
+                className="w-full h-2.5 bg-slate-200 dark:bg-[#232328] rounded-lg appearance-none cursor-pointer accent-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
               />
-              <div className="flex justify-between text-[10px] font-mono text-gray-500 mt-1">
+              <div className="flex justify-between text-[10px] font-mono text-slate-600 dark:text-gray-400 mt-1">
                 <span>30</span>
                 <span>80</span>
                 <span>120</span>
@@ -498,11 +517,12 @@ export const MetronomePopup: React.FC = () => {
           <div className="grid grid-cols-2 gap-3 mt-1">
             {/* Big Play / Stop Button */}
             <button
+              type="button"
               onClick={togglePlay}
-              className={`flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-sm transition-all active:scale-98 cursor-pointer shadow-lg ${
+              className={`min-h-[48px] flex items-center justify-center gap-2 py-3 rounded-xl border font-bold text-sm transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 cursor-pointer shadow-lg ${
                 isPlaying
-                  ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-900/30'
-                  : 'bg-blue-600 hover:bg-blue-500 text-white shadow-blue-900/30'
+                  ? 'bg-rose-600 hover:bg-rose-500 border-rose-500 text-white shadow-rose-900/30 focus-visible:ring-rose-500/60'
+                  : 'bg-blue-600 hover:bg-blue-500 border-blue-500 text-white shadow-blue-900/30 focus-visible:ring-blue-500/60'
               }`}
             >
               {isPlaying ? (
@@ -520,11 +540,12 @@ export const MetronomePopup: React.FC = () => {
 
             {/* Tap Tempo Button */}
             <button
+              type="button"
               onClick={handleTap}
-              className="flex flex-col items-center justify-center py-2.5 rounded-xl bg-[#EDF1F5] dark:bg-[#1D1D22] hover:bg-slate-200 dark:hover:bg-[#26262D] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#33333C] transition-all active:scale-95 cursor-pointer"
+              className="min-h-[48px] flex flex-col items-center justify-center py-2.5 rounded-xl bg-white dark:bg-[#1D1D22] hover:bg-slate-100 dark:hover:bg-[#26262D] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#33333C] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
             >
               <span className="font-bold text-xs uppercase tracking-wider">Tap Tempo</span>
-              <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono mt-0.5 truncate max-w-full px-2">
+              <span className="text-[10px] text-blue-700 dark:text-blue-400 font-mono mt-0.5 truncate max-w-full px-2">
                 {tapFeedback || 'Tapez en rythme'}
               </span>
             </button>
@@ -542,16 +563,16 @@ export const MetronomePopup: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveDropdown(prev => prev === 'signature' ? null : 'signature')}
-                className={`w-full flex items-center justify-between px-2 sm:px-2.5 py-2 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                className={`w-full min-h-[44px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 rounded-xl sm:rounded-lg border text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
                   activeDropdown === 'signature'
                     ? 'bg-[#EDF1F5] dark:bg-[#181822] border-blue-500 ring-2 ring-blue-500/25 text-slate-900 dark:text-white'
-                    : 'bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#252530] hover:border-gray-500 text-slate-800 dark:text-gray-200'
+                    : 'bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200'
                 }`}
                 aria-expanded={activeDropdown === 'signature'}
                 aria-haspopup="listbox"
                 aria-label="Sélectionner la mesure"
               >
-                <span className="font-mono font-bold text-blue-600 dark:text-blue-400 text-xs truncate">
+                <span className="font-mono font-bold text-blue-700 dark:text-blue-400 text-xs truncate">
                   {currentSignature.label}
                 </span>
                 <ChevronDown className={`w-3.5 h-3.5 text-slate-600 dark:text-gray-400 shrink-0 transition-transform duration-200 ${activeDropdown === 'signature' ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''}`} />
@@ -561,7 +582,7 @@ export const MetronomePopup: React.FC = () => {
                 <div 
                   role="listbox"
                   aria-label="Mesures disponibles"
-                  className="absolute left-0 min-w-full sm:min-w-[120px] bottom-full mb-1.5 z-40 bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2B2B36] rounded-xl shadow-2xl p-1 max-h-48 overflow-y-auto custom-scrollbar space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
+                  className="absolute left-0 min-w-full sm:min-w-[128px] bottom-full mb-1.5 z-40 bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2B2B36] rounded-xl shadow-2xl p-1.5 max-h-56 overflow-y-auto custom-scrollbar space-y-1 animate-in fade-in zoom-in-95 duration-100"
                 >
                   {SIGNATURE_OPTIONS.map((sig) => {
                     const isSelected = beatsPerMeasure === sig.beats;
@@ -575,10 +596,10 @@ export const MetronomePopup: React.FC = () => {
                           handleBeatsChange(sig.beats);
                           setActiveDropdown(null);
                         }}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left ${
+                        className={`w-full min-h-[40px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 sm:py-1.5 rounded-lg border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer text-left ${
                           isSelected
-                            ? 'bg-blue-600/20 text-blue-700 dark:text-blue-300 font-bold border border-blue-500/30 shadow-xs'
-                            : 'text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border border-transparent'
+                            ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold border-blue-400/70 dark:border-blue-500/60 shadow-xs'
+                            : 'bg-white dark:bg-[#101014] text-slate-800 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1E1E28] border-slate-200/80 dark:border-[#262630] hover:border-slate-300 dark:hover:border-[#343442]'
                         }`}
                       >
                         <span className="font-mono font-bold">{sig.label}</span>
@@ -600,17 +621,17 @@ export const MetronomePopup: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveDropdown(prev => prev === 'subdivision' ? null : 'subdivision')}
-                className={`w-full flex items-center justify-between px-2 sm:px-2.5 py-2 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                className={`w-full min-h-[44px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 rounded-xl sm:rounded-lg border text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 cursor-pointer ${
                   activeDropdown === 'subdivision'
                     ? 'bg-[#EDF1F5] dark:bg-[#181822] border-indigo-500 ring-2 ring-indigo-500/25 text-slate-900 dark:text-white'
-                    : 'bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#252530] hover:border-gray-500 text-slate-800 dark:text-gray-200'
+                    : 'bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200'
                 }`}
                 aria-expanded={activeDropdown === 'subdivision'}
                 aria-haspopup="listbox"
                 aria-label="Sélectionner la subdivision"
               >
                 <div className="flex items-center gap-1.5 truncate">
-                  <span className="font-serif font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
+                  <span className="font-serif font-bold text-indigo-700 dark:text-indigo-400 shrink-0">
                     {currentSubdivision.notation}
                   </span>
                   <span className="text-slate-700 dark:text-gray-300 truncate text-[11px] sm:text-xs">
@@ -624,7 +645,7 @@ export const MetronomePopup: React.FC = () => {
                 <div 
                   role="listbox"
                   aria-label="Subdivisions disponibles"
-                  className="absolute left-1/2 -translate-x-1/2 min-w-full sm:min-w-[130px] bottom-full mb-1.5 z-40 bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2B2B36] rounded-xl shadow-2xl p-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
+                  className="absolute left-1/2 -translate-x-1/2 min-w-full sm:min-w-[140px] bottom-full mb-1.5 z-40 bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2B2B36] rounded-xl shadow-2xl p-1.5 space-y-1 animate-in fade-in zoom-in-95 duration-100"
                 >
                   {SUBDIVISION_OPTIONS.map((subItem) => {
                     const isSelected = subdivision === subItem.sub;
@@ -638,14 +659,14 @@ export const MetronomePopup: React.FC = () => {
                           handleSubdivisionChange(subItem.sub);
                           setActiveDropdown(null);
                         }}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left ${
+                        className={`w-full min-h-[40px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 sm:py-1.5 rounded-lg border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 cursor-pointer text-left ${
                           isSelected
-                            ? 'bg-indigo-600/20 text-indigo-700 dark:text-indigo-300 font-bold border border-indigo-500/30 shadow-xs'
-                            : 'text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border border-transparent'
+                            ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold border-indigo-400/70 dark:border-indigo-500/60 shadow-xs'
+                            : 'bg-white dark:bg-[#101014] text-slate-800 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1E1E28] border-slate-200/80 dark:border-[#262630] hover:border-slate-300 dark:hover:border-[#343442]'
                         }`}
                       >
                         <div className="flex items-center gap-2">
-                          <span className="font-serif font-bold text-indigo-600 dark:text-indigo-400 w-5 text-center">
+                          <span className="font-serif font-bold text-indigo-700 dark:text-indigo-400 w-5 text-center">
                             {subItem.notation}
                           </span>
                           <span>{subItem.label}</span>
@@ -668,10 +689,10 @@ export const MetronomePopup: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveDropdown(prev => prev === 'sound' ? null : 'sound')}
-                className={`w-full flex items-center justify-between px-2 sm:px-2.5 py-2 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                className={`w-full min-h-[44px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 rounded-xl sm:rounded-lg border text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer ${
                   activeDropdown === 'sound'
                     ? 'bg-[#EDF1F5] dark:bg-[#181822] border-amber-500 ring-2 ring-amber-500/25 text-slate-900 dark:text-white'
-                    : 'bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#252530] hover:border-gray-500 text-slate-800 dark:text-gray-200'
+                    : 'bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200'
                 }`}
                 aria-expanded={activeDropdown === 'sound'}
                 aria-haspopup="listbox"
@@ -690,7 +711,7 @@ export const MetronomePopup: React.FC = () => {
                 <div 
                   role="listbox"
                   aria-label="Sons disponibles"
-                  className="absolute right-0 min-w-full sm:min-w-[130px] bottom-full mb-1.5 z-40 bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2B2B36] rounded-xl shadow-2xl p-1 space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
+                  className="absolute right-0 min-w-full sm:min-w-[140px] bottom-full mb-1.5 z-40 bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2B2B36] rounded-xl shadow-2xl p-1.5 space-y-1 animate-in fade-in zoom-in-95 duration-100"
                 >
                   {SOUND_OPTIONS.map((soundItem) => {
                     const isSelected = sound === soundItem.id;
@@ -704,10 +725,10 @@ export const MetronomePopup: React.FC = () => {
                           handleSoundChange(soundItem.id);
                           setActiveDropdown(null);
                         }}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left ${
+                        className={`w-full min-h-[40px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 sm:py-1.5 rounded-lg border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer text-left ${
                           isSelected
-                            ? 'bg-amber-600/20 text-amber-700 dark:text-amber-300 font-bold border border-amber-500/30 shadow-xs'
-                            : 'text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border border-transparent'
+                            ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 font-bold border-amber-400/70 dark:border-amber-500/60 shadow-xs'
+                            : 'bg-white dark:bg-[#101014] text-slate-800 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1E1E28] border-slate-200/80 dark:border-[#262630] hover:border-slate-300 dark:hover:border-[#343442]'
                         }`}
                       >
                         <div className="flex items-center gap-2">

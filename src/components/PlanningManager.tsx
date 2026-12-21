@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Ban,
+  Bell,
   Calendar,
   Check,
   ChevronDown,
@@ -21,6 +22,7 @@ import {
   ListMusic,
   Lock,
   MapPin,
+  MessageCircle,
   Mic2,
   Monitor,
   MoreHorizontal,
@@ -134,6 +136,11 @@ import {
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
 import { MemberSkillsModal } from './MemberSkillsModal';
 import { AppSelect } from './AppSelect';
+import { AppMultiSelect, AppMultiSelectGroup, AppMultiSelectOption } from './AppMultiSelect';
+import { AvailabilityRequestModal } from './AvailabilityRequestModal';
+import { isMemberTargetedByAvailabilityRequest } from '../utils/dashboardUtils';
+import { buildWhatsAppHref } from '../utils/memberPhoneUtils';
+import { buildPlanningConflicts } from '../utils/planningConflicts';
 import {
   compareMembersByFirstName,
   formatMemberDisplayName,
@@ -216,6 +223,8 @@ export const PlanningManager: React.FC = () => {
     planningLocations,
     planningAvailabilities,
     planningAssignments,
+    availabilityRequests,
+    deleteAvailabilityRequest,
     selectedPlanningTargetId,
     setSelectedPlanningTargetId,
     canManagePlanning,
@@ -437,34 +446,18 @@ export const PlanningManager: React.FC = () => {
   const [matrixAccessFilters, setMatrixAccessFilters] = useState<AccessPermission[]>([]);
   const [matrixSkillFilters, setMatrixSkillFilters] = useState<string[]>([]);
   const [matrixTeamFilters, setMatrixTeamFilters] = useState<string[]>([]);
-  const [openMatrixFilterMenu, setOpenMatrixFilterMenu] = useState<'skills' | 'teams' | 'access' | null>(null);
-  const matrixFilterMenusRef = useRef<HTMLDivElement | null>(null);
+
+  // Availability request trigger & tracking panel state
+  const [isAvailRequestModalOpen, setIsAvailRequestModalOpen] = useState(false);
+  const [isRequestsPanelOpen, setIsRequestsPanelOpen] = useState(false);
+  const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
+  const [confirmDeleteReqId, setConfirmDeleteReqId] = useState<string | null>(null);
 
   useEffect(() => {
     if (subTab === 'matrix' && !canManagePlanning) {
       setSubTab('planning');
     }
   }, [subTab, canManagePlanning]);
-
-  useEffect(() => {
-    if (!openMatrixFilterMenu) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      if (matrixFilterMenusRef.current && !matrixFilterMenusRef.current.contains(e.target as Node)) {
-        setOpenMatrixFilterMenu(null);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMatrixFilterMenu(null);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [openMatrixFilterMenu]);
 
   useEffect(() => {
     if (matrixTeamFilters.length === 0) return;
@@ -1671,6 +1664,52 @@ export const PlanningManager: React.FC = () => {
     return map;
   }, [planningAvailabilities]);
 
+  const planningConflicts = useMemo(
+    () =>
+      buildPlanningConflicts(
+        allTargets.map(t => ({
+          id: t.id,
+          title: t.title,
+          date: t.date,
+          hasValidDate: t.hasValidDate,
+          parentTargetId: t.parentTargetId,
+          parentAssignmentId: t.parentAssignmentId,
+          assignmentId: t.assignment?.id ?? null,
+          slots: t.slots
+        })),
+        availabilitiesByDateUid,
+        (uid, fallback) => resolveMemberDisplayNameByUid(uid, usersByUid, fallback, fallback || 'Membre')
+      ),
+    [allTargets, availabilitiesByDateUid, usersByUid]
+  );
+
+  // Other same-day events where each member is already scheduled (for the add-member picker)
+  const otherEventsByUidForActiveDate = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (!activeTarget?.hasValidDate) return map;
+    const activeAssignId = activeTarget.assignment?.id ?? null;
+    for (const t of allTargets) {
+      if (!t.hasValidDate || t.date !== activeTarget.date || t.id === activeTarget.id) continue;
+      const isLinked = Boolean(
+        (activeTarget.parentTargetId && activeTarget.parentTargetId === t.id) ||
+        (t.parentTargetId && t.parentTargetId === activeTarget.id) ||
+        (activeTarget.parentAssignmentId && t.assignment?.id && activeTarget.parentAssignmentId === t.assignment.id) ||
+        (t.parentAssignmentId && activeAssignId && t.parentAssignmentId === activeAssignId) ||
+        (activeTarget.parentAssignmentId && t.parentAssignmentId && activeTarget.parentAssignmentId === t.parentAssignmentId)
+      );
+      if (isLinked) continue;
+      const seen = new Set<string>();
+      for (const s of t.slots) {
+        if (!s.uid || seen.has(s.uid)) continue;
+        seen.add(s.uid);
+        const list = map.get(s.uid);
+        if (list) list.push(t.title);
+        else map.set(s.uid, [t.title]);
+      }
+    }
+    return map;
+  }, [allTargets, activeTarget]);
+
   const { matrixAvailableInstruments, matrixAvailableVocalRoles, matrixAvailableTessituras, matrixAvailableRegieRoles } = useMemo(() => {
     const instSet = new Set<string>();
     const vocalRoleSet = new Set<string>();
@@ -1715,10 +1754,185 @@ export const PlanningManager: React.FC = () => {
     return counts;
   }, [allUsers, currentGroup]);
 
-  const singleSelectedMatrixTeam = useMemo(
-    () => (matrixTeamFilters.length === 1 ? planningTeams.find(t => t.id === matrixTeamFilters[0]) || null : null),
-    [matrixTeamFilters, planningTeams]
+  const matrixSkillGroups = useMemo<AppMultiSelectGroup[]>(() => {
+    const groups: AppMultiSelectGroup[] = [];
+    if (matrixAvailableInstruments.length > 0) {
+      groups.push({
+        label: 'Instruments',
+        options: matrixAvailableInstruments.map(value => ({ value, label: value, accent: 'blue' }))
+      });
+    }
+    if (matrixAvailableVocalRoles.length > 0) {
+      groups.push({
+        label: 'Rôles vocaux',
+        options: matrixAvailableVocalRoles.map(value => ({ value, label: value, accent: 'blue' }))
+      });
+    }
+    if (matrixAvailableTessituras.length > 0) {
+      groups.push({
+        label: 'Tessitures',
+        options: matrixAvailableTessituras.map(value => ({ value, label: value, accent: 'purple' }))
+      });
+    }
+    if (matrixAvailableRegieRoles.length > 0) {
+      groups.push({
+        label: 'Régie',
+        options: matrixAvailableRegieRoles.map(value => ({ value, label: value, accent: 'cyan' }))
+      });
+    }
+    return groups;
+  }, [
+    matrixAvailableInstruments,
+    matrixAvailableVocalRoles,
+    matrixAvailableTessituras,
+    matrixAvailableRegieRoles
+  ]);
+
+  const matrixTeamOptions = useMemo<AppMultiSelectOption[]>(
+    () =>
+      planningTeams.map(team => ({
+        value: team.id,
+        label: team.name,
+        count: countActiveMembersInTeam(team, activeUserUids),
+        dotClass: MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)].dotClass,
+        accent: 'blue'
+      })),
+    [planningTeams, activeUserUids]
   );
+
+  const matrixAccessOptions = useMemo<AppMultiSelectOption[]>(
+    () =>
+      ACCESS_ORDER.map(acc => ({
+        value: acc,
+        label: ACCESS_DEFINITIONS[acc].shortLabel,
+        count: matrixAccessCounts[acc],
+        accent: 'blue'
+      })),
+    [matrixAccessCounts]
+  );
+
+  // Pre-fill dates for availability request modal from the visible calendar month
+  const currentMonthPrefillInfo = useMemo(() => {
+    const allMonthDates = Array.from(
+      new Set(
+        allTargets
+          .filter(t => t.hasValidDate && t.date.startsWith(activeYearMonth))
+          .map(t => t.date)
+      )
+    ).sort();
+    const upcomingMonthDates = allMonthDates.filter(d => d >= todayIso);
+    const chosen = (upcomingMonthDates.length > 0 ? upcomingMonthDates : allMonthDates).slice(0, 62);
+    const monthLabel = `${MONTH_NAMES_FR[calMonth]} ${calYear}`;
+    return {
+      dates: chosen,
+      title: `Disponibilités — ${monthLabel}`,
+      note:
+        chosen.length > 0
+          ? `${chosen.length} date${chosen.length > 1 ? 's' : ''} de ${monthLabel}`
+          : `Aucune date planifiée en ${monthLabel}`
+    };
+  }, [allTargets, activeYearMonth, todayIso, calMonth, calYear]);
+
+  // Response tracking summaries for each availability request
+  const availabilityRequestSummaries = useMemo(() => {
+    return availabilityRequests
+      .map(req => {
+        const reqDates: string[] = Array.isArray(req.dates)
+          ? Array.from(new Set<string>(req.dates.filter((d): d is string => typeof d === 'string' && isValidIsoDate(d)))).sort()
+          : [];
+        const hasFutureDate = reqDates.some(d => d >= todayIso);
+        const targeted = sortedUsersByFirstName.filter(u =>
+          isMemberTargetedByAvailabilityRequest(req, u.uid, planningTeams)
+        );
+        const pendingMembers: Array<{
+          user: UserProfile;
+          answered: number;
+          total: number;
+          missingDates: string[];
+        }> = [];
+        let completeCount = 0;
+        let partialCount = 0;
+        let missingCount = 0;
+
+        for (const user of targeted) {
+          let answered = 0;
+          const missingDates: string[] = [];
+          for (const d of reqDates) {
+            if (availabilitiesByDateUid.has(`${d}::${user.uid}`)) {
+              answered += 1;
+            } else {
+              missingDates.push(d);
+            }
+          }
+          if (reqDates.length > 0 && answered >= reqDates.length) {
+            completeCount += 1;
+          } else {
+            if (answered > 0) partialCount += 1;
+            else missingCount += 1;
+            pendingMembers.push({ user, answered, total: reqDates.length, missingDates });
+          }
+        }
+
+        const totalMembers = targeted.length;
+        const completionPct = totalMembers > 0 ? Math.round((completeCount / totalMembers) * 100) : 0;
+        const scopeLabel =
+          req.targetScope === 'all'
+            ? 'Tous les membres'
+            : req.targetScope === 'teams'
+              ? `${(req.targetTeamIds || []).length} équipe${(req.targetTeamIds || []).length > 1 ? 's' : ''}`
+              : `${(req.targetUids || []).length} membre${(req.targetUids || []).length > 1 ? 's' : ''}`;
+
+        return {
+          req,
+          reqDates,
+          hasFutureDate,
+          totalMembers,
+          completeCount,
+          partialCount,
+          missingCount,
+          completionPct,
+          pendingMembers,
+          scopeLabel
+        };
+      })
+      .sort((a, b) => {
+        if (a.hasFutureDate !== b.hasFutureDate) return a.hasFutureDate ? -1 : 1;
+        return (b.req.createdAt || '').localeCompare(a.req.createdAt || '');
+      });
+  }, [availabilityRequests, todayIso, sortedUsersByFirstName, planningTeams, availabilitiesByDateUid]);
+
+  const activeRequestsCount = useMemo(
+    () => availabilityRequestSummaries.filter(s => s.hasFutureDate).length,
+    [availabilityRequestSummaries]
+  );
+
+  const handleCopyPendingReminder = async (summary: (typeof availabilityRequestSummaries)[number]) => {
+    const datesText = summary.reqDates.map(d => formatPlanningDateFr(d)).join(', ');
+    const namesText = summary.pendingMembers
+      .map(p => formatMemberDisplayName(p.user))
+      .join(', ');
+    const lines = [
+      `Rappel : ${summary.req.title}`,
+      datesText ? `Dates : ${datesText}` : '',
+      summary.req.dueDate ? `Réponse souhaitée avant le ${formatPlanningDateFr(summary.req.dueDate)}` : '',
+      namesText ? `En attente (${summary.pendingMembers.length}) : ${namesText}` : ''
+    ].filter(Boolean);
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      showNotification({
+        title: 'Relance copiée',
+        message: `${summary.pendingMembers.length} membre${summary.pendingMembers.length > 1 ? 's' : ''} en attente.`,
+        type: 'success'
+      });
+    } catch {
+      showNotification({
+        title: 'Copie impossible',
+        message: 'Le presse-papiers n’est pas disponible sur ce navigateur.',
+        type: 'error'
+      });
+    }
+  };
 
   const filteredMatrixUsers = useMemo(() => {
     const q = matrixSearchQuery.trim();
@@ -1788,7 +2002,6 @@ export const PlanningManager: React.FC = () => {
     setMatrixSkillFilters([]);
     setMatrixTeamFilters([]);
     setMatrixSearchQuery('');
-    setOpenMatrixFilterMenu(null);
   };
 
   const matrixTeamSections = useMemo(() => {
@@ -3481,6 +3694,12 @@ export const PlanningManager: React.FC = () => {
                 {hasRehearsalEvent && (
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
                 )}
+                {canManagePlanning && planningConflicts.datesWithConflicts.has(cell.dateStr) && (
+                  <AlertTriangle
+                    className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
+                    aria-label="Conflit de planning"
+                  />
+                )}
               </div>
 
               {/* Desktop Cell body */}
@@ -3496,6 +3715,10 @@ export const PlanningManager: React.FC = () => {
                   const timeBadge = isRep
                     ? target.assignment?.serviceTime || target.assignment?.rehearsalTime
                     : target.assignment?.serviceTime;
+                  const targetConflict = canManagePlanning
+                    ? planningConflicts.byTargetId.get(target.id)
+                    : undefined;
+                  const hasConflict = Boolean(targetConflict && targetConflict.conflictCount > 0);
 
                   return (
                     <button
@@ -3513,27 +3736,43 @@ export const PlanningManager: React.FC = () => {
                           ? isRep && !iAmHere
                             ? 'bg-amber-600 text-white border-amber-500'
                             : 'bg-blue-600 text-white border-blue-500'
+                          : hasConflict
+                          ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-400/90 dark:border-amber-500/60 text-slate-900 dark:text-white hover:border-amber-500'
                           : iAmHere
                           ? 'bg-blue-50/75 dark:bg-blue-950/35 border-blue-400/80 dark:border-blue-500/60 text-slate-900 dark:text-white hover:border-blue-500'
                           : isRep
                           ? 'bg-amber-50/90 dark:bg-amber-950/25 border-amber-300/90 dark:border-amber-700/50 text-amber-950 dark:text-amber-100 hover:border-amber-500/70'
                           : 'bg-white dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 hover:border-blue-500/50'
                       }`}
-                      title={target.title}
+                      title={hasConflict ? `${target.title} — ${targetConflict!.summaryTooltip}` : target.title}
                     >
                       <div className="flex items-center justify-between gap-1 min-w-0">
                         <span className="font-semibold truncate">
                           {isRep ? `Répét. · ${target.parentTitle || target.title}` : target.title}
                         </span>
-                        {iAmHere && (
-                          <span
-                            className={`text-[9px] sm:text-[10px] font-semibold shrink-0 ${
-                              isFocused ? 'text-white' : 'text-blue-600 dark:text-blue-400'
-                            }`}
-                          >
-                            Planifié
-                          </span>
-                        )}
+                        <span className="flex items-center gap-1 shrink-0">
+                          {hasConflict && (
+                            <span
+                              className={`inline-flex items-center gap-0.5 px-1 rounded border text-[9px] font-bold tabular-nums ${
+                                isFocused
+                                  ? 'bg-amber-400/25 border-amber-200/70 text-amber-50'
+                                  : 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
+                              }`}
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              {targetConflict!.conflictCount}
+                            </span>
+                          )}
+                          {iAmHere && (
+                            <span
+                              className={`text-[9px] sm:text-[10px] font-semibold shrink-0 ${
+                                isFocused ? 'text-white' : 'text-blue-600 dark:text-blue-400'
+                              }`}
+                            >
+                              Planifié
+                            </span>
+                          )}
+                        </span>
                       </div>
                       <div
                         className={`text-[9px] sm:text-[10px] truncate tabular-nums ${
@@ -3641,42 +3880,315 @@ export const PlanningManager: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 text-slate-900 dark:text-[#E0E0E0]">
-      {/* Concise Sub-tabs */}
+      {/* Concise Sub-tabs & Availability Request Controls */}
       {canManagePlanning && (
-        <div className="flex items-center justify-end">
-          <div className="flex items-center gap-1 bg-white dark:bg-[#111112] p-1 rounded-lg border border-slate-200 dark:border-[#222224] self-start sm:self-auto max-w-full overflow-x-auto scrollbar-none">
-            <button
-              type="button"
-              onClick={() => {
-                setSubTab('planning');
-                setIsDayDrawerOpen(false);
-              }}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                subTab === 'planning'
-                  ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333]'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Calendrier</span>
-            </button>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsAvailRequestModalOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shadow-xs"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>Demander disponibilités</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSubTab('matrix');
-                setIsDayDrawerOpen(false);
-              }}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                subTab === 'matrix'
-                  ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333]'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Matrice</span>
-            </button>
+              {availabilityRequestSummaries.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsRequestsPanelOpen(prev => {
+                      const next = !prev;
+                      if (next && !expandedRequestId && availabilityRequestSummaries[0]) {
+                        setExpandedRequestId(availabilityRequestSummaries[0].req.id);
+                      }
+                      return next;
+                    });
+                  }}
+                  aria-expanded={isRequestsPanelOpen}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                    isRequestsPanelOpen
+                      ? 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-blue-500 text-slate-900 dark:text-white'
+                      : 'bg-white dark:bg-[#111112] border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    Suivi ({activeRequestsCount > 0 ? activeRequestsCount : availabilityRequestSummaries.length})
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 transition-transform duration-150 ${
+                      isRequestsPanelOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 bg-white dark:bg-[#111112] p-1 rounded-lg border border-slate-200 dark:border-[#222224] self-start sm:self-auto max-w-full overflow-x-auto scrollbar-none">
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTab('planning');
+                  setIsDayDrawerOpen(false);
+                }}
+                className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                  subTab === 'planning'
+                    ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border-slate-300 dark:border-[#333]'
+                    : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-[#18181B]'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Calendrier</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTab('matrix');
+                  setIsDayDrawerOpen(false);
+                }}
+                className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                  subTab === 'matrix'
+                    ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border-slate-300 dark:border-[#333]'
+                    : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-[#18181B]'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Matrice</span>
+              </button>
+            </div>
           </div>
+
+          {isRequestsPanelOpen && availabilityRequestSummaries.length > 0 && (
+            <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-3 sm:p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-[#1E1E24]">
+                <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Bell className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>Demandes de disponibilités ({availabilityRequestSummaries.length})</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsRequestsPanelOpen(false)}
+                  className="px-2 py-1 rounded-md bg-[#F4F6F9] dark:bg-[#18181C] border border-slate-200 dark:border-[#2A2A32] text-[11px] font-semibold text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  Masquer
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {availabilityRequestSummaries.map(summary => {
+                  const isExpanded = expandedRequestId === summary.req.id;
+                  const isConfirmDelete = confirmDeleteReqId === summary.req.id;
+                  return (
+                    <div
+                      key={summary.req.id}
+                      className={`rounded-lg border transition-colors ${
+                        summary.hasFutureDate
+                          ? 'bg-[#F8FAFC] dark:bg-[#151519] border-slate-200 dark:border-[#26262E]'
+                          : 'bg-slate-50/70 dark:bg-[#131316] border-slate-200/80 dark:border-[#202026] opacity-85'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedRequestId(prev => (prev === summary.req.id ? null : summary.req.id))
+                        }
+                        className="w-full px-3 py-2.5 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {summary.req.title}
+                            </span>
+                            {!summary.hasFutureDate && (
+                              <span className="text-[10px] font-semibold text-slate-500 dark:text-gray-400">
+                                Passée
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-gray-400 tabular-nums">
+                            <span>{summary.scopeLabel}</span>
+                            <span>·</span>
+                            <span>
+                              {summary.reqDates.length} date{summary.reqDates.length > 1 ? 's' : ''}
+                            </span>
+                            {summary.req.dueDate && (
+                              <>
+                                <span>·</span>
+                                <span>Échéance {formatPlanningDateFr(summary.req.dueDate)}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="flex items-center gap-2 min-w-[120px]">
+                            <div className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-[#27272F] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-emerald-500 transition-all duration-200"
+                                style={{ width: `${summary.completionPct}%` }}
+                              />
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-700 dark:text-gray-200">
+                              {summary.completeCount}/{summary.totalMembers}
+                            </span>
+                          </div>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                              isExpanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="px-3 pb-3 pt-2 border-t border-slate-200/80 dark:border-[#22222A] space-y-2.5">
+                          <div className="flex flex-wrap gap-1.5">
+                            {summary.reqDates.map(d => (
+                              <span
+                                key={`${summary.req.id}-${d}`}
+                                className="px-2 py-0.5 rounded-md bg-white dark:bg-[#1B1B21] border border-slate-200 dark:border-[#2C2C36] text-[11px] font-medium text-slate-700 dark:text-gray-300 tabular-nums"
+                              >
+                                {formatPlanningDateFr(d)}
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] tabular-nums">
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                              {summary.completeCount} complet{summary.completeCount > 1 ? 's' : ''}
+                            </span>
+                            <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                              {summary.partialCount} partiel{summary.partialCount > 1 ? 's' : ''}
+                            </span>
+                            <span className="text-slate-600 dark:text-gray-400 font-semibold">
+                              {summary.missingCount} sans réponse
+                            </span>
+                          </div>
+
+                          {summary.pendingMembers.length > 0 && (
+                            <div className="space-y-1.5">
+                              {(() => {
+                                const withoutPhoneCount = summary.pendingMembers.filter(
+                                  p => !buildWhatsAppHref(p.user.phone)
+                                ).length;
+                                return (
+                                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-300">
+                                      En attente ({summary.pendingMembers.length}) :
+                                    </div>
+                                    {withoutPhoneCount > 0 && (
+                                      <span className="text-[10px] text-slate-500 dark:text-gray-400 tabular-nums">
+                                        {withoutPhoneCount} sans téléphone renseigné
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+                              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                {summary.pendingMembers.map(({ user, answered, total, missingDates }) => {
+                                  const displayName = formatMemberDisplayName(user);
+                                  const firstName = (user.firstName || '').trim() || displayName.split(' ')[0] || '';
+                                  const greeting = firstName ? `Salut ${firstName},` : 'Bonjour,';
+                                  const missingDatesText = missingDates
+                                    .map(d => formatPlanningDateFr(d))
+                                    .join(', ');
+                                  const waMessage = [
+                                    `${greeting} petit rappel pour « ${summary.req.title} ».`,
+                                    missingDatesText
+                                      ? `Peux-tu renseigner tes disponibilités pour : ${missingDatesText} ?`
+                                      : '',
+                                    summary.req.dueDate
+                                      ? `Idéalement avant le ${formatPlanningDateFr(summary.req.dueDate)}.`
+                                      : '',
+                                    'Merci !'
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' ');
+                                  const waHref = buildWhatsAppHref(user.phone, waMessage);
+
+                                  return (
+                                    <span
+                                      key={`${summary.req.id}-pending-${user.uid}`}
+                                      className="px-2 py-1 rounded-md bg-white dark:bg-[#1B1B21] border border-slate-200 dark:border-[#2C2C36] text-[11px] text-slate-700 dark:text-gray-200 inline-flex items-center gap-1.5"
+                                    >
+                                      <span className="truncate max-w-[140px]">{displayName}</span>
+                                      <span className="font-mono tabular-nums text-[10px] text-amber-600 dark:text-amber-400">
+                                        {answered}/{total}
+                                      </span>
+                                      {waHref && (
+                                        <a
+                                          href={waHref}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          title={`Relancer ${displayName} sur WhatsApp`}
+                                          aria-label={`Relancer ${displayName} sur WhatsApp`}
+                                          className="ml-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1 transition-colors shrink-0"
+                                        >
+                                          <MessageCircle className="w-3 h-3" />
+                                          <span>WhatsApp</span>
+                                        </a>
+                                      )}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                            {summary.pendingMembers.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyPendingReminder(summary)}
+                                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1B1B21] border border-slate-300 dark:border-[#32323D] hover:border-blue-500/60 text-xs font-semibold text-slate-800 dark:text-gray-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                                <span>Copier la relance</span>
+                              </button>
+                            )}
+
+                            {isConfirmDelete ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void deleteAvailabilityRequest(summary.req.id);
+                                    setConfirmDeleteReqId(null);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 border border-rose-500 text-white text-xs font-semibold cursor-pointer transition-colors"
+                                >
+                                  Confirmer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteReqId(null)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1B1B21] border border-slate-300 dark:border-[#32323D] text-xs font-semibold text-slate-700 dark:text-gray-300 cursor-pointer"
+                                >
+                                  Annuler
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteReqId(summary.req.id)}
+                                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1B1B21] border border-slate-300 dark:border-[#32323D] hover:border-rose-500/60 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-semibold text-slate-700 dark:text-gray-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Supprimer</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -3717,500 +4229,68 @@ export const PlanningManager: React.FC = () => {
                 )}
               </div>
 
-              <div
-                ref={matrixFilterMenusRef}
-                className="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2 shrink-0"
-              >
-                {/* Dropdown 1: Instruments & Voice Multiselect */}
-                <div className="relative lg:w-52">
-                  <button
-                    type="button"
-                    onClick={() => setOpenMatrixFilterMenu(m => (m === 'skills' ? null : 'skills'))}
-                    aria-haspopup="menu"
-                    aria-expanded={openMatrixFilterMenu === 'skills'}
-                    aria-label="Filtrer par instruments ou voix"
-                    className={`w-full bg-[#F4F6F9] dark:bg-[#17171C] border rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                      openMatrixFilterMenu === 'skills' || matrixSkillFilters.length > 0
-                        ? 'border-blue-500 text-slate-900 dark:text-white'
-                        : 'border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
-                    }`}
-                  >
-                    <span className="min-w-0 flex items-center gap-1.5 truncate">
-                      {matrixSkillFilters.length === 0 ? (
-                        <span className="truncate">Toutes compétences</span>
-                      ) : matrixSkillFilters.length === 1 ? (
-                        <span className="truncate">{matrixSkillFilters[0]}</span>
-                      ) : (
-                        <>
-                          <span className="truncate">Compétences</span>
-                          <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
-                            ({matrixSkillFilters.length})
-                          </span>
-                        </>
-                      )}
-                    </span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0 transition-transform duration-150 ${
-                        openMatrixFilterMenu === 'skills' ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {openMatrixFilterMenu === 'skills' && (
-                    <div
-                      role="menu"
-                      aria-label="Instruments, voix et régie"
-                      className="absolute left-0 right-0 lg:right-auto lg:w-72 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
-                    >
-                      <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
-                        <button
-                          type="button"
-                          role="menuitemcheckbox"
-                          aria-checked={matrixSkillFilters.length === 0}
-                          onClick={() => {
-                            setMatrixSkillFilters([]);
-                            setOpenMatrixFilterMenu(null);
-                          }}
-                          className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                            matrixSkillFilters.length === 0
-                              ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                              : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                          }`}
-                        >
-                          <span className="truncate">Toutes compétences</span>
-                          {matrixSkillFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
-                        </button>
-                      </div>
-
-                      <div className="max-h-64 overflow-y-auto p-1.5 space-y-2">
-                        {matrixAvailableInstruments.length === 0 &&
-                        matrixAvailableVocalRoles.length === 0 &&
-                        matrixAvailableTessituras.length === 0 &&
-                        matrixAvailableRegieRoles.length === 0 ? (
-                          <div className="py-4 px-2 text-center text-[11px] text-slate-500 dark:text-gray-400">
-                            Aucun instrument, rôle vocal ou rôle Régie renseigné
-                          </div>
-                        ) : (
-                          <>
-                            {matrixAvailableInstruments.length > 0 && (
-                              <div className="space-y-0.5">
-                                <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                                  Instruments
-                                </div>
-                                {matrixAvailableInstruments.map(inst => {
-                                  const active = matrixSkillFilters.some(
-                                    s => s.toLowerCase() === inst.toLowerCase()
-                                  );
-                                  return (
-                                    <button
-                                      key={`matrix-inst-${inst}`}
-                                      type="button"
-                                      role="menuitemcheckbox"
-                                      aria-checked={active}
-                                      onClick={() =>
-                                        setMatrixSkillFilters(prev =>
-                                          toggleMultiFilterValue(
-                                            prev,
-                                            inst,
-                                            (a, b) => a.toLowerCase() === b.toLowerCase()
-                                          )
-                                        )
-                                      }
-                                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                        active
-                                          ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                      }`}
-                                    >
-                                      <span
-                                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                          active
-                                            ? 'bg-blue-600 border-blue-600 text-white'
-                                            : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                        }`}
-                                      >
-                                        {active && <Check className="w-3 h-3" />}
-                                      </span>
-                                      <span className="truncate">{inst}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                            {matrixAvailableVocalRoles.length > 0 && (
-                              <div className="space-y-0.5">
-                                <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                                  Rôles vocaux
-                                </div>
-                                {matrixAvailableVocalRoles.map(voc => {
-                                  const active = matrixSkillFilters.some(
-                                    s => s.toLowerCase() === voc.toLowerCase()
-                                  );
-                                  return (
-                                    <button
-                                      key={`matrix-voc-${voc}`}
-                                      type="button"
-                                      role="menuitemcheckbox"
-                                      aria-checked={active}
-                                      onClick={() =>
-                                        setMatrixSkillFilters(prev =>
-                                          toggleMultiFilterValue(
-                                            prev,
-                                            voc,
-                                            (a, b) => a.toLowerCase() === b.toLowerCase()
-                                          )
-                                        )
-                                      }
-                                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                        active
-                                          ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                      }`}
-                                    >
-                                      <span
-                                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                          active
-                                            ? 'bg-blue-600 border-blue-600 text-white'
-                                            : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                        }`}
-                                      >
-                                        {active && <Check className="w-3 h-3" />}
-                                      </span>
-                                      <span className="truncate">{voc}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                            {matrixAvailableTessituras.length > 0 && (
-                              <div className="space-y-0.5">
-                                <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                                  Tessitures
-                                </div>
-                                {matrixAvailableTessituras.map(tess => {
-                                  const active = matrixSkillFilters.some(
-                                    s => s.toLowerCase() === tess.toLowerCase()
-                                  );
-                                  return (
-                                    <button
-                                      key={`matrix-tess-${tess}`}
-                                      type="button"
-                                      role="menuitemcheckbox"
-                                      aria-checked={active}
-                                      onClick={() =>
-                                        setMatrixSkillFilters(prev =>
-                                          toggleMultiFilterValue(
-                                            prev,
-                                            tess,
-                                            (a, b) => a.toLowerCase() === b.toLowerCase()
-                                          )
-                                        )
-                                      }
-                                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                        active
-                                          ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-semibold'
-                                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                      }`}
-                                    >
-                                      <span
-                                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                          active
-                                            ? 'bg-purple-600 border-purple-600 text-white'
-                                            : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                        }`}
-                                      >
-                                        {active && <Check className="w-3 h-3" />}
-                                      </span>
-                                      <span className="truncate">{tess}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                            {matrixAvailableRegieRoles.length > 0 && (
-                              <div className="space-y-0.5">
-                                <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                                  Régie
-                                </div>
-                                {matrixAvailableRegieRoles.map(regie => {
-                                  const active = matrixSkillFilters.some(
-                                    s => s.toLowerCase() === regie.toLowerCase()
-                                  );
-                                  return (
-                                    <button
-                                      key={`matrix-regie-${regie}`}
-                                      type="button"
-                                      role="menuitemcheckbox"
-                                      aria-checked={active}
-                                      onClick={() =>
-                                        setMatrixSkillFilters(prev =>
-                                          toggleMultiFilterValue(
-                                            prev,
-                                            regie,
-                                            (a, b) => a.toLowerCase() === b.toLowerCase()
-                                          )
-                                        )
-                                      }
-                                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                        active
-                                          ? 'bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 font-semibold'
-                                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                      }`}
-                                    >
-                                      <span
-                                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                          active
-                                            ? 'bg-cyan-600 border-cyan-600 text-white'
-                                            : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                        }`}
-                                      >
-                                        {active && <Check className="w-3 h-3" />}
-                                      </span>
-                                      <span className="truncate">{regie}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2 shrink-0">
+                <div className="lg:w-52">
+                  <AppMultiSelect
+                    selectedValues={matrixSkillFilters}
+                    onToggleValue={value =>
+                      setMatrixSkillFilters(prev =>
+                        toggleMultiFilterValue(
+                          prev,
+                          value,
+                          (a, b) => a.toLowerCase() === b.toLowerCase()
+                        )
+                      )
+                    }
+                    onClearAll={() => setMatrixSkillFilters([])}
+                    groups={matrixSkillGroups}
+                    allLabel="Toutes compétences"
+                    multipleLabel="Compétences"
+                    ariaLabel="Filtrer par instruments ou voix"
+                    menuLabel="Instruments, voix et régie"
+                    emptyText="Aucun instrument, rôle vocal ou rôle Régie renseigné"
+                    menuMinWidth={288}
+                  />
                 </div>
 
-                {/* Dropdown 2: Teams Multiselect */}
                 {planningTeams.length > 0 && (
-                  <div className="relative lg:w-52">
-                    <button
-                      type="button"
-                      onClick={() => setOpenMatrixFilterMenu(m => (m === 'teams' ? null : 'teams'))}
-                      aria-haspopup="menu"
-                      aria-expanded={openMatrixFilterMenu === 'teams'}
-                      aria-label="Filtrer par équipes"
-                      className={`w-full bg-[#F4F6F9] dark:bg-[#17171C] border rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                        openMatrixFilterMenu === 'teams' || matrixTeamFilters.length > 0
-                          ? 'border-blue-500 text-slate-900 dark:text-white'
-                          : 'border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
-                      }`}
-                    >
-                      <span className="min-w-0 flex items-center gap-2 truncate">
-                        {singleSelectedMatrixTeam ? (
-                          <>
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                MEMBER_GROUP_COLORS[normalizeMemberGroupColor(singleSelectedMatrixTeam.color)]
-                                  .dotClass
-                              }`}
-                            />
-                            <span className="truncate">{singleSelectedMatrixTeam.name}</span>
-                            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
-                              ({countActiveMembersInTeam(singleSelectedMatrixTeam, activeUserUids)})
-                            </span>
-                          </>
-                        ) : matrixTeamFilters.length > 1 ? (
-                          <>
-                            <span className="truncate">Équipes</span>
-                            <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
-                              ({matrixTeamFilters.length})
-                            </span>
-                          </>
-                        ) : (
-                          <span className="truncate">Toutes les équipes</span>
-                        )}
-                      </span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0 transition-transform duration-150 ${
-                          openMatrixFilterMenu === 'teams' ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
-
-                    {openMatrixFilterMenu === 'teams' && (
-                      <div
-                        role="menu"
-                        aria-label="Équipes"
-                        className="absolute right-0 left-0 lg:left-auto lg:w-72 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
-                      >
-                        <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
-                          <button
-                            type="button"
-                            role="menuitemcheckbox"
-                            aria-checked={matrixTeamFilters.length === 0}
-                            onClick={() => {
-                              setMatrixTeamFilters([]);
-                              setOpenMatrixFilterMenu(null);
-                            }}
-                            className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                              matrixTeamFilters.length === 0
-                                ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                                : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                            }`}
-                          >
-                            <span className="truncate">Toutes les équipes</span>
-                            {matrixTeamFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
-                          </button>
-                        </div>
-
-                        <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
-                          {planningTeams.map(team => {
-                            const count = countActiveMembersInTeam(team, activeUserUids);
-                            const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)];
-                            const active = matrixTeamFilters.includes(team.id);
-                            return (
-                              <button
-                                key={team.id}
-                                type="button"
-                                role="menuitemcheckbox"
-                                aria-checked={active}
-                                onClick={() =>
-                                  setMatrixTeamFilters(prev => toggleMultiFilterValue(prev, team.id))
-                                }
-                                className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                                  active
-                                    ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                                    : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                }`}
-                              >
-                                <span className="min-w-0 flex items-center gap-2 truncate">
-                                  <span
-                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                      active
-                                        ? 'bg-blue-600 border-blue-600 text-white'
-                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                    }`}
-                                  >
-                                    {active && <Check className="w-3 h-3" />}
-                                  </span>
-                                  <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotClass}`} />
-                                  <span className="truncate">{team.name}</span>
-                                </span>
-                                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
-                                  {count}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+                  <div className="lg:w-52">
+                    <AppMultiSelect
+                      selectedValues={matrixTeamFilters}
+                      onToggleValue={value =>
+                        setMatrixTeamFilters(prev => toggleMultiFilterValue(prev, value))
+                      }
+                      onClearAll={() => setMatrixTeamFilters([])}
+                      options={matrixTeamOptions}
+                      allLabel="Toutes les équipes"
+                      multipleLabel="Équipes"
+                      ariaLabel="Filtrer par équipes"
+                      menuLabel="Équipes"
+                      menuAlign="right"
+                      menuMinWidth={280}
+                    />
                   </div>
                 )}
 
-                {/* Dropdown 3: Access Multiselect */}
-                <div className="relative lg:w-48">
-                  <button
-                    type="button"
-                    onClick={() => setOpenMatrixFilterMenu(m => (m === 'access' ? null : 'access'))}
-                    aria-haspopup="menu"
-                    aria-expanded={openMatrixFilterMenu === 'access'}
-                    aria-label="Filtrer par accès"
-                    className={`w-full bg-[#F4F6F9] dark:bg-[#17171C] border rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                      openMatrixFilterMenu === 'access' || matrixAccessFilters.length > 0
-                        ? 'border-blue-500 text-slate-900 dark:text-white'
-                        : 'border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
-                    }`}
-                  >
-                    <span className="min-w-0 flex items-center gap-1.5 truncate">
-                      {matrixAccessFilters.length === 0 ? (
-                        <span className="truncate">Tous les accès</span>
-                      ) : matrixAccessFilters.length === 1 ? (
-                        <>
-                          <span className="truncate">{ACCESS_DEFINITIONS[matrixAccessFilters[0]].shortLabel}</span>
-                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
-                            ({matrixAccessCounts[matrixAccessFilters[0]]})
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="truncate">Accès</span>
-                          <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
-                            ({matrixAccessFilters.length})
-                          </span>
-                        </>
-                      )}
-                    </span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0 transition-transform duration-150 ${
-                        openMatrixFilterMenu === 'access' ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {openMatrixFilterMenu === 'access' && (
-                    <div
-                      role="menu"
-                      aria-label="Accès"
-                      className="absolute right-0 left-0 lg:left-auto lg:w-64 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
-                    >
-                      <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
-                        <button
-                          type="button"
-                          role="menuitemcheckbox"
-                          aria-checked={matrixAccessFilters.length === 0}
-                          onClick={() => {
-                            setMatrixAccessFilters([]);
-                            setOpenMatrixFilterMenu(null);
-                          }}
-                          className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                            matrixAccessFilters.length === 0
-                              ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                              : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                          }`}
-                        >
-                          <span className="truncate">Tous les accès</span>
-                          <span className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                              {matrixAccessCounts.all}
-                            </span>
-                            {matrixAccessFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
-                          </span>
-                        </button>
-                      </div>
-
-                      <div className="max-h-64 overflow-y-auto p-1.5 space-y-0.5">
-                        {ACCESS_ORDER.map(acc => {
-                          const meta = ACCESS_DEFINITIONS[acc];
-                          const active = matrixAccessFilters.includes(acc);
-                          return (
-                            <button
-                              key={acc}
-                              type="button"
-                              role="menuitemcheckbox"
-                              aria-checked={active}
-                              onClick={() =>
-                                setMatrixAccessFilters(prev => toggleMultiFilterValue(prev, acc))
-                              }
-                              className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                                active
-                                  ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                                  : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                              }`}
-                            >
-                              <span className="min-w-0 flex items-center gap-2.5 truncate">
-                                <span
-                                  className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                    active
-                                      ? 'bg-blue-600 border-blue-600 text-white'
-                                      : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                  }`}
-                                >
-                                  {active && <Check className="w-3 h-3" />}
-                                </span>
-                                <span className="truncate">{meta.shortLabel}</span>
-                              </span>
-                              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
-                                {matrixAccessCounts[acc]}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                <div className="lg:w-48">
+                  <AppMultiSelect
+                    selectedValues={matrixAccessFilters}
+                    onToggleValue={value =>
+                      setMatrixAccessFilters(prev =>
+                        toggleMultiFilterValue(prev, value as AccessPermission)
+                      )
+                    }
+                    onClearAll={() => setMatrixAccessFilters([])}
+                    options={matrixAccessOptions}
+                    allLabel="Tous les accès"
+                    allCount={matrixAccessCounts.all}
+                    multipleLabel="Accès"
+                    ariaLabel="Filtrer par accès"
+                    menuLabel="Accès"
+                    menuAlign="right"
+                    menuMinWidth={256}
+                    searchable={false}
+                  />
                 </div>
               </div>
             </div>
@@ -6284,6 +6364,17 @@ export const PlanningManager: React.FC = () => {
                                                                       · Déjà assigné
                                                                     </span>
                                                                   )}
+                                                                  {!isAlreadyAssigned && (otherEventsByUidForActiveDate.get(user.uid)?.length || 0) > 0 && (
+                                                                    <span
+                                                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-800 dark:text-amber-300 shrink-0 truncate max-w-[140px]"
+                                                                      title={`Déjà planifié sur : ${(otherEventsByUidForActiveDate.get(user.uid) || []).join(', ')}`}
+                                                                    >
+                                                                      <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                                                                      <span className="truncate">
+                                                                        Aussi sur {otherEventsByUidForActiveDate.get(user.uid)![0]}
+                                                                      </span>
+                                                                    </span>
+                                                                  )}
                                                                 </span>
                                                                 <span className="shrink-0 flex items-center gap-1.5">
                                                                   {isAbsent ? (
@@ -6359,13 +6450,21 @@ export const PlanningManager: React.FC = () => {
                                         const avail = slot.uid ? availByUidForDetailDate.get(slot.uid) : undefined;
                                         const availMeta = avail ? AVAILABILITY_STATUS_META[avail.status] : null;
                                         const isUnavailable = avail?.status === 'unavailable';
+                                        const doubleBookedTitles = slot.uid
+                                          ? planningConflicts.byTargetId.get(activeTarget.id)?.doubleBookedByUid.get(slot.uid) || []
+                                          : [];
+                                        const isDoubleBooked = doubleBookedTitles.length > 0;
                                         const isMe = Boolean(slot.uid && currentUser?.uid && slot.uid === currentUser.uid);
 
                                         return (
                                           <div
                                             key={slot.id}
                                             className={`py-2.5 first:pt-1 last:pb-0 flex items-center justify-between gap-2 ${
-                                              isUnavailable ? 'bg-rose-50/70 dark:bg-rose-950/20 -mx-2 px-2 rounded-md' : ''
+                                              isUnavailable
+                                                ? 'bg-rose-50/70 dark:bg-rose-950/20 -mx-2 px-2 rounded-md'
+                                                : isDoubleBooked
+                                                ? 'bg-amber-50/75 dark:bg-amber-950/20 -mx-2 px-2 rounded-md'
+                                                : ''
                                             }`}
                                           >
                                             <div className="flex items-center gap-2.5 min-w-0">
@@ -6439,6 +6538,17 @@ export const PlanningManager: React.FC = () => {
                                                           {availMeta.shortLabel}
                                                         </span>
                                                       </>
+                                                    )}
+                                                    {activeTarget.hasValidDate && isDoubleBooked && (
+                                                      <span
+                                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
+                                                        title={`Déjà planifié le même jour sur : ${doubleBookedTitles.join(', ')}`}
+                                                      >
+                                                        <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                                                        <span className="truncate max-w-[140px]">
+                                                          Conflit · {doubleBookedTitles.join(', ')}
+                                                        </span>
+                                                      </span>
                                                     )}
                                                   </div>
                                                 )}
@@ -8315,6 +8425,15 @@ export const PlanningManager: React.FC = () => {
                         <div className="flex items-center justify-between gap-2 min-w-0">
                           <span className="text-sm font-semibold truncate">{displayTitle}</span>
                           <div className="flex items-center gap-2 shrink-0">
+                            {canManagePlanning && (planningConflicts.byTargetId.get(target.id)?.conflictCount || 0) > 0 && (
+                              <span
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[10px] font-bold text-amber-800 dark:text-amber-300 tabular-nums"
+                                title={planningConflicts.byTargetId.get(target.id)?.summaryTooltip}
+                              >
+                                <AlertTriangle className="w-3 h-3" />
+                                {planningConflicts.byTargetId.get(target.id)?.conflictCount}
+                              </span>
+                            )}
                             {iAmHere && (
                               <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
                                 Planifié
@@ -8382,6 +8501,14 @@ export const PlanningManager: React.FC = () => {
         isOpen={isRegieSkillsModalOpen}
         initialTab="regieRoles"
         onClose={() => setIsRegieSkillsModalOpen(false)}
+      />
+
+      <AvailabilityRequestModal
+        isOpen={isAvailRequestModalOpen}
+        onClose={() => setIsAvailRequestModalOpen(false)}
+        initialDates={currentMonthPrefillInfo.dates}
+        initialTitle={currentMonthPrefillInfo.title}
+        prefillNote={currentMonthPrefillInfo.note}
       />
     </div>
   );

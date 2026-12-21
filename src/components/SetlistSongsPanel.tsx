@@ -143,7 +143,10 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
     const update = () => setKeyPopoverStyle(computeFixedKeyPopoverPos(editingKeyTarget.anchorEl));
     update();
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setEditingKeyTarget(null);
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        setEditingKeyTarget(null);
+      }
     };
     window.addEventListener('resize', update);
     window.addEventListener('scroll', update, true);
@@ -189,7 +192,8 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
         setOpenRowMenuKey(null);
       }
     };
@@ -345,7 +349,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
           <button
             type="button"
             onClick={() => onLaunchLive(setlist, 0)}
-            className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-0 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
             <span>Lancer le mode Live</span>
@@ -371,7 +375,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
             <button
               type="button"
               onClick={() => onOpenAddSongs(setlist)}
-              className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Ajouter des chants</span>
@@ -392,27 +396,27 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               }
             >
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={songQuery}
                   onChange={(e) => setSongQuery(e.target.value)}
                   placeholder="Rechercher un chant ou artiste dans la setlist…"
                   aria-label="Rechercher dans la setlist"
-                  className={`w-full bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#25252E] rounded-lg pl-8 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-blue-500 ${
-                    isFiltering ? 'pr-16' : 'pr-3'
+                  className={`w-full h-11 sm:h-auto bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#2E2E38] rounded-xl sm:rounded-lg pl-8 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-gray-500 focus:outline-none focus-visible:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                    isFiltering ? 'pr-20 sm:pr-16' : 'pr-3'
                   }`}
                 />
                 {isFiltering && (
                   <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                    <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-gray-500">
+                    <span className="font-mono tabular-nums text-[11px] text-slate-600 dark:text-gray-400">
                       {filteredEntries.length}/{resolvedSongs.length}
                     </span>
                     <button
                       type="button"
                       onClick={() => setSongQuery('')}
                       aria-label="Effacer la recherche"
-                      className="p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-gray-200 cursor-pointer"
+                      className="w-8 h-8 sm:w-6 sm:h-6 rounded-lg sm:rounded-md bg-white dark:bg-[#141418] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222C] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -431,10 +435,10 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                   setOpenRowMenuKey(null);
                   setMobileReorderActive(!isMobileReorderActive);
                 }}
-                className={`h-7 px-2.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`h-11 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                   isMobileReorderActive
-                    ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300'
-                    : 'bg-slate-100 dark:bg-[#191921] border-slate-200 dark:border-[#272732] text-slate-700 dark:text-gray-200'
+                    ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/50 text-blue-700 dark:text-blue-300'
+                    : 'bg-white dark:bg-[#191921] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#23232C]'
                 }`}
               >
                 {isMobileReorderActive ? (
@@ -461,7 +465,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setSongQuery('')}
-                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl sm:rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer"
               >
                 Afficher tous les chants
               </button>
@@ -630,7 +634,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                         onClick={() =>
                           void updateSetlistSongOverride(setlist.id, targetSong.id, { key: null })
                         }
-                        className="w-full py-1.5 px-2 rounded-lg bg-slate-100 dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#27272E] border border-slate-200 dark:border-[#32323A] text-slate-700 dark:text-gray-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className="w-full min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 px-2.5 rounded-xl sm:rounded-lg bg-slate-100 dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#27272E] border border-slate-300 dark:border-[#32323A] text-slate-700 dark:text-gray-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                       >
                         <RotateCcw className="w-3 h-3 shrink-0" />
                         <span>Rétablir la tonalité du chant ({catalogKeyDisplay})</span>
@@ -793,7 +797,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
             onOpenKeyEditor(entryKey, song.id, e.currentTarget);
           }}
           title={`Votre tonalité : ${keyState.personalKeyDisplay}${keyState.setlistKeyDisplay ? ` (Setlist : ${keyState.setlistKeyDisplay})` : ''} · Cliquer pour définir la tonalité de la setlist`}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 dark:bg-amber-500/20 border border-amber-500/60 text-amber-800 dark:text-amber-200 font-semibold whitespace-nowrap cursor-pointer hover:bg-amber-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 transition-colors"
+          className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2 sm:px-1.5 py-1 sm:py-0.5 rounded-lg sm:rounded-md bg-amber-500/15 dark:bg-amber-500/20 border border-amber-500/60 text-amber-800 dark:text-amber-200 font-semibold whitespace-nowrap cursor-pointer hover:bg-amber-500/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 transition-all"
         >
           {badgeContent}
           <ChevronDown className="w-3 h-3 opacity-80 shrink-0" />
@@ -821,12 +825,12 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
         }}
         title={`Définir la tonalité pour « ${cleanTitle} » dans cette setlist`}
         aria-label={`Tonalité de la setlist pour ${cleanTitle} : ${keyState.setlistKeyDisplay || 'non définie'}`}
-        className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 border border-slate-200/80 dark:border-[#272732] bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer whitespace-nowrap ${
+        className={`inline-flex items-center gap-0.5 min-h-[36px] sm:min-h-0 rounded-lg sm:rounded-md px-2 sm:px-1.5 py-1 sm:py-0.5 border border-slate-300 dark:border-[#2E2E38] bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer whitespace-nowrap ${
           keyState.hasSetlistOverride
-            ? 'text-blue-600 dark:text-blue-400 font-semibold border-blue-500/35 dark:border-blue-400/30'
+            ? 'text-blue-700 dark:text-blue-300 font-semibold border-blue-500/45 dark:border-blue-400/40'
             : keyState.setlistKeyDisplay
               ? 'text-slate-700 dark:text-gray-200 font-semibold'
-              : 'text-slate-400 dark:text-gray-500'
+              : 'text-slate-600 dark:text-gray-400'
         }`}
       >
         <span className="font-mono">{keyState.setlistKeyDisplay || 'Ton.'}</span>
@@ -873,12 +877,12 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
           allowEmpty={!hasDirector}
           ariaLabel={`Lead pour ${cleanTitle}`}
           onChange={(next) => onUpdateLead(song.id, next)}
-          className={`h-[22px] max-w-full rounded-md px-1.5 py-0 border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+          className={`h-9 sm:h-[22px] max-w-full rounded-lg sm:rounded-md px-2 sm:px-1.5 py-0 border text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer whitespace-nowrap ${
             hasExplicitLead
-              ? 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-blue-500/35 dark:border-blue-400/30 text-blue-600 dark:text-blue-400'
+              ? 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-blue-500/45 dark:border-blue-400/40 text-blue-700 dark:text-blue-300'
               : resolvedLead.name
-                ? 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-slate-200/80 dark:border-[#272732] text-slate-600 dark:text-gray-300'
-                : 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-slate-200/80 dark:border-[#272732] text-slate-400 dark:text-gray-500'
+                ? 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200'
+                : 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-400'
           }`}
         />
       </span>
@@ -921,10 +925,10 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
           }
           className={`${
             isMobileReorderActive ? 'inline-flex' : 'hidden sm:inline-flex'
-          } items-center justify-center min-w-[36px] min-h-[40px] sm:min-w-0 sm:min-h-0 py-2 px-1 -ml-1 rounded-md shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+          } items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1 rounded-xl sm:rounded-md border shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
             canDrag
-              ? 'text-slate-400 dark:text-gray-500 sm:text-slate-300 sm:dark:text-gray-600 hover:text-slate-600 dark:hover:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#23232C] cursor-grab active:cursor-grabbing touch-none'
-              : 'text-slate-200 dark:text-gray-700 opacity-50 cursor-not-allowed'
+              ? 'border-slate-300 dark:border-[#2E2E38] bg-white dark:bg-[#141418] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#23232C] cursor-grab active:cursor-grabbing touch-none'
+              : 'border-slate-200 dark:border-[#24242C] bg-slate-50 dark:bg-[#141418] text-slate-400 dark:text-gray-600 cursor-not-allowed'
           }`}
         >
           <GripVertical className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -937,15 +941,15 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
           <button
             type="button"
             onClick={() => onLaunchLive(setlist, idx)}
-            className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md py-0.5"
+            className="flex-1 min-w-0 min-h-[44px] sm:min-h-0 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 rounded-lg sm:rounded-md py-1 sm:py-0.5"
             title={`Ouvrir « ${cleanTitle} » en mode Live`}
           >
             {isDeroule ? (
-              <span className="shrink-0 w-5 text-right text-[11px] font-mono tabular-nums font-semibold text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+              <span className="shrink-0 w-5 text-right text-[11px] font-mono tabular-nums font-semibold text-slate-500 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                 {idx + 1}.
               </span>
             ) : (
-              <span className="shrink-0 sm:w-6 sm:text-right text-[11px] font-mono tabular-nums font-semibold text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+              <span className="shrink-0 sm:w-6 sm:text-right text-[11px] font-mono tabular-nums font-semibold text-slate-500 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                 {String(idx + 1).padStart(2, '0')}
               </span>
             )}
@@ -962,7 +966,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
               </span>
               {song.artist && (
                 <>
-                  <span aria-hidden="true" className="text-slate-400 dark:text-gray-500 text-[11px] shrink-0">
+                  <span aria-hidden="true" className="text-slate-500 dark:text-gray-400 text-[11px] shrink-0">
                     ·
                   </span>
                   <span className="text-[11px] font-normal text-slate-500 dark:text-gray-400 truncate shrink-[3]">
@@ -992,7 +996,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
                 aria-haspopup="menu"
                 aria-label={`Actions pour ${cleanTitle}`}
                 title="Actions du chant"
-                className="w-8 h-8 -mr-1 rounded-md text-slate-400 dark:text-gray-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#23232C] inline-flex items-center justify-center cursor-pointer transition-colors"
+                className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-md bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#23232C] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 active:scale-95 cursor-pointer transition-all"
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
@@ -1001,7 +1005,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
                 <div
                   role="menu"
                   aria-label={`Actions pour ${cleanTitle}`}
-                  className="absolute right-0 top-full mt-1 w-48 rounded-xl bg-white dark:bg-[#16161A] border border-slate-200 dark:border-[#2A2A32] shadow-xl py-1 z-30"
+                  className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E38] shadow-xl p-1.5 space-y-1 z-30"
                 >
                   {canAccessStage && (
                     <button
@@ -1011,7 +1015,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
                         onCloseRowMenu();
                         onLaunchLive(setlist, idx);
                       }}
-                      className="w-full px-3 py-2.5 text-left text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222A] flex items-center gap-2.5 cursor-pointer"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-lg border bg-white dark:bg-[#101014] border-slate-200/80 dark:border-[#262630] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 hover:border-emerald-300 dark:hover:border-emerald-800/60 text-left text-xs font-medium text-slate-800 dark:text-gray-100 flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 transition-colors cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 fill-current" />
                       <span>Lancer ce chant</span>
@@ -1025,7 +1029,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
                         onCloseRowMenu();
                         onRemoveSong(song.id);
                       }}
-                      className="w-full px-3 py-2.5 text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2.5 cursor-pointer"
+                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-lg border bg-rose-50/70 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900/60 hover:bg-rose-100 dark:hover:bg-rose-950/40 hover:border-rose-300 dark:hover:border-rose-700/70 text-left text-xs font-medium text-rose-700 dark:text-rose-300 flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Retirer de la setlist</span>
@@ -1086,7 +1090,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
             onClick={() => onLaunchLive(setlist, idx)}
             aria-label={`Lancer ${cleanTitle}`}
             title="Lancer ce chant"
-            className="hidden sm:inline-flex p-1.5 rounded-lg border border-transparent hover:border-emerald-500/30 text-slate-400 dark:text-gray-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-all cursor-pointer"
+            className="hidden sm:inline-flex p-1.5 rounded-lg border border-emerald-500/35 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 hover:border-emerald-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 active:scale-95 transition-all cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
           </button>
@@ -1100,9 +1104,9 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
             title="Retirer de la setlist"
             className={`${
               isMobileReorderActive
-                ? 'inline-flex min-w-[36px] min-h-[36px] items-center justify-center opacity-100 text-rose-500 dark:text-rose-400 bg-rose-500/10 border-rose-500/25'
-                : 'p-1.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 text-slate-400 dark:text-gray-500 border-transparent'
-            } sm:p-1.5 sm:min-w-0 sm:min-h-0 sm:bg-transparent sm:border-transparent sm:text-slate-400 sm:dark:text-gray-500 rounded-lg border hover:border-rose-500/30 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-all cursor-pointer`}
+                ? 'inline-flex min-w-[44px] min-h-[44px] items-center justify-center rounded-xl opacity-100'
+                : 'p-1.5 rounded-lg opacity-75 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
+            } sm:p-1.5 sm:min-w-0 sm:min-h-0 sm:rounded-lg border bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 hover:border-rose-400 dark:hover:border-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 active:scale-95 transition-all cursor-pointer`}
           >
             <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>

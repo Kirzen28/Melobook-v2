@@ -56,7 +56,7 @@ export const MENU_ITEM_CATALOG: Record<MenuItemId, MenuItemMetadata> = {
     id: 'dashboard',
     label: 'Mon espace',
     defaultGroup: 'navigation',
-    scopeLabel: 'Admin Suprême'
+    scopeLabel: 'Membres connectés'
   },
   repertoire: {
     id: 'repertoire',
@@ -151,7 +151,7 @@ export const MENU_ITEM_CATALOG: Record<MenuItemId, MenuItemMetadata> = {
 };
 
 export const DESKTOP_NAV_CATALOG: Record<DesktopNavItemId, { id: DesktopNavItemId; label: string; scopeLabel: string }> = {
-  dashboard: { id: 'dashboard', label: 'Mon espace', scopeLabel: 'Admin Suprême' },
+  dashboard: { id: 'dashboard', label: 'Mon espace', scopeLabel: 'Membres connectés' },
   repertoire: { id: 'repertoire', label: 'Chants', scopeLabel: 'Tous (selon accès)' },
   setlists: { id: 'setlists', label: 'Setlists', scopeLabel: 'Pupitre / Setlists' },
   planning: { id: 'planning', label: 'Planning', scopeLabel: 'Membres connectés' },

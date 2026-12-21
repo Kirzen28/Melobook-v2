@@ -1,4 +1,6 @@
 import { Song } from '../types';
+import { normalizeSearchString } from './songSearchUtils';
+import { stripParentheses } from './chordUtils';
 
 export interface LanguageOption {
   code: string;
@@ -334,4 +336,54 @@ export function getLinkedSongVersions(song: Song, allSongs: Song[]): Song[] {
   });
 
   return allSongs.filter(s => foundIds.has(s.id) && s.id !== song.id);
+}
+
+export interface VersionSuggestion {
+  song: Song;
+  isDifferentArtist: boolean;
+  isDifferentLanguage: boolean;
+}
+
+export function normalizeVersionMatchTitle(title?: string | null): string {
+  if (!title) return '';
+  return normalizeSearchString(stripParentheses(title));
+}
+
+/**
+ * Suggests unlinked songs sharing the same normalized title (prioritizing different artists).
+ */
+export function getSuggestedVersionMatches(
+  song: Song,
+  allSongs: Song[],
+  alreadyLinkedIds?: Set<string>
+): VersionSuggestion[] {
+  const baseTitle = normalizeVersionMatchTitle(song.title);
+  if (!baseTitle || baseTitle.length < 2) return [];
+
+  const excluded = alreadyLinkedIds
+    ? new Set(alreadyLinkedIds)
+    : new Set<string>([song.id, ...getLinkedSongVersions(song, allSongs).map(s => s.id)]);
+  excluded.add(song.id);
+
+  const baseArtist = normalizeSearchString(song.artist || '');
+  const baseLang = normalizeSearchString(song.language || 'Français');
+
+  const suggestions: VersionSuggestion[] = [];
+  for (const candidate of allSongs) {
+    if (excluded.has(candidate.id)) continue;
+    if (normalizeVersionMatchTitle(candidate.title) !== baseTitle) continue;
+
+    const candArtist = normalizeSearchString(candidate.artist || '');
+    const candLang = normalizeSearchString(candidate.language || 'Français');
+    const isDifferentArtist = Boolean(candArtist !== baseArtist && (candArtist || baseArtist));
+    const isDifferentLanguage = candLang !== baseLang;
+
+    suggestions.push({ song: candidate, isDifferentArtist, isDifferentLanguage });
+  }
+
+  return suggestions.sort((a, b) => {
+    if (a.isDifferentArtist !== b.isDifferentArtist) return a.isDifferentArtist ? -1 : 1;
+    if (a.isDifferentLanguage !== b.isDifferentLanguage) return a.isDifferentLanguage ? -1 : 1;
+    return (a.song.artist || '').localeCompare(b.song.artist || '', 'fr');
+  });
 }

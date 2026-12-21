@@ -1,16 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowUpDown,
   Calendar,
   Check,
-  ChevronDown,
+  Copy,
   Edit3,
   GitBranch,
   Layers,
+  LayoutGrid,
+  List,
   Mail,
+  MessageCircle,
   Mic2,
   Monitor,
   Music2,
+  Phone,
   Plus,
   Search,
   Settings2,
@@ -35,11 +40,20 @@ import { VocalTessituraModal } from './VocalTessituraModal';
 import { MemberSkillsModal, MemberSkillsModalTab } from './MemberSkillsModal';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
 import { AppSelect } from './AppSelect';
+import { AppMultiSelect, AppMultiSelectGroup } from './AppMultiSelect';
 import {
   MAX_MEMBER_REGIE_ROLES,
   applySkillsMutationToProfile,
   resolveEffectiveRegieRoles
 } from '../utils/memberSkillsUtils';
+import {
+  PHONE_MAX_LENGTH,
+  buildTelHref,
+  buildWhatsAppHref,
+  extractPhoneDigits,
+  sanitizePhoneInput,
+  validatePhoneInput
+} from '../utils/memberPhoneUtils';
 import {
   STANDARD_TESSITURAS,
   buildManualVocalProfile,
@@ -105,7 +119,8 @@ export const MembersDirectory: React.FC = () => {
     updatePlanningTeam,
     deletePlanningTeam,
     setActiveTab,
-    setSelectedPlanningTargetId
+    setSelectedPlanningTargetId,
+    showNotification
   } = useApp();
 
   const defaultInstruments = memberSkillsConfig?.instruments || [];
@@ -120,19 +135,30 @@ export const MembersDirectory: React.FC = () => {
   );
 
   const [membersSubTab, setMembersSubTab] = useState<'directory' | 'org'>('directory');
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>(() => {
+    try {
+      const saved = window.localStorage.getItem('melobook_members_view_mode');
+      return saved === 'table' ? 'table' : 'cards';
+    } catch {
+      return 'cards';
+    }
+  });
+  const [tableSort, setTableSort] = useState<{
+    field: 'name' | 'nextService' | 'teams';
+    dir: 'asc' | 'desc';
+  }>({ field: 'name', dir: 'asc' });
   const [orgAddModalTrigger, setOrgAddModalTrigger] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [accessFilters, setAccessFilters] = useState<AccessPermission[]>([]);
   const [skillFilters, setSkillFilters] = useState<string[]>([]);
   const [teamFilters, setTeamFilters] = useState<string[]>([]);
-  const [openFilterMenu, setOpenFilterMenu] = useState<'skills' | 'teams' | 'access' | null>(null);
-  const filterMenusRef = useRef<HTMLDivElement | null>(null);
 
   // Detail & Edit modal state
   const [inspectingMember, setInspectingMember] = useState<UserProfile | null>(null);
   const [editingMember, setEditingMember] = useState<UserProfile | null>(null);
   const [draftFirstName, setDraftFirstName] = useState('');
   const [draftLastName, setDraftLastName] = useState('');
+  const [draftPhone, setDraftPhone] = useState('');
   const [draftInstruments, setDraftInstruments] = useState<string[]>([]);
   const [draftVocalRoles, setDraftVocalRoles] = useState<string[]>([]);
   const [draftRegieRoles, setDraftRegieRoles] = useState<string[]>([]);
@@ -148,6 +174,7 @@ export const MembersDirectory: React.FC = () => {
   const [customVocalInput, setCustomVocalInput] = useState('');
   const [customRegieInput, setCustomRegieInput] = useState('');
   const [identityError, setIdentityError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // Unified Teams quick-manager modal state
@@ -291,6 +318,8 @@ export const MembersDirectory: React.FC = () => {
             u.lastName,
             u.displayName,
             u.email,
+            u.phone,
+            extractPhoneDigits(u.phone),
             ...(u.instruments || []),
             ...(u.vocalRoles || []),
             ...(u.regieRoles || []),
@@ -306,6 +335,25 @@ export const MembersDirectory: React.FC = () => {
         return true;
       })
       .sort((a, b) => {
+        if (viewMode === 'table') {
+          const dir = tableSort.dir === 'asc' ? 1 : -1;
+          if (tableSort.field === 'nextService') {
+            const aDate = upcomingServicesByUid.get(a.uid)?.[0]?.date || '';
+            const bDate = upcomingServicesByUid.get(b.uid)?.[0]?.date || '';
+            if (aDate && bDate) return aDate.localeCompare(bDate) * dir;
+            if (aDate) return -1;
+            if (bDate) return 1;
+            return compareMembersByFirstName(a, b);
+          }
+          if (tableSort.field === 'teams') {
+            const diff =
+              (planningTeamsByUid.get(a.uid)?.length || 0) -
+              (planningTeamsByUid.get(b.uid)?.length || 0);
+            if (diff !== 0) return diff * dir;
+            return compareMembersByFirstName(a, b);
+          }
+          return compareMembersByFirstName(a, b) * dir;
+        }
         if (a.uid === currentUser?.uid) return -1;
         if (b.uid === currentUser?.uid) return 1;
         return compareMembersByFirstName(a, b);
@@ -318,7 +366,10 @@ export const MembersDirectory: React.FC = () => {
     teamFilters,
     searchQuery,
     planningTeamsByUid,
-    currentUser?.uid
+    upcomingServicesByUid,
+    currentUser?.uid,
+    viewMode,
+    tableSort
   ]);
 
   const hasActiveFilter = Boolean(
@@ -333,8 +384,62 @@ export const MembersDirectory: React.FC = () => {
     setSkillFilters([]);
     setTeamFilters([]);
     setSearchQuery('');
-    setOpenFilterMenu(null);
   };
+
+  const handleSetViewMode = (mode: 'cards' | 'table') => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem('melobook_members_view_mode', mode);
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  };
+
+  const toggleTableSort = (field: 'name' | 'nextService' | 'teams') => {
+    setTableSort(prev =>
+      prev.field === field
+        ? { field, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { field, dir: 'asc' }
+    );
+  };
+
+  const handleCopyContact = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      showNotification(`${label} copié.`, 'success');
+    } catch {
+      showNotification(`Impossible de copier ${label.toLowerCase()}.`, 'error');
+    }
+  };
+
+  const skillFilterGroups = useMemo<AppMultiSelectGroup[]>(() => {
+    const groups: AppMultiSelectGroup[] = [];
+    if (availableInstruments.length > 0) {
+      groups.push({
+        label: 'Instruments',
+        options: availableInstruments.map(inst => ({ value: inst, label: inst, accent: 'blue' }))
+      });
+    }
+    if (availableVocalRoles.length > 0) {
+      groups.push({
+        label: 'Rôles vocaux',
+        options: availableVocalRoles.map(voc => ({ value: voc, label: voc, accent: 'blue' }))
+      });
+    }
+    if (availableTessituras.length > 0) {
+      groups.push({
+        label: 'Tessitures',
+        options: availableTessituras.map(tess => ({ value: tess, label: tess, accent: 'purple' }))
+      });
+    }
+    if (availableRegieRoles.length > 0) {
+      groups.push({
+        label: 'Régie',
+        options: availableRegieRoles.map(regie => ({ value: regie, label: regie, accent: 'cyan' }))
+      });
+    }
+    return groups;
+  }, [availableInstruments, availableVocalRoles, availableTessituras, availableRegieRoles]);
 
   useEffect(() => {
     if (teamFilters.length === 0) return;
@@ -354,34 +459,17 @@ export const MembersDirectory: React.FC = () => {
 
   // Escape key closes topmost overlay
   useEffect(() => {
-    if (!openFilterMenu && !editingMember && !inspectingMember && !isTeamsModalOpen && !isTessituraModalOpen) return;
+    if (!editingMember && !inspectingMember && !isTeamsModalOpen && !isTessituraModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (openFilterMenu) setOpenFilterMenu(null);
-      else if (isTessituraModalOpen) setIsTessituraModalOpen(false);
+      if (isTessituraModalOpen) setIsTessituraModalOpen(false);
       else if (isTeamsModalOpen) setIsTeamsModalOpen(false);
       else if (editingMember) setEditingMember(null);
       else if (inspectingMember) setInspectingMember(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openFilterMenu, editingMember, inspectingMember, isTeamsModalOpen, isTessituraModalOpen]);
-
-  // Outside click closes active filter dropdown menu
-  useEffect(() => {
-    if (!openFilterMenu) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      if (filterMenusRef.current && !filterMenusRef.current.contains(e.target as Node)) {
-        setOpenFilterMenu(null);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-    };
-  }, [openFilterMenu]);
+  }, [editingMember, inspectingMember, isTeamsModalOpen, isTessituraModalOpen]);
 
   const openEditModal = (member: UserProfile) => {
     const parts = splitMemberNameParts(member);
@@ -396,7 +484,9 @@ export const MembersDirectory: React.FC = () => {
     setEditingMember(member);
     setDraftFirstName(parts.firstName);
     setDraftLastName(parts.lastName);
+    setDraftPhone(member.phone || '');
     setIdentityError(null);
+    setPhoneError(null);
     setDraftInstruments(member.instruments || []);
     setDraftVocalRoles(member.vocalRoles || []);
     setDraftRegieRoles(member.regieRoles || []);
@@ -444,7 +534,6 @@ export const MembersDirectory: React.FC = () => {
   };
 
   const openTeamsModal = (target?: PlanningTeam | 'new') => {
-    setOpenFilterMenu(null);
     if (target === 'new') {
       resetTeamEditorToNew();
     } else if (target) {
@@ -603,7 +692,16 @@ export const MembersDirectory: React.FC = () => {
       setIdentityError('Veuillez saisir au moins un prénom ou un nom.');
       return;
     }
+    const nextPhone = sanitizePhoneInput(draftPhone);
+    if (canEditEditingMemberIdentity) {
+      const nextPhoneErr = validatePhoneInput(nextPhone);
+      if (nextPhoneErr) {
+        setPhoneError(nextPhoneErr);
+        return;
+      }
+    }
     setIdentityError(null);
+    setPhoneError(null);
     setIsSaving(true);
     try {
       await updateMemberDirectoryInfo(editingMember.uid, {
@@ -614,7 +712,8 @@ export const MembersDirectory: React.FC = () => {
         ...(canEditEditingMemberIdentity
           ? {
               firstName: draftFirstName.trim(),
-              lastName: draftLastName.trim()
+              lastName: draftLastName.trim(),
+              phone: nextPhone
             }
           : {})
       });
@@ -703,10 +802,10 @@ export const MembersDirectory: React.FC = () => {
               onClick={() => {
                 setMembersSubTab('directory');
               }}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
                 membersSubTab === 'directory'
-                  ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333]'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border-slate-300 dark:border-[#333]'
+                  : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:bg-slate-100 dark:hover:bg-[#1A1A1F] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
@@ -720,12 +819,11 @@ export const MembersDirectory: React.FC = () => {
               type="button"
               onClick={() => {
                 setMembersSubTab('org');
-                setOpenFilterMenu(null);
               }}
-              className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
                 membersSubTab === 'org'
-                  ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border border-slate-300 dark:border-[#333]'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border-slate-300 dark:border-[#333]'
+                  : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:bg-slate-100 dark:hover:bg-[#1A1A1F] hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <GitBranch className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
@@ -749,7 +847,7 @@ export const MembersDirectory: React.FC = () => {
             <button
               type="button"
               onClick={() => openTeamsModal('new')}
-              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C22] border border-slate-200 dark:border-[#222224] text-xs font-semibold text-slate-800 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C22] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
             >
               <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>Nouvelle équipe</span>
@@ -760,7 +858,7 @@ export const MembersDirectory: React.FC = () => {
             <button
               type="button"
               onClick={() => setOrgAddModalTrigger(n => n + 1)}
-              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>{canManageTeams ? 'Ajouter / Inviter' : 'Inviter un membre'}</span>
@@ -774,7 +872,7 @@ export const MembersDirectory: React.FC = () => {
                 const me = allUsers.find(u => u.uid === currentUser.uid) || currentUser;
                 openEditModal(me);
               }}
-              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
             >
               <Edit3 className="w-3.5 h-3.5" />
               <span>Ma fiche musicale</span>
@@ -785,7 +883,7 @@ export const MembersDirectory: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('groups')}
-              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C22] border border-slate-200 dark:border-[#222224] text-xs font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C22] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-700 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
             >
               <Settings2 className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400" />
               <span>Invitations &amp; Bibliothèque</span>
@@ -797,11 +895,11 @@ export const MembersDirectory: React.FC = () => {
       {membersSubTab === 'directory' ? (
         <>
 
-      {/* Search & Filter Toolbar */}
+      {/* Search, Styled Filters & View Toggle Toolbar */}
       <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-3 sm:p-4 space-y-2.5">
-        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
+        <div className="flex flex-col xl:flex-row xl:items-center gap-2.5">
           {/* Fast Search Input */}
-          <div className="relative lg:flex-1 min-w-0">
+          <div className="relative xl:flex-1 min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -813,556 +911,174 @@ export const MembersDirectory: React.FC = () => {
                   setSearchQuery('');
                 }
               }}
-              aria-label="Rechercher un membre, un instrument ou une voix"
-              placeholder="Rechercher un membre, un instrument, une voix..."
-              className="w-full bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg pl-9 pr-8 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
+              aria-label="Rechercher un membre, un instrument, une voix ou un numéro"
+              placeholder="Rechercher un membre, un instrument, un téléphone..."
+              className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-lg pl-9 pr-9 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md bg-white dark:bg-[#141418] border border-slate-300 dark:border-[#2E2E38] text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50"
                 aria-label="Effacer la recherche"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3 h-3" />
               </button>
             )}
           </div>
 
-          <div
-            ref={filterMenusRef}
-            className="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2 shrink-0"
-          >
-            {/* Dropdown 1: Instruments & Voice Multiselect */}
-            <div className="relative lg:w-52">
-              <button
-                type="button"
-                onClick={() => setOpenFilterMenu(m => (m === 'skills' ? null : 'skills'))}
-                aria-haspopup="menu"
-                aria-expanded={openFilterMenu === 'skills'}
-                aria-label="Filtrer par instruments ou voix"
-                className={`w-full bg-[#F4F6F9] dark:bg-[#17171C] border rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                  openFilterMenu === 'skills' || skillFilters.length > 0
-                    ? 'border-blue-500 text-slate-900 dark:text-white'
-                    : 'border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
-                }`}
-              >
-                <span className="min-w-0 flex items-center gap-1.5 truncate">
-                  {skillFilters.length === 0 ? (
-                    <span className="truncate">Toutes compétences</span>
-                  ) : skillFilters.length === 1 ? (
-                    <span className="truncate">{skillFilters[0]}</span>
-                  ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] xl:flex xl:items-center gap-2 shrink-0">
+            <AppMultiSelect
+              className="xl:w-48"
+              selectedValues={skillFilters}
+              onToggleValue={(val) =>
+                setSkillFilters(prev =>
+                  toggleMultiFilterValue(prev, val, (a, b) => a.toLowerCase() === b.toLowerCase())
+                )
+              }
+              onClearAll={() => setSkillFilters([])}
+              groups={skillFilterGroups}
+              allLabel="Toutes compétences"
+              multipleLabel="Compétences"
+              ariaLabel="Filtrer par instruments, voix ou régie"
+              menuLabel="Instruments, voix et régie"
+              emptyText="Aucune compétence renseignée"
+              menuMinWidth={272}
+            />
+
+            {(planningTeams.length > 0 || canManageTeams) && (
+              <AppMultiSelect
+                className="xl:w-48"
+                selectedValues={teamFilters}
+                onToggleValue={(val) =>
+                  setTeamFilters(prev => toggleMultiFilterValue(prev, val))
+                }
+                onClearAll={() => setTeamFilters([])}
+                options={planningTeams.map(team => ({
+                  value: team.id,
+                  label: team.name,
+                  count: countActiveMembersInTeam(team, activeUserUids),
+                  dotClass: MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)].dotClass,
+                  trailingAction: canManageTeams
+                    ? {
+                        ariaLabel: `Modifier l’équipe ${team.name}`,
+                        title: 'Modifier l’équipe',
+                        icon: <Edit3 className="w-3.5 h-3.5" />,
+                        onClick: () => openTeamsModal(team)
+                      }
+                    : undefined
+                }))}
+                allLabel="Toutes les équipes"
+                multipleLabel="Équipes"
+                triggerLabel={
+                  singleSelectedTeam ? (
                     <>
-                      <span className="truncate">Compétences</span>
-                      <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
-                        ({skillFilters.length})
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          MEMBER_GROUP_COLORS[normalizeMemberGroupColor(singleSelectedTeam.color)]
+                            .dotClass
+                        }`}
+                      />
+                      <span className="truncate">{singleSelectedTeam.name}</span>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
+                        ({countActiveMembersInTeam(singleSelectedTeam, activeUserUids)})
                       </span>
                     </>
-                  )}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0 transition-transform duration-150 ${
-                    openFilterMenu === 'skills' ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {openFilterMenu === 'skills' && (
-                <div
-                  role="menu"
-                  aria-label="Instruments, voix et régie"
-                  className="absolute left-0 right-0 lg:right-auto lg:w-72 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
-                >
-                  <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
-                    <button
-                      type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={skillFilters.length === 0}
-                      onClick={() => {
-                        setSkillFilters([]);
-                        setOpenFilterMenu(null);
-                      }}
-                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                        skillFilters.length === 0
-                          ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                      }`}
-                    >
-                      <span className="truncate">Toutes compétences</span>
-                      {skillFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
-                    </button>
-                  </div>
-
-                  <div className="max-h-64 overflow-y-auto p-1.5 space-y-2">
-                    {availableInstruments.length === 0 &&
-                    availableVocalRoles.length === 0 &&
-                    availableTessituras.length === 0 &&
-                    availableRegieRoles.length === 0 ? (
-                      <div className="py-4 px-2 text-center text-[11px] text-slate-500 dark:text-gray-400">
-                        Aucun instrument, rôle vocal ou rôle Régie renseigné
-                      </div>
-                    ) : (
-                      <>
-                        {availableInstruments.length > 0 && (
-                          <div className="space-y-0.5">
-                            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                              Instruments
-                            </div>
-                            {availableInstruments.map(inst => {
-                              const active = skillFilters.some(
-                                s => s.toLowerCase() === inst.toLowerCase()
-                              );
-                              return (
-                                <button
-                                  key={`inst-${inst}`}
-                                  type="button"
-                                  role="menuitemcheckbox"
-                                  aria-checked={active}
-                                  onClick={() =>
-                                    setSkillFilters(prev =>
-                                      toggleMultiFilterValue(
-                                        prev,
-                                        inst,
-                                        (a, b) => a.toLowerCase() === b.toLowerCase()
-                                      )
-                                    )
-                                  }
-                                  className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                    active
-                                      ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                      active
-                                        ? 'bg-blue-600 border-blue-600 text-white'
-                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                    }`}
-                                  >
-                                    {active && <Check className="w-3 h-3" />}
-                                  </span>
-                                  <span className="truncate">{inst}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {availableVocalRoles.length > 0 && (
-                          <div className="space-y-0.5">
-                            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                              Rôles vocaux
-                            </div>
-                            {availableVocalRoles.map(voc => {
-                              const active = skillFilters.some(
-                                s => s.toLowerCase() === voc.toLowerCase()
-                              );
-                              return (
-                                <button
-                                  key={`voc-${voc}`}
-                                  type="button"
-                                  role="menuitemcheckbox"
-                                  aria-checked={active}
-                                  onClick={() =>
-                                    setSkillFilters(prev =>
-                                      toggleMultiFilterValue(
-                                        prev,
-                                        voc,
-                                        (a, b) => a.toLowerCase() === b.toLowerCase()
-                                      )
-                                    )
-                                  }
-                                  className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                    active
-                                      ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                      active
-                                        ? 'bg-blue-600 border-blue-600 text-white'
-                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                    }`}
-                                  >
-                                    {active && <Check className="w-3 h-3" />}
-                                  </span>
-                                  <span className="truncate">{voc}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {availableTessituras.length > 0 && (
-                          <div className="space-y-0.5">
-                            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                              Tessitures
-                            </div>
-                            {availableTessituras.map(tess => {
-                              const active = skillFilters.some(
-                                s => s.toLowerCase() === tess.toLowerCase()
-                              );
-                              return (
-                                <button
-                                  key={`tess-${tess}`}
-                                  type="button"
-                                  role="menuitemcheckbox"
-                                  aria-checked={active}
-                                  onClick={() =>
-                                    setSkillFilters(prev =>
-                                      toggleMultiFilterValue(
-                                        prev,
-                                        tess,
-                                        (a, b) => a.toLowerCase() === b.toLowerCase()
-                                      )
-                                    )
-                                  }
-                                  className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                    active
-                                      ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 font-semibold'
-                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                      active
-                                        ? 'bg-purple-600 border-purple-600 text-white'
-                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                    }`}
-                                  >
-                                    {active && <Check className="w-3 h-3" />}
-                                  </span>
-                                  <span className="truncate">{tess}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {availableRegieRoles.length > 0 && (
-                          <div className="space-y-0.5">
-                            <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                              Régie
-                            </div>
-                            {availableRegieRoles.map(regie => {
-                              const active = skillFilters.some(
-                                s => s.toLowerCase() === regie.toLowerCase()
-                              );
-                              return (
-                                <button
-                                  key={`regie-${regie}`}
-                                  type="button"
-                                  role="menuitemcheckbox"
-                                  aria-checked={active}
-                                  onClick={() =>
-                                    setSkillFilters(prev =>
-                                      toggleMultiFilterValue(
-                                        prev,
-                                        regie,
-                                        (a, b) => a.toLowerCase() === b.toLowerCase()
-                                      )
-                                    )
-                                  }
-                                  className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center gap-2.5 cursor-pointer transition-colors ${
-                                    active
-                                      ? 'bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 font-semibold'
-                                      : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                      active
-                                        ? 'bg-cyan-600 border-cyan-600 text-white'
-                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                    }`}
-                                  >
-                                    {active && <Check className="w-3 h-3" />}
-                                  </span>
-                                  <span className="truncate">{regie}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Dropdown 2: Teams Multiselect + Inline Edit / Manage */}
-            {(planningTeams.length > 0 || canManageTeams) && (
-              <div className="relative lg:w-52">
-                <button
-                  type="button"
-                  onClick={() => setOpenFilterMenu(m => (m === 'teams' ? null : 'teams'))}
-                  aria-haspopup="menu"
-                  aria-expanded={openFilterMenu === 'teams'}
-                  aria-label="Filtrer ou gérer les équipes"
-                  className={`w-full bg-[#F4F6F9] dark:bg-[#17171C] border rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                    openFilterMenu === 'teams' || teamFilters.length > 0
-                      ? 'border-blue-500 text-slate-900 dark:text-white'
-                      : 'border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
-                  }`}
-                >
-                  <span className="min-w-0 flex items-center gap-2 truncate">
-                    {singleSelectedTeam ? (
-                      <>
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            MEMBER_GROUP_COLORS[normalizeMemberGroupColor(singleSelectedTeam.color)]
-                              .dotClass
-                          }`}
-                        />
-                        <span className="truncate">{singleSelectedTeam.name}</span>
-                        <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
-                          ({countActiveMembersInTeam(singleSelectedTeam, activeUserUids)})
-                        </span>
-                      </>
-                    ) : teamFilters.length > 1 ? (
-                      <>
-                        <span className="truncate">Équipes</span>
-                        <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
-                          ({teamFilters.length})
-                        </span>
-                      </>
-                    ) : (
-                      <span className="truncate">Toutes les équipes</span>
-                    )}
-                  </span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0 transition-transform duration-150 ${
-                      openFilterMenu === 'teams' ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {openFilterMenu === 'teams' && (
-                  <div
-                    role="menu"
-                    aria-label="Équipes"
-                    className="absolute right-0 left-0 lg:left-auto lg:w-72 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
-                  >
-                    <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
-                      <button
-                        type="button"
-                        role="menuitemcheckbox"
-                        aria-checked={teamFilters.length === 0}
-                        onClick={() => {
-                          setTeamFilters([]);
-                          setOpenFilterMenu(null);
-                        }}
-                        className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                          teamFilters.length === 0
-                            ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                            : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                        }`}
-                      >
-                        <span className="truncate">Toutes les équipes</span>
-                        {teamFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
-                      </button>
-                    </div>
-
-                    <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
-                      {planningTeams.length === 0 ? (
-                        <div className="py-4 px-2 text-center text-[11px] text-slate-500 dark:text-gray-400">
-                          Aucune équipe créée
+                  ) : undefined
+                }
+                ariaLabel="Filtrer ou gérer les équipes"
+                menuLabel="Équipes"
+                emptyText="Aucune équipe créée"
+                menuMinWidth={280}
+                menuAlign="right"
+                footer={
+                  canManageTeams
+                    ? (close) => (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              close();
+                              openTeamsModal('new');
+                            }}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                            <span>Créer</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              close();
+                              openTeamsModal();
+                            }}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-700 dark:text-gray-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                          >
+                            <Settings2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Gérer</span>
+                          </button>
                         </div>
-                      ) : (
-                        planningTeams.map(team => {
-                          const count = countActiveMembersInTeam(team, activeUserUids);
-                          const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)];
-                          const active = teamFilters.includes(team.id);
-                          return (
-                            <div key={team.id} className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                role="menuitemcheckbox"
-                                aria-checked={active}
-                                onClick={() =>
-                                  setTeamFilters(prev => toggleMultiFilterValue(prev, team.id))
-                                }
-                                className={`flex-1 min-w-0 px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                                  active
-                                    ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                                    : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                                }`}
-                              >
-                                <span className="min-w-0 flex items-center gap-2 truncate">
-                                  <span
-                                    className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                      active
-                                        ? 'bg-blue-600 border-blue-600 text-white'
-                                        : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                                    }`}
-                                  >
-                                    {active && <Check className="w-3 h-3" />}
-                                  </span>
-                                  <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotClass}`} />
-                                  <span className="truncate">{team.name}</span>
-                                </span>
-                                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
-                                  {count}
-                                </span>
-                              </button>
-
-                              {canManageTeams && (
-                                <button
-                                  type="button"
-                                  onClick={() => openTeamsModal(team)}
-                                  aria-label={`Modifier l’équipe ${team.name}`}
-                                  title="Modifier l’équipe"
-                                  className="p-2 rounded-lg text-slate-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#1D1D24] cursor-pointer shrink-0 transition-colors"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    {canManageTeams && (
-                      <div className="p-1.5 border-t border-slate-200 dark:border-[#22222A] bg-[#F8FAFC] dark:bg-[#101014] flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openTeamsModal('new')}
-                          className="flex-1 px-2.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-                        >
-                          <Plus className="w-3.5 h-3.5 shrink-0" />
-                          <span>Créer</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openTeamsModal()}
-                          className="flex-1 px-2.5 py-2 rounded-lg bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border border-slate-200 dark:border-[#2A2A32] text-xs font-semibold text-slate-700 dark:text-gray-200 flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-                        >
-                          <Settings2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Gérer</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+                      )
+                    : undefined
+                }
+              />
             )}
 
-            {/* Dropdown 3: Access Multiselect */}
-            <div className="relative lg:w-48">
+            <AppMultiSelect
+              className="xl:w-44"
+              selectedValues={accessFilters}
+              onToggleValue={(val) =>
+                setAccessFilters(prev => toggleMultiFilterValue(prev, val as AccessPermission))
+              }
+              onClearAll={() => setAccessFilters([])}
+              options={ACCESS_ORDER.map(acc => ({
+                value: acc,
+                label: ACCESS_DEFINITIONS[acc].shortLabel,
+                count: accessCounts[acc]
+              }))}
+              allLabel="Tous les accès"
+              allCount={accessCounts.all}
+              multipleLabel="Accès"
+              ariaLabel="Filtrer par accès"
+              menuLabel="Accès"
+              menuMinWidth={248}
+              menuAlign="right"
+            />
+
+            {/* View Toggle: Cards | Table */}
+            <div
+              role="group"
+              aria-label="Mode d’affichage"
+              className="inline-flex items-center gap-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] p-1 rounded-lg border border-slate-300 dark:border-[#333] shrink-0"
+            >
               <button
                 type="button"
-                onClick={() => setOpenFilterMenu(m => (m === 'access' ? null : 'access'))}
-                aria-haspopup="menu"
-                aria-expanded={openFilterMenu === 'access'}
-                aria-label="Filtrer par accès"
-                className={`w-full bg-[#F4F6F9] dark:bg-[#17171C] border rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                  openFilterMenu === 'access' || accessFilters.length > 0
-                    ? 'border-blue-500 text-slate-900 dark:text-white'
-                    : 'border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
+                onClick={() => handleSetViewMode('cards')}
+                aria-pressed={viewMode === 'cards'}
+                title="Vue cartes"
+                className={`flex-1 sm:flex-initial px-2.5 py-1 rounded-md border text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                  viewMode === 'cards'
+                    ? 'bg-white dark:bg-[#111112] text-slate-900 dark:text-white border-slate-300 dark:border-[#3A3A44] shadow-xs'
+                    : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <span className="min-w-0 flex items-center gap-1.5 truncate">
-                  {accessFilters.length === 0 ? (
-                    <span className="truncate">Tous les accès</span>
-                  ) : accessFilters.length === 1 ? (
-                    <>
-                      <span className="truncate">{ACCESS_DEFINITIONS[accessFilters[0]].shortLabel}</span>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
-                        ({accessCounts[accessFilters[0]]})
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="truncate">Accès</span>
-                      <span className="text-[11px] font-mono tabular-nums text-blue-600 dark:text-blue-400 shrink-0">
-                        ({accessFilters.length})
-                      </span>
-                    </>
-                  )}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0 transition-transform duration-150 ${
-                    openFilterMenu === 'access' ? 'rotate-180' : ''
-                  }`}
-                />
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Cartes</span>
               </button>
-
-              {openFilterMenu === 'access' && (
-                <div
-                  role="menu"
-                  aria-label="Accès"
-                  className="absolute right-0 left-0 lg:left-auto lg:w-64 top-full mt-1.5 z-40 bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2A2A32] rounded-xl shadow-xl overflow-hidden"
-                >
-                  <div className="p-1.5 border-b border-slate-200 dark:border-[#22222A]">
-                    <button
-                      type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={accessFilters.length === 0}
-                      onClick={() => {
-                        setAccessFilters([]);
-                        setOpenFilterMenu(null);
-                      }}
-                      className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                        accessFilters.length === 0
-                          ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                          : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                      }`}
-                    >
-                      <span className="truncate">Tous les accès</span>
-                      <span className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                          {accessCounts.all}
-                        </span>
-                        {accessFilters.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
-                      </span>
-                    </button>
-                  </div>
-
-                  <div className="max-h-64 overflow-y-auto p-1.5 space-y-0.5">
-                    {ACCESS_ORDER.map(acc => {
-                      const meta = ACCESS_DEFINITIONS[acc];
-                      const active = accessFilters.includes(acc);
-                      return (
-                        <button
-                          key={acc}
-                          type="button"
-                          role="menuitemcheckbox"
-                          aria-checked={active}
-                          onClick={() =>
-                            setAccessFilters(prev => toggleMultiFilterValue(prev, acc))
-                          }
-                          className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                            active
-                              ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
-                              : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1D1D24]'
-                          }`}
-                        >
-                          <span className="min-w-0 flex items-center gap-2.5 truncate">
-                            <span
-                              className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${
-                                active
-                                  ? 'bg-blue-600 border-blue-600 text-white'
-                                  : 'border-slate-300 dark:border-[#3A3A44] bg-white dark:bg-[#18181D]'
-                              }`}
-                            >
-                              {active && <Check className="w-3 h-3" />}
-                            </span>
-                            <span className="truncate">{meta.shortLabel}</span>
-                          </span>
-                          <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
-                            {accessCounts[acc]}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => handleSetViewMode('table')}
+                aria-pressed={viewMode === 'table'}
+                title="Vue tableau compact"
+                className={`flex-1 sm:flex-initial px-2.5 py-1 rounded-md border text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-[#111112] text-slate-900 dark:text-white border-slate-300 dark:border-[#3A3A44] shadow-xs'
+                    : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Tableau</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1375,7 +1091,7 @@ export const MembersDirectory: React.FC = () => {
             <button
               type="button"
               onClick={resetAllFilters}
-              className="px-2 py-1 rounded-md text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 cursor-pointer whitespace-nowrap transition-colors"
             >
               Réinitialiser les filtres
             </button>
@@ -1383,7 +1099,7 @@ export const MembersDirectory: React.FC = () => {
         )}
       </div>
 
-      {/* Trombinoscope Grid */}
+      {/* Directory Content: Cards Grid or Compact Table */}
       {filteredMembers.length === 0 ? (
         <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-10 text-center space-y-2.5">
           <Users className="w-8 h-8 text-slate-400 mx-auto" />
@@ -1391,17 +1107,191 @@ export const MembersDirectory: React.FC = () => {
             Aucun membre trouvé
           </p>
           <p className="text-xs text-slate-500 dark:text-gray-400">
-            Ajustez la recherche ou les filtres d’accès pour afficher les membres de la bibliothèque.
+            Ajustez la recherche ou les filtres pour afficher les membres de la bibliothèque.
           </p>
           {hasActiveFilter && (
             <button
               type="button"
               onClick={resetAllFilters}
-              className="mt-1 px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 cursor-pointer"
+              className="mt-1 px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 cursor-pointer transition-colors"
             >
               Réinitialiser les filtres
             </button>
           )}
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-[#222228] bg-[#F8FAFC] dark:bg-[#151519] text-[11px] font-semibold text-slate-600 dark:text-gray-400">
+                  <th className="py-2.5 px-3 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => toggleTableSort('name')}
+                      className="px-2 py-1 rounded-md bg-transparent hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-transparent hover:border-slate-300 dark:hover:border-[#333] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <span>Membre</span>
+                      <ArrowUpDown className={`w-3 h-3 ${tableSort.field === 'name' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`} />
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Accès</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Compétences</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => toggleTableSort('teams')}
+                      className="px-2 py-1 rounded-md bg-transparent hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-transparent hover:border-slate-300 dark:hover:border-[#333] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <span>Équipes</span>
+                      <ArrowUpDown className={`w-3 h-3 ${tableSort.field === 'teams' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`} />
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">Contact</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap text-right">
+                    <button
+                      type="button"
+                      onClick={() => toggleTableSort('nextService')}
+                      className="px-2 py-1 rounded-md bg-transparent hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-transparent hover:border-slate-300 dark:hover:border-[#333] inline-flex items-center gap-1 cursor-pointer transition-colors ml-auto"
+                    >
+                      <span>Prochain service</span>
+                      <ArrowUpDown className={`w-3 h-3 ${tableSort.field === 'nextService' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`} />
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/80 dark:divide-[#1E1E24]">
+                {filteredMembers.map((member, index) => {
+                  const accesses = resolveMemberAccesses(
+                    currentGroup,
+                    member.uid,
+                    member.role,
+                    member.accesses
+                  );
+                  const isOwner = Boolean(currentGroup?.ownerId && currentGroup.ownerId === member.uid);
+                  const isSelf = currentUser?.uid === member.uid;
+                  const memberTeamsList = planningTeamsByUid.get(member.uid) || [];
+                  const upcoming = upcomingServicesByUid.get(member.uid) || [];
+                  const editable = canEditMember(member);
+                  const skillsSummary = [
+                    ...(member.instruments || []),
+                    ...(member.vocalRoles || []),
+                    ...(member.vocalProfile?.voiceType ? [member.vocalProfile.voiceType] : []),
+                    ...(member.regieRoles || [])
+                  ].join(' · ');
+                  const telHref = buildTelHref(member.phone);
+                  const waHref = buildWhatsAppHref(member.phone);
+
+                  return (
+                    <tr
+                      key={`${member.uid}-${index}`}
+                      onClick={() => setInspectingMember(member)}
+                      className="h-11 hover:bg-slate-50 dark:hover:bg-[#17171C] cursor-pointer transition-colors"
+                    >
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <UserAvatar
+                            displayName={formatMemberDisplayName(member, 'Membre')}
+                            sizeClass="w-7 h-7 text-[11px]"
+                            iconClass="w-3.5 h-3.5"
+                            fallbackClassName="bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-200 border border-slate-300 dark:border-[#32323A]"
+                          />
+                          <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[180px]">
+                            {formatMemberDisplayName(member, 'Membre')}
+                            {isSelf && (
+                              <span className="ml-1 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                                (Moi)
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-2 px-3 text-[11px] text-slate-600 dark:text-gray-400 whitespace-nowrap max-w-[180px] truncate">
+                        {isOwner
+                          ? 'Propriétaire · Admin'
+                          : accesses.map(a => ACCESS_DEFINITIONS[a].shortLabel).join(' · ')}
+                      </td>
+                      <td className="py-2 px-3 text-[11px] text-slate-700 dark:text-gray-300 max-w-[240px] truncate">
+                        {skillsSummary || <span className="text-slate-400 dark:text-gray-500">—</span>}
+                      </td>
+                      <td className="py-2 px-3 text-[11px] text-slate-600 dark:text-gray-400 max-w-[180px] truncate">
+                        {memberTeamsList.length > 0
+                          ? memberTeamsList.map(t => t.name).join(' · ')
+                          : <span className="text-slate-400 dark:text-gray-500">—</span>}
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap font-mono tabular-nums text-[11px] text-slate-600 dark:text-gray-400">
+                        {member.phone ? (
+                          <span>{member.phone}</span>
+                        ) : (
+                          <span className="truncate max-w-[160px] inline-block align-bottom">
+                            {member.email || '—'}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap text-right font-mono tabular-nums text-[11px]">
+                        {upcoming.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedPlanningTargetId(upcoming[0].targetId);
+                              setActiveTab('planning');
+                            }}
+                            className="px-2 py-1 rounded-md bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800/60 text-blue-700 dark:text-blue-300 font-semibold cursor-pointer transition-colors"
+                          >
+                            {formatPlanningDateFr(upcoming[0].date)}
+                          </button>
+                        ) : (
+                          <span className="text-slate-400 dark:text-gray-500">—</span>
+                        )}
+                      </td>
+                      <td
+                        className="py-2 px-3 whitespace-nowrap text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {telHref && (
+                            <a
+                              href={telHref}
+                              title={`Appeler ${member.phone}`}
+                              aria-label={`Appeler ${formatMemberDisplayName(member, 'Membre')}`}
+                              className="w-7 h-7 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-300 dark:border-[#333] hover:border-blue-400 dark:hover:border-blue-500/60 text-slate-700 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 inline-flex items-center justify-center transition-colors"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                          {waHref && (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`WhatsApp ${member.phone}`}
+                              aria-label={`Écrire sur WhatsApp à ${formatMemberDisplayName(member, 'Membre')}`}
+                              className="w-7 h-7 rounded-md bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700/60 text-emerald-700 dark:text-emerald-300 inline-flex items-center justify-center transition-colors"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                          {editable && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(member)}
+                              title="Modifier la fiche"
+                              aria-label={`Modifier la fiche de ${formatMemberDisplayName(member, 'Membre')}`}
+                              className="w-7 h-7 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 inline-flex items-center justify-center cursor-pointer transition-colors"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -1420,6 +1310,8 @@ export const MembersDirectory: React.FC = () => {
             const memberTeamsList = planningTeamsByUid.get(member.uid) || [];
             const upcoming = upcomingServicesByUid.get(member.uid) || [];
             const editable = canEditMember(member);
+            const telHref = buildTelHref(member.phone);
+            const waHref = buildWhatsAppHref(member.phone);
 
             return (
               <div
@@ -1461,7 +1353,7 @@ export const MembersDirectory: React.FC = () => {
                           e.stopPropagation();
                           openEditModal(member);
                         }}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer shrink-0"
+                        className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
                         title="Modifier la fiche"
                         aria-label={`Modifier la fiche de ${formatMemberDisplayName(member, 'Membre')}`}
                       >
@@ -1526,15 +1418,66 @@ export const MembersDirectory: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Footer: Next service / email */}
-                <div className="pt-2.5 border-t border-slate-200 dark:border-[#202026] flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-gray-400">
-                  <span className="truncate font-mono">
-                    {member.email || '—'}
-                  </span>
-                  {upcoming.length > 0 && (
-                    <span className="shrink-0 font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
-                      {formatPlanningDateFr(upcoming[0].date)}
+                {/* Footer: Contact (Phone/WhatsApp/Email) + Next Service */}
+                <div className="pt-2.5 border-t border-slate-200 dark:border-[#202026] space-y-2 text-[11px] text-slate-500 dark:text-gray-400">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="truncate font-mono tabular-nums">
+                      {member.phone || member.email || '—'}
                     </span>
+                    {upcoming.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedPlanningTargetId(upcoming[0].targetId);
+                          setActiveTab('planning');
+                        }}
+                        className="shrink-0 px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800/60 font-semibold text-blue-700 dark:text-blue-300 tabular-nums cursor-pointer transition-colors"
+                      >
+                        {formatPlanningDateFr(upcoming[0].date)}
+                      </button>
+                    )}
+                  </div>
+
+                  {(telHref || waHref) && (
+                    <div
+                      className="flex items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {telHref && (
+                        <a
+                          href={telHref}
+                          aria-label={`Appeler ${formatMemberDisplayName(member, 'Membre')}`}
+                          className="flex-1 px-2 py-1 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-300 dark:border-[#333] hover:border-blue-400 dark:hover:border-blue-500/60 text-slate-700 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+                        >
+                          <Phone className="w-3 h-3 shrink-0" />
+                          <span>Appeler</span>
+                        </a>
+                      )}
+                      {waHref && (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Écrire sur WhatsApp à ${formatMemberDisplayName(member, 'Membre')}`}
+                          className="flex-1 px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700/60 text-emerald-700 dark:text-emerald-300 font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+                        >
+                          <MessageCircle className="w-3 h-3 shrink-0" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                      {member.phone && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyContact(member.phone!, 'Numéro')}
+                          title="Copier le numéro"
+                          aria-label={`Copier le numéro de ${formatMemberDisplayName(member, 'Membre')}`}
+                          className="w-7 h-7 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -1594,12 +1537,6 @@ export const MembersDirectory: React.FC = () => {
                         </span>
                       )}
                     </h2>
-                    {inspectingMember.email && (
-                      <div className="text-xs text-slate-500 dark:text-gray-400 flex items-center gap-1.5 truncate font-mono">
-                        <Mail className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{inspectingMember.email}</span>
-                      </div>
-                    )}
                     <div className="text-xs text-slate-600 dark:text-gray-400">
                       {currentGroup?.ownerId === inspectingMember.uid
                         ? 'Propriétaire · Admin'
@@ -1615,12 +1552,12 @@ export const MembersDirectory: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {canEditMember(inspectingMember) && (
                     <button
                       type="button"
                       onClick={() => openEditModal(inspectingMember)}
-                      className="px-2.5 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>Modifier</span>
@@ -1629,12 +1566,105 @@ export const MembersDirectory: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setInspectingMember(null)}
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                     aria-label="Fermer"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
+              </div>
+
+              {/* Contact quick actions strip */}
+              <div className="px-5 py-3 border-b border-slate-200 dark:border-[#222224] bg-[#F8FAFC] dark:bg-[#151519] space-y-2 text-xs">
+                {(() => {
+                  const telHref = buildTelHref(inspectingMember.phone);
+                  const waHref = buildWhatsAppHref(inspectingMember.phone);
+                  const isSelfInspect = currentUser?.uid === inspectingMember.uid;
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 min-w-0 font-mono tabular-nums text-slate-700 dark:text-gray-200">
+                          <Phone className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                          {inspectingMember.phone ? (
+                            <span className="truncate">{inspectingMember.phone}</span>
+                          ) : (
+                            <span className="font-sans text-slate-400 dark:text-gray-500">
+                              Aucun numéro renseigné
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {telHref && (
+                            <a
+                              href={telHref}
+                              className="px-2.5 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-300 dark:border-[#333] hover:border-blue-400 dark:hover:border-blue-500/60 text-slate-800 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            >
+                              <Phone className="w-3 h-3" />
+                              <span>Appeler</span>
+                            </a>
+                          )}
+                          {waHref && (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700/60 text-emerald-700 dark:text-emerald-300 font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
+                          {inspectingMember.phone && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyContact(inspectingMember.phone!, 'Numéro')}
+                              className="px-2 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-slate-100 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>Copier</span>
+                            </button>
+                          )}
+                          {!inspectingMember.phone && (isSelfInspect || canManageGroups) && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(inspectingMember)}
+                              className="px-2.5 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-slate-100 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>{isSelfInspect ? 'Ajouter mon numéro' : 'Ajouter un numéro'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {inspectingMember.email && (
+                        <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-200/70 dark:border-[#23232A]">
+                          <div className="flex items-center gap-2 min-w-0 font-mono text-slate-600 dark:text-gray-300">
+                            <Mail className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                            <span className="truncate">{inspectingMember.email}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <a
+                              href={`mailto:${inspectingMember.email}`}
+                              className="px-2.5 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-300 dark:border-[#333] hover:border-blue-400 dark:hover:border-blue-500/60 text-slate-700 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                            >
+                              <Mail className="w-3 h-3" />
+                              <span>Écrire</span>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyContact(inspectingMember.email, 'Email')}
+                              className="px-2 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-slate-100 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>Copier</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Body */}
@@ -1845,7 +1875,8 @@ export const MembersDirectory: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setEditingMember(null)}
-                  className="text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  aria-label="Fermer"
+                  className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1853,7 +1884,7 @@ export const MembersDirectory: React.FC = () => {
 
               <form onSubmit={handleSaveProfile} className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
                 {canEditEditingMemberIdentity && (
-                  <div className="space-y-2 pb-3 border-b border-slate-200 dark:border-[#222224]">
+                  <div className="space-y-2.5 pb-3 border-b border-slate-200 dark:border-[#222224]">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div className="space-y-1">
                         <label
@@ -1896,6 +1927,38 @@ export const MembersDirectory: React.FC = () => {
                         />
                       </div>
                     </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="member-edit-phone"
+                        className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>Téléphone (Appel &amp; WhatsApp)</span>
+                      </label>
+                      <input
+                        id="member-edit-phone"
+                        type="tel"
+                        inputMode="tel"
+                        value={draftPhone}
+                        onChange={(e) => {
+                          setDraftPhone(e.target.value);
+                          if (phoneError) setPhoneError(null);
+                        }}
+                        placeholder="+33 6 12 34 56 78 ou 06 12 34 56 78"
+                        maxLength={PHONE_MAX_LENGTH}
+                        className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                      />
+                      <p className="text-[11px] text-slate-500 dark:text-gray-400">
+                        Visible uniquement par les membres de cette bibliothèque. Format international recommandé hors France.
+                      </p>
+                      {phoneError && (
+                        <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                          {phoneError}
+                        </p>
+                      )}
+                    </div>
+
                     {identityError && (
                       <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
                         {identityError}
@@ -2355,14 +2418,14 @@ export const MembersDirectory: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setEditingMember(null)}
-                    className="px-3.5 py-1.5 rounded-lg font-medium text-slate-600 dark:text-gray-400 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg font-semibold bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 cursor-pointer transition-colors"
                   >
                     Annuler
                   </button>
                   <button
                     type="submit"
                     disabled={isSaving}
-                    className="px-4 py-1.5 rounded-lg font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-1.5 rounded-lg font-semibold bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white disabled:opacity-50 flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>{isSaving ? 'Enregistrement...' : 'Enregistrer'}</span>
@@ -2400,7 +2463,7 @@ export const MembersDirectory: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsTeamsModalOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border border-slate-300 dark:border-[#333] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                   aria-label="Fermer"
                 >
                   <X className="w-4 h-4" />

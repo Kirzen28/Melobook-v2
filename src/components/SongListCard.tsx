@@ -1,6 +1,6 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Clock, MoreHorizontal, Share2, FileEdit } from 'lucide-react';
+import { Check, Clock, Link2, MoreHorizontal, Share2, FileEdit } from 'lucide-react';
 import { Song } from '../types';
 import { POPOVER_MOTION } from '../utils/motionPresets';
 import { resolveSongDurationInfo, stripParentheses } from '../utils/chordUtils';
@@ -13,6 +13,7 @@ export interface SongListCardProps {
   isMobileActionsOpen: boolean;
   showAlbum: boolean;
   canManageSongs: boolean;
+  linkedVersionCount?: number;
   onTouchStart: (songId: string, e: React.TouchEvent) => void;
   onTouchMove: (e: React.TouchEvent) => void;
   onCancelLongPress: () => void;
@@ -24,6 +25,7 @@ export interface SongListCardProps {
   onCloseMobileActions: () => void;
   onExportPdf: (song: Song) => void;
   onEditSong: (song: Song) => void;
+  onOpenVersions?: (song: Song) => void;
 }
 
 export const SongListCard: React.FC<SongListCardProps> = React.memo(({
@@ -33,6 +35,7 @@ export const SongListCard: React.FC<SongListCardProps> = React.memo(({
   isMobileActionsOpen,
   showAlbum,
   canManageSongs,
+  linkedVersionCount = 0,
   onTouchStart,
   onTouchMove,
   onCancelLongPress,
@@ -43,7 +46,8 @@ export const SongListCard: React.FC<SongListCardProps> = React.memo(({
   onToggleMobileActions,
   onCloseMobileActions,
   onExportPdf,
-  onEditSong
+  onEditSong,
+  onOpenVersions
 }) => {
   const showSelectionCheckbox = isMultiSelectMode || isSelected;
   const displayTitle = stripParentheses(song.title);
@@ -110,6 +114,24 @@ export const SongListCard: React.FC<SongListCardProps> = React.memo(({
             >
               — {song.artist || 'Auteur inconnu'}
             </span>
+            {linkedVersionCount > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (isMultiSelectMode) return;
+                  e.stopPropagation();
+                  onOpenVersions?.(song);
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-500/35 text-blue-700 dark:text-blue-300 text-[10px] font-bold tabular-nums shrink-0 transition-colors cursor-pointer"
+                title={`${linkedVersionCount} autre${linkedVersionCount > 1 ? 's' : ''} version${linkedVersionCount > 1 ? 's' : ''} liée${linkedVersionCount > 1 ? 's' : ''} (langue ou artiste)`}
+                aria-label={`${linkedVersionCount} autre${linkedVersionCount > 1 ? 's' : ''} version${linkedVersionCount > 1 ? 's' : ''} liée${linkedVersionCount > 1 ? 's' : ''}`}
+              >
+                <Link2 className="w-2.5 h-2.5 shrink-0" />
+                <span>+{linkedVersionCount}</span>
+              </button>
+            )}
           </div>
 
           <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate flex items-center gap-1.5 flex-wrap">

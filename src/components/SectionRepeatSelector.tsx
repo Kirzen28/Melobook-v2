@@ -40,7 +40,10 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        setIsOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('keydown', handleKeyDown);
@@ -88,7 +91,7 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
           onClick={() => setIsOpen((prev) => !prev)}
           aria-expanded={isOpen}
           aria-haspopup="dialog"
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-bold font-mono tabular-nums select-none transition-colors cursor-pointer print:bg-neutral-100 print:border-neutral-400 print:text-neutral-900 print:text-[9.5pt] ${
+          className={`inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded border font-bold font-mono tabular-nums select-none transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 print:bg-neutral-100 print:border-neutral-400 print:text-neutral-900 print:text-[9.5pt] ${
             isOpen
               ? 'bg-emerald-100 dark:bg-emerald-900/50 border-emerald-500 text-emerald-800 dark:text-emerald-200 ring-1 ring-emerald-500/40'
               : 'bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
@@ -115,10 +118,10 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
           onClick={() => setIsOpen((prev) => !prev)}
           aria-expanded={isOpen}
           aria-haspopup="dialog"
-          className={`no-print inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer ${
+          className={`no-print inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2 sm:px-1.5 py-1 sm:py-0.5 rounded-lg sm:rounded border text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
             isOpen
               ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/50'
-              : 'bg-slate-50 dark:bg-[#18181C] hover:bg-slate-200/70 dark:hover:bg-[#202026] text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 border-slate-300/80 dark:border-[#2E2E34] hover:border-emerald-500/40'
+              : 'bg-white dark:bg-[#18181C] hover:bg-slate-100 dark:hover:bg-[#202026] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#2E2E38] hover:border-emerald-500/40'
           }`}
           title={
             sectionTitle
@@ -140,7 +143,7 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
         <div
           role="dialog"
           aria-label={sectionTitle ? `Répétition · ${sectionTitle}` : 'Répétition de section'}
-          className={`no-print absolute left-0 ${popoverPlacement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} z-50 w-56 max-w-[calc(100vw-2rem)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border text-xs`}
+          className={`no-print absolute left-0 ${popoverPlacement === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} z-50 w-64 sm:w-56 max-w-[calc(100vw-2rem)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-2.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border text-xs`}
         >
           <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200 dark:border-[#26262E]">
             <span className="font-semibold text-slate-800 dark:text-gray-200 text-[11px] truncate">
@@ -149,11 +152,11 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
             <button
               type="button"
               onClick={() => setIsOpen(false)}
-              className="p-0.5 rounded text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#24242C] transition-colors cursor-pointer shrink-0"
+              className="w-11 h-11 sm:w-6 sm:h-6 rounded-xl sm:rounded-md bg-white dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#2A2A32] border border-slate-300 dark:border-[#32323A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0"
               title="Fermer"
               aria-label="Fermer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
           </div>
 
@@ -164,11 +167,12 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
                 <button
                   key={preset}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => handleSelect(preset, true)}
-                  className={`py-1.5 rounded-lg font-mono tabular-nums font-bold text-xs transition-colors cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-0 py-1.5 rounded-xl sm:rounded-lg font-mono tabular-nums font-bold text-xs border active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 transition-all cursor-pointer ${
                     active
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222A] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#2E2E36]'
+                      ? 'bg-emerald-600 border-emerald-500 text-white shadow-xs'
+                      : 'bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222A] text-slate-700 dark:text-gray-300 border-slate-300 dark:border-[#2E2E36]'
                   }`}
                 >
                   ×{preset}
@@ -181,21 +185,21 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
             <span className="text-[11px] text-slate-600 dark:text-gray-400">
               {safeCatalog !== safeRepeat ? `Chant : ×${safeCatalog}` : 'Personnalisé'}
             </span>
-            <div className="inline-flex items-center rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#2E2E36] p-0.5">
+            <div className="inline-flex items-center gap-0.5 rounded-xl sm:rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#2E2E36] p-0.5">
               <button
                 type="button"
                 disabled={safeRepeat <= MIN_SECTION_REPEAT}
                 onClick={() => handleSelect(safeRepeat - 1)}
-                className="w-7 h-7 rounded flex items-center justify-center text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#22222A] disabled:opacity-30 cursor-pointer disabled:cursor-default transition-colors"
+                className="w-11 h-11 sm:w-7 sm:h-7 rounded-lg sm:rounded border border-slate-200 dark:border-[#26262E] bg-slate-50 dark:bg-[#16161A] flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-200/70 dark:hover:bg-[#22222A] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 transition-colors"
                 aria-label="Diminuer la répétition"
               >
-                <Minus className="w-3.5 h-3.5" />
+                <Minus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
               <span
                 className={`w-8 text-center font-mono tabular-nums text-xs font-bold ${
                   isRepeated
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-slate-500 dark:text-gray-400'
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-slate-600 dark:text-gray-400'
                 }`}
               >
                 ×{safeRepeat}
@@ -204,10 +208,10 @@ export const SectionRepeatSelector: React.FC<SectionRepeatSelectorProps> = ({
                 type="button"
                 disabled={safeRepeat >= MAX_SECTION_REPEAT}
                 onClick={() => handleSelect(safeRepeat + 1)}
-                className="w-7 h-7 rounded flex items-center justify-center text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#22222A] disabled:opacity-30 cursor-pointer disabled:cursor-default transition-colors"
+                className="w-11 h-11 sm:w-7 sm:h-7 rounded-lg sm:rounded border border-slate-200 dark:border-[#26262E] bg-slate-50 dark:bg-[#16161A] flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-200/70 dark:hover:bg-[#22222A] disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 transition-colors"
                 aria-label="Augmenter la répétition"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           </div>

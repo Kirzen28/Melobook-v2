@@ -127,7 +127,8 @@ export const VocalArrangementSelector: React.FC<VocalArrangementSelectorProps> =
   // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape' && isOpen && !e.defaultPrevented) {
+        e.preventDefault();
         setIsOpen(false);
       }
     };
@@ -215,11 +216,11 @@ export const VocalArrangementSelector: React.FC<VocalArrangementSelectorProps> =
               ref={buttonRef}
               type="button"
               onClick={() => setIsOpen(!isOpen)}
-              className="p-1 rounded-md text-slate-600 dark:text-gray-400 hover:text-purple-800 dark:hover:text-purple-300 hover:bg-slate-200/70 dark:hover:bg-[#1F1F24] border border-transparent hover:border-slate-400 dark:hover:border-[#333] transition-colors cursor-pointer"
+              className="w-10 h-10 sm:w-6 sm:h-6 rounded-lg sm:rounded-md bg-white dark:bg-[#18181C] text-slate-700 dark:text-gray-300 hover:text-purple-800 dark:hover:text-purple-300 hover:bg-purple-50 dark:hover:bg-[#1F1F24] border border-slate-300 dark:border-[#2E2E38] hover:border-purple-400 dark:hover:border-purple-500/50 inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 transition-colors cursor-pointer"
               title="Modifier les voix pour cette section"
               aria-label="Modifier les voix"
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
             </button>
           )}
         </div>

@@ -54,11 +54,13 @@ import {
 } from '../utils/sectionRepeatUtils';
 import { SectionRepeatSelector } from './SectionRepeatSelector';
 import {
+  DOCK_IDLE_DELAY_MS,
   MAX_SCROLL_SPEED,
   MIN_SCROLL_SPEED,
+  SCROLL_SPEED_PRESETS,
   clampScrollSpeed,
+  formatRemainingScrollTime,
   resolveHorizontalSwipeDirection,
-  resolveInitialDockExpanded,
   stepScrollSpeed,
 } from '../utils/stageDockUtils';
 import {
@@ -262,9 +264,15 @@ export const SongReader: React.FC<SongReaderProps> = ({
     setYoutubeConfigError(null);
     setShowBackToTop(false);
     setQuickEditSectionIndex(null);
+    setIsSpeedMenuOpen(false);
+    scrollRatioRef.current = 0;
     if (scrollProgressBarRef.current) {
       scrollProgressBarRef.current.style.transform = 'scaleX(0)';
     }
+    if (dockProgressBarRef.current) {
+      dockProgressBarRef.current.style.transform = 'scaleX(0)';
+    }
+    setRemainingTimeLabel(formatRemainingScrollTime(songDurationSecondsRef.current, scrollSpeedRef.current, 0));
   }, [song?.id]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -275,12 +283,29 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const scrollProgressBarRef = useRef<HTMLDivElement>(null);
+  const dockProgressBarRef = useRef<HTMLDivElement>(null);
+  const scrollRatioRef = useRef<number>(0);
+  const songDurationSecondsRef = useRef<number>(DEFAULT_SONG_DURATION_SECONDS);
+  const scrollSpeedRef = useRef<number>(1);
+  const [remainingTimeLabel, setRemainingTimeLabel] = useState<string>(() =>
+    formatRemainingScrollTime(DEFAULT_SONG_DURATION_SECONDS, 1, 0)
+  );
 
   const updateScrollProgressUI = useCallback((scrollTop: number, scrollHeight: number, clientHeight: number) => {
     const metrics = computeScrollMetrics(scrollTop, scrollHeight, clientHeight);
+    scrollRatioRef.current = metrics.ratio;
     if (scrollProgressBarRef.current) {
       scrollProgressBarRef.current.style.transform = `scaleX(${metrics.ratio})`;
     }
+    if (dockProgressBarRef.current) {
+      dockProgressBarRef.current.style.transform = `scaleX(${metrics.ratio})`;
+    }
+    const nextRemaining = formatRemainingScrollTime(
+      songDurationSecondsRef.current,
+      scrollSpeedRef.current,
+      metrics.ratio
+    );
+    setRemainingTimeLabel(prev => (prev === nextRemaining ? prev : nextRemaining));
     setShowBackToTop(prev => (prev === metrics.shouldShowBackToTop ? prev : metrics.shouldShowBackToTop));
   }, []);
 
@@ -379,7 +404,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
   }, [setlistPosition, currentSetlist, song]);
 
   const handleReplaceCurrentSongInSetlist = useCallback(async (targetSong: Song) => {
-    if (!currentSetlist || !song) return;
+    if (!currentSetlist || !song || !canManageSongs) return;
     const idx = getCurrentIndexInSetlist();
     const newSongIds = [...(currentSetlist.songIds || [])];
     
@@ -410,7 +435,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
     setShowSetlistVersionModal(false);
     setShowLanguageMenu(false);
     showFeedbackToast(`« ${targetSong.title} » remplace désormais ce chant dans la setlist.`);
-  }, [currentSetlist, song, getCurrentIndexInSetlist, updateSetlist, setSelectedSong, setActiveSetlistIndex, showFeedbackToast]);
+  }, [currentSetlist, song, canManageSongs, getCurrentIndexInSetlist, updateSetlist, setSelectedSong, setActiveSetlistIndex, showFeedbackToast]);
 
   const handleAddAfterCurrentSongInSetlist = useCallback(async (targetSong: Song, navigateToIt = true) => {
     if (!currentSetlist || !song) return;
@@ -440,8 +465,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
     setSelectedSong(targetSong);
     setShowSetlistVersionModal(false);
     setShowLanguageMenu(false);
-    showFeedbackToast(`Affichage de la version « ${targetSong.title} » (non ajoutée à la setlist).`);
-  }, [setSelectedSong, showFeedbackToast]);
+    const artistSuffix = targetSong.artist ? ` — ${targetSong.artist}` : '';
+    const setlistSuffix = (isInSetlist || isSetlistMode) && currentSetlist ? ' (non ajoutée à la setlist)' : '';
+    showFeedbackToast(`Affichage de « ${targetSong.title}${artistSuffix} »${setlistSuffix}.`);
+  }, [setSelectedSong, isInSetlist, isSetlistMode, currentSetlist, showFeedbackToast]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollAnimRef = useRef<number | null>(null);
@@ -454,17 +481,25 @@ export const SongReader: React.FC<SongReaderProps> = ({
     return raw ? clampScrollSpeed(Number(raw)) : 1;
   });
 
-  const [isDockExpanded, setIsDockExpanded] = useState<boolean>(() => {
-    const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
-    return resolveInitialDockExpanded(readScopedStoragePref('melobook_stage_dock_expanded', prefUid), isMobile);
-  });
-  const toggleDockExpanded = useCallback(() => {
-    setIsDockExpanded((prev) => {
-      const next = !prev;
-      writeScopedStoragePref('melobook_stage_dock_expanded', prefUid, String(next));
-      return next;
-    });
-  }, [prefUid]);
+  const [isSpeedMenuOpen, setIsSpeedMenuOpen] = useState<boolean>(false);
+  const [isDockIdle, setIsDockIdle] = useState<boolean>(false);
+  const [isDockFocusedOrHovered, setIsDockFocusedOrHovered] = useState<boolean>(false);
+  const [isMetronomeBeatPulse, setIsMetronomeBeatPulse] = useState<boolean>(false);
+  const dockRef = useRef<HTMLElement>(null);
+  const dockIdleTimerRef = useRef<number | null>(null);
+  const dockBeatPulseTimerRef = useRef<number | null>(null);
+
+  const wakeDock = useCallback(() => {
+    setIsDockIdle(false);
+    if (dockIdleTimerRef.current) {
+      window.clearTimeout(dockIdleTimerRef.current);
+      dockIdleTimerRef.current = null;
+    }
+    dockIdleTimerRef.current = window.setTimeout(() => {
+      setIsDockIdle(true);
+      dockIdleTimerRef.current = null;
+    }, DOCK_IDLE_DELAY_MS);
+  }, []);
 
   const swipeStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const handleStageTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
@@ -528,12 +563,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
     const scope = prefUid || 'guest';
     if (loadedStagePrefsScopeRef.current !== scope) {
       loadedStagePrefsScopeRef.current = scope;
-      const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
       const rawSpeed = readScopedStoragePref('melobook_autoscroll_speed', prefUid);
       setScrollSpeedMultiplier(rawSpeed ? clampScrollSpeed(Number(rawSpeed)) : 1);
-      setIsDockExpanded(
-        resolveInitialDockExpanded(readScopedStoragePref('melobook_stage_dock_expanded', prefUid), isMobile)
-      );
       const rawJump = readScopedStoragePref('melobook_section_jump_visible', prefUid);
       setShowSectionJumpBar(rawJump === null ? true : rawJump === 'true');
       return;
@@ -699,6 +730,66 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const songDurationSeconds = useMemo(() => {
     return durationInfo.seconds || DEFAULT_SONG_DURATION_SECONDS;
   }, [durationInfo.seconds]);
+
+  useEffect(() => {
+    songDurationSecondsRef.current = songDurationSeconds;
+    scrollSpeedRef.current = scrollSpeedMultiplier;
+    const nextLabel = formatRemainingScrollTime(songDurationSeconds, scrollSpeedMultiplier, scrollRatioRef.current);
+    setRemainingTimeLabel(prev => (prev === nextLabel ? prev : nextLabel));
+  }, [songDurationSeconds, scrollSpeedMultiplier]);
+
+  useEffect(() => {
+    if (isSpeedMenuOpen || isDockFocusedOrHovered) {
+      setIsDockIdle(false);
+      if (dockIdleTimerRef.current) {
+        window.clearTimeout(dockIdleTimerRef.current);
+        dockIdleTimerRef.current = null;
+      }
+      return;
+    }
+    wakeDock();
+    return () => {
+      if (dockIdleTimerRef.current) {
+        window.clearTimeout(dockIdleTimerRef.current);
+        dockIdleTimerRef.current = null;
+      }
+    };
+  }, [isSpeedMenuOpen, isDockFocusedOrHovered, wakeDock]);
+
+  useEffect(() => {
+    const handlePointerWake = () => {
+      if (!isSpeedMenuOpen && !isDockFocusedOrHovered) {
+        wakeDock();
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerWake, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerWake);
+    };
+  }, [isSpeedMenuOpen, isDockFocusedOrHovered, wakeDock]);
+
+  useEffect(() => {
+    if (!isSpeedMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
+      if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
+        setIsSpeedMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsSpeedMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick, { passive: true });
+    window.addEventListener('keydown', handleEscape, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
+      window.removeEventListener('keydown', handleEscape, true);
+    };
+  }, [isSpeedMenuOpen]);
 
   const handleToggleAutoScroll = useCallback(() => {
     const nextState = !stageSettings.isAutoScrolling;
@@ -1395,6 +1486,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
       setIsMetronomePlaying(playing);
       if (!playing) {
         setFlashActive(null);
+        setIsMetronomeBeatPulse(false);
+        if (dockBeatPulseTimerRef.current) {
+          window.clearTimeout(dockBeatPulseTimerRef.current);
+          dockBeatPulseTimerRef.current = null;
+        }
       }
     });
 
@@ -1402,6 +1498,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
       if (enableScreenFlashRef.current) {
         triggerScreenFlash(isAccent);
       }
+      if (dockBeatPulseTimerRef.current) {
+        window.clearTimeout(dockBeatPulseTimerRef.current);
+      }
+      setIsMetronomeBeatPulse(true);
+      dockBeatPulseTimerRef.current = window.setTimeout(() => {
+        setIsMetronomeBeatPulse(false);
+        dockBeatPulseTimerRef.current = null;
+      }, 120);
     });
 
     return () => {
@@ -1410,6 +1514,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
       metronome.stop();
       if (flashTimeoutRef.current) {
         window.clearTimeout(flashTimeoutRef.current);
+      }
+      if (dockBeatPulseTimerRef.current) {
+        window.clearTimeout(dockBeatPulseTimerRef.current);
+        dockBeatPulseTimerRef.current = null;
       }
     };
   }, [triggerScreenFlash]);
@@ -1577,13 +1685,15 @@ export const SongReader: React.FC<SongReaderProps> = ({
       const { scrollTop, scrollHeight, clientHeight } = containerRef.current;
       if (!isAutoScrollingRef.current || Math.abs(scrollTop - scrollPosRef.current) > 25) {
         scrollPosRef.current = scrollTop;
+        // Reveal dock only on user scroll; auto-scroll should allow idle dimming
+        wakeDock();
       }
       updateScrollProgressUI(scrollTop, scrollHeight, clientHeight);
       if (showSectionJumpBar && sectionJumpItems.length >= 2) {
         updateActiveSectionFromScroll(scrollTop);
       }
     }
-  }, [updateScrollProgressUI, showSectionJumpBar, sectionJumpItems.length, updateActiveSectionFromScroll]);
+  }, [updateScrollProgressUI, showSectionJumpBar, sectionJumpItems.length, updateActiveSectionFromScroll, wakeDock]);
 
   // Keyboard Shortcuts (Space, Up/Down, Left/Right, Page Turner pedals, F, R, +/-, M, ?)
   useEffect(() => {
@@ -2784,7 +2894,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
           <button
             type="button"
             onClick={() => handleUpdateTempo(Math.min(260, effectiveTempo + 5))}
-            className="px-2 py-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
+            className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-xl sm:rounded-lg bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0 transition-all active:scale-95"
             title="+5 BPM"
           >
             +5
@@ -2796,10 +2906,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
           <button
             type="button"
             onClick={handleToggleMetronome}
-            className={`py-2 px-3 rounded-lg font-semibold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            className={`min-h-[44px] sm:min-h-0 py-2 px-3 rounded-xl sm:rounded-lg border font-semibold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer ${
               isMetronomePlaying
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/40 animate-pulse'
-                : 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
+                ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/40 animate-pulse'
+                : 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
             }`}
             title={isMetronomePlaying ? 'Arrêter le métronome' : 'Lancer le métronome'}
           >
@@ -2819,10 +2929,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
           <button
             type="button"
             onClick={handleToggleScreenFlash}
-            className={`py-2 px-3 rounded-lg font-medium text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            className={`min-h-[44px] sm:min-h-0 py-2 px-3 rounded-xl sm:rounded-lg border font-medium text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer ${
               enableScreenFlash
-                ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border border-amber-500/50 shadow-xs'
-                : 'bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 border border-slate-300 dark:border-[#30303A]'
+                ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border-amber-500/50 shadow-xs'
+                : 'bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 border-slate-300 dark:border-[#30303A]'
             }`}
             title={enableScreenFlash ? 'Flash d’écran actif (cliquer pour désactiver)' : 'Activer le flash d’écran sur le tempo'}
           >
@@ -2835,7 +2945,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         <button
           type="button"
           onClick={handleTapTempo}
-          className="w-full py-1.5 px-3 rounded-lg bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 hover:text-emerald-800 dark:hover:text-emerald-300 border border-slate-300 dark:border-[#30303A] hover:border-emerald-500/40 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          className="w-full min-h-[44px] sm:min-h-0 py-1.5 px-3 rounded-xl sm:rounded-lg bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 hover:text-emerald-800 dark:hover:text-emerald-300 border border-slate-300 dark:border-[#30303A] hover:border-emerald-500/40 font-medium text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
         >
           <Gauge className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>Tapez le tempo (Tap)</span>
@@ -2867,10 +2977,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
                 key={fret}
                 type="button"
                 onClick={() => handleSetCapo(fret)}
-                className={`py-2 px-1.5 rounded-lg font-mono transition-colors cursor-pointer flex items-center justify-center whitespace-nowrap ${
+                className={`min-h-[44px] sm:min-h-0 py-2 px-1.5 rounded-xl sm:rounded-lg border font-mono transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 cursor-pointer flex items-center justify-center whitespace-nowrap ${
                   isSelected
-                    ? 'bg-purple-600 text-white font-bold shadow-xs'
-                    : 'bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#25252D] hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#2E2E36]'
+                    ? 'bg-purple-600 border-purple-500 text-white font-bold shadow-xs'
+                    : 'bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#25252D] hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#2E2E36]'
                 }`}
               >
                 <span className={`font-bold ${fret === 0 ? 'text-[11px] font-sans' : 'text-xs'}`}>
@@ -2942,7 +3052,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   data-jump-index={item.index}
                   onClick={() => handleJumpToSection(item.index)}
                   title={`${item.fullTitle}${item.repeat > 1 ? ` (×${item.repeat})` : ''}`}
-                  className={`h-8 sm:h-7 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer ${
+                  className={`h-11 sm:h-7 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
                     isActive
                       ? 'shadow-xs'
                       : 'bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border-slate-300/80 dark:border-[#2C2C34] text-slate-700 dark:text-gray-300'
@@ -2978,9 +3088,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
               onClick={handleResetRepeatPasses}
               aria-label="Réinitialiser les compteurs de passages"
               title="Réinitialiser tous les compteurs de passages"
-              className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 transition-colors cursor-pointer active:scale-95"
+              className="w-11 h-11 sm:w-7 sm:h-7 rounded-xl sm:rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
           )}
           <button
@@ -2988,7 +3098,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
             onClick={() => toggleSectionJumpBar(false)}
             aria-label="Masquer la barre de sections"
             title="Masquer la barre de sections (réactivable dans Réglages)"
-            className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-white dark:bg-[#18181D] hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-slate-300/80 dark:border-[#2C2C34] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            className="w-11 h-11 sm:w-7 sm:h-7 rounded-xl sm:rounded-lg bg-white dark:bg-[#18181D] hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-slate-300/80 dark:border-[#2C2C34] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -3017,10 +3127,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
               <button
                 type="button"
                 onClick={() => setShowSettingsDrawer(false)}
-                className="p-1 rounded-md text-gray-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#252530] transition-all cursor-pointer"
+                aria-label="Fermer les réglages"
+                className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 title="Fermer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
 
@@ -3913,7 +4024,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowShortcutsModal(true)}
-                        className="hidden sm:flex p-1.5 rounded-lg border bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-all shadow-xs cursor-pointer items-center justify-center"
+                        className="hidden sm:flex p-1.5 rounded-lg border bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-all shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer items-center justify-center"
                         title="Raccourcis clavier & pédales (Touche ?)"
                         aria-label="Afficher les raccourcis clavier"
                       >
@@ -3922,7 +4033,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
-                        className={`p-1.5 rounded-lg border transition-all shadow-xs cursor-pointer flex items-center justify-center ${
+                        className={`w-11 h-11 sm:w-auto sm:h-auto sm:p-1.5 rounded-xl sm:rounded-lg border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shadow-xs cursor-pointer flex items-center justify-center ${
                           showSettingsDrawer
                             ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
                             : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
@@ -3930,7 +4041,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                         title={wakeLock.isActive ? 'Options et réglages (écran maintenu actif)' : 'Ouvrir les options et réglages'}
                         aria-label="Options et réglages du chant"
                       >
-                        <Settings2 className="w-3.5 h-3.5" />
+                        <Settings2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       </button>
                     </div>
                   )}
@@ -3952,10 +4063,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       </h1>
                     )}
 
-                  {/* Liste dépliante : Langue et versions du chant à la suite du titre */}
-                  {metaVis.language && (() => {
+                  {/* Liste dépliante : Langue et versions (langues & artistes) à la suite du titre */}
+                  {(metaVis.language || linkedVersions.length > 0) && (() => {
                     const lMeta = getLanguageMeta(song.language);
-                    const linkedVersions = getLinkedSongVersions(song, songs);
 
                     return (
                       <div className="flex items-center gap-1 shrink-0">
@@ -3970,11 +4080,16 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                 setShowLanguageMenu(!showLanguageMenu);
                               }
                             }}
-                            className={`inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-md border text-xs font-bold transition-all shadow-xs hover:brightness-110 active:scale-95 cursor-pointer ${lMeta.badgeClass}`}
+                            className={`inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-0 px-2 sm:px-1.5 py-0.5 rounded-lg sm:rounded-md border text-xs font-bold transition-all shadow-xs hover:brightness-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${lMeta.badgeClass}`}
                             title={`Langue : ${lMeta.name} (${lMeta.code})${linkedVersions.length > 0 ? ` • ${linkedVersions.length} version(s) liée(s)` : ''}`}
                           >
                             <Globe className="w-3 h-3 shrink-0" />
                             <span className="leading-none text-[11px] font-bold tracking-tight">{lMeta.code}</span>
+                            {linkedVersions.length > 0 && (
+                              <span className="leading-none text-[10px] font-mono tabular-nums opacity-90 pl-0.5 border-l border-current/30">
+                                +{linkedVersions.length}
+                              </span>
+                            )}
                           </button>
 
                           {showLanguageMenu && (
@@ -3997,7 +4112,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                         setShowLanguageMenu(false);
                                         setShowSetlistVersionModal(true);
                                       }}
-                                      className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
+                                      className="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
                                     >
                                       Options
                                     </button>
@@ -4072,20 +4187,25 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                         key={lv.id}
                                         className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#26262E] hover:border-slate-400 dark:hover:border-[#33333E] transition-colors"
                                       >
-                                        <div className="flex items-center gap-1.5 min-w-0">
+                                        <div className="flex items-center gap-2 min-w-0">
                                           <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${lvMeta.badgeClass}`}>
                                             {lvMeta.code}
                                           </span>
-                                          <span className="truncate font-semibold text-slate-900 dark:text-white text-xs block" title={lv.title}>
-                                            {lv.title}
-                                          </span>
+                                          <div className="min-w-0">
+                                            <span className="truncate font-semibold text-slate-900 dark:text-white text-xs block leading-tight" title={lv.title}>
+                                              {lv.title}
+                                            </span>
+                                            <span className="truncate text-[10px] text-slate-600 dark:text-gray-400 block leading-tight">
+                                              {lv.artist || 'Auteur inconnu'} · <span className="tabular-nums">{lv.key || '—'}</span>
+                                            </span>
+                                          </div>
                                         </div>
 
                                         <div className="flex items-center gap-1.5 shrink-0">
                                           <button
                                             type="button"
                                             onClick={() => handleViewOnlyVersion(lv)}
-                                            className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600 text-blue-300 hover:text-white text-[11px] font-semibold border border-blue-500/40 transition-colors cursor-pointer"
+                                            className="min-h-[38px] sm:min-h-0 px-2.5 py-1 rounded-xl sm:rounded-lg bg-blue-50 dark:bg-blue-600/20 hover:bg-blue-600 text-blue-700 dark:text-blue-300 hover:text-white text-[11px] font-semibold border border-blue-500/40 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                                             title="Consulter cette version"
                                           >
                                             Consulter
@@ -4094,7 +4214,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                             <button
                                               type="button"
                                               onClick={() => handleReplaceCurrentSongInSetlist(lv)}
-                                              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold shadow-xs transition-colors cursor-pointer"
+                                              className="min-h-[38px] sm:min-h-0 px-2.5 py-1 rounded-xl sm:rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-[11px] font-semibold shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                                             >
                                               Remplacer
                                             </button>
@@ -4165,7 +4285,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowShortcutsModal(true)}
-                    className="hidden sm:flex p-1.5 rounded-lg border bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-all shadow-xs cursor-pointer items-center justify-center"
+                    className="hidden sm:flex p-1.5 rounded-lg border bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white transition-all shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer items-center justify-center"
                     title="Raccourcis clavier & pédales (Touche ?)"
                     aria-label="Afficher les raccourcis clavier"
                   >
@@ -4174,7 +4294,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
-                    className={`p-1.5 rounded-lg border transition-all shadow-xs cursor-pointer flex items-center justify-center ${
+                    className={`w-11 h-11 sm:w-auto sm:h-auto sm:p-1.5 rounded-xl sm:rounded-lg border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shadow-xs cursor-pointer flex items-center justify-center ${
                       showSettingsDrawer
                         ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
                         : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
@@ -4182,7 +4302,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     title={wakeLock.isActive ? 'Options et réglages du chant (écran maintenu actif)' : 'Ouvrir les options et réglages du chant'}
                     aria-label="Options et réglages du chant"
                   >
-                    <Settings2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    <Settings2 className="w-4 h-4 sm:w-4 sm:h-4" />
                   </button>
                 </div>
               )}
@@ -4233,7 +4353,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   <button
                     type="button"
                     onClick={handleResetModulations}
-                    className="min-h-[28px] py-0.5 inline-flex items-center justify-center px-2 rounded-lg border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-medium transition-all cursor-pointer shadow-xs shrink-0"
+                    className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-0 py-0.5 inline-flex items-center justify-center px-2 rounded-xl sm:rounded-lg border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer shadow-xs shrink-0"
                     title="Réinitialiser toutes les modulations (Capo / Tonalité)"
                     aria-label="Réinitialiser toutes les modulations"
                   >
@@ -4255,12 +4375,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       setKeyPopoverStyle(calculatePopoverPos(keyButtonRef.current, 325));
                     }
                   }}
-                  className={`min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[44px] sm:min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2.5 sm:px-2 rounded-xl sm:rounded-lg border font-mono shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer whitespace-nowrap ${
                     showKeyMenu
                       ? 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-blue-500 text-slate-900 dark:text-white ring-1 ring-blue-500/40'
                       : hasPersonalKey
                         ? 'bg-amber-500/15 dark:bg-amber-500/20 border-amber-500/70 text-amber-800 dark:text-amber-200 ring-1 ring-amber-500/25'
-                        : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-200 dark:border-[#242428] hover:border-blue-500/40 text-slate-700 dark:text-gray-300'
+                        : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-300 dark:border-[#2C2C34] hover:border-blue-500/40 text-slate-700 dark:text-gray-300'
                   }`}
                   style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
                   title={
@@ -4299,12 +4419,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       setCapoPopoverStyle(calculatePopoverPos(capoButtonRef.current));
                     }
                   }}
-                  className={`min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2.5 sm:px-2 rounded-xl sm:rounded-lg border font-mono shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 cursor-pointer ${
                     showCapoMenu
                       ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-500 text-purple-700 dark:text-purple-300 ring-1 ring-purple-500/40'
                       : effectiveCapo > 0
                       ? 'bg-purple-50 dark:bg-purple-950/30 border-purple-500/50 text-purple-700 dark:text-purple-300'
-                      : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-200 dark:border-[#242428] hover:border-purple-500/40 text-slate-700 dark:text-gray-300'
+                      : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-300 dark:border-[#2C2C34] hover:border-purple-500/40 text-slate-700 dark:text-gray-300'
                   }`}
                   style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
                   title={effectiveCapo > 0 && capoPlayedKey ? `Capodastre ${effectiveCapo} (Joué ${capoPlayedKey})` : 'Cliquer pour afficher et régler le capodastre'}
@@ -4336,12 +4456,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       setTempoPopoverStyle(calculatePopoverPos(tempoButtonRef.current));
                     }
                   }}
-                  className={`min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2.5 sm:px-2 rounded-xl sm:rounded-lg border font-mono shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer ${
                     showTempoMenu
                       ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/40'
                       : isMetronomePlaying
                         ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/60 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/40 shadow-xs'
-                        : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-200 dark:border-[#242428] hover:border-emerald-500/40 text-slate-700 dark:text-gray-300'
+                        : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-300 dark:border-[#2C2C34] hover:border-emerald-500/40 text-slate-700 dark:text-gray-300'
                   }`}
                   style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
                   title={`Tempo : ${effectiveTempo} BPM — Cliquer pour régler`}
@@ -4652,226 +4772,281 @@ export const SongReader: React.FC<SongReaderProps> = ({
         </div>
       </div>
 
-      {/* Unified Bottom Stage Dock (safe-area aware, 44px mobile targets, toggleable & persisted) */}
+      {/* Unified Bottom Stage Dock — Single Compact Pill with Integrated Progress Bar */}
       <nav
+        ref={dockRef}
         aria-label="Contrôles de lecture du chant"
         data-stage-dock="true"
-        className={`no-print fixed left-1/2 -translate-x-1/2 z-40 transition-all max-w-[calc(100vw-16px)] ${
+        onMouseEnter={() => setIsDockFocusedOrHovered(true)}
+        onMouseLeave={() => setIsDockFocusedOrHovered(false)}
+        onFocusCapture={() => setIsDockFocusedOrHovered(true)}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setIsDockFocusedOrHovered(false);
+          }
+        }}
+        className={`no-print fixed left-1/2 -translate-x-1/2 z-40 max-w-[calc(100vw-16px)] transition-[opacity,bottom] duration-300 ${
           showAudioPlayer && isAudioPlayerMinimized
             ? 'bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.75rem)] sm:bottom-5'
             : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:bottom-5'
         } ${
-          showAudioPlayer && !isAudioPlayerMinimized ? 'opacity-0 pointer-events-none sm:opacity-100 sm:pointer-events-auto' : ''
+          showAudioPlayer && !isAudioPlayerMinimized
+            ? 'opacity-0 pointer-events-none sm:opacity-100 sm:pointer-events-auto'
+            : isDockIdle && !isSpeedMenuOpen && !isDockFocusedOrHovered
+              ? 'opacity-40'
+              : 'opacity-100'
         }`}
       >
-        {!isDockExpanded ? (
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-slate-50/95 dark:bg-[#16161C]/95 border border-slate-300 dark:border-[#33333F] shadow-2xl backdrop-blur-md">
-            <button
-              type="button"
-              onClick={toggleDockExpanded}
-              aria-expanded={false}
-              aria-label="Déplier la barre de contrôle"
-              title="Déplier la barre de contrôle"
-              className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+        <div className="relative">
+          {/* Upward Stylized Speed Preset Popover */}
+          {isSpeedMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Vitesse de défilement"
+              className="absolute bottom-full left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 mb-2 w-56 rounded-2xl bg-slate-50/98 dark:bg-[#16161C]/98 border border-slate-300 dark:border-[#33333F] shadow-2xl backdrop-blur-md p-2 z-50 animate-in fade-in slide-in-from-bottom-2 duration-150"
             >
-              <ChevronUp className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleAutoScroll}
-              aria-label={stageSettings.isAutoScrolling ? 'Mettre en pause le défilement' : 'Activer le défilement automatique'}
-              aria-pressed={stageSettings.isAutoScrolling}
-              title={
-                stageSettings.isAutoScrolling
-                  ? `Mettre en pause (${scrollSpeedMultiplier}x)`
-                  : `Activer le défilement automatique (${effectiveDuration})`
-              }
-              className={`h-11 sm:h-9 rounded-xl font-bold transition-all cursor-pointer shadow-xs active:scale-95 shrink-0 flex items-center justify-center gap-1.5 border ${
-                stageSettings.isAutoScrolling
-                  ? 'px-3 bg-amber-500 hover:bg-amber-400 border-amber-400 text-black'
-                  : 'w-11 sm:w-9 bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
-              }`}
-            >
-              {stageSettings.isAutoScrolling ? (
-                <>
-                  <Pause className="w-4 h-4 fill-current shrink-0" />
-                  <span className="text-[11px] font-mono tabular-nums">{scrollSpeedMultiplier}x</span>
-                </>
-              ) : (
-                <Play className="w-4 h-4 fill-current shrink-0" />
-              )}
-            </button>
-
-            {showBackToTop && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (containerRef.current) containerRef.current.scrollTop = 0;
-                }}
-                aria-label="Revenir en haut du chant"
-                title="Revenir en haut du chant"
-                className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
-              >
-                <ArrowUp className="w-4 h-4" />
-              </button>
-            )}
-
-            {(hasPrev && onPrev) || (hasNext && onNext) ? (
-              <div className="flex items-center gap-1 pl-1 ml-0.5 border-l border-slate-300 dark:border-[#2E2E38]">
-                {hasPrev && onPrev && (
-                  <button
-                    type="button"
-                    onClick={onPrev}
-                    aria-label="Chant précédent"
-                    title="Chant précédent"
-                    className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
-                  >
-                    <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4" />
-                  </button>
-                )}
-                {hasNext && onNext && (
-                  <button
-                    type="button"
-                    onClick={onNext}
-                    aria-label="Chant suivant"
-                    title="Chant suivant"
-                    className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white shadow-xs flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
-                  >
-                    <ChevronRight className="w-5 h-5 sm:w-4 sm:h-4" />
-                  </button>
-                )}
+              <div className="flex items-center justify-between px-1.5 pb-1.5 border-b border-slate-200 dark:border-[#262630]">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-gray-300">
+                  Vitesse
+                </span>
+                <span className="text-[11px] font-mono tabular-nums text-blue-700 dark:text-blue-300 font-bold">
+                  {scrollSpeedMultiplier}x
+                </span>
               </div>
-            ) : null}
-          </div>
-        ) : (
-          <div className="flex flex-col sm:flex-row items-center gap-1.5 p-1.5 rounded-2xl bg-slate-50/95 dark:bg-[#16161C]/95 border border-slate-300 dark:border-[#33333F] shadow-2xl backdrop-blur-md">
-            {/* Row 1 (mobile) / Left group (desktop): Auto-scroll speed steppers & Play/Pause */}
-            <div className="flex items-center gap-1.5 w-full sm:w-auto justify-center">
-              <div className="flex items-center bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E38] rounded-xl p-0.5 shrink-0">
+
+              <div className="flex items-center justify-between gap-1.5 py-2 border-b border-slate-200 dark:border-[#262630]">
                 <button
                   type="button"
                   disabled={scrollSpeedMultiplier <= MIN_SCROLL_SPEED}
                   onClick={() => setScrollSpeedMultiplier((prev) => stepScrollSpeed(prev, -1))}
-                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-200/70 dark:hover:bg-[#22222C] disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer"
                   title="Ralentir (-0.25x)"
                   aria-label="Ralentir le défilement (-0.25x)"
+                  className="h-9 w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 disabled:opacity-35 disabled:cursor-default flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 >
-                  <Minus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  <Minus className="w-4 h-4" />
                 </button>
-                <span className="text-xs font-mono tabular-nums font-bold text-blue-600 dark:text-blue-400 min-w-[44px] sm:min-w-[38px] text-center px-1 select-none">
-                  {scrollSpeedMultiplier}x
+                <span className="flex-1 text-center text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-white select-none">
+                  {scrollSpeedMultiplier.toFixed(2).replace(/\.00$/, '')}x
                 </span>
                 <button
                   type="button"
                   disabled={scrollSpeedMultiplier >= MAX_SCROLL_SPEED}
                   onClick={() => setScrollSpeedMultiplier((prev) => stepScrollSpeed(prev, 1))}
-                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 dark:text-gray-200 hover:bg-slate-200/70 dark:hover:bg-[#22222C] disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer"
                   title="Accélérer (+0.25x)"
                   aria-label="Accélérer le défilement (+0.25x)"
+                  className="h-9 w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 disabled:opacity-35 disabled:cursor-default flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 >
-                  <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  <Plus className="w-4 h-4" />
                 </button>
               </div>
 
+              <div className="py-1.5 flex flex-col gap-1 max-h-56 overflow-y-auto custom-scrollbar">
+                {SCROLL_SPEED_PRESETS.map((preset) => {
+                  const isActive = Math.abs(scrollSpeedMultiplier - preset.value) < 0.01;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isActive}
+                      onClick={() => {
+                        setScrollSpeedMultiplier(preset.value);
+                        setIsSpeedMenuOpen(false);
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
+                        isActive
+                          ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-400/70 dark:border-blue-500/60 text-blue-800 dark:text-blue-200 font-bold shadow-xs'
+                          : 'bg-white dark:bg-[#101014] border-slate-200 dark:border-[#262630] text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] font-medium'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono tabular-nums">{preset.value}x</span>
+                        {preset.hint && (
+                          <span className={`text-[11px] truncate ${isActive ? 'text-blue-600 dark:text-blue-300' : 'text-slate-500 dark:text-gray-400'}`}>
+                            {preset.hint}
+                          </span>
+                        )}
+                      </span>
+                      {isActive && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="pt-1.5 border-t border-slate-200 dark:border-[#262630]">
+                <button
+                  type="button"
+                  disabled={Math.abs(scrollSpeedMultiplier - 1) < 0.01}
+                  onClick={() => {
+                    setScrollSpeedMultiplier(1);
+                    setIsSpeedMenuOpen(false);
+                  }}
+                  className="w-full h-9 px-2.5 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-700 dark:text-gray-200 disabled:opacity-40 disabled:cursor-default flex items-center justify-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span>Réinitialiser 1x</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Single Compact Pill Container */}
+          <div className="relative overflow-hidden rounded-2xl bg-slate-50/95 dark:bg-[#16161C]/95 border border-slate-300 dark:border-[#33333F] shadow-2xl backdrop-blur-md">
+            {/* Thin 3px GPU-composited scroll progress bar */}
+            <div
+              aria-hidden="true"
+              className="w-full h-[3px] bg-slate-200/90 dark:bg-[#252530] overflow-hidden"
+            >
+              <div
+                ref={dockProgressBarRef}
+                className="h-full w-full origin-left bg-blue-600 dark:bg-blue-500 will-change-transform"
+                style={{ transform: 'scaleX(0)' }}
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 p-1.5 flex-nowrap">
+              {/* Auto-Scroll Play / Pause (Primary Role Accent) */}
               <button
                 type="button"
-                onClick={handleToggleAutoScroll}
-                className={`w-11 h-11 sm:w-9 sm:h-9 rounded-xl font-bold transition-all cursor-pointer shadow-xs active:scale-95 shrink-0 flex items-center justify-center border ${
-                  stageSettings.isAutoScrolling
-                    ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-black'
-                    : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
-                }`}
+                onClick={() => {
+                  handleToggleAutoScroll();
+                  wakeDock();
+                }}
+                aria-label={stageSettings.isAutoScrolling ? 'Mettre en pause le défilement' : 'Activer le défilement automatique'}
+                aria-pressed={stageSettings.isAutoScrolling}
                 title={
                   stageSettings.isAutoScrolling
-                    ? 'Mettre en pause le défilement'
+                    ? `Mettre en pause (${scrollSpeedMultiplier}x)`
                     : `Activer le défilement automatique (${effectiveDuration})`
                 }
-                aria-label={
+                className={`h-11 w-11 sm:h-9 sm:w-9 rounded-xl border font-bold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shadow-xs shrink-0 flex items-center justify-center ${
                   stageSettings.isAutoScrolling
-                    ? 'Mettre en pause le défilement'
-                    : 'Activer le défilement automatique'
-                }
-                aria-pressed={stageSettings.isAutoScrolling}
+                    ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950'
+                    : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
+                }`}
               >
                 {stageSettings.isAutoScrolling ? (
-                  <Pause className="w-4 h-4 fill-current" />
+                  <Pause className="w-4 h-4 fill-current shrink-0" />
                 ) : (
-                  <Play className="w-4 h-4 fill-current" />
+                  <Play className="w-4 h-4 fill-current shrink-0" />
                 )}
               </button>
 
-              {(showFloatingAutoScroll || stageSettings.isAutoScrolling) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    updateStageSettings({ isAutoScrolling: false });
-                    setShowFloatingAutoScroll(false);
-                  }}
-                  className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                  title="Arrêter le défilement"
-                  aria-label="Arrêter le défilement"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            {/* Row 2 (mobile) / Right group (desktop): Collapse, Top & Large Prev/Next */}
-            <div className="flex items-center gap-1.5 w-full sm:w-auto justify-center pt-1.5 sm:pt-0 border-t sm:border-t-0 sm:border-l border-slate-300/80 dark:border-[#2E2E38] sm:pl-1.5">
+              {/* Speed Readout & Preset Selector Trigger */}
               <button
                 type="button"
-                onClick={toggleDockExpanded}
-                aria-expanded={true}
-                aria-label="Réduire la barre de contrôle"
-                title="Réduire la barre de contrôle"
-                className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+                onClick={() => {
+                  setIsSpeedMenuOpen((prev) => !prev);
+                  wakeDock();
+                }}
+                aria-haspopup="menu"
+                aria-expanded={isSpeedMenuOpen}
+                aria-label={`Vitesse de défilement : ${scrollSpeedMultiplier}x. Cliquer pour modifier.`}
+                title="Choisir la vitesse de défilement"
+                className={`h-11 px-2.5 sm:h-9 sm:px-2.5 rounded-xl border text-xs font-mono tabular-nums font-bold flex items-center gap-1 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer whitespace-nowrap shrink-0 ${
+                  isSpeedMenuOpen
+                    ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+                    : 'bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border-blue-200 dark:border-blue-800/70 text-blue-700 dark:text-blue-300'
+                }`}
               >
-                <ChevronDown className="w-4 h-4" />
+                <span>{scrollSpeedMultiplier}x</span>
+                <ChevronUp className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${isSpeedMenuOpen ? 'rotate-180' : ''}`} />
               </button>
 
+              {/* Unboxed Remaining Scroll Time */}
+              <span
+                title={`Temps restant estimé à ${scrollSpeedMultiplier}x`}
+                aria-label={`Temps restant : ${remainingTimeLabel}`}
+                className="hidden min-[360px]:inline font-mono tabular-nums text-[11px] font-semibold text-slate-600 dark:text-gray-300 px-1 whitespace-nowrap shrink-0 select-none"
+              >
+                {remainingTimeLabel}
+              </span>
+
+              <div aria-hidden="true" className="w-px h-6 bg-slate-300/80 dark:bg-[#2E2E38] shrink-0" />
+
+              {/* Quick Metronome / BPM Pulse Toggle */}
+              <button
+                type="button"
+                onClick={() => {
+                  handleToggleMetronome();
+                  wakeDock();
+                }}
+                aria-pressed={isMetronomePlaying}
+                aria-label={isMetronomePlaying ? `Arrêter le métronome (${effectiveTempo} BPM)` : `Lancer le métronome (${effectiveTempo} BPM)`}
+                title={isMetronomePlaying ? `Arrêter le métronome (${effectiveTempo} BPM)` : `Lancer le métronome (${effectiveTempo} BPM)`}
+                className={`h-11 px-2.5 sm:h-9 sm:px-2.5 rounded-xl border text-xs font-mono tabular-nums font-bold flex items-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 cursor-pointer whitespace-nowrap shrink-0 ${
+                  isMetronomePlaying
+                    ? isMetronomeBeatPulse && !stageSettings.reduceMotion
+                      ? 'bg-teal-600 border-teal-400 text-white scale-[1.04] ring-2 ring-teal-400/50'
+                      : 'bg-teal-600/15 dark:bg-teal-500/20 hover:bg-teal-600/25 border-teal-500/60 text-teal-700 dark:text-teal-300'
+                    : 'bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200'
+                }`}
+              >
+                <Music2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{effectiveTempo}</span>
+                <span className="hidden sm:inline text-[10px] font-sans font-semibold opacity-80">BPM</span>
+              </button>
+
+              {/* Back to Top (appears once scrolled past 15%) */}
               {showBackToTop && (
                 <button
                   type="button"
                   onClick={() => {
                     if (containerRef.current) containerRef.current.scrollTop = 0;
+                    wakeDock();
                   }}
                   aria-label="Revenir en haut du chant"
                   title="Revenir en haut du chant"
-                  className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+                  className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 >
-                  <ArrowUp className="w-4 h-4" />
+                  <ArrowUp className="w-4 h-4 shrink-0" />
                 </button>
               )}
 
-              {hasPrev && onPrev && (
-                <button
-                  type="button"
-                  onClick={onPrev}
-                  aria-label="Chant précédent"
-                  title="Chant précédent"
-                  className="h-11 px-3 sm:h-9 sm:w-9 sm:px-0 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 font-semibold text-xs flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0"
-                >
-                  <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
-                  <span className="sm:hidden">Préc.</span>
-                </button>
-              )}
+              {/* Setlist Position & Prev/Next Controls */}
+              {((hasPrev && onPrev) || (hasNext && onNext) || setlistPosition) && (
+                <>
+                  <div aria-hidden="true" className="w-px h-6 bg-slate-300/80 dark:bg-[#2E2E38] shrink-0" />
+                  <div className="flex items-center gap-1 shrink-0">
+                    {hasPrev && onPrev && (
+                      <button
+                        type="button"
+                        onClick={onPrev}
+                        aria-label="Chant précédent"
+                        title="Chant précédent"
+                        className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
+                      >
+                        <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
+                      </button>
+                    )}
 
-              {hasNext && onNext && (
-                <button
-                  type="button"
-                  onClick={onNext}
-                  aria-label="Chant suivant"
-                  title="Chant suivant"
-                  className="h-11 px-3 sm:h-9 sm:w-9 sm:px-0 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-xs flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0"
-                >
-                  <span className="sm:hidden">Suiv.</span>
-                  <ChevronRight className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
-                </button>
+                    {setlistPosition && setlistPosition.total > 0 && (
+                      <span
+                        title={`Chant ${setlistPosition.current} sur ${setlistPosition.total}`}
+                        aria-label={`Chant ${setlistPosition.current} sur ${setlistPosition.total}`}
+                        className="font-mono tabular-nums text-[11px] font-bold text-slate-600 dark:text-gray-300 px-1 whitespace-nowrap shrink-0 select-none"
+                      >
+                        {setlistPosition.current}/{setlistPosition.total}
+                      </span>
+                    )}
+
+                    {hasNext && onNext && (
+                      <button
+                        type="button"
+                        onClick={onNext}
+                        aria-label="Chant suivant"
+                        title="Chant suivant"
+                        className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white shadow-xs flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
+                      >
+                        <ChevronRight className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
+                      </button>
+                    )}
+                  </div>
+                </>
               )}
             </div>
           </div>
-        )}
+        </div>
       </nav>
 
       {/* Modals & Popups (Hidden in Print) */}
@@ -5090,9 +5265,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
                               <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${lvMeta.badgeClass}`}>
                                 {lvMeta.code}
                               </span>
-                              <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate" title={lv.title}>
-                                {lv.title}
-                              </span>
+                              <div className="min-w-0">
+                                <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate block leading-tight" title={lv.title}>
+                                  {lv.title}
+                                </span>
+                                <span className="text-[10px] text-slate-600 dark:text-gray-400 truncate block leading-tight">
+                                  {lv.artist || 'Auteur inconnu'} · <span className="tabular-nums">Tonalité {lv.key || '—'}</span>
+                                </span>
+                              </div>
                             </div>
 
                             {/* Boutons : « Afficher » et « Remplacer » */}
@@ -5104,54 +5284,58 @@ export const SongReader: React.FC<SongReaderProps> = ({
                               >
                                 Afficher
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleReplaceCurrentSongInSetlist(lv)}
-                                className="px-2 sm:px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-                              >
-                                Remplacer
-                              </button>
+                              {canManageSongs && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleReplaceCurrentSongInSetlist(lv)}
+                                  className="px-2 sm:px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                                >
+                                  Remplacer
+                                </button>
+                              )}
                             </div>
                           </div>
                         );
                       })}
                     </div>
 
-                    {/* Option secondaire discrète : ajouter à la suite ou gérer */}
-                    <div className="pt-2 border-t border-slate-200 dark:border-[#24242C] flex items-center justify-between text-[11px]">
-                      {linkedVersions.length === 1 ? (
+                    {/* Option secondaire : ajouter à la suite ou gérer */}
+                    <div className="pt-2 border-t border-slate-200 dark:border-[#24242C] flex items-center justify-between gap-2 text-[11px] flex-wrap">
+                      {canManageSongs && linkedVersions.length === 1 ? (
                         <button
                           type="button"
                           onClick={() => handleAddAfterCurrentSongInSetlist(linkedVersions[0], true)}
-                          className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 font-semibold transition-colors cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Ajouter à la suite du chant</span>
                         </button>
                       ) : (
-                        <span className="text-gray-500">
-                          {linkedVersions.length} versions disponibles
+                        <span className="text-slate-500 dark:text-gray-400 tabular-nums">
+                          {linkedVersions.length} version{linkedVersions.length > 1 ? 's' : ''} liée{linkedVersions.length > 1 ? 's' : ''}
                         </span>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSetlistVersionModal(false);
-                          setShowLanguageModal(true);
-                        }}
-                        className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <Settings2 className="w-3.5 h-3.5" />
-                        <span>Gérer les versions</span>
-                      </button>
+                      {canManageSongs && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSetlistVersionModal(false);
+                            setShowLanguageModal(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#222228] hover:bg-slate-200 dark:hover:bg-[#2C2C34] border border-slate-300 dark:border-[#33333E] text-slate-700 dark:text-gray-200 font-semibold transition-colors cursor-pointer"
+                        >
+                          <Settings2 className="w-3.5 h-3.5" />
+                          <span>Gérer les versions</span>
+                        </button>
+                      )}
                     </div>
                   </>
                 ) : (
                   /* Aucune version liée */
                   <div className="text-center py-5 space-y-3">
                     <p className="text-xs text-slate-600 dark:text-gray-400 leading-relaxed max-w-xs mx-auto">
-                      Ce chant ({currentLangMeta.name}) n'a pas encore d'autre version liée dans le répertoire.
+                      Ce chant ({currentLangMeta.name}) n'a pas encore d'autre version liée (langue ou artiste) dans le répertoire.
                     </p>
                     <div className="flex items-center justify-center gap-2 flex-wrap">
                       <button
@@ -5161,22 +5345,24 @@ export const SongReader: React.FC<SongReaderProps> = ({
                           setShowSetlistVersionModal(false);
                           showFeedbackToast('Mode bilingue activé : ajoutez ou liez la version traduite à droite.');
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-colors cursor-pointer shadow-md"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-500 text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs"
                       >
                         <Columns className="w-3.5 h-3.5" />
                         <span>Ouvrir en 2 colonnes & traduire</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSetlistVersionModal(false);
-                          setShowLanguageModal(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#202028] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-800 dark:text-gray-200 text-xs font-semibold border border-slate-300 dark:border-[#333] transition-colors cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Lier une version</span>
-                      </button>
+                      {canManageSongs && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSetlistVersionModal(false);
+                            setShowLanguageModal(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#202028] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-800 dark:text-gray-200 text-xs font-semibold border border-slate-300 dark:border-[#333] transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Lier une version</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}

@@ -1462,6 +1462,24 @@ export const SongList: React.FC = () => {
 
   const showAlbumMetadata = songCardMetadata.showAlbum !== false;
 
+  const linkedVersionCountMap = useMemo(() => {
+    const existingIds = new Set(songs.map(s => s.id));
+    const adjacency = new Map<string, Set<string>>();
+    for (const s of songs) {
+      if (!s.linkedSongIds?.length) continue;
+      for (const targetId of s.linkedSongIds) {
+        if (!targetId || targetId === s.id || !existingIds.has(targetId)) continue;
+        if (!adjacency.has(s.id)) adjacency.set(s.id, new Set());
+        if (!adjacency.has(targetId)) adjacency.set(targetId, new Set());
+        adjacency.get(s.id)!.add(targetId);
+        adjacency.get(targetId)!.add(s.id);
+      }
+    }
+    const counts = new Map<string, number>();
+    adjacency.forEach((peers, id) => counts.set(id, peers.size));
+    return counts;
+  }, [songs]);
+
   const renderSongCard = (song: Song) => (
     <SongListCard
       key={song.id}
@@ -1471,6 +1489,7 @@ export const SongList: React.FC = () => {
       isMobileActionsOpen={openMobileActionsSongId === song.id}
       showAlbum={showAlbumMetadata}
       canManageSongs={canManageSongs}
+      linkedVersionCount={linkedVersionCountMap.get(song.id) || 0}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onCancelLongPress={cancelLongPress}
@@ -1482,6 +1501,7 @@ export const SongList: React.FC = () => {
       onCloseMobileActions={handleCloseMobileActions}
       onExportPdf={setSongToExportPdf}
       onEditSong={handleEditSong}
+      onOpenVersions={setLanguageModalSong}
     />
   );
 

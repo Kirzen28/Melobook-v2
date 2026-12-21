@@ -287,12 +287,13 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'currentGroupId', 'role'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'personalKeys', 'pianoNoteDisplay', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'firstName', 'lastName', 'phone', 'currentGroupId', 'role', 'accesses', 'personalCapos', 'personalKeys', 'pianoNoteDisplay', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.email is string && data.email.size() <= 256
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && (!('firstName' in data) || data.firstName == null || (data.firstName is string && data.firstName.size() <= 80))
         && (!('lastName' in data) || data.lastName == null || (data.lastName is string && data.lastName.size() <= 80))
+        && (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 32 && data.phone.matches('^[0-9+().\\s\\-]*$')))
         && (data.currentGroupId == null || (data.currentGroupId is string && data.currentGroupId.size() <= 128))
         && data.role in ['admin', 'leader', 'member', 'editor', 'viewer']
         && (!('accesses' in data) || isValidAccessList(data.accesses))
@@ -353,13 +354,14 @@ service cloud.firestore {
     function isValidLibraryMember(data) {
       return data.keys().hasAll(['uid', 'displayName', 'role'])
         && data.keys().hasOnly([
-          'uid', 'displayName', 'firstName', 'lastName', 'role', 'accesses',
+          'uid', 'displayName', 'firstName', 'lastName', 'phone', 'role', 'accesses',
           'instruments', 'vocalRoles', 'regieRoles', 'vocalProfile', 'joinedAt', 'updatedAt'
         ])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && (!('firstName' in data) || data.firstName == null || (data.firstName is string && data.firstName.size() <= 80))
         && (!('lastName' in data) || data.lastName == null || (data.lastName is string && data.lastName.size() <= 80))
+        && (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 32 && data.phone.matches('^[0-9+().\\s\\-]*$')))
         && data.role in ['admin', 'leader', 'member', 'editor', 'viewer']
         && (!('accesses' in data) || isValidAccessList(data.accesses))
         && (!('instruments' in data) || (

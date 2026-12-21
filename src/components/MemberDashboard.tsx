@@ -10,18 +10,21 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Copy,
   ExternalLink,
   GripVertical,
   HelpCircle,
   LayoutGrid,
   ListMusic,
   MapPin,
+  MessageCircle,
   MessageSquarePlus,
   Mic2,
   Monitor,
   Music2,
   Pause,
   Pencil,
+  Phone,
   Play,
   Plus,
   Radio,
@@ -78,6 +81,13 @@ import { UserAvatar } from '../utils/avatarPresets';
 import { PlanningDirectionsLink } from './PlanningLogisticsControls';
 import { AvailabilityRequestModal } from './AvailabilityRequestModal';
 import { VocalTessituraModal } from './VocalTessituraModal';
+import {
+  PHONE_MAX_LENGTH,
+  buildTelHref,
+  buildWhatsAppHref,
+  sanitizePhoneInput,
+  validatePhoneInput
+} from '../utils/memberPhoneUtils';
 import { MemberSkillsModal, MemberSkillsModalTab } from './MemberSkillsModal';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
 import {
@@ -194,7 +204,8 @@ export const MemberDashboard: React.FC = () => {
     openDashboardSongInStage,
     openPlanningForSetlist,
     setActiveTab,
-    setSelectedPlanningTargetId
+    setSelectedPlanningTargetId,
+    showNotification
   } = useApp();
 
   const uid = currentUser?.uid || '';
@@ -336,6 +347,8 @@ export const MemberDashboard: React.FC = () => {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [draftFirstName, setDraftFirstName] = useState('');
   const [draftLastName, setDraftLastName] = useState('');
+  const [draftPhone, setDraftPhone] = useState('');
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [draftInstruments, setDraftInstruments] = useState<string[]>([]);
   const [draftVocalRoles, setDraftVocalRoles] = useState<string[]>([]);
   const [draftRegieRoles, setDraftRegieRoles] = useState<string[]>([]);
@@ -605,6 +618,8 @@ export const MemberDashboard: React.FC = () => {
     const parts = splitMemberNameParts(currentMemberRecord);
     setDraftFirstName(parts.firstName || '');
     setDraftLastName(parts.lastName || '');
+    setDraftPhone(currentMemberRecord?.phone || currentUser?.phone || '');
+    setPhoneError(null);
     setDraftInstruments(currentMemberRecord?.instruments || []);
     setDraftVocalRoles(currentMemberRecord?.vocalRoles || []);
     setDraftRegieRoles(currentMemberRecord?.regieRoles || []);
@@ -618,11 +633,18 @@ export const MemberDashboard: React.FC = () => {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!uid) return;
+    const nextPhoneError = validatePhoneInput(draftPhone);
+    if (nextPhoneError) {
+      setPhoneError(nextPhoneError);
+      return;
+    }
+    setPhoneError(null);
     setIsSavingProfile(true);
     try {
       await updateMemberDirectoryInfo(uid, {
         firstName: draftFirstName,
         lastName: draftLastName,
+        phone: sanitizePhoneInput(draftPhone),
         instruments: draftInstruments,
         vocalRoles: draftVocalRoles,
         regieRoles: draftRegieRoles,
@@ -631,6 +653,15 @@ export const MemberDashboard: React.FC = () => {
       setIsEditingProfile(false);
     } finally {
       setIsSavingProfile(false);
+    }
+  };
+
+  const handleCopyPhone = async (phoneValue: string) => {
+    try {
+      await navigator.clipboard.writeText(phoneValue);
+      showNotification({ title: 'Numéro copié', type: 'success' });
+    } catch {
+      showNotification({ title: 'Copie impossible', type: 'error' });
     }
   };
 
@@ -1444,7 +1475,7 @@ export const MemberDashboard: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => deleteAvailabilityRequest(req.id)}
-                          className="p-1 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer shrink-0"
+                          className="p-1.5 rounded-lg bg-white dark:bg-[#1C1C1E] border border-slate-200 dark:border-[#2E2E34] text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-400/50 transition-colors cursor-pointer shrink-0"
                           title="Supprimer cette demande"
                           aria-label="Supprimer cette demande"
                         >
@@ -2207,6 +2238,66 @@ export const MemberDashboard: React.FC = () => {
                     : 'Non renseigné'}
                 </div>
               </div>
+              <div className="sm:col-span-2 pt-2 border-t border-slate-100 dark:border-[#1E1E24]">
+                <div className="text-[11px] text-slate-500 dark:text-gray-400 mb-1.5">
+                  Téléphone & WhatsApp
+                </div>
+                {(() => {
+                  const myPhone = (currentMemberRecord?.phone || currentUser?.phone || '').trim();
+                  const telHref = buildTelHref(myPhone);
+                  const waHref = buildWhatsAppHref(myPhone);
+                  if (!myPhone) {
+                    return (
+                      <button
+                        type="button"
+                        onClick={openProfileEditor}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#27272A] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-800 dark:text-gray-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <span>Ajouter mon numéro</span>
+                      </button>
+                    );
+                  }
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
+                        {myPhone}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {telHref && (
+                          <a
+                            href={telHref}
+                            className="px-2.5 py-1 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#27272A] border border-slate-300 dark:border-[#333] text-[11px] font-semibold text-slate-800 dark:text-gray-200 inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Phone className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                            <span>Appeler</span>
+                          </a>
+                        )}
+                        {waHref && (
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1 transition-colors"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPhone(myPhone)}
+                          className="px-2 py-1 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#27272A] border border-slate-300 dark:border-[#333] text-[11px] font-semibold text-slate-800 dark:text-gray-200 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          aria-label="Copier mon numéro"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Copier</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
 
             <div className="pt-2 border-t border-slate-200 dark:border-[#222224] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-gray-400 tabular-nums">
@@ -2217,7 +2308,7 @@ export const MemberDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveTab('settings')}
-                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#27272A] border border-slate-300 dark:border-[#333] text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <Sliders className="w-3 h-3" />
                   <span>Réglages</span>
@@ -2251,6 +2342,35 @@ export const MemberDashboard: React.FC = () => {
                   maxLength={80}
                   className="w-full bg-[#F4F6F9] dark:bg-[#18181B] border border-slate-300 dark:border-[#2A2A2D] rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                 />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-gray-400 mb-1">
+                  Téléphone (Appel &amp; WhatsApp)
+                </label>
+                <input
+                  type="tel"
+                  value={draftPhone}
+                  onChange={(e) => {
+                    setDraftPhone(e.target.value);
+                    if (phoneError) setPhoneError(null);
+                  }}
+                  maxLength={PHONE_MAX_LENGTH}
+                  placeholder="Ex : +33 6 12 34 56 78 ou 06 12 34 56 78"
+                  className={`w-full bg-[#F4F6F9] dark:bg-[#18181B] border rounded-md px-2.5 py-1.5 text-xs font-mono text-slate-900 dark:text-white focus:outline-none ${
+                    phoneError
+                      ? 'border-rose-500 focus:border-rose-500'
+                      : 'border-slate-300 dark:border-[#2A2A2D] focus:border-blue-500'
+                  }`}
+                />
+                {phoneError ? (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
+                    {phoneError}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">
+                    Visible uniquement par les membres connectés de la bibliothèque.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -2461,15 +2581,18 @@ export const MemberDashboard: React.FC = () => {
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setIsEditingProfile(false)}
-                className="px-3 py-1.5 rounded-md text-xs font-semibold text-slate-600 dark:text-gray-400 hover:bg-slate-100 dark:hover:bg-[#1C1C1E] cursor-pointer"
+                onClick={() => {
+                  setIsEditingProfile(false);
+                  setPhoneError(null);
+                }}
+                className="px-3 py-1.5 rounded-md bg-[#F4F6F9] dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E36] text-xs font-semibold text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#23232A] cursor-pointer transition-colors"
               >
                 Annuler
               </button>
               <button
                 type="submit"
                 disabled={isSavingProfile}
-                className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-60 transition-colors"
               >
                 {isSavingProfile ? 'Enregistrement...' : 'Enregistrer'}
               </button>
@@ -2735,10 +2858,12 @@ export const MemberDashboard: React.FC = () => {
       </div>
 
       {/* Modales associées */}
-      <AvailabilityRequestModal
-        isOpen={isRequestModalOpen}
-        onClose={() => setIsRequestModalOpen(false)}
-      />
+      {canManagePlanning && (
+        <AvailabilityRequestModal
+          isOpen={isRequestModalOpen}
+          onClose={() => setIsRequestModalOpen(false)}
+        />
+      )}
 
       <VocalTessituraModal
         isOpen={isTessituraOpen}
@@ -2751,28 +2876,30 @@ export const MemberDashboard: React.FC = () => {
         }}
       />
 
-      <MemberSkillsModal
-        isOpen={Boolean(isEditingProfile && skillsModalTab !== null)}
-        initialTab={skillsModalTab || 'instruments'}
-        onClose={() => setSkillsModalTab(null)}
-        onAfterSave={(mutation) => {
-          const synced = applySkillsMutationToProfile(
-            draftInstruments,
-            draftVocalRoles,
-            mutation,
-            draftVocalProfile,
-            draftRegieRoles
-          );
-          if (synced.changed) {
-            setDraftInstruments(synced.instruments);
-            setDraftVocalRoles(synced.vocalRoles);
-            setDraftRegieRoles(synced.regieRoles);
-            if (synced.vocalProfileChanged) {
-              setDraftVocalProfile(synced.vocalProfile);
+      {isSuperAdmin && (
+        <MemberSkillsModal
+          isOpen={Boolean(isEditingProfile && skillsModalTab !== null)}
+          initialTab={skillsModalTab || 'instruments'}
+          onClose={() => setSkillsModalTab(null)}
+          onAfterSave={(mutation) => {
+            const synced = applySkillsMutationToProfile(
+              draftInstruments,
+              draftVocalRoles,
+              mutation,
+              draftVocalProfile,
+              draftRegieRoles
+            );
+            if (synced.changed) {
+              setDraftInstruments(synced.instruments);
+              setDraftVocalRoles(synced.vocalRoles);
+              setDraftRegieRoles(synced.regieRoles);
+              if (synced.vocalProfileChanged) {
+                setDraftVocalProfile(synced.vocalProfile);
+              }
             }
-          }
-        }}
-      />
+          }}
+        />
+      )}
     </div>
   );
 };

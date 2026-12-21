@@ -336,14 +336,14 @@ export const AppSelect: React.FC<AppSelectProps> = ({
           if (!opt.disabled) setHighlightedIdx(idx);
         }}
         onClick={() => selectOption(opt)}
-        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-left transition-colors ${
+        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2.5 sm:py-1.5 rounded-xl sm:rounded-lg border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
           opt.disabled
-            ? 'opacity-45 cursor-not-allowed text-slate-400 dark:text-gray-500'
+            ? 'opacity-45 cursor-not-allowed bg-slate-50 dark:bg-[#101012] border-slate-200 dark:border-[#222228] text-slate-400 dark:text-gray-500'
             : isSelected
-              ? 'bg-blue-600/15 text-blue-700 dark:text-blue-300 font-medium cursor-pointer'
+              ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-400/70 dark:border-blue-500/60 text-blue-800 dark:text-blue-200 font-semibold shadow-xs cursor-pointer'
               : isHighlighted
-                ? 'bg-slate-200/80 dark:bg-[#1C1C1E] text-slate-900 dark:text-white cursor-pointer'
-                : 'hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] text-slate-700 dark:text-gray-200 cursor-pointer'
+                ? 'bg-slate-200/80 dark:bg-[#22222C] border-slate-300 dark:border-[#343442] text-slate-900 dark:text-white font-medium cursor-pointer'
+                : 'bg-white dark:bg-[#101014] border-slate-200/80 dark:border-[#262630] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-slate-700 dark:text-gray-200 cursor-pointer'
         }`}
       >
         <span className="truncate">{opt.label}</span>
@@ -452,7 +452,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
                       searchInputRef.current?.focus();
                     }}
                     aria-label="Effacer la recherche"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md bg-white dark:bg-[#141418] border border-slate-300 dark:border-[#2E2E38] text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -460,7 +460,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
               </div>
             )}
 
-            <div className="overflow-y-auto flex-1 min-h-0 space-y-0.5 pr-0.5">
+            <div className="overflow-y-auto flex-1 min-h-0 space-y-1 pr-0.5">
               {visibleFlatOptions.length === 0 ? (
                 <div className="py-4 px-2 text-center text-slate-500 dark:text-gray-400 text-xs">
                   {emptySearchText}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Calendar, Check, Plus, Trash2, Users, X } from 'lucide-react';
 import { AvailabilityRequestScope } from '../types';
@@ -12,11 +12,17 @@ import { useModalEscape } from '../hooks/useModalEscape';
 interface AvailabilityRequestModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialDates?: string[];
+  initialTitle?: string;
+  prefillNote?: string;
 }
 
 export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> = ({
   isOpen,
-  onClose
+  onClose,
+  initialDates,
+  initialTitle,
+  prefillNote
 }) => {
   const {
     allUsers,
@@ -36,6 +42,23 @@ export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> =
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setError(null);
+    if (typeof initialTitle === 'string') {
+      setTitle(initialTitle);
+    }
+    if (Array.isArray(initialDates)) {
+      const normalized = Array.from(new Set(initialDates.filter(isValidIsoDate)))
+        .sort()
+        .slice(0, 62);
+      setDates(normalized);
+      if (normalized[0]) {
+        setDateInput(normalized[0]);
+      }
+    }
+  }, [isOpen, initialDates, initialTitle]);
 
   useModalEscape(isOpen, onClose, isSaving);
 
@@ -194,10 +217,15 @@ export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> =
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <label className="text-xs font-semibold text-slate-700 dark:text-gray-300">
                     Dates à renseigner ({dates.length})
                   </label>
+                  {prefillNote && (
+                    <span className="text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                      {prefillNote}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -382,14 +410,14 @@ export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> =
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[#F4F6F9] dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E36] text-xs font-semibold text-slate-700 dark:text-gray-300 hover:bg-slate-200/70 dark:hover:bg-[#23232A] transition-colors cursor-pointer"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {isSaving ? 'Envoi...' : 'Envoyer la demande'}
                 </button>

@@ -1970,10 +1970,12 @@ export const SongEditor: React.FC = () => {
                             type="button"
                             onClick={() => setSelectedSong(ls)}
                             className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs bg-[#EDF1F5] dark:bg-[#1A1A1E] hover:bg-slate-200/70 dark:hover:bg-[#252528] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#2E2E34] hover:border-blue-500/40 transition-colors cursor-pointer"
-                            title={`Basculer sur ${ls.title} - ${lMeta.name}`}
+                            title={`Basculer sur ${ls.title}${ls.artist ? ` (${ls.artist})` : ''} - ${lMeta.name}`}
                           >
                             <span className={`font-bold ${lMeta.badgeClass.split(' ')[0]}`}>{lMeta.code}</span>
-                            <span className="truncate max-w-[120px]">{ls.title}</span>
+                            <span className="truncate max-w-[140px]">
+                              {ls.artist && ls.artist !== selectedSong.artist ? ls.artist : ls.title}
+                            </span>
                           </button>
                         );
                       })}

@@ -47,6 +47,7 @@ import { subscribeChangelogEntries } from '../services/changelogService';
 import { buildMemberNotifications } from '../utils/dashboardUtils';
 import { sanitizeVocalProfile, splitLegacyVocalRolesAndTessitura } from '../utils/vocalRangeUtils';
 import { isMainAppAdmin } from '../utils/roadmapUtils';
+import { sanitizePhoneInput, validatePhoneInput } from '../utils/memberPhoneUtils';
 import {
   DEFAULT_APP_BRANDING,
   applyAppBrandingToDocument,
@@ -379,7 +380,7 @@ interface AppContextType {
   deleteSong: (id: string) => Promise<void>;
   linkSongs: (songId1: string, songId2: string) => Promise<void>;
   unlinkSongs: (songId1: string, songId2: string) => Promise<void>;
-  createLanguageVersion: (sourceSongId: string, targetLanguage: string, customTitle?: string) => Promise<string>;
+  createLanguageVersion: (sourceSongId: string, targetLanguage: string, customTitle?: string, customArtist?: string) => Promise<string>;
   autoDetectSongLanguages: (songIds?: string[]) => Promise<number>;
   
   createSetlist: (setlistData: Omit<Setlist, 'id' | 'groupId' | 'createdAt'>) => Promise<string>;
@@ -491,6 +492,7 @@ interface AppContextType {
       vocalProfile?: VocalProfile | null;
       firstName?: string;
       lastName?: string;
+      phone?: string;
     }
   ) => Promise<void>;
 
@@ -635,7 +637,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     if (tab === 'superadmin') {
       resolvedTab = p.isSuperAdmin ? 'superadmin' : defaultHome;
     } else if (tab === 'dashboard') {
-      resolvedTab = !isGuest && p.isSuperAdmin ? 'dashboard' : defaultHome;
+      resolvedTab = !isGuest ? 'dashboard' : defaultHome;
     } else if (tab === 'roadmap') {
       resolvedTab = 'roadmap';
     } else if (tab === 'changelog') {
@@ -1959,6 +1961,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             const roleInGroup: UserRole = accessesToLegacyRole(accessesInGroup);
             const rawFirst = typeof data.firstName === 'string' ? data.firstName.trim().slice(0, 80) : undefined;
             const rawLast = typeof data.lastName === 'string' ? data.lastName.trim().slice(0, 80) : undefined;
+            const rawPhone = typeof data.phone === 'string' ? sanitizePhoneInput(data.phone) : undefined;
             const resolvedDisplayName = formatMemberDisplayName({
               firstName: rawFirst,
               lastName: rawLast,
@@ -1971,6 +1974,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
               displayName: resolvedDisplayName,
               firstName: rawFirst || undefined,
               lastName: rawLast || undefined,
+              phone: rawPhone || undefined,
               currentGroupId: preferredGroup.id,
               role: roleInGroup,
               accesses: accessesInGroup,
@@ -2558,6 +2562,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           displayName,
           firstName: user.firstName,
           lastName: user.lastName,
+          phone: user.phone,
           currentGroupId: targetGroupId,
           role: roleInGroup,
           accesses: accessesInGroup
@@ -2571,6 +2576,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             displayName,
             firstName: user.firstName,
             lastName: user.lastName,
+            phone: user.phone,
             role: roleInGroup,
             accesses: accessesInGroup,
             joinedAt: serverTimestamp()
@@ -2587,6 +2593,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           displayName: fallbackName,
           firstName: cachedProfile?.firstName,
           lastName: cachedProfile?.lastName,
+          phone: cachedProfile?.phone,
           currentGroupId: targetGroupId,
           role: roleInGroup,
           accesses: accessesInGroup
@@ -2600,6 +2607,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             const uData = userSnap.data() as Partial<UserProfile>;
             const rawFirst = typeof uData.firstName === 'string' ? uData.firstName.trim().slice(0, 80) : undefined;
             const rawLast = typeof uData.lastName === 'string' ? uData.lastName.trim().slice(0, 80) : undefined;
+            const rawPhone = typeof uData.phone === 'string' ? sanitizePhoneInput(uData.phone) : undefined;
             const resolvedName = formatMemberDisplayName({
               firstName: rawFirst,
               lastName: rawLast,
@@ -2610,6 +2618,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
               displayName: resolvedName,
               firstName: rawFirst,
               lastName: rawLast,
+              phone: rawPhone,
               email: uData.email || ''
             };
             setAllUsers(prev => prev.map(item => item.uid === uid ? {
@@ -2617,6 +2626,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
               displayName: resolvedName,
               firstName: rawFirst || item.firstName,
               lastName: rawLast || item.lastName,
+              phone: rawPhone || item.phone,
               email: uData.email || item.email
             } : item));
 
@@ -2627,6 +2637,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
                 displayName: resolvedName,
                 firstName: rawFirst,
                 lastName: rawLast,
+                phone: rawPhone,
                 role: roleInGroup,
                 accesses: accessesInGroup,
                 joinedAt: serverTimestamp()
@@ -2667,6 +2678,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         const cached = resolvedUserProfilesRef.current[uid];
         const rawFirst = typeof data.firstName === 'string' ? data.firstName.trim().slice(0, 80) : cached?.firstName;
         const rawLast = typeof data.lastName === 'string' ? data.lastName.trim().slice(0, 80) : cached?.lastName;
+        const rawPhone = typeof data.phone === 'string' ? sanitizePhoneInput(data.phone) : cached?.phone;
         const email = data.email || cached?.email || (uid === currentUser.uid ? currentUser.email : '');
         const rawVocalRoles = Array.isArray(data.vocalRoles)
           ? data.vocalRoles.filter((x): x is string => typeof x === 'string')
@@ -2691,6 +2703,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           email,
           firstName: rawFirst || undefined,
           lastName: rawLast || undefined,
+          phone: rawPhone || undefined,
           displayName: formatMemberDisplayName({
             firstName: rawFirst,
             lastName: rawLast,
@@ -4247,12 +4260,13 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
     setSelectedSong(prev => {
       if (!prev) return null;
-      if (prev.id === songId1 || prev.id === songId2) {
-        const otherId = prev.id === songId1 ? songId2 : songId1;
-        const currentLinks = prev.linkedSongIds || [];
-        if (!currentLinks.includes(otherId)) {
-          return { ...prev, linkedSongIds: [...currentLinks, otherId] };
-        }
+      const song1 = songs.find(s => s.id === songId1);
+      const song2 = songs.find(s => s.id === songId2);
+      const group1 = new Set<string>([songId1, ...(song1?.linkedSongIds || [])]);
+      const group2 = new Set<string>([songId2, ...(song2?.linkedSongIds || [])]);
+      const allMerged = Array.from(new Set([...group1, ...group2]));
+      if (allMerged.includes(prev.id)) {
+        return { ...prev, linkedSongIds: allMerged.filter(id => id !== prev.id) };
       }
       return prev;
     });
@@ -4301,7 +4315,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
     setSelectedSong(prev => {
       if (!prev) return null;
-      if (prev.id === songId1) {
+      const song1 = songs.find(s => s.id === songId1);
+      const peersOf1 = new Set<string>([songId1, ...(song1?.linkedSongIds || [])]);
+      if (peersOf1.has(prev.id)) {
         return {
           ...prev,
           linkedSongIds: (prev.linkedSongIds || []).filter(id => id !== songId2)
@@ -4310,7 +4326,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       if (prev.id === songId2) {
         return {
           ...prev,
-          linkedSongIds: (prev.linkedSongIds || []).filter(id => id !== songId1)
+          linkedSongIds: (prev.linkedSongIds || []).filter(id => !peersOf1.has(id))
         };
       }
       return prev;
@@ -4350,15 +4366,18 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     showNotification({ title: 'Dissocié', type: 'info' });
   }, [songs, currentGroup?.id, showNotification]);
 
-  const createLanguageVersion = useCallback(async (sourceSongId: string, targetLanguage: string, customTitle?: string) => {
+  const createLanguageVersion = useCallback(async (sourceSongId: string, targetLanguage: string, customTitle?: string, customArtist?: string) => {
     if (blockIfGuest()) return '';
     const sourceSong = songs.find(s => s.id === sourceSongId);
     if (!sourceSong) throw new Error('Source song not found');
 
-    const newTitle = customTitle?.trim() || `${sourceSong.title} - ${targetLanguage}`;
+    const resolvedArtist = customArtist?.trim() || sourceSong.artist;
+    const isDifferentArtist = Boolean(customArtist?.trim() && customArtist.trim().toLowerCase() !== (sourceSong.artist || '').toLowerCase());
+    const defaultSuffix = isDifferentArtist ? customArtist!.trim() : targetLanguage;
+    const newTitle = customTitle?.trim() || (isDifferentArtist ? sourceSong.title : `${sourceSong.title} - ${targetLanguage}`);
     const newSongData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'> = {
       title: newTitle,
-      artist: sourceSong.artist,
+      artist: resolvedArtist,
       key: sourceSong.key,
       tempo: sourceSong.tempo,
       timeSignature: sourceSong.timeSignature,
@@ -4368,7 +4387,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       tags: sourceSong.tags ? [...sourceSong.tags] : [],
       language: targetLanguage,
       linkedSongIds: [sourceSongId, ...(sourceSong.linkedSongIds || []).filter(id => id !== sourceSongId)],
-      notes: sourceSong.notes ? `Version ${targetLanguage}. ${sourceSong.notes}` : `Version ${targetLanguage}`,
+      notes: sourceSong.notes ? `Version ${defaultSuffix}. ${sourceSong.notes}` : `Version ${defaultSuffix}`,
       contentChordPro: sourceSong.contentChordPro
     };
 
@@ -6501,6 +6520,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       vocalProfile?: VocalProfile | null;
       firstName?: string;
       lastName?: string;
+      phone?: string;
     }
   ): Promise<void> => {
     if (blockIfGuest() || !currentGroup?.id || !currentUser?.uid) return;
@@ -6518,8 +6538,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     }
 
     const wantsIdentityUpdate = data.firstName !== undefined || data.lastName !== undefined;
-    if (wantsIdentityUpdate && !isSelf && !isLibraryAdmin) {
-      showNotification("Seuls le membre et les administrateurs peuvent modifier le prénom ou le nom.", 'error');
+    const wantsPhoneUpdate = data.phone !== undefined;
+    if ((wantsIdentityUpdate || wantsPhoneUpdate) && !isSelf && !isLibraryAdmin) {
+      showNotification("Seuls le membre et les administrateurs peuvent modifier l'identité ou le téléphone.", 'error');
       return;
     }
 
@@ -6528,6 +6549,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     if (wantsIdentityUpdate && !cleanFirst && !cleanLast) {
       showNotification('Veuillez saisir au moins un prénom ou un nom.', 'error');
       return;
+    }
+
+    const cleanPhone = wantsPhoneUpdate ? sanitizePhoneInput(data.phone) : undefined;
+    if (wantsPhoneUpdate) {
+      const phoneError = validatePhoneInput(cleanPhone);
+      if (phoneError) {
+        showNotification(phoneError, 'error');
+        return;
+      }
     }
 
     const nextDisplayName = wantsIdentityUpdate
@@ -6565,6 +6595,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
                 lastName: cleanLast || null
               }
             : {}),
+          ...(wantsPhoneUpdate ? { phone: cleanPhone || null } : {}),
           photoURL: deleteField(),
           bio: deleteField(),
           updatedAt: serverTimestamp()
@@ -6580,6 +6611,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           displayName,
           firstName: wantsIdentityUpdate ? (cleanFirst || undefined) : target?.firstName,
           lastName: wantsIdentityUpdate ? (cleanLast || undefined) : target?.lastName,
+          phone: wantsPhoneUpdate ? (cleanPhone || undefined) : target?.phone,
           role: isLibraryAdmin ? accessesToLegacyRole(accesses) : 'member',
           accesses: isLibraryAdmin ? accesses : undefined,
           instruments: cleanInstruments,
@@ -6591,24 +6623,36 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         }), { merge: true });
       }
 
-      if (wantsIdentityUpdate && nextDisplayName) {
+      if ((wantsIdentityUpdate && nextDisplayName) || wantsPhoneUpdate) {
         if (isSelf || isSuperAdmin) {
           updateDoc(doc(db, 'users', memberUid), {
-            displayName: nextDisplayName,
-            firstName: cleanFirst || null,
-            lastName: cleanLast || null,
+            ...(wantsIdentityUpdate && nextDisplayName
+              ? {
+                  displayName: nextDisplayName,
+                  firstName: cleanFirst || null,
+                  lastName: cleanLast || null
+                }
+              : {}),
+            ...(wantsPhoneUpdate ? { phone: cleanPhone || null } : {}),
             updatedAt: serverTimestamp()
           }).catch(() => {});
         }
-        if (isSelf && auth.currentUser) {
+        if (isSelf && auth.currentUser && wantsIdentityUpdate && nextDisplayName) {
           updateProfile(auth.currentUser, { displayName: nextDisplayName }).catch(() => {});
+        }
+        if (isSelf) {
           setCurrentUser(prev =>
             prev && prev.uid === memberUid
               ? {
                   ...prev,
-                  displayName: nextDisplayName,
-                  firstName: cleanFirst || undefined,
-                  lastName: cleanLast || undefined
+                  ...(wantsIdentityUpdate && nextDisplayName
+                    ? {
+                        displayName: nextDisplayName,
+                        firstName: cleanFirst || undefined,
+                        lastName: cleanLast || undefined
+                      }
+                    : {}),
+                  ...(wantsPhoneUpdate ? { phone: cleanPhone || undefined } : {})
                 }
               : prev
           );
@@ -6630,7 +6674,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
                       firstName: cleanFirst || undefined,
                       lastName: cleanLast || undefined
                     }
-                  : {})
+                  : {}),
+                ...(wantsPhoneUpdate ? { phone: cleanPhone || undefined } : {})
               }
             : u
         )
@@ -6853,16 +6898,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
       return;
     }
-    if (activeTab === 'dashboard' && !isSuperAdmin) {
-      setActiveTabState(fallback);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('songbook_active_tab', fallback);
-      }
-      return;
-    }
     if (isRegieOnly) {
       if (
-        !(activeTab === 'dashboard' && isSuperAdmin) &&
+        activeTab !== 'dashboard' &&
         activeTab !== 'presentation' &&
         activeTab !== 'planning' &&
         activeTab !== 'members' &&

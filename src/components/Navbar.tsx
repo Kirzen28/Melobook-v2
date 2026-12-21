@@ -113,11 +113,19 @@ export const Navbar: React.FC = () => {
         setIsMobileMenuOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        setIsMobileMenuOpen(false);
+      }
+    };
     if (isMobileMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
+      window.addEventListener('keydown', handleKeyDown);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isMobileMenuOpen]);
 
@@ -159,7 +167,7 @@ export const Navbar: React.FC = () => {
   };
 
   const activePageTitle = (() => {
-    if (isRegieOnly && !(activeTab === 'dashboard' && isSuperAdmin) && activeTab !== 'planning' && activeTab !== 'members' && activeTab !== 'roadmap' && activeTab !== 'changelog') {
+    if (isRegieOnly && activeTab !== 'dashboard' && activeTab !== 'planning' && activeTab !== 'members' && activeTab !== 'roadmap' && activeTab !== 'changelog') {
       return 'Projections';
     }
     switch (activeTab) {
@@ -274,7 +282,7 @@ export const Navbar: React.FC = () => {
 
   const isDesktopTabVisible = (tabId: DesktopNavItemId): boolean => {
     switch (tabId) {
-      case 'dashboard': return !isGuest && isSuperAdmin;
+      case 'dashboard': return !isGuest;
       case 'repertoire': return canAccessRepertoire;
       case 'setlists': return canAccessSetlistsView && !isRegieOnly;
       case 'planning': return canAccessPlanning;
@@ -288,16 +296,16 @@ export const Navbar: React.FC = () => {
   const renderDesktopTab = (tabId: DesktopNavItemId) => {
     if (!isDesktopTabVisible(tabId)) return null;
     const isActive = activeTab === tabId;
-    const baseCls = `relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
+    const baseCls = `relative z-10 flex items-center gap-1.5 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
       isActive
-        ? 'text-slate-900 dark:text-white border-transparent'
-        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border-transparent hover:bg-white/60 dark:hover:bg-[#17171A]'
+        ? 'text-slate-900 dark:text-white border-slate-300 dark:border-[#333]'
+        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white bg-white/50 dark:bg-[#141418]/70 border-slate-200/80 dark:border-[#24242C] hover:bg-white dark:hover:bg-[#17171A] hover:border-slate-300 dark:hover:border-[#343440]'
     }`;
 
     const activePill = isActive ? (
       <motion.span
         layoutId="active-nav-indicator"
-        className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md border border-slate-300 dark:border-[#333] -z-10 shadow-sm"
+        className="absolute inset-0 bg-[#EDF1F5] dark:bg-[#1C1C1E] rounded-md -z-10 shadow-sm"
         transition={NAV_SPRING}
       />
     ) : null;
@@ -371,7 +379,7 @@ export const Navbar: React.FC = () => {
 
   const isMenuItemVisible = (itemId: MenuItemId): boolean => {
     switch (itemId) {
-      case 'dashboard': return !isGuest && isSuperAdmin;
+      case 'dashboard': return !isGuest;
       case 'repertoire': return canAccessRepertoire;
       case 'setlists': return canAccessSetlistsView && !isRegieOnly;
       case 'planning': return canAccessPlanning;
@@ -396,15 +404,21 @@ export const Navbar: React.FC = () => {
   const getDropdownItemClass = (isActive: boolean, accent: 'blue' | 'amber' | 'purple' = 'blue') => {
     const activeText =
       accent === 'amber'
-        ? 'text-amber-700 dark:text-amber-300 border-amber-500/35 bg-amber-500/10'
+        ? 'text-amber-800 dark:text-amber-300 border-amber-400/70 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-950/40'
         : accent === 'purple'
-          ? 'text-purple-700 dark:text-purple-300 border-purple-500/35 bg-purple-500/10'
-          : 'text-blue-700 dark:text-blue-300 border-blue-500/30 bg-[#EDF1F5] dark:bg-[#1C1C1E]';
+          ? 'text-purple-800 dark:text-purple-300 border-purple-400/70 dark:border-purple-500/50 bg-purple-50 dark:bg-purple-950/40'
+          : 'text-blue-700 dark:text-blue-300 border-blue-400/70 dark:border-blue-500/50 bg-blue-50 dark:bg-blue-950/40';
+    const focusRing =
+      accent === 'amber'
+        ? 'focus-visible:ring-amber-500/60'
+        : accent === 'purple'
+          ? 'focus-visible:ring-purple-500/60'
+          : 'focus-visible:ring-blue-500/60';
 
-    return `w-full text-left px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+    return `w-full min-h-[44px] sm:min-h-0 text-left px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 ${focusRing} cursor-pointer ${
       isActive
         ? `${activeText} font-semibold shadow-2xs`
-        : 'border-transparent text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1C1C1E] hover:border-slate-200 dark:hover:border-[#2C2C34] hover:text-slate-900 dark:hover:text-white'
+        : 'bg-white dark:bg-[#141418] border-slate-200/90 dark:border-[#262630] text-slate-800 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1C1C22] hover:border-slate-300 dark:hover:border-[#343442] hover:text-slate-900 dark:hover:text-white'
     }`;
   };
 
@@ -680,7 +694,7 @@ export const Navbar: React.FC = () => {
               promptInstall();
               setIsMobileMenuOpen(false);
             }}
-            className="w-full text-left px-2.5 py-2 rounded-lg border border-blue-500/25 bg-blue-600/10 hover:bg-blue-600/15 text-blue-700 dark:text-blue-300 font-semibold flex items-center gap-2.5 transition-colors cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-0 text-left px-2.5 py-2 rounded-lg border border-blue-500/35 bg-blue-50 dark:bg-blue-950/35 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-semibold flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Installer l'application</span>
@@ -695,14 +709,14 @@ export const Navbar: React.FC = () => {
     <>
     <header className="no-print bg-white/95 dark:bg-[#111112]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#222224] text-slate-900 dark:text-[#E0E0E0] select-none">
       <div className="max-w-7xl mx-auto pl-[max(0.625rem,var(--safe-left))] pr-[max(0.625rem,var(--safe-right))] sm:px-6">
-        <div className={`relative flex items-center justify-between gap-2 transition-[height] duration-150 ${isLiveHeaderActive ? 'h-11' : 'h-14 sm:h-16'}`}>
+        <div className={`relative flex items-center justify-between gap-2 transition-[height] duration-150 ${isLiveHeaderActive ? 'h-12 sm:h-11' : 'h-14 sm:h-16'}`}>
           
           {/* Logo */}
           <div className="flex items-center shrink-0 z-10">
             <button 
               type="button"
               onClick={() => handleNavClick(!isGuest && isSuperAdmin ? 'dashboard' : (isRegieOnly ? 'presentation' : 'repertoire'))}
-              className={`flex items-center gap-2 cursor-pointer group rounded-lg hover:bg-slate-200/70 dark:hover:bg-[#1A1A1C] transition-colors focus:outline-none shrink-0 ${isLiveHeaderActive ? 'p-0.5' : 'p-1'}`}
+              className={`flex items-center gap-2 cursor-pointer group rounded-xl sm:rounded-lg border border-slate-200/80 dark:border-[#262630] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1C] hover:border-slate-300 dark:hover:border-[#343440] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shrink-0 ${isLiveHeaderActive ? 'p-1 sm:p-0.5' : 'p-1'}`}
               title={!isGuest && isSuperAdmin ? 'Mon espace' : (isRegieOnly ? 'Projections' : 'Répertoire')}
               aria-label={!isGuest && isSuperAdmin ? 'Accueil Mon espace' : (isRegieOnly ? 'Accueil Projections' : 'Accueil Répertoire')}
             >
@@ -733,10 +747,10 @@ export const Navbar: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleLiveNext}
-                    className="min-w-0 inline-flex items-center gap-1 text-[11px] sm:text-xs text-slate-600 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer overflow-hidden"
+                    className="min-w-0 min-h-[36px] sm:min-h-0 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-[#2B2B34] bg-slate-50 dark:bg-[#18181D] hover:border-blue-400/60 inline-flex items-center gap-1 text-[11px] sm:text-xs text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer overflow-hidden"
                     title={`Passer au chant suivant : ${nextLiveSong.title}`}
                   >
-                    <span className="shrink-0 font-medium text-slate-500 dark:text-gray-500">Suiv. :</span>
+                    <span className="shrink-0 font-medium text-slate-600 dark:text-gray-400">Suiv. :</span>
                     <span className="min-w-0 font-semibold truncate">{nextLiveSong.title}</span>
                   </button>
                 ) : (
@@ -786,7 +800,7 @@ export const Navbar: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIsLiveAddSongModalOpen(true)}
-                    className="p-1.5 rounded-md bg-blue-600/15 hover:bg-blue-600/25 text-blue-600 dark:text-blue-400 border border-blue-500/30 transition-colors flex items-center justify-center cursor-pointer"
+                    className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-md bg-blue-600/15 hover:bg-blue-600/25 text-blue-700 dark:text-blue-400 border border-blue-500/35 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all flex items-center justify-center cursor-pointer"
                     title="Ajouter rapidement une chanson à cette setlist"
                     aria-label="Ajouter une chanson à la setlist"
                   >
@@ -796,7 +810,7 @@ export const Navbar: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCloseLive}
-                  className="p-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-rose-500/15 text-slate-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-300 dark:border-[#333] hover:border-rose-500/30 transition-colors flex items-center justify-center cursor-pointer"
+                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-rose-500/15 text-slate-700 dark:text-gray-300 hover:text-rose-700 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 transition-all flex items-center justify-center cursor-pointer"
                   title="Quitter le mode Live"
                   aria-label="Quitter le mode Live"
                 >
@@ -812,7 +826,7 @@ export const Navbar: React.FC = () => {
                 <button
                   type="button"
                   onClick={exitGuestMode}
-                  className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] text-xs font-semibold transition-colors cursor-pointer"
+                  className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer"
                   title="Quitter le mode invité et se connecter"
                 >
                   <LogIn className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
@@ -826,7 +840,7 @@ export const Navbar: React.FC = () => {
               <button
                 type="button"
                 onClick={promptInstall}
-                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-transform active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
+                className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 whitespace-nowrap shrink-0 cursor-pointer"
                 title="Installer la PWA sur votre appareil"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -840,7 +854,7 @@ export const Navbar: React.FC = () => {
                 type="button"
                 onClick={() => applyAppUpdate()}
                 disabled={isApplyingUpdate}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-sm transition-colors cursor-pointer disabled:opacity-75 whitespace-nowrap shrink-0"
+                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl sm:rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer disabled:opacity-75 whitespace-nowrap shrink-0"
                 title="Nouvelle version disponible — Cliquer pour actualiser"
                 aria-label="Mettre à jour l'application"
               >
@@ -855,9 +869,9 @@ export const Navbar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleNavClick('superadmin')}
-                className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer ${
+                className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 transition-colors cursor-pointer ${
                   activeTab === 'superadmin'
-                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                    ? 'bg-amber-500/15 border-amber-500/45 text-amber-800 dark:text-amber-300'
                     : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border-slate-300 dark:border-[#333]'
                 }`}
                 title="Espace Admin Suprême"
@@ -870,10 +884,13 @@ export const Navbar: React.FC = () => {
             {/* Hamburger Dropdown Menu (accessible mobile et desktop) */}
             <div className="relative" ref={mobileMenuRef}>
               <button
+                type="button"
                 onClick={() => {
                   setIsMobileMenuOpen(!isMobileMenuOpen);
                 }}
-                className={`relative rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] transition-colors flex items-center justify-center cursor-pointer ${isLiveHeaderActive ? 'p-1.5' : 'p-2'}`}
+                aria-expanded={isMobileMenuOpen}
+                aria-haspopup="menu"
+                className="relative w-11 h-11 sm:w-9 sm:h-9 rounded-xl sm:rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 flex items-center justify-center cursor-pointer"
                 aria-label={isMobileMenuOpen ? "Fermer le menu" : "Menu"}
                 title="Menu"
               >
@@ -948,15 +965,15 @@ export const Navbar: React.FC = () => {
                             e.stopPropagation();
                             await syncNow();
                           }}
-                          className={`p-1.5 rounded-md border text-gray-300 hover:text-white transition-all cursor-pointer ${
+                          className={`w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-md border inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
                             syncStatus === 'syncing' 
-                              ? 'bg-blue-600/20 text-blue-600 dark:text-blue-400 border-blue-500/40' 
-                              : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] border-slate-300 dark:border-[#333]'
+                              ? 'bg-blue-600/20 text-blue-700 dark:text-blue-400 border-blue-500/45' 
+                              : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#333]'
                           }`}
                           title={isOffline ? "Hors-ligne" : syncStatus === 'syncing' ? "Synchronisation..." : `Synchroniser — ${syncConfig.label}`}
                           aria-label="Synchroniser"
                         >
-                          <SyncIconComponent className={`w-3.5 h-3.5 ${syncConfig.spin ? 'animate-spin text-blue-600 dark:text-blue-400' : ''}`} />
+                          <SyncIconComponent className={`w-4 h-4 sm:w-3.5 sm:h-3.5 ${syncConfig.spin ? 'animate-spin text-blue-600 dark:text-blue-400' : ''}`} />
                         </button>
                       )}
 
@@ -967,11 +984,11 @@ export const Navbar: React.FC = () => {
                             handleSignOut();
                             setIsMobileMenuOpen(false);
                           }}
-                          className="p-1.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/20 transition-colors cursor-pointer"
+                          className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-md bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/35 inline-flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 transition-all cursor-pointer"
                           title="Déconnexion"
                           aria-label="Déconnexion"
                         >
-                          <LogOut className="w-3.5 h-3.5" />
+                          <LogOut className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                         </button>
                       )}
 
@@ -982,11 +999,11 @@ export const Navbar: React.FC = () => {
                             exitGuestMode();
                             setIsMobileMenuOpen(false);
                           }}
-                          className="p-1.5 rounded-md bg-blue-600/20 hover:bg-blue-600/30 text-blue-700 dark:text-blue-300 border border-blue-500/30 transition-colors cursor-pointer"
+                          className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-md bg-blue-600/20 hover:bg-blue-600/30 text-blue-700 dark:text-blue-300 border border-blue-500/40 inline-flex items-center justify-center active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer"
                           title="Se connecter / Quitter le mode invité"
                           aria-label="Se connecter"
                         >
-                          <LogIn className="w-3.5 h-3.5" />
+                          <LogIn className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                         </button>
                       )}
                     </div>
@@ -997,11 +1014,11 @@ export const Navbar: React.FC = () => {
                     const visibleItems = group.items.filter(isMenuItemVisible);
                     if (visibleItems.length === 0) return null;
                     return (
-                      <div key={group.id} className="py-1.5 px-1.5 space-y-0.5">
-                        <div className="px-2 pt-0.5 pb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                      <div key={group.id} className="py-1.5 px-1.5 space-y-1">
+                        <div className="px-2 pt-0.5 pb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-400">
                           <span className="truncate">{group.label}</span>
                         </div>
-                        <div className="space-y-0.5">
+                        <div className="space-y-1">
                           {visibleItems.map(renderDropdownMenuItem)}
                         </div>
                       </div>
@@ -1027,10 +1044,10 @@ export const Navbar: React.FC = () => {
                           await checkForManualUpdate();
                         }
                       }}
-                      className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                      className={`w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer disabled:opacity-60 ${
                         isUpdateAvailable
-                          ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm'
-                          : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#252529] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333]'
+                          ? 'bg-blue-600 hover:bg-blue-500 border-blue-500 text-white shadow-sm'
+                          : 'bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252529] text-slate-800 dark:text-gray-200 border-slate-300 dark:border-[#333]'
                       }`}
                     >
                       <RefreshCw

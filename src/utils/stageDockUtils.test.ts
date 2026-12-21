@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {
+  SCROLL_SPEED_PRESETS,
   clampScrollSpeed,
+  formatRemainingScrollTime,
   resolveHorizontalSwipeDirection,
   resolveInitialDockExpanded,
   shouldDismissSwipeDown,
@@ -37,5 +39,16 @@ assert.equal(shouldDismissSwipeDown(45, 200), true);
 assert.equal(shouldDismissSwipeDown(45, 450), false);
 assert.equal(shouldDismissSwipeDown(-60, 150), false);
 assert.equal(shouldDismissSwipeDown(0, 100), false);
+
+// Remaining scroll time & presets
+assert.equal(formatRemainingScrollTime(240, 1, 0), '4:00');
+assert.equal(formatRemainingScrollTime(240, 2, 0), '2:00');
+assert.equal(formatRemainingScrollTime(240, 1, 0.5), '2:00');
+assert.equal(formatRemainingScrollTime(240, 1, 1.4), '0:00');
+assert.equal(formatRemainingScrollTime(240, 0, -0.2), '4:00');
+assert.equal(formatRemainingScrollTime(Number.NaN, 1, 0), '0:00');
+assert.equal(SCROLL_SPEED_PRESETS[0].value, 0.5);
+assert.equal(SCROLL_SPEED_PRESETS[SCROLL_SPEED_PRESETS.length - 1].value, 3);
+assert.ok(SCROLL_SPEED_PRESETS.some((p) => p.value === 1));
 
 console.log('stageDockUtils tests passed');

@@ -39,3 +39,31 @@ export function shouldDismissSwipeDown(dy: number, elapsedMs: number): boolean {
   if (dy >= 72) return true;
   return elapsedMs > 0 && elapsedMs <= 250 && dy >= 40;
 }
+
+export const DOCK_IDLE_DELAY_MS = 3500;
+
+export const SCROLL_SPEED_PRESETS: ReadonlyArray<{ value: number; hint?: string }> = [
+  { value: 0.5, hint: 'Lent' },
+  { value: 0.75 },
+  { value: 1, hint: 'Normal' },
+  { value: 1.25 },
+  { value: 1.5 },
+  { value: 2, hint: 'Rapide' },
+  { value: 2.5 },
+  { value: 3 },
+];
+
+export function formatRemainingScrollTime(
+  durationSeconds: number,
+  speedMultiplier: number,
+  ratio: number
+): string {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return '0:00';
+  const safeSpeed = Number.isFinite(speedMultiplier) && speedMultiplier > 0 ? speedMultiplier : 1;
+  const clampedRatio = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
+  const remaining = Math.max(0, Math.round((durationSeconds / safeSpeed) * (1 - clampedRatio)));
+  const mins = Math.floor(remaining / 60);
+  const secs = remaining % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+

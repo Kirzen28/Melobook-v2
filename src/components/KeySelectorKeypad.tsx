@@ -86,12 +86,12 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
   return (
     <div className={`w-[295px] sm:w-[325px] bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2E] rounded-xl p-2.5 shadow-2xl ${className}`}>
       {/* Header avec état actuel et bouton fermer */}
-      <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-200 dark:border-white/10">
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300">
-            {title} <strong className="text-blue-600 dark:text-blue-400 font-mono text-xs">{displayKey}</strong>
+      <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200 dark:border-white/10">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-gray-300 truncate">
+            {title} <strong className="text-blue-700 dark:text-blue-400 font-mono text-xs">{displayKey}</strong>
           </span>
-          <span className="text-[10px] text-slate-600 dark:text-gray-400">
+          <span className="text-[10px] text-slate-600 dark:text-gray-400 shrink-0">
             ({parsed.isMinor ? 'Mineur' : 'Majeur'})
           </span>
         </div>
@@ -99,10 +99,11 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-0.5 rounded transition-colors cursor-pointer"
+            aria-label="Fermer"
+            className="w-11 h-11 sm:w-7 sm:h-7 rounded-xl sm:rounded-lg bg-white dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#2A2A32] border border-slate-300 dark:border-[#32323A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
             title="Fermer"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>
         )}
       </div>
@@ -115,11 +116,12 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
             <button
               key={note}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => handleSelectRoot(note)}
-              className={`h-8 sm:h-9 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 ${
+              className={`h-11 sm:h-9 rounded-xl sm:rounded-lg text-xs sm:text-sm font-bold border transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 isSelected
-                  ? 'bg-[#EDF1F5] dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-md shadow-blue-600/40 ring-1 ring-blue-400'
-                  : 'bg-[#EDF1F5] dark:bg-[#252528] hover:bg-slate-200 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/5'
+                  ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
+                  : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44]'
               }`}
             >
               {note}
@@ -136,13 +138,14 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
             <button
               type="button"
               disabled={isFlatDisabled}
+              aria-pressed={parsed.accidental === 'b'}
               onClick={() => handleToggleAccidental('b')}
-              className={`h-8 rounded-lg text-base font-bold transition-all flex items-center justify-center select-none active:scale-95 ${
+              className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 isFlatDisabled
-                  ? 'opacity-20 cursor-not-allowed bg-slate-50 dark:bg-[#18181A] text-slate-500 dark:text-gray-600 border border-transparent'
+                  ? 'opacity-45 cursor-not-allowed bg-slate-100 dark:bg-[#18181A] text-slate-400 dark:text-gray-600 border-slate-200 dark:border-[#26262E]'
                   : parsed.accidental === 'b'
-                  ? 'bg-[#EDF1F5] dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-md shadow-blue-600/40 ring-1 ring-blue-400 cursor-pointer'
-                  : 'bg-[#EDF1F5] dark:bg-[#252528] hover:bg-slate-200 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/5 cursor-pointer'
+                  ? 'bg-blue-600 border-blue-500 text-white shadow-sm cursor-pointer'
+                  : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44] cursor-pointer'
               }`}
               title={isFlatDisabled ? "Bémol (♭) non disponible pour Fa (F) et Do (C)" : "Bémol (♭)"}
             >
@@ -152,13 +155,14 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
             <button
               type="button"
               disabled={isSharpDisabled}
+              aria-pressed={parsed.accidental === '#'}
               onClick={() => handleToggleAccidental('#')}
-              className={`h-8 rounded-lg text-base font-bold transition-all flex items-center justify-center select-none active:scale-95 ${
+              className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 isSharpDisabled
-                  ? 'opacity-20 cursor-not-allowed bg-slate-50 dark:bg-[#18181A] text-slate-500 dark:text-gray-600 border border-transparent'
+                  ? 'opacity-45 cursor-not-allowed bg-slate-100 dark:bg-[#18181A] text-slate-400 dark:text-gray-600 border-slate-200 dark:border-[#26262E]'
                   : parsed.accidental === '#'
-                  ? 'bg-[#EDF1F5] dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-md shadow-blue-600/40 ring-1 ring-blue-400 cursor-pointer'
-                  : 'bg-[#EDF1F5] dark:bg-[#252528] hover:bg-slate-200 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/5 cursor-pointer'
+                  ? 'bg-blue-600 border-blue-500 text-white shadow-sm cursor-pointer'
+                  : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44] cursor-pointer'
               }`}
               title={isSharpDisabled ? "Dièse (♯) non disponible pour Mi (E) et Si (B)" : "Dièse (♯)"}
             >
@@ -167,17 +171,18 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
           </div>
 
           {/* Petit séparateur vertical discret */}
-          <div className="w-[1.5px] h-6 bg-[#EDF1F5] dark:bg-[#333338] mx-0.5 shrink-0 rounded-full" />
+          <div className="w-[1.5px] h-7 bg-slate-300 dark:bg-[#333338] mx-0.5 shrink-0 rounded-full" />
 
           {/* Groupe Majeur / Mineur */}
           <div className="grid grid-cols-2 gap-1 flex-[1.4]">
             <button
               type="button"
+              aria-pressed={!parsed.isMinor}
               onClick={() => handleSelectMode(false)}
-              className={`h-8 rounded-lg text-xs font-semibold transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 ${
+              className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 !parsed.isMinor
-                  ? 'bg-[#EDF1F5] dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-md shadow-blue-600/40 ring-1 ring-blue-400'
-                  : 'bg-[#EDF1F5] dark:bg-[#252528] hover:bg-slate-200 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/5'
+                  ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
+                  : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44]'
               }`}
             >
               Majeur
@@ -185,11 +190,12 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
 
             <button
               type="button"
+              aria-pressed={parsed.isMinor}
               onClick={() => handleSelectMode(true)}
-              className={`h-8 rounded-lg text-xs font-semibold transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 ${
+              className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 parsed.isMinor
-                  ? 'bg-[#EDF1F5] dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-md shadow-blue-600/40 ring-1 ring-blue-400'
-                  : 'bg-[#EDF1F5] dark:bg-[#252528] hover:bg-slate-200 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/5'
+                  ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
+                  : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44]'
               }`}
             >
               Mineur
@@ -202,13 +208,14 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
           <button
             type="button"
             disabled={isFlatDisabled}
+            aria-pressed={parsed.accidental === 'b'}
             onClick={() => handleToggleAccidental('b')}
-            className={`h-8 rounded-lg text-base font-bold transition-all flex items-center justify-center select-none active:scale-95 ${
+            className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
               isFlatDisabled
-                ? 'opacity-20 cursor-not-allowed bg-slate-50 dark:bg-[#18181A] text-slate-500 dark:text-gray-600 border border-transparent'
+                ? 'opacity-45 cursor-not-allowed bg-slate-100 dark:bg-[#18181A] text-slate-400 dark:text-gray-600 border-slate-200 dark:border-[#26262E]'
                 : parsed.accidental === 'b'
-                ? 'bg-[#EDF1F5] dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-md shadow-blue-600/40 ring-1 ring-blue-400 cursor-pointer'
-                : 'bg-[#EDF1F5] dark:bg-[#252528] hover:bg-slate-200 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/5 cursor-pointer'
+                ? 'bg-blue-600 border-blue-500 text-white shadow-sm cursor-pointer'
+                : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44] cursor-pointer'
             }`}
             title={isFlatDisabled ? "Bémol (♭) non disponible pour Fa (F) et Do (C)" : "Bémol (♭)"}
           >
@@ -218,13 +225,14 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
           <button
             type="button"
             disabled={isSharpDisabled}
+            aria-pressed={parsed.accidental === '#'}
             onClick={() => handleToggleAccidental('#')}
-            className={`h-8 rounded-lg text-base font-bold transition-all flex items-center justify-center select-none active:scale-95 ${
+            className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
               isSharpDisabled
-                ? 'opacity-20 cursor-not-allowed bg-slate-50 dark:bg-[#18181A] text-slate-500 dark:text-gray-600 border border-transparent'
+                ? 'opacity-45 cursor-not-allowed bg-slate-100 dark:bg-[#18181A] text-slate-400 dark:text-gray-600 border-slate-200 dark:border-[#26262E]'
                 : parsed.accidental === '#'
-                ? 'bg-[#EDF1F5] dark:bg-[#2563EB] text-slate-900 dark:text-white shadow-md shadow-blue-600/40 ring-1 ring-blue-400 cursor-pointer'
-                : 'bg-[#EDF1F5] dark:bg-[#252528] hover:bg-slate-200 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/5 cursor-pointer'
+                ? 'bg-blue-600 border-blue-500 text-white shadow-sm cursor-pointer'
+                : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44] cursor-pointer'
             }`}
             title={isSharpDisabled ? "Dièse (♯) non disponible pour Mi (E) et Si (B)" : "Dièse (♯)"}
           >

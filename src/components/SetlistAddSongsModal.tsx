@@ -1401,16 +1401,12 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
                         )}
 
                         {/* Duration Badge */}
-                        {songDurInfo.duration && (
+                        {!songDurInfo.isDefault && songDurInfo.duration && (
                           <span
-                            title={songDurInfo.isDefault ? `Durée par défaut : ${songDurInfo.duration} (non définie)` : `Durée : ${songDurInfo.duration}`}
-                            className={`px-1.5 py-0.5 rounded border text-[9px] font-medium font-mono tabular-nums hidden sm:flex items-center gap-1 shadow-xs ${
-                              songDurInfo.isDefault
-                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500/35 text-amber-700 dark:text-amber-400'
-                                : 'bg-cyan-50 dark:bg-cyan-950/50 border-cyan-500/30 text-cyan-700 dark:text-cyan-300'
-                            }`}
+                            title={`Durée : ${songDurInfo.duration}`}
+                            className="px-1.5 py-0.5 rounded border text-[9px] font-medium font-mono tabular-nums hidden sm:flex items-center gap-1 shadow-xs bg-cyan-50 dark:bg-cyan-950/50 border-cyan-500/30 text-cyan-700 dark:text-cyan-300"
                           >
-                            <Clock className={`w-2.5 h-2.5 ${songDurInfo.isDefault ? 'text-amber-600 dark:text-amber-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                            <Clock className="w-2.5 h-2.5 text-cyan-700 dark:text-cyan-400" />
                             <span>{songDurInfo.duration}</span>
                           </span>
                         )}

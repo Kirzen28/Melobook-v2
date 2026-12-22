@@ -6,12 +6,10 @@ import {
   ChevronDown,
   GripVertical,
   ListMusic,
-  MoreHorizontal,
   Play,
   Plus,
   RotateCcw,
   Search,
-  Trash2,
   X
 } from 'lucide-react';
 import { NotationSystem, Setlist, Song } from '../types';
@@ -160,7 +158,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
 
   const [songQuery, setSongQuery] = useState('');
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
-  const [openRowMenuKey, setOpenRowMenuKey] = useState<string | null>(null);
   const [internalMobileReorderMode, setInternalMobileReorderMode] = useState(false);
   const isDraggingRef = useRef(false);
 
@@ -177,33 +174,10 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   useEffect(() => {
     setSongQuery('');
     setDraggingKey(null);
-    setOpenRowMenuKey(null);
     setEditingKeyTarget(null);
     setInternalMobileReorderMode(false);
     isDraggingRef.current = false;
   }, [setlist.id]);
-
-  useEffect(() => {
-    if (!openRowMenuKey) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target?.closest('[data-setlist-song-menu]')) {
-        setOpenRowMenuKey(null);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
-        e.preventDefault();
-        setOpenRowMenuKey(null);
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [openRowMenuKey]);
 
   const songsById = useMemo(() => new Map(songs.map(s => [s.id, s])), [songs]);
 
@@ -238,7 +212,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
 
   useEffect(() => {
     if (isFiltering || resolvedSongs.length === 0) {
-      setOpenRowMenuKey(null);
       setInternalMobileReorderMode(false);
       if (mobileReorderMode) {
         onMobileReorderModeChangeRef.current?.(false);
@@ -267,7 +240,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
 
   const handleDragStart = (entryKey: string) => {
     isDraggingRef.current = true;
-    setOpenRowMenuKey(null);
     setDraggingKey(entryKey);
   };
 
@@ -432,7 +404,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setOpenRowMenuKey(null);
                   setMobileReorderActive(!isMobileReorderActive);
                 }}
                 className={`h-11 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
@@ -483,7 +454,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                     ? 'rounded-b-xl bg-white dark:bg-[#101014] divide-y divide-slate-100 dark:divide-[#1C1C23] py-1'
                     : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A]'
               } ${
-                draggingKey || openRowMenuKey ? 'overflow-visible' : 'overflow-hidden'
+                draggingKey ? 'overflow-visible' : 'overflow-hidden'
               }`}
             >
               {orderedEntries.map((entry, idx) => (
@@ -502,7 +473,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                   isFiltering={isFiltering}
                   isDragging={draggingKey === entry.entryKey}
                   isMobileReorderActive={isMobileReorderActive}
-                  isRowMenuOpen={openRowMenuKey === entry.entryKey}
                   canAccessStage={canAccessStage}
                   hasDirector={hasDirector}
                   allUsers={allUsers}
@@ -510,10 +480,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                   variant={variant}
                   onLaunchLive={onLaunchLive}
                   onRemoveSong={handleRemoveSong}
-                  onToggleRowMenu={(eKey) =>
-                    setOpenRowMenuKey((prev) => (prev === eKey ? null : eKey))
-                  }
-                  onCloseRowMenu={() => setOpenRowMenuKey(null)}
                   onOpenKeyEditor={(eKey, sId, anchorEl) =>
                     setEditingKeyTarget((prev) =>
                       prev?.entryKey === eKey ? null : { entryKey: eKey, songId: sId, anchorEl }
@@ -539,12 +505,12 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                   : isDeroule
                     ? 'rounded-b-xl bg-white dark:bg-[#101014] divide-y divide-slate-100 dark:divide-[#1C1C23] py-1'
                     : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A]'
-              } ${openRowMenuKey ? 'overflow-visible' : 'overflow-hidden'}`}
+              } overflow-hidden`}
             >
               {filteredEntries.map(({ entryKey, song, idx }) => (
                 <div
                   key={entryKey}
-                  className={`transition-colors ${openRowMenuKey === entryKey ? 'relative z-20' : ''}`}
+                  className="transition-colors"
                 >
                   <SetlistRowContent
                     song={song}
@@ -559,7 +525,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                     allowManageSetlistKeys={allowManageSetlistKeys}
                     isFiltering={isFiltering}
                     isMobileReorderActive={isMobileReorderActive}
-                    isRowMenuOpen={openRowMenuKey === entryKey}
                     canAccessStage={canAccessStage}
                     hasDirector={hasDirector}
                     allUsers={allUsers}
@@ -567,10 +532,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                     variant={variant}
                     onLaunchLive={onLaunchLive}
                     onRemoveSong={handleRemoveSong}
-                    onToggleRowMenu={(eKey) =>
-                      setOpenRowMenuKey((prev) => (prev === eKey ? null : eKey))
-                    }
-                    onCloseRowMenu={() => setOpenRowMenuKey(null)}
                     onOpenKeyEditor={(eKey, sId, anchorEl) =>
                       setEditingKeyTarget((prev) =>
                         prev?.entryKey === eKey ? null : { entryKey: eKey, songId: sId, anchorEl }
@@ -663,7 +624,6 @@ interface SetlistRowSharedProps {
   allowManageSetlistKeys: boolean;
   isFiltering: boolean;
   isMobileReorderActive: boolean;
-  isRowMenuOpen: boolean;
   canAccessStage: boolean;
   hasDirector: boolean;
   allUsers: ReturnType<typeof useApp>['allUsers'];
@@ -671,8 +631,6 @@ interface SetlistRowSharedProps {
   variant?: 'default' | 'deroule';
   onLaunchLive: (setlist: Setlist, startIndex?: number) => void;
   onRemoveSong: (songId: string) => void;
-  onToggleRowMenu: (entryKey: string) => void;
-  onCloseRowMenu: () => void;
   onOpenKeyEditor: (entryKey: string, songId: string, anchorEl: HTMLButtonElement) => void;
   onUpdateLead: (songId: string, next: { uid: string | null; name: string | null }) => void;
 }
@@ -706,9 +664,7 @@ const SortableSetlistRow: React.FC<SortableSetlistRowProps> = ({
       className={
         isDragging
           ? 'relative z-30 bg-white dark:bg-[#1C1C23] shadow-lg ring-1 ring-blue-500/40 rounded-lg'
-          : rest.isRowMenuOpen
-            ? 'relative z-20 transition-colors'
-            : 'transition-colors'
+          : 'transition-colors'
       }
     >
       <SetlistRowContent
@@ -746,7 +702,6 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
   allowManageSetlistKeys,
   isFiltering,
   isMobileReorderActive,
-  isRowMenuOpen,
   canAccessStage,
   hasDirector,
   allUsers,
@@ -754,8 +709,6 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
   variant = 'default',
   onLaunchLive,
   onRemoveSong,
-  onToggleRowMenu,
-  onCloseRowMenu,
   onOpenKeyEditor,
   onUpdateLead,
   dragHandlePointerDown
@@ -769,7 +722,6 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
   const resolvedLead = resolveSetlistSongLead(setlist, song.id);
   const hasExplicitLead = !resolvedLead.isInherited && Boolean(resolvedLead.name);
   const canDrag = Boolean(dragHandlePointerDown) && !isFiltering && totalCount > 1;
-  const showMobileRowMenu = !isMobileReorderActive && (allowReorderAndRemove || canAccessStage);
 
   const leftMetaParts: React.ReactNode[] = [];
   if (keyState.isPersonalKeyOverridden) {
@@ -797,7 +749,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
             onOpenKeyEditor(entryKey, song.id, e.currentTarget);
           }}
           title={`Votre tonalité : ${keyState.personalKeyDisplay}${keyState.setlistKeyDisplay ? ` (Setlist : ${keyState.setlistKeyDisplay})` : ''} · Cliquer pour définir la tonalité de la setlist`}
-          className="inline-flex items-center gap-1 min-h-[36px] sm:min-h-0 px-2 sm:px-1.5 py-1 sm:py-0.5 rounded-lg sm:rounded-md bg-amber-500/15 dark:bg-amber-500/20 border border-amber-500/60 text-amber-800 dark:text-amber-200 font-semibold whitespace-nowrap cursor-pointer hover:bg-amber-500/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 transition-all"
+          className="inline-flex items-center gap-1 h-9 sm:h-auto px-2 sm:px-1.5 py-0 sm:py-0.5 rounded-lg sm:rounded-md bg-amber-500/15 dark:bg-amber-500/20 border border-amber-500/60 text-amber-800 dark:text-amber-200 font-semibold whitespace-nowrap cursor-pointer hover:bg-amber-500/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 transition-all"
         >
           {badgeContent}
           <ChevronDown className="w-3 h-3 opacity-80 shrink-0" />
@@ -825,7 +777,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
         }}
         title={`Définir la tonalité pour « ${cleanTitle} » dans cette setlist`}
         aria-label={`Tonalité de la setlist pour ${cleanTitle} : ${keyState.setlistKeyDisplay || 'non définie'}`}
-        className={`inline-flex items-center gap-0.5 min-h-[36px] sm:min-h-0 rounded-lg sm:rounded-md px-2 sm:px-1.5 py-1 sm:py-0.5 border border-slate-300 dark:border-[#2E2E38] bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer whitespace-nowrap ${
+        className={`inline-flex items-center gap-0.5 h-9 sm:h-auto rounded-lg sm:rounded-md px-2 sm:px-1.5 py-0 sm:py-0.5 border border-slate-300 dark:border-[#2E2E38] bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer whitespace-nowrap ${
           keyState.hasSetlistOverride
             ? 'text-blue-700 dark:text-blue-300 font-semibold border-blue-500/45 dark:border-blue-400/40'
             : keyState.setlistKeyDisplay
@@ -847,12 +799,12 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
   if (effectiveTempo) {
     leftMetaParts.push(<span key="tempo">{effectiveTempo} BPM</span>);
   }
-  if (durationInfo.duration) {
+  if (!durationInfo.isDefault && durationInfo.duration) {
     leftMetaParts.push(
       <span
         key="duration"
-        title={durationInfo.isDefault ? `Durée par défaut : ${durationInfo.duration} (non définie)` : `Durée : ${durationInfo.duration}`}
-        className={`font-mono tabular-nums ${durationInfo.isDefault ? 'text-amber-600 dark:text-amber-400 font-medium' : ''}`}
+        title={`Durée : ${durationInfo.duration}`}
+        className="font-mono tabular-nums"
       >
         {durationInfo.duration}
       </span>
@@ -865,7 +817,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
       <span
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
-        className="inline-flex items-center gap-1 min-w-0 max-w-full"
+        className="inline-flex items-center justify-end sm:justify-start gap-1 min-w-0 max-w-full"
       >
         <span className="text-slate-500 dark:text-gray-400 shrink-0">Lead</span>
         <PlanningLeadMemberSelect
@@ -877,7 +829,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
           allowEmpty={!hasDirector}
           ariaLabel={`Lead pour ${cleanTitle}`}
           onChange={(next) => onUpdateLead(song.id, next)}
-          className={`h-9 sm:h-[22px] max-w-full rounded-lg sm:rounded-md px-2 sm:px-1.5 py-0 border text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer whitespace-nowrap ${
+          className={`h-9 sm:h-[22px] max-w-full min-w-0 rounded-lg sm:rounded-md px-2 sm:px-1.5 py-0 border text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer whitespace-nowrap ${
             hasExplicitLead
               ? 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-blue-500/45 dark:border-blue-400/40 text-blue-700 dark:text-blue-300'
               : resolvedLead.name
@@ -925,7 +877,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
           }
           className={`${
             isMobileReorderActive ? 'inline-flex' : 'hidden sm:inline-flex'
-          } items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:p-1 rounded-xl sm:rounded-md border shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+          } items-center justify-center w-9 h-9 sm:w-auto sm:h-auto sm:min-w-0 sm:min-h-0 sm:p-1 rounded-lg sm:rounded-md border shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
             canDrag
               ? 'border-slate-300 dark:border-[#2E2E38] bg-white dark:bg-[#141418] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#23232C] cursor-grab active:cursor-grabbing touch-none'
               : 'border-slate-200 dark:border-[#24242C] bg-slate-50 dark:bg-[#141418] text-slate-400 dark:text-gray-600 cursor-not-allowed'
@@ -941,7 +893,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
           <button
             type="button"
             onClick={() => onLaunchLive(setlist, idx)}
-            className="flex-1 min-w-0 min-h-[44px] sm:min-h-0 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 rounded-lg sm:rounded-md py-1 sm:py-0.5"
+            className="flex-1 min-w-0 min-h-[36px] sm:min-h-0 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 rounded-lg sm:rounded-md py-1 sm:py-0.5"
             title={`Ouvrir « ${cleanTitle} » en mode Live`}
           >
             {isDeroule ? (
@@ -983,61 +935,19 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
             </div>
           )}
 
-          {showMobileRowMenu && (
-            <div
-              data-setlist-song-menu={entryKey}
-              onClick={(e) => e.stopPropagation()}
-              className="relative sm:hidden shrink-0"
+          {!isMobileReorderActive && allowReorderAndRemove && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemoveSong(song.id);
+              }}
+              aria-label={`Retirer « ${cleanTitle} » de la setlist`}
+              title="Retirer de la setlist"
+              className="sm:hidden w-9 h-9 rounded-lg border bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 hover:border-rose-400 dark:hover:border-rose-700 inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 active:scale-95 cursor-pointer transition-all"
             >
-              <button
-                type="button"
-                onClick={() => onToggleRowMenu(entryKey)}
-                aria-expanded={isRowMenuOpen}
-                aria-haspopup="menu"
-                aria-label={`Actions pour ${cleanTitle}`}
-                title="Actions du chant"
-                className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-md bg-white dark:bg-[#18181D] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#23232C] inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 active:scale-95 cursor-pointer transition-all"
-              >
-                <MoreHorizontal className="w-4 h-4" />
-              </button>
-
-              {isRowMenuOpen && (
-                <div
-                  role="menu"
-                  aria-label={`Actions pour ${cleanTitle}`}
-                  className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E38] shadow-xl p-1.5 space-y-1 z-30"
-                >
-                  {canAccessStage && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onCloseRowMenu();
-                        onLaunchLive(setlist, idx);
-                      }}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-lg border bg-white dark:bg-[#101014] border-slate-200/80 dark:border-[#262630] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 hover:border-emerald-300 dark:hover:border-emerald-800/60 text-left text-xs font-medium text-slate-800 dark:text-gray-100 flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 transition-colors cursor-pointer"
-                    >
-                      <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 fill-current" />
-                      <span>Lancer ce chant</span>
-                    </button>
-                  )}
-                  {allowReorderAndRemove && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onCloseRowMenu();
-                        onRemoveSong(song.id);
-                      }}
-                      className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-lg border bg-rose-50/70 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900/60 hover:bg-rose-100 dark:hover:bg-rose-950/40 hover:border-rose-300 dark:hover:border-rose-700/70 text-left text-xs font-medium text-rose-700 dark:text-rose-300 flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Retirer de la setlist</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+              <X className="w-4 h-4" />
+            </button>
           )}
         </div>
 
@@ -1045,10 +955,10 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
           <div
             className={`${
               isDeroule ? 'pl-0 sm:pl-7' : 'pl-0 sm:pl-[34px]'
-            } text-[11px] text-slate-500 dark:text-gray-400 flex items-center justify-between sm:justify-start gap-x-2 sm:gap-x-1.5 gap-y-1 flex-wrap tabular-nums`}
+            } text-[11px] text-slate-500 dark:text-gray-400 flex items-center justify-between sm:justify-start gap-2 sm:gap-1.5 flex-nowrap sm:flex-wrap tabular-nums`}
           >
             {leftMetaParts.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+              <div className="flex items-center gap-1.5 shrink-0 sm:flex-wrap min-w-0">
                 {leftMetaParts.map((part, pIdx) => (
                   <React.Fragment key={pIdx}>
                     {pIdx > 0 && <span aria-hidden="true">·</span>}
@@ -1065,7 +975,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
                     ·
                   </span>
                 )}
-                <div className="ml-auto sm:ml-0 shrink-0 max-w-full">
+                <div className="min-w-0 flex-1 sm:flex-none flex justify-end sm:justify-start max-w-full">
                   {leadMetaPart}
                 </div>
               </>
@@ -1104,7 +1014,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
             title="Retirer de la setlist"
             className={`${
               isMobileReorderActive
-                ? 'inline-flex min-w-[44px] min-h-[44px] items-center justify-center rounded-xl opacity-100'
+                ? 'inline-flex w-9 h-9 items-center justify-center rounded-lg opacity-100'
                 : 'p-1.5 rounded-lg opacity-75 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
             } sm:p-1.5 sm:min-w-0 sm:min-h-0 sm:rounded-lg border bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 hover:border-rose-400 dark:hover:border-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 active:scale-95 transition-all cursor-pointer`}
           >

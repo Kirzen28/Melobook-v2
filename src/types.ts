@@ -1,4 +1,4 @@
-export type AccessPermission = 'admin' | 'setlists' | 'chants' | 'pupitre' | 'regie';
+export type AccessPermission = 'admin' | 'membre' | 'regie';
 
 export type UserRole = 'admin' | 'leader' | 'editor' | 'member' | 'viewer';
 

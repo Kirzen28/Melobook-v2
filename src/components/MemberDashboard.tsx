@@ -73,7 +73,7 @@ import {
   normalizePlanningEventType,
   resolvePlanningLocationAddress
 } from '../utils/planningUtils';
-import { formatSetlistDuration, resolveSongDurationInfo } from '../utils/chordUtils';
+import { APPROXIMATE_SETLIST_DURATION_TITLE, computeSetlistDurationSummary } from '../utils/chordUtils';
 import { formatMemberDisplayName, splitMemberNameParts } from '../utils/memberNameUtils';
 import { formatAccessSummary } from '../utils/accessUtils';
 import { formatVocalProfileSummary } from '../utils/vocalRangeUtils';
@@ -886,12 +886,14 @@ export const MemberDashboard: React.FC = () => {
                   assignment.locationAddress,
                   planningLocations
                 );
-                const totalDurationSecs = setlist
-                  ? setlist.songIds.reduce((sum, sid) => {
-                      const s = songs.find((item) => item.id === sid);
-                      return sum + (s ? resolveSongDurationInfo(s).seconds : 0);
-                    }, 0)
-                  : 0;
+                const durationSummary = setlist
+                  ? computeSetlistDurationSummary(
+                      setlist.songIds.map((sid) => ({
+                        song: songs.find((item) => item.id === sid),
+                        overrideDuration: setlist.songOverrides?.[sid]?.duration
+                      }))
+                    )
+                  : { totalSeconds: 0, isApproximate: false, label: '' };
 
                 return (
                   <div className="p-4 sm:p-5 rounded-xl bg-[#F4F6F9] dark:bg-[#18181B] border border-slate-200 dark:border-[#2A2A2D] space-y-4">
@@ -1025,7 +1027,16 @@ export const MemberDashboard: React.FC = () => {
                             </span>
                             <span>
                               ({setlist.songIds.length} chant{setlist.songIds.length > 1 ? 's' : ''}
-                              {totalDurationSecs > 0 ? ` · ${formatSetlistDuration(totalDurationSecs)}` : ''})
+                              {durationSummary.label ? (
+                                <>
+                                  {' · '}
+                                  <span
+                                    title={durationSummary.isApproximate ? APPROXIMATE_SETLIST_DURATION_TITLE : undefined}
+                                  >
+                                    {durationSummary.label}
+                                  </span>
+                                </>
+                              ) : ''})
                             </span>
                           </span>
                         )}

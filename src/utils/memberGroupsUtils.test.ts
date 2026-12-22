@@ -19,8 +19,8 @@ const group: Group = {
   ownerId: 'u1',
   members: ['u1', 'u2', 'u3'],
   memberAccesses: {
-    u1: ['admin', 'setlists'],
-    u2: ['pupitre'],
+    u1: ['admin', 'membre'],
+    u2: ['membre'],
     u3: ['regie']
   },
   inviteCode: 'TEST01'
@@ -156,7 +156,7 @@ assert.equal(matchesAnySkillFilter(['Guitare'], ['Piano', 'guitare']), true);
 assert.equal(matchesAnySkillFilter(['Batterie'], ['Piano', 'Guitare']), false);
 assert.equal(matchesAnyTeamFilter(['t1'], ['t2', 't1']), true);
 assert.equal(matchesAnyTeamFilter(['t3'], ['t2', 't1']), false);
-assert.equal(matchesAnyAccessFilter(['pupitre'], ['admin', 'pupitre']), true);
-assert.equal(matchesAnyAccessFilter(['regie'], ['admin', 'pupitre']), false);
+assert.equal(matchesAnyAccessFilter(['membre'], ['admin', 'membre']), true);
+assert.equal(matchesAnyAccessFilter(['regie'], ['admin', 'membre']), false);
 
 console.log('memberGroupsUtils tests passed');

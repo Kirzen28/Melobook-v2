@@ -13,7 +13,6 @@ import {
   ListMusic,
   MoreHorizontal,
   Pencil,
-  Play,
   Plus,
   Search,
   Share2,
@@ -151,7 +150,7 @@ const SetlistRowMetaLine: React.FC<SetlistRowMetaLineProps> = ({
               emptyLabel="Aucune"
               ariaLabel="Direction de la setlist"
               onChange={onDirectorChange}
-              className="h-[22px] max-w-full bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] rounded px-1 sm:px-1.5 py-0 text-[11px] sm:text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer truncate"
+              className="h-9 sm:h-[22px] max-w-full bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] rounded-lg sm:rounded px-2 sm:px-1.5 py-0 text-xs sm:text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer truncate"
             />
           </span>
         </>
@@ -881,7 +880,6 @@ export const SetlistsView: React.FC = () => {
             const isPrimaryRepetition = primaryAssignment
               ? normalizePlanningEventType(primaryAssignment.eventType) === 'repetition'
               : false;
-            const canLaunchRowLive = validSongCount > 0 && canAccessStage;
             const hasDate = Boolean(effectiveDate && isValidIsoDate(effectiveDate));
             const dateBadge = hasDate ? getDateBadgePartsFr(effectiveDate) : null;
             const availabilitiesForDate =
@@ -912,7 +910,7 @@ export const SetlistsView: React.FC = () => {
                   aria-expanded={isRowMenuOpen}
                   aria-label="Plus d'actions"
                   title="Plus d'actions"
-                  className="h-11 w-11 sm:h-8 sm:w-8 rounded-xl sm:rounded-md bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+                  className="h-9 w-9 sm:h-8 sm:w-8 rounded-lg sm:rounded-md bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
                 >
                   <MoreHorizontal className="w-4 h-4" />
                 </button>
@@ -1168,23 +1166,6 @@ export const SetlistsView: React.FC = () => {
 
                     {renderMoreActionsControl('hidden sm:block')}
 
-                    {canLaunchRowLive && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMoreMenuSetlistId(null);
-                          handleLaunchLive(setlist, 0);
-                        }}
-                        onKeyDown={(e) => e.stopPropagation()}
-                        title="Lancer le Mode Live"
-                        aria-label={`Lancer ${setlist.name} en Mode Live`}
-                        className="h-11 w-11 sm:h-8 sm:w-8 rounded-xl sm:rounded-md bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
-                      >
-                        <Play className="w-4 h-4 sm:w-3.5 sm:h-3.5 fill-current shrink-0" />
-                      </button>
-                    )}
-
                     <ChevronDown
                       className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
                         isExpanded
@@ -1218,7 +1199,7 @@ export const SetlistsView: React.FC = () => {
                               }}
                               aria-label="Ajouter des chants"
                               title="Ajouter des chants"
-                              className="h-11 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+                              className="h-9 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
                             >
                               <Plus className="w-3.5 h-3.5 shrink-0" />
                               <span>Chants</span>
@@ -1235,7 +1216,7 @@ export const SetlistsView: React.FC = () => {
                                   );
                                 }}
                                 aria-pressed={reorderingSetlistId === setlist.id}
-                                className={`h-11 px-3 rounded-xl border text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                                className={`h-9 px-3 rounded-lg border text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                                   reorderingSetlistId === setlist.id
                                     ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
                                     : 'bg-[#F4F6F9] dark:bg-[#18181D] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white font-medium'

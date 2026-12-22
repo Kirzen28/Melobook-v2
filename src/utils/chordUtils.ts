@@ -2237,6 +2237,37 @@ export function formatSetlistDuration(totalSeconds: number): string {
   return formatDurationToMMSS(totalSeconds);
 }
 
+export const APPROXIMATE_SETLIST_DURATION_TITLE =
+  'Durée approximative : certains chants sans durée définie sont comptés 4 min';
+
+export function computeSetlistDurationSummary(
+  items: Array<{
+    song?: {
+      duration?: string | null;
+      durationMode?: 'auto' | 'custom' | null;
+      youtubeUrl?: string | null;
+      contentChordPro?: string | null;
+      content?: string | null;
+    } | null;
+    overrideDuration?: string | null;
+  }>
+): { totalSeconds: number; isApproximate: boolean; label: string } {
+  let totalSeconds = 0;
+  let isApproximate = false;
+  for (const item of items) {
+    if (!item.song) continue;
+    const info = resolveSongDurationInfo(item.song, item.overrideDuration ?? undefined);
+    totalSeconds += info.seconds;
+    if (info.isDefault) isApproximate = true;
+  }
+  const base = totalSeconds > 0 ? formatSetlistDuration(totalSeconds) : '';
+  return {
+    totalSeconds,
+    isApproximate,
+    label: base ? (isApproximate ? `~${base}` : base) : ''
+  };
+}
+
 export interface TimeSignatureInfo {
   beatsPerMeasure: number;
   accents: number[];

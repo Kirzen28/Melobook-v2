@@ -25,8 +25,13 @@ import {
   LogOut,
   Database,
   Check,
-  QrCode
+  QrCode,
+  Music,
+  Monitor,
+  Shield
 } from 'lucide-react';
+import { AccessPermission } from '../types';
+import { ACCESS_DEFINITIONS, JOINABLE_ACCESSES, normalizeJoinableAccessList } from '../utils/accessUtils';
 import { ShareTargetFromQr } from '../utils/guestCodeParser';
 
 const GuestQrScannerModal = lazy(() =>
@@ -64,7 +69,18 @@ export const LoginPage: React.FC = () => {
     ).trim().toUpperCase();
   })();
 
-  const [tab, setTab] = useState<'signin' | 'signup'>(initialInviteCode ? 'signup' : 'signin');
+  const initialSetlistOrSong = (() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const hashParams = window.location.hash ? new URLSearchParams(window.location.hash.replace(/^#/, '')) : null;
+    const setlistId = (params.get('setlistId') || hashParams?.get('setlistId') || '').trim();
+    const songId = (params.get('songId') || params.get('song') || hashParams?.get('songId') || hashParams?.get('song') || '').trim();
+    if (setlistId) return 'setlist';
+    if (songId) return 'song';
+    return null;
+  })();
+
+  const [tab, setTab] = useState<'signin' | 'signup'>('signin');
   const [isResetPassword, setIsResetPassword] = useState(false);
   const [isGuestEntry, setIsGuestEntry] = useState(false);
   const [qrScannerMode, setQrScannerMode] = useState<'guest' | 'member' | null>(null);
@@ -82,6 +98,17 @@ export const LoginPage: React.FC = () => {
   const [libraryName, setLibraryName] = useState('');
   const [libraryDescription, setLibraryDescription] = useState('');
   const [libraryIdentifier, setLibraryIdentifier] = useState(initialInviteCode);
+  const [selectedJoinAccesses, setSelectedJoinAccesses] = useState<AccessPermission[]>(['membre']);
+
+  const toggleJoinAccess = (acc: AccessPermission) => {
+    setErrorMsg('');
+    setSelectedJoinAccesses(prev => {
+      if (prev.includes(acc)) {
+        return prev.filter(a => a !== acc);
+      }
+      return normalizeJoinableAccessList([...prev, acc]);
+    });
+  };
 
   // Feedback
   const [loading, setLoading] = useState(false);
@@ -200,6 +227,10 @@ export const LoginPage: React.FC = () => {
         setErrorMsg("Veuillez saisir l'identifiant de la bibliothèque à rejoindre.");
         return;
       }
+      if (libraryChoice === 'join' && selectedJoinAccesses.length === 0) {
+        setErrorMsg('Veuillez choisir au moins un accès (Membre ou Régie).');
+        return;
+      }
     }
 
     setLoading(true);
@@ -221,11 +252,15 @@ export const LoginPage: React.FC = () => {
               lastName: cleanLast
             });
           } else {
-            await completeSignupJoinLibrary(libraryIdentifier.trim(), {
-              displayName: finalName,
-              firstName: cleanFirst,
-              lastName: cleanLast
-            });
+            await completeSignupJoinLibrary(
+              libraryIdentifier.trim(),
+              {
+                displayName: finalName,
+                firstName: cleanFirst,
+                lastName: cleanLast
+              },
+              selectedJoinAccesses
+            );
           }
         } catch (signupErr) {
           if (auth.currentUser) {
@@ -271,13 +306,17 @@ export const LoginPage: React.FC = () => {
       setErrorMsg("Veuillez saisir l'identifiant de la bibliothèque à rejoindre.");
       return;
     }
+    if (libraryChoice === 'join' && selectedJoinAccesses.length === 0) {
+      setErrorMsg('Veuillez choisir au moins un accès (Membre ou Régie).');
+      return;
+    }
 
     setLoading(true);
     try {
       if (libraryChoice === 'create') {
         await completeSignupCreateLibrary(libraryName.trim(), libraryDescription.trim());
       } else {
-        await completeSignupJoinLibrary(libraryIdentifier.trim());
+        await completeSignupJoinLibrary(libraryIdentifier.trim(), undefined, selectedJoinAccesses);
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Impossible de configurer la bibliothèque.');
@@ -462,6 +501,62 @@ export const LoginPage: React.FC = () => {
           <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-relaxed">
             Saisissez l'identifiant ou scannez le QR code partagé par le responsable de la bibliothèque pour accéder directement à sa base de données.
           </p>
+
+          <div className="pt-2 border-t border-slate-200 dark:border-[#222228] space-y-2">
+            <label className="block text-[11px] font-semibold text-slate-800 dark:text-gray-200">
+              Choisissez vos accès
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {JOINABLE_ACCESSES.map(acc => {
+                const isSelected = selectedJoinAccesses.includes(acc);
+                const meta = ACCESS_DEFINITIONS[acc];
+                const isMembre = acc === 'membre';
+                return (
+                  <button
+                    key={acc}
+                    type="button"
+                    onClick={() => toggleJoinAccess(acc)}
+                    className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                      isSelected
+                        ? isMembre
+                          ? 'bg-emerald-600/15 border-emerald-500 text-slate-900 dark:text-white ring-1 ring-emerald-500/30'
+                          : 'bg-cyan-600/15 border-cyan-500 text-slate-900 dark:text-white ring-1 ring-cyan-500/30'
+                        : 'bg-slate-50 dark:bg-[#16161A] border-slate-300 dark:border-[#262630] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5 mb-0.5">
+                      <span className="flex items-center gap-1 text-[11px] font-bold">
+                        {isMembre ? (
+                          <Music className={`w-3 h-3 ${isSelected ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500'}`} />
+                        ) : (
+                          <Monitor className={`w-3 h-3 ${isSelected ? 'text-cyan-700 dark:text-cyan-400' : 'text-gray-500'}`} />
+                        )}
+                        <span>{meta.label}</span>
+                      </span>
+                      <span
+                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
+                          isSelected
+                            ? isMembre
+                              ? 'bg-emerald-600 border-emerald-500 text-white'
+                              : 'bg-cyan-600 border-cyan-500 text-white'
+                            : 'border-slate-400 dark:border-[#3A3A48]'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
+                      {isMembre ? 'Chants, setlists & planning' : 'Projections grand écran'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[10px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5">
+              <Shield className="w-3 h-3 shrink-0 text-blue-500" />
+              <span>L’accès Admin est attribué par un administrateur du groupe.</span>
+            </p>
+          </div>
         </div>
       )}
     </div>
@@ -632,6 +727,19 @@ export const LoginPage: React.FC = () => {
           ) : (
             /* ÉCRAN CONNEXION / CRÉATION DE COMPTE */
             <>
+              {!isResetPassword && initialInviteCode && (
+                <div className="mb-4 p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-800 dark:text-blue-200 text-xs flex items-start gap-2.5">
+                  <KeyRound className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" />
+                  <div className="leading-relaxed">
+                    {initialSetlistOrSong === 'setlist'
+                      ? 'Connectez-vous ou créez un compte pour ouvrir cette setlist partagée.'
+                      : initialSetlistOrSong === 'song'
+                        ? 'Connectez-vous ou créez un compte pour ouvrir ce chant partagé.'
+                        : 'Connectez-vous ou créez un compte pour rejoindre ce groupe.'}
+                  </div>
+                </div>
+              )}
+
               {!isResetPassword && (
                 <div className="flex bg-[#F4F6F9] dark:bg-[#0A0A0C] p-1 rounded-xl border border-slate-200 dark:border-[#1E1E22] mb-5">
                   <button
@@ -653,6 +761,9 @@ export const LoginPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setTab('signup');
+                      if (libraryIdentifier.trim()) {
+                        setLibraryChoice('join');
+                      }
                       setErrorMsg('');
                       setSuccessMsg('');
                     }}
@@ -882,7 +993,11 @@ export const LoginPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setTab(tab === 'signin' ? 'signup' : 'signin');
+                      const nextTab = tab === 'signin' ? 'signup' : 'signin';
+                      setTab(nextTab);
+                      if (nextTab === 'signup' && libraryIdentifier.trim()) {
+                        setLibraryChoice('join');
+                      }
                       setErrorMsg('');
                       setSuccessMsg('');
                     }}

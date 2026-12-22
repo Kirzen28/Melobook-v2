@@ -406,7 +406,7 @@ export const SuperAdminView: React.FC = () => {
     const isOwner = member.uid === liveInspectGroup.ownerId;
     if (isOwner) return;
 
-    const currentAccesses = member.accesses || ['pupitre'];
+    const currentAccesses = member.accesses || ['membre'];
     const nextAccesses = toggleAccessInList(currentAccesses, acc, false);
 
     setUpdatingMemberUid(member.uid);
@@ -2255,7 +2255,7 @@ export const SuperAdminView: React.FC = () => {
               ) : (
                 filteredInspectMembers.map(member => {
                   const isOwner = member.uid === liveInspectGroup.ownerId;
-                  const accesses = member.accesses || ['pupitre'];
+                  const accesses = member.accesses || ['membre'];
                   const isBusy = updatingMemberUid === member.uid;
                   return (
                     <div key={member.uid} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

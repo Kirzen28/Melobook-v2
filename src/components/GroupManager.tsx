@@ -64,9 +64,7 @@ import { compareMembersByFirstName, formatMemberDisplayName } from '../utils/mem
 
 const ACCESS_ICONS: Record<AccessPermission, React.FC<{ className?: string }>> = {
   admin: Shield,
-  setlists: Award,
-  chants: FileEdit,
-  pupitre: UserCheck,
+  membre: UserCheck,
   regie: Monitor
 };
 
@@ -425,7 +423,7 @@ export const GroupManager: React.FC = () => {
   // Multiselect pour le tableau des membres
   const [selectedUserUids, setSelectedUserUids] = useState<string[]>([]);
   const [isBulkActionLoading, setIsBulkActionLoading] = useState(false);
-  const [bulkAccessSelection, setBulkAccessSelection] = useState<AccessPermission[]>(['pupitre']);
+  const [bulkAccessSelection, setBulkAccessSelection] = useState<AccessPermission[]>(['membre']);
   const [bulkLibraryMenuOpen, setBulkLibraryMenuOpen] = useState(false);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
 
@@ -1194,8 +1192,7 @@ export const GroupManager: React.FC = () => {
                     const memberAccesses = resolveMemberAccesses(currentGroup, u.uid, u.role, u.accesses);
                     const isOwner = Boolean(currentGroup?.ownerId && currentGroup.ownerId === u.uid);
                     const isMemberAdmin = memberAccesses.includes('admin');
-                    const isMemberSetlists = memberAccesses.includes('setlists');
-                    const isMemberChants = memberAccesses.includes('chants');
+                    const isMemberMembre = memberAccesses.includes('membre');
                     const isRegieOnlyMember = memberAccesses.length === 1 && memberAccesses[0] === 'regie';
                     const isSelf = currentUser?.uid === u.uid;
                     const isAssigned = isMemberOfGroup(currentGroup?.id, currentGroup?.members, u.uid);
@@ -1232,10 +1229,8 @@ export const GroupManager: React.FC = () => {
                             fallbackClassName={
                               isMemberAdmin 
                                 ? 'bg-blue-600/30 text-blue-700 dark:text-blue-300 border border-blue-500/40' 
-                                : isMemberSetlists
+                                : isMemberMembre
                                 ? 'bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
-                                : isMemberChants
-                                ? 'bg-amber-600/30 text-amber-700 dark:text-amber-300 border border-amber-500/40'
                                 : isRegieOnlyMember
                                 ? 'bg-cyan-600/30 text-cyan-700 dark:text-cyan-300 border border-cyan-500/40'
                                 : 'bg-[#EDF1F5] dark:bg-[#222228] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#333]'

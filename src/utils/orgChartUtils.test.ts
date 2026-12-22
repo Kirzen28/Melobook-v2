@@ -15,9 +15,9 @@ const group: Group = {
   ownerId: 'u1',
   members: ['u1', 'u2', 'u3', 'u4'],
   memberAccesses: {
-    u1: ['admin', 'setlists', 'chants', 'pupitre', 'regie'],
-    u2: ['setlists', 'pupitre'],
-    u3: ['pupitre'],
+    u1: ['admin', 'membre', 'regie'],
+    u2: ['membre'],
+    u3: ['membre'],
     u4: ['regie']
   },
   inviteCode: 'LOU001'
@@ -122,18 +122,14 @@ const tiers = buildAccessOrgTiers({
   planningTeamsByUid: teamsByUid,
   currentGroup: group
 });
-assert.equal(resolveHighestAccessTier(['pupitre', 'setlists'], false), 'setlists');
+assert.equal(resolveHighestAccessTier(['membre', 'regie'], false), 'membre');
 assert.deepEqual(
   tiers.find(t => t.key === 'admin')?.members.map(m => m.member.uid),
   ['u1']
 );
 assert.deepEqual(
-  tiers.find(t => t.key === 'setlists')?.members.map(m => m.member.uid),
-  ['u2']
-);
-assert.deepEqual(
-  tiers.find(t => t.key === 'pupitre')?.members.map(m => m.member.uid),
-  ['u3']
+  tiers.find(t => t.key === 'membre')?.members.map(m => m.member.uid),
+  ['u2', 'u3']
 );
 assert.deepEqual(
   tiers.find(t => t.key === 'regie')?.members.map(m => m.member.uid),

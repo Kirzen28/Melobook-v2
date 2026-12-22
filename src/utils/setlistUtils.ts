@@ -1,5 +1,5 @@
 import { PlanningAssignment, PlanningMoment, PlanningSlot, Setlist, Song } from '../types';
-import { formatSetlistDuration, resolveSongDurationInfo } from './chordUtils';
+import { computeSetlistDurationSummary } from './chordUtils';
 import {
   isValidIsoDate,
   normalizePlanningEventType,
@@ -17,6 +17,7 @@ export interface SetlistEventSummary {
   userAssignedRoles: string[];
   validSongCount: number;
   totalDurationSeconds: number;
+  isDurationApproximate: boolean;
   formattedDuration: string;
   effectiveDate: string;
 }
@@ -110,14 +111,14 @@ export function buildSetlistEventSummary(params: {
   );
 
   let validSongCount = 0;
-  let totalDurationSeconds = 0;
+  const durationItems: Array<{ song: Song; overrideDuration?: string }> = [];
   for (const songId of setlist.songIds || []) {
     const song = songsById.get(songId);
     if (!song) continue;
     validSongCount += 1;
-    const overrideDuration = setlist.songOverrides?.[songId]?.duration;
-    totalDurationSeconds += resolveSongDurationInfo(song, overrideDuration).seconds;
+    durationItems.push({ song, overrideDuration: setlist.songOverrides?.[songId]?.duration });
   }
+  const durationSummary = computeSetlistDurationSummary(durationItems);
 
   const effectiveDate =
     (primaryAssignment && isValidIsoDate(primaryAssignment.date) ? primaryAssignment.date : '') ||
@@ -131,8 +132,9 @@ export function buildSetlistEventSummary(params: {
     isUserAssigned,
     userAssignedRoles,
     validSongCount,
-    totalDurationSeconds,
-    formattedDuration: totalDurationSeconds > 0 ? formatSetlistDuration(totalDurationSeconds) : '',
+    totalDurationSeconds: durationSummary.totalSeconds,
+    isDurationApproximate: durationSummary.isApproximate,
+    formattedDuration: durationSummary.label,
     effectiveDate
   };
 }

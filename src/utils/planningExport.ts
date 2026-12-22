@@ -8,7 +8,7 @@ import {
   Song,
   UserProfile
 } from '../types';
-import { getSongDuration } from './chordUtils';
+import { resolveSongDurationInfo } from './chordUtils';
 import { resolveMemberDisplayNameByUid } from './memberNameUtils';
 import {
   PLANNING_POLE_ORDER,
@@ -326,7 +326,8 @@ export function generatePlanningPdf({
     const songsSummary = orderedSongs.length > 0
       ? `Chants (${orderedSongs.length}) : ${orderedSongs
           .map((s, i) => {
-            const meta = [s.key || null, s.tempo ? `${s.tempo} BPM` : null, getSongDuration(s) || null]
+            const durInfo = resolveSongDurationInfo(s);
+            const meta = [s.key || null, s.tempo ? `${s.tempo} BPM` : null, !durInfo.isDefault ? durInfo.duration : null]
               .filter(Boolean)
               .join(' · ');
             return `${i + 1}. ${s.title}${meta ? ` (${meta})` : ''}`;

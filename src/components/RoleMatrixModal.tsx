@@ -28,9 +28,7 @@ interface PermissionRow {
   title: string;
   description: string;
   admin: boolean | 'admin-only';
-  setlists: boolean;
-  chants: boolean;
-  pupitre: boolean | 'personal-only';
+  membre: boolean | 'personal-only';
   regie: boolean;
   note?: string;
 }
@@ -41,19 +39,15 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Créer, renommer ou supprimer une bibliothèque',
     description: 'Gestion complète des bibliothèques et des paramètres d’invitation.',
     admin: 'admin-only',
-    setlists: false,
-    chants: false,
-    pupitre: false,
+    membre: false,
     regie: false
   },
   {
     category: 'Bibliothèques & Membres',
     title: 'Attribuer les accès cumulables aux membres',
-    description: 'Cocher ou décocher Admin, Setlists, Chants, Pupitre et Régie par bibliothèque.',
+    description: 'Cocher ou décocher Admin, Membre et Régie par bibliothèque.',
     admin: 'admin-only',
-    setlists: false,
-    chants: false,
-    pupitre: false,
+    membre: false,
     regie: false
   },
   {
@@ -61,9 +55,7 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Consulter la page Bibliothèques & Réglages',
     description: 'Accès aux bibliothèques partagées, codes d’invitation et préférences personnelles.',
     admin: true,
-    setlists: true,
-    chants: true,
-    pupitre: true,
+    membre: true,
     regie: false,
     note: 'Masqué si le compte possède uniquement l’accès Régie'
   },
@@ -72,9 +64,7 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Créer, importer et modifier des chants',
     description: 'Éditeur ChordPro, import texte/web, catégories, tonalités et traductions enregistrées.',
     admin: true,
-    setlists: false,
-    chants: true,
-    pupitre: false,
+    membre: true,
     regie: false
   },
   {
@@ -82,9 +72,7 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Supprimer des chants du répertoire',
     description: 'Retirer définitivement un chant de la bibliothèque partagée.',
     admin: true,
-    setlists: false,
-    chants: true,
-    pupitre: false,
+    membre: true,
     regie: false
   },
   {
@@ -92,9 +80,7 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Consulter l’onglet Chants (Répertoire)',
     description: 'Recherche et lecture des fiches de chants.',
     admin: true,
-    setlists: true,
-    chants: true,
-    pupitre: true,
+    membre: true,
     regie: false
   },
   {
@@ -102,19 +88,15 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Créer, organiser et supprimer des setlists',
     description: 'Préparation des programmes et fixation des tonalités/tempos par défaut de l’équipe.',
     admin: true,
-    setlists: true,
-    chants: false,
-    pupitre: false,
+    membre: true,
     regie: false
   },
   {
     category: 'Setlists & Direction',
     title: 'Consulter l’onglet Setlists et suivre le programme',
-    description: 'Accès en lecture aux setlists synchronisées du groupe.',
+    description: 'Accès aux setlists synchronisées du groupe.',
     admin: true,
-    setlists: true,
-    chants: false,
-    pupitre: true,
+    membre: true,
     regie: false
   },
   {
@@ -122,9 +104,7 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Mode Scène, transposition & capo personnels',
     description: 'Affichage pupitre et réglages individuels sans impact sur la bibliothèque.',
     admin: true,
-    setlists: true,
-    chants: true,
-    pupitre: 'personal-only',
+    membre: true,
     regie: false
   },
   {
@@ -132,9 +112,7 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Outils musiciens (Métronome, Mini clavier, Accordeur)',
     description: 'Outils sonores accessibles dans la barre de navigation.',
     admin: true,
-    setlists: true,
-    chants: true,
-    pupitre: true,
+    membre: true,
     regie: false
   },
   {
@@ -142,9 +120,7 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Organiser le planning et créer les groupes types',
     description: 'Composer les équipes musiciens, chant et régie pour chaque setlist ou date et gérer les modèles d’équipe.',
     admin: true,
-    setlists: true,
-    chants: false,
-    pupitre: false,
+    membre: true,
     regie: false
   },
   {
@@ -152,9 +128,7 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Déclarer ses disponibilités & consulter le planning',
     description: 'Indiquer sa disponibilité par date et consulter son affectation (musique, chant ou régie).',
     admin: true,
-    setlists: true,
-    chants: true,
-    pupitre: true,
+    membre: true,
     regie: true
   },
   {
@@ -162,9 +136,7 @@ const PERMISSION_DATA: PermissionRow[] = [
     title: 'Module Projections & écran de diffusion',
     description: 'Projection des paroles, passages bibliques, médias et compte à rebours.',
     admin: true,
-    setlists: true,
-    chants: true,
-    pupitre: true,
+    membre: true,
     regie: true,
     note: 'Avec Régie seul : accès à Projections et Planning (disponibilités & affectations)'
   }
@@ -176,9 +148,7 @@ const ACCESS_COLUMNS: {
   headerColor: string;
 }[] = [
   { key: 'admin', icon: Shield, headerColor: 'text-blue-700 dark:text-blue-300 bg-blue-500/5' },
-  { key: 'setlists', icon: Award, headerColor: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/5' },
-  { key: 'chants', icon: FileEdit, headerColor: 'text-amber-700 dark:text-amber-300 bg-amber-500/5' },
-  { key: 'pupitre', icon: UserCheck, headerColor: 'text-purple-700 dark:text-purple-300 bg-purple-500/5' },
+  { key: 'membre', icon: UserCheck, headerColor: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/5' },
   { key: 'regie', icon: Monitor, headerColor: 'text-cyan-700 dark:text-cyan-300 bg-cyan-500/5' }
 ];
 
@@ -279,7 +249,7 @@ export const RoleMatrixModal: React.FC<RoleMatrixModalProps> = ({
                 )}
               </div>
               <p className="text-xs text-slate-600 dark:text-gray-400 mt-1">
-                Chaque membre peut cumuler plusieurs accès selon son rôle dans la bibliothèque. Admin active automatiquement les 4 autres accès.
+                Chaque membre peut cumuler Membre et Régie selon son rôle dans la bibliothèque. Admin active automatiquement les 2 autres accès.
               </p>
             </div>
           </div>
@@ -377,7 +347,7 @@ export const RoleMatrixModal: React.FC<RoleMatrixModalProps> = ({
                 <tbody className="divide-y divide-slate-200 dark:divide-[#20202C]">
                   {filteredPermissions.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-600 dark:text-gray-400">
+                      <td colSpan={4} className="py-8 text-center text-slate-600 dark:text-gray-400">
                         Aucune permission ne correspond à votre recherche « {searchQuery} ».
                       </td>
                     </tr>
@@ -388,7 +358,7 @@ export const RoleMatrixModal: React.FC<RoleMatrixModalProps> = ({
                         <React.Fragment key={`${row.category}-${row.title}-${idx}`}>
                           {isCatFirst && selectedCategory === 'all' && (
                             <tr className="bg-white dark:bg-[#121218]">
-                              <td colSpan={6} className="py-2 px-4 text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 border-t border-b border-slate-300 dark:border-[#282838]">
+                              <td colSpan={4} className="py-2 px-4 text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 border-t border-b border-slate-300 dark:border-[#282838]">
                                 {row.category}
                               </td>
                             </tr>
@@ -433,7 +403,7 @@ export const RoleMatrixModal: React.FC<RoleMatrixModalProps> = ({
                 <span>Principe du cumul des accès :</span>
               </div>
               <p className="text-[11px] text-slate-700 dark:text-gray-300">
-                Un membre reçoit la somme de ses accès cochés. Exemple : <strong>Chants + Régie</strong> gère le répertoire et la projection sans pouvoir modifier les setlists ; <strong>Régie</strong> seul ouvre les modules Projections et Planning (disponibilités &amp; affectations).
+                Un membre reçoit la somme de ses accès cochés. <strong>Membre</strong> regroupe les fonctions de répertoire, chants, setlists, planning et scène ; <strong>Régie</strong> seul ouvre les modules Projections et Planning (disponibilités &amp; affectations).
               </p>
             </div>
           </div>

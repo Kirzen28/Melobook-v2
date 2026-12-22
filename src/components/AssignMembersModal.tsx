@@ -374,7 +374,7 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
               const isOriginallyAssigned = assignedUidsSet.has(u.uid);
               const memberAccesses = resolveMemberAccesses(activeTargetGroup, u.uid, u.role, u.accesses);
               const isAdmin = memberAccesses.includes('admin');
-              const isSetlists = memberAccesses.includes('setlists');
+              const isMembre = memberAccesses.includes('membre');
               const isCurrentUser = currentUser?.uid === u.uid;
 
               return (
@@ -406,7 +406,7 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
                       fallbackClassName={
                         isAdmin 
                           ? 'bg-blue-600/30 text-blue-700 dark:text-blue-300 border border-blue-500/40' 
-                          : isSetlists
+                          : isMembre
                           ? 'bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
                           : 'bg-[#EDF1F5] dark:bg-[#22222A] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#333]'
                       }
@@ -432,7 +432,7 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
                     <span className={`text-[10px] px-2 py-0.5 rounded font-semibold border whitespace-nowrap ${
                       isAdmin 
                         ? 'bg-blue-600/20 text-blue-700 dark:text-blue-300 border-blue-500/30' 
-                        : isSetlists
+                        : isMembre
                         ? 'bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
                         : 'bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-300 border-slate-300 dark:border-[#2E2E38]'
                     }`}>

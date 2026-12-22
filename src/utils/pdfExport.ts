@@ -5,8 +5,7 @@ import {
   transposeChord, 
   ParsedSongData, 
   ParsedSection,
-  formatSetlistDuration,
-  getSongDuration,
+  computeSetlistDurationSummary,
   resolveSongDurationInfo,
   isChordGridToken
 } from './chordUtils';
@@ -149,10 +148,14 @@ export async function generateSetlistPdf(
     doc.setFontSize(10);
     doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
     
-    const totalDurationSecs = setlistSongs.reduce((acc, s) => acc + resolveSongDurationInfo(s).seconds, 0);
+    const durationSummary = computeSetlistDurationSummary(
+      setlistSongs.map(s => ({ song: s, overrideDuration: setlist.songOverrides?.[s.id]?.duration }))
+    );
     const dateText = `Date : ${setlist.date || 'Non définie'}`;
     const countText = `${setlistSongs.length} Chants`;
-    const durText = totalDurationSecs > 0 ? `   •   Durée : ${formatSetlistDuration(totalDurationSecs)}` : '';
+    const durText = durationSummary.label
+      ? `   •   Durée : ${durationSummary.label}${durationSummary.isApproximate ? ' (approx.)' : ''}`
+      : '';
     doc.text(`${dateText}   •   ${countText}${durText}`, marginX + 8, currentY + 23);
 
     if (directorName) {
@@ -252,7 +255,8 @@ export async function generateSetlistPdf(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
-      doc.text(getSongDuration(song) || '-', marginX + contentWidth - 3, currentY + 6.5, { align: 'right' });
+      const songDurInfo = resolveSongDurationInfo(song, setlist.songOverrides?.[song.id]?.duration);
+      doc.text(!songDurInfo.isDefault ? songDurInfo.duration : '-', marginX + contentWidth - 3, currentY + 6.5, { align: 'right' });
 
       currentY += rowHeight;
     });
@@ -337,7 +341,8 @@ export async function generateSetlistPdf(
     const metaRowY = currentY + headerHeight - 3.2;
     const tempoVal = song.tempo || parsedData.tempo || 120;
     const timeSigVal = song.timeSignature || parsedData.timeSignature || '4/4';
-    const durationVal = getSongDuration(song);
+    const songDurInfo = resolveSongDurationInfo(song, setlist.songOverrides?.[song.id]?.duration);
+    const durationVal = songDurInfo.isDefault ? '' : songDurInfo.duration;
     const effectiveCapo = song.capo || parsedData.capo || 0;
 
     const metaItems: Array<{ label: string; value: string; highlight?: boolean }> = [

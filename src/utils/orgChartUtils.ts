@@ -205,7 +205,7 @@ export function resolveHighestAccessTier(
   for (const acc of ACCESS_ORDER) {
     if (accesses.includes(acc)) return acc;
   }
-  return 'pupitre';
+  return 'membre';
 }
 
 export function buildAccessOrgTiers(params: {
@@ -217,9 +217,7 @@ export function buildAccessOrgTiers(params: {
   const { allUsers, planningTeamsByUid, currentGroup, searchQuery = '' } = params;
   const grouped: Record<AccessPermission, OrgAccessMemberNode[]> = {
     admin: [],
-    setlists: [],
-    chants: [],
-    pupitre: [],
+    membre: [],
     regie: []
   };
 

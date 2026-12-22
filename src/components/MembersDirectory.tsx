@@ -269,9 +269,7 @@ export const MembersDirectory: React.FC = () => {
     const counts: Record<'all' | AccessPermission, number> = {
       all: allUsers.length,
       admin: 0,
-      setlists: 0,
-      chants: 0,
-      pupitre: 0,
+      membre: 0,
       regie: 0
     };
     for (const u of allUsers) {

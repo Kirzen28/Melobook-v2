@@ -142,18 +142,18 @@ export const SongListCard: React.FC<SongListCardProps> = React.memo(({
                 <span>{song.tempo || song.bpm} BPM</span>
               </>
             ) : null}
-            <span className="text-slate-500 dark:text-gray-600">•</span>
-            <span
-              title={durInfo.isDefault ? `Durée par défaut : ${durInfo.duration} (non définie)` : `Durée : ${durInfo.duration}`}
-              className={`inline-flex items-center gap-1 font-mono tabular-nums font-medium ${
-                durInfo.isDefault
-                  ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-cyan-700 dark:text-cyan-400'
-              }`}
-            >
-              <Clock className={`w-2.5 h-2.5 ${durInfo.isDefault ? 'text-amber-600 dark:text-amber-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
-              {durInfo.duration}
-            </span>
+            {!durInfo.isDefault && (
+              <>
+                <span className="text-slate-500 dark:text-gray-600">•</span>
+                <span
+                  title={`Durée : ${durInfo.duration}`}
+                  className="inline-flex items-center gap-1 font-mono tabular-nums font-medium text-cyan-700 dark:text-cyan-400"
+                >
+                  <Clock className="w-2.5 h-2.5 text-cyan-700 dark:text-cyan-400" />
+                  {durInfo.duration}
+                </span>
+              </>
+            )}
             {showAlbum && song.album ? (
               <>
                 <span className="text-slate-500 dark:text-gray-600">•</span>

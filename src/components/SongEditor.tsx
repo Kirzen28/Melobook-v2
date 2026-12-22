@@ -10,7 +10,6 @@ import {
   formatSecondsToMinutes, 
   parseDurationToSeconds,
   formatDurationToMMSS,
-  DEFAULT_SONG_DURATION,
   resolveSongDurationInfo,
   fetchYouTubeDuration,
   getYouTubeVideoId,
@@ -209,8 +208,9 @@ export const SongEditor: React.FC = () => {
     selectedSong?.durationMode === 'custom' && selectedSong?.duration ? 'custom' : 'auto'
   );
   const [duration, setDuration] = useState(() => {
-    if (!selectedSong) return DEFAULT_SONG_DURATION;
-    return resolveSongDurationInfo(selectedSong).duration;
+    if (!selectedSong) return '';
+    const info = resolveSongDurationInfo(selectedSong);
+    return info.isDefault ? '' : info.duration;
   });
   const ytDurationUrlRef = useRef<string>('');
   const ytDurationRequestIdRef = useRef<number>(0);
@@ -596,7 +596,8 @@ export const SongEditor: React.FC = () => {
       setTimeSignature(selectedSong.timeSignature || '4/4');
       const songDurationMode: 'auto' | 'custom' = (selectedSong.durationMode === 'custom' && selectedSong.duration) ? 'custom' : 'auto';
       setDurationMode(songDurationMode);
-      setDuration(resolveSongDurationInfo(selectedSong).duration);
+      const songDurInfo = resolveSongDurationInfo(selectedSong);
+      setDuration(songDurInfo.isDefault ? '' : songDurInfo.duration);
       setCapo(selectedSong.capo || 0);
       
       const detected = detectSongLanguageWithConfidence(selectedSong.title, selectedSong.contentChordPro || selectedSong.content);
@@ -669,7 +670,7 @@ export const SongEditor: React.FC = () => {
       setBpm(100);
       setTimeSignature('4/4');
       setDurationMode('auto');
-      setDuration(DEFAULT_SONG_DURATION);
+      setDuration('');
       ytDurationUrlRef.current = '';
       ytDurationRequestIdRef.current += 1;
       setIsFetchingYtDuration(false);
@@ -701,7 +702,7 @@ export const SongEditor: React.FC = () => {
       ytDurationUrlRef.current = '';
       setIsFetchingYtDuration(false);
       if (durationMode === 'auto') {
-        setDuration(DEFAULT_SONG_DURATION);
+        setDuration('');
       }
       return;
     }
@@ -1189,7 +1190,7 @@ export const SongEditor: React.FC = () => {
       if (resolvedDuration) {
         setDuration(resolvedDuration);
       } else if (!duration.trim()) {
-        setDuration(DEFAULT_SONG_DURATION);
+        setDuration('');
       }
     }
 
@@ -1845,27 +1846,20 @@ export const SongEditor: React.FC = () => {
                             setDurationMode('auto');
                             ytDurationUrlRef.current = '';
                             setYtDurationError(null);
-                            setDuration(DEFAULT_SONG_DURATION);
+                            setDuration('');
                           }}
                           className="text-[10px] font-bold px-1.5 py-0.5 rounded border bg-[#EDF1F5] dark:bg-[#1A1A1E] border-slate-300 dark:border-[#33333A] text-slate-600 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300 hover:border-amber-500/40 transition-colors cursor-pointer"
-                          title="Revenir à la durée par défaut (04:00)"
+                          title="Effacer la durée définie"
                         >
-                          Défaut
+                          Effacer
                         </button>
-                      ) : (
-                        <span
-                          className="text-[10px] font-semibold text-amber-600 dark:text-amber-400"
-                          title="Durée par défaut (non définie)"
-                        >
-                          Par défaut
-                        </span>
-                      )}
+                      ) : null}
                     </div>
                     <input
                       type="text"
-                      placeholder={DEFAULT_SONG_DURATION}
+                      placeholder="--:--"
                       value={duration}
-                      title={ytDurationError || (isDefaultState ? `Durée par défaut : ${DEFAULT_SONG_DURATION} (non définie)` : 'Durée du chant (MM:SS)')}
+                      title={ytDurationError || 'Durée du chant (MM:SS)'}
                       onChange={(e) => {
                         setDurationMode('custom');
                         setYtDurationError(null);
@@ -1878,18 +1872,18 @@ export const SongEditor: React.FC = () => {
                             setDuration(formatted);
                           } else {
                             setDurationMode('auto');
-                            setDuration(DEFAULT_SONG_DURATION);
+                            setDuration('');
                           }
                         } else {
                           setDurationMode('auto');
-                          setDuration(DEFAULT_SONG_DURATION);
+                          setDuration('');
                         }
                       }}
                       className={`w-full h-10 bg-[#EDF1F5] dark:bg-[#1A1A1E] border hover:border-slate-400 dark:hover:border-[#4B4B55] rounded-xl px-2 text-sm font-mono tabular-nums font-bold focus:outline-none focus:ring-1 text-center transition-all shadow-2xs ${
                         ytDurationError
                           ? 'border-red-500/50 focus:border-red-500 text-red-700 dark:text-red-300 focus:ring-red-400/30'
                           : isDefaultState
-                            ? 'border-amber-500/40 focus:border-amber-500 text-amber-600 dark:text-amber-400 focus:ring-amber-400/30'
+                            ? 'border-slate-300 dark:border-[#33333A] focus:border-cyan-400 text-slate-600 dark:text-gray-400 focus:ring-cyan-400/30'
                             : 'border-slate-300 dark:border-[#33333A] focus:border-cyan-400 text-cyan-700 dark:text-cyan-300 focus:ring-cyan-400/30'
                       }`}
                     />

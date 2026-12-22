@@ -13,6 +13,7 @@ import { Check, ChevronDown, Search, X } from 'lucide-react';
 export interface AppSelectOption {
   value: string;
   label: string;
+  selectedLabel?: string;
   disabled?: boolean;
   searchText?: string;
 }
@@ -310,7 +311,9 @@ export const AppSelect: React.FC<AppSelectProps> = ({
       }`
     : defaultTriggerCls;
 
-  const displayLabel = selectedOption ? selectedOption.label : placeholder;
+  const displayLabel = selectedOption
+    ? (selectedOption.selectedLabel ?? selectedOption.label)
+    : placeholder;
   const isPlaceholder = !selectedOption;
 
   let runningIndex = -1;

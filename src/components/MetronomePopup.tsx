@@ -12,10 +12,9 @@ import {
   RotateCcw,
   Zap,
   Clock,
-  Music,
-  ChevronDown,
-  Check
+  Music
 } from 'lucide-react';
+import { AppSelect, AppSelectOption } from './AppSelect';
 import { MetronomeIcon } from './MetronomeIcon';
 import { useApp } from '../context/AppContext';
 import { 
@@ -109,22 +108,6 @@ export const MetronomePopup: React.FC = () => {
   const tapTimesRef = useRef<number[]>([]);
   const [tapFeedback, setTapFeedback] = useState<string | null>(null);
   const tapFeedbackTimerRef = useRef<number | null>(null);
-
-  // Dropdown states for signature, subdivision, and sound
-  const [activeDropdown, setActiveDropdown] = useState<'signature' | 'subdivision' | 'sound' | null>(null);
-  const dropdownContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownContainerRef.current && !dropdownContainerRef.current.contains(e.target as Node)) {
-        setActiveDropdown(null);
-      }
-    };
-    if (activeDropdown) {
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
-    }
-  }, [activeDropdown]);
 
   // Sync state from engine
   useEffect(() => {
@@ -258,8 +241,12 @@ export const MetronomePopup: React.FC = () => {
     if (!isMetronomeOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) {
+      // Don't trigger if user is typing in an input or navigating an open AppSelect menu
+      if (
+        e.defaultPrevented ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName) ||
+        document.querySelector('[data-app-select-portal="true"]')
+      ) {
         return;
       }
 
@@ -272,29 +259,32 @@ export const MetronomePopup: React.FC = () => {
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
         e.preventDefault();
         handleBpmStep(e.shiftKey ? -5 : -1);
-      } else if (e.key === 'Escape' && !e.defaultPrevented) {
+      } else if (e.key === 'Escape') {
         e.preventDefault();
-        if (activeDropdown) {
-          setActiveDropdown(null);
-        } else {
-          setIsMetronomeOpen(false);
-        }
+        setIsMetronomeOpen(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMetronomeOpen, activeDropdown, togglePlay, handleBpmStep, setIsMetronomeOpen]);
+  }, [isMetronomeOpen, togglePlay, handleBpmStep, setIsMetronomeOpen]);
 
-  const currentSignature = SIGNATURE_OPTIONS.find(s => s.beats === beatsPerMeasure) || {
-    label: `${beatsPerMeasure}/4`,
-    beats: beatsPerMeasure,
-    desc: `${beatsPerMeasure} temps / mesure`
-  };
+  const signatureSelectOptions: AppSelectOption[] = SIGNATURE_OPTIONS.map((sig) => ({
+    value: String(sig.beats),
+    label: sig.label,
+    searchText: sig.desc
+  }));
 
-  const currentSubdivision = SUBDIVISION_OPTIONS.find(s => s.sub === subdivision) || SUBDIVISION_OPTIONS[0];
+  const subdivisionSelectOptions: AppSelectOption[] = SUBDIVISION_OPTIONS.map((subItem) => ({
+    value: String(subItem.sub),
+    label: `${subItem.notation} ${subItem.label}`
+  }));
 
-  const currentSound = SOUND_OPTIONS.find(s => s.id === sound) || SOUND_OPTIONS[0];
+  const soundSelectOptions: AppSelectOption[] = SOUND_OPTIONS.map((soundItem) => ({
+    value: soundItem.id,
+    label: `${soundItem.icon} ${soundItem.label}`,
+    searchText: soundItem.desc
+  }));
 
   return (
     <AnimatePresence>
@@ -551,196 +541,62 @@ export const MetronomePopup: React.FC = () => {
             </button>
           </div>
 
-          {/* Advanced Controls Toolbar - Grille de 3 éléments avec uniquement les textes utiles */}
-          <div ref={dropdownContainerRef} className="grid grid-cols-3 gap-2 bg-white dark:bg-[#101014] border border-slate-200 dark:border-[#222228] rounded-xl p-2.5 sm:p-3 text-xs">
+          {/* Advanced Controls Toolbar - Grille de 3 éléments avec AppSelect unifié */}
+          <div className="grid grid-cols-3 gap-2 bg-white dark:bg-[#101014] border border-slate-200 dark:border-[#222228] rounded-xl p-2.5 sm:p-3 text-xs">
             {/* 1. Mesure */}
-            <div className="relative">
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 mb-1.5 text-[11px] font-semibold text-slate-700 dark:text-gray-300">
                 <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                 <span className="truncate">Mesure</span>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setActiveDropdown(prev => prev === 'signature' ? null : 'signature')}
-                className={`w-full min-h-[44px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 rounded-xl sm:rounded-lg border text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
-                  activeDropdown === 'signature'
-                    ? 'bg-[#EDF1F5] dark:bg-[#181822] border-blue-500 ring-2 ring-blue-500/25 text-slate-900 dark:text-white'
-                    : 'bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200'
-                }`}
-                aria-expanded={activeDropdown === 'signature'}
-                aria-haspopup="listbox"
-                aria-label="Sélectionner la mesure"
-              >
-                <span className="font-mono font-bold text-blue-700 dark:text-blue-400 text-xs truncate">
-                  {currentSignature.label}
-                </span>
-                <ChevronDown className={`w-3.5 h-3.5 text-slate-600 dark:text-gray-400 shrink-0 transition-transform duration-200 ${activeDropdown === 'signature' ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''}`} />
-              </button>
-
-              {activeDropdown === 'signature' && (
-                <div 
-                  role="listbox"
-                  aria-label="Mesures disponibles"
-                  className="absolute left-0 min-w-full sm:min-w-[128px] bottom-full mb-1.5 z-40 bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2B2B36] rounded-xl shadow-2xl p-1.5 max-h-56 overflow-y-auto custom-scrollbar space-y-1 animate-in fade-in zoom-in-95 duration-100"
-                >
-                  {SIGNATURE_OPTIONS.map((sig) => {
-                    const isSelected = beatsPerMeasure === sig.beats;
-                    return (
-                      <button
-                        key={sig.label}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          handleBeatsChange(sig.beats);
-                          setActiveDropdown(null);
-                        }}
-                        className={`w-full min-h-[40px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 sm:py-1.5 rounded-lg border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer text-left ${
-                          isSelected
-                            ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold border-blue-400/70 dark:border-blue-500/60 shadow-xs'
-                            : 'bg-white dark:bg-[#101014] text-slate-800 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1E1E28] border-slate-200/80 dark:border-[#262630] hover:border-slate-300 dark:hover:border-[#343442]'
-                        }`}
-                      >
-                        <span className="font-mono font-bold">{sig.label}</span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0 ml-1.5" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <AppSelect
+                value={String(beatsPerMeasure)}
+                onChange={(val) => handleBeatsChange(Number(val))}
+                options={signatureSelectOptions}
+                placeholder={`${beatsPerMeasure}/4`}
+                ariaLabel="Sélectionner la mesure"
+                searchable={false}
+                menuMinWidth={160}
+                triggerClassName="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-xl sm:rounded-lg border bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-800 dark:text-gray-200"
+                labelClassName="font-mono font-bold text-blue-700 dark:text-blue-400 text-xs"
+              />
             </div>
 
             {/* 2. Subdivision */}
-            <div className="relative">
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 mb-1.5 text-[11px] font-semibold text-slate-700 dark:text-gray-300">
                 <Music className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                 <span className="truncate">Subdivision</span>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setActiveDropdown(prev => prev === 'subdivision' ? null : 'subdivision')}
-                className={`w-full min-h-[44px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 rounded-xl sm:rounded-lg border text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 cursor-pointer ${
-                  activeDropdown === 'subdivision'
-                    ? 'bg-[#EDF1F5] dark:bg-[#181822] border-indigo-500 ring-2 ring-indigo-500/25 text-slate-900 dark:text-white'
-                    : 'bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200'
-                }`}
-                aria-expanded={activeDropdown === 'subdivision'}
-                aria-haspopup="listbox"
-                aria-label="Sélectionner la subdivision"
-              >
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="font-serif font-bold text-indigo-700 dark:text-indigo-400 shrink-0">
-                    {currentSubdivision.notation}
-                  </span>
-                  <span className="text-slate-700 dark:text-gray-300 truncate text-[11px] sm:text-xs">
-                    {currentSubdivision.label}
-                  </span>
-                </div>
-                <ChevronDown className={`w-3.5 h-3.5 text-slate-600 dark:text-gray-400 shrink-0 transition-transform duration-200 ${activeDropdown === 'subdivision' ? 'rotate-180 text-indigo-600 dark:text-indigo-400' : ''}`} />
-              </button>
-
-              {activeDropdown === 'subdivision' && (
-                <div 
-                  role="listbox"
-                  aria-label="Subdivisions disponibles"
-                  className="absolute left-1/2 -translate-x-1/2 min-w-full sm:min-w-[140px] bottom-full mb-1.5 z-40 bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2B2B36] rounded-xl shadow-2xl p-1.5 space-y-1 animate-in fade-in zoom-in-95 duration-100"
-                >
-                  {SUBDIVISION_OPTIONS.map((subItem) => {
-                    const isSelected = subdivision === subItem.sub;
-                    return (
-                      <button
-                        key={subItem.sub}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          handleSubdivisionChange(subItem.sub);
-                          setActiveDropdown(null);
-                        }}
-                        className={`w-full min-h-[40px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 sm:py-1.5 rounded-lg border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 cursor-pointer text-left ${
-                          isSelected
-                            ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold border-indigo-400/70 dark:border-indigo-500/60 shadow-xs'
-                            : 'bg-white dark:bg-[#101014] text-slate-800 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1E1E28] border-slate-200/80 dark:border-[#262630] hover:border-slate-300 dark:hover:border-[#343442]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="font-serif font-bold text-indigo-700 dark:text-indigo-400 w-5 text-center">
-                            {subItem.notation}
-                          </span>
-                          <span>{subItem.label}</span>
-                        </div>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 ml-1.5" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <AppSelect
+                value={String(subdivision)}
+                onChange={(val) => handleSubdivisionChange(Number(val) as MetronomeSubdivision)}
+                options={subdivisionSelectOptions}
+                ariaLabel="Sélectionner la subdivision"
+                searchable={false}
+                menuMinWidth={180}
+                triggerClassName="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-xl sm:rounded-lg border bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-800 dark:text-gray-200"
+                labelClassName="text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-gray-200"
+              />
             </div>
 
             {/* 3. Son */}
-            <div className="relative">
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 mb-1.5 text-[11px] font-semibold text-slate-700 dark:text-gray-300">
                 <Volume2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span className="truncate">Son</span>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setActiveDropdown(prev => prev === 'sound' ? null : 'sound')}
-                className={`w-full min-h-[44px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 rounded-xl sm:rounded-lg border text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer ${
-                  activeDropdown === 'sound'
-                    ? 'bg-[#EDF1F5] dark:bg-[#181822] border-amber-500 ring-2 ring-amber-500/25 text-slate-900 dark:text-white'
-                    : 'bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200'
-                }`}
-                aria-expanded={activeDropdown === 'sound'}
-                aria-haspopup="listbox"
-                aria-label="Sélectionner le son"
-              >
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="text-sm shrink-0">{currentSound.icon}</span>
-                  <span className="text-slate-700 dark:text-gray-300 truncate text-[11px] sm:text-xs">
-                    {currentSound.label}
-                  </span>
-                </div>
-                <ChevronDown className={`w-3.5 h-3.5 text-slate-600 dark:text-gray-400 shrink-0 transition-transform duration-200 ${activeDropdown === 'sound' ? 'rotate-180 text-amber-600 dark:text-amber-400' : ''}`} />
-              </button>
-
-              {activeDropdown === 'sound' && (
-                <div 
-                  role="listbox"
-                  aria-label="Sons disponibles"
-                  className="absolute right-0 min-w-full sm:min-w-[140px] bottom-full mb-1.5 z-40 bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2B2B36] rounded-xl shadow-2xl p-1.5 space-y-1 animate-in fade-in zoom-in-95 duration-100"
-                >
-                  {SOUND_OPTIONS.map((soundItem) => {
-                    const isSelected = sound === soundItem.id;
-                    return (
-                      <button
-                        key={soundItem.id}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          handleSoundChange(soundItem.id);
-                          setActiveDropdown(null);
-                        }}
-                        className={`w-full min-h-[40px] sm:min-h-0 flex items-center justify-between px-2.5 py-2 sm:py-1.5 rounded-lg border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer text-left ${
-                          isSelected
-                            ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 font-bold border-amber-400/70 dark:border-amber-500/60 shadow-xs'
-                            : 'bg-white dark:bg-[#101014] text-slate-800 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1E1E28] border-slate-200/80 dark:border-[#262630] hover:border-slate-300 dark:hover:border-[#343442]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm">{soundItem.icon}</span>
-                          <span>{soundItem.label}</span>
-                        </div>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 ml-1.5" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <AppSelect
+                value={sound}
+                onChange={(val) => handleSoundChange(val as MetronomeSound)}
+                options={soundSelectOptions}
+                ariaLabel="Sélectionner le son"
+                searchable={false}
+                menuAlign="right"
+                menuMinWidth={180}
+                triggerClassName="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-xl sm:rounded-lg border bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-800 dark:text-gray-200"
+                labelClassName="text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-gray-200"
+              />
             </div>
           </div>
 

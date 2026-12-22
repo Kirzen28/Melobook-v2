@@ -11,6 +11,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { MelobookLogo } from './components/MelobookLogo';
 import { UpdateBanner } from './components/UpdateBanner';
 import { IOSInstallGuideModal } from './components/IOSInstallGuideModal';
+import { PendingJoinGroupModal } from './components/PendingJoinGroupModal';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { loadFontsForTypography } from './utils/googleFonts';
 import { MediaPlayerProvider } from './context/MediaPlayerContext';
@@ -205,6 +206,7 @@ const AppContent: React.FC = () => {
         <SnackbarNotification />
         <OfflineIndicator />
         <IOSInstallGuideModal />
+        <PendingJoinGroupModal />
       </div>
     </div>
     </MediaPlayerProvider>

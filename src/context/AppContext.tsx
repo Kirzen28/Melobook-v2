@@ -1,116 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { 
-  UserProfile, 
-  Group, 
-  Song, 
-  Setlist, 
-  SetlistSongOverride,
-  SetlistHistoryRecord,
-  SetlistEventType,
-  StageSettings, 
-  DisplaySettings, 
-  SongTypographySettings, 
-  SectionColors, 
-  SectionBorders,
-  SongCardMetadataSettings,
-  SongMetadataVisibility,
-  UserRole,
-  AccessPermission,
-  SyncStatus,
-  NotificationType,
-  AppNotification,
-  CustomPad,
-  PlanningTeam,
-  PlanningTeamMember,
-  PlanningLocation,
-  PlanningAvailability,
-  PlanningAssignment,
-  PlanningAvailabilityStatus,
-  PlanningPole,
-  PlanningEventTypesConfig,
-  AppBrandingConfig,
-  MemberSkillsConfig,
-  MemberSkillsMutation,
-  MemberGroup,
-  VocalProfile,
-  AvailabilityRequest,
-  AvailabilityRequestScope,
-  ChangelogEntry,
-  MemberNotificationItem,
-  PlanningSlotStatus,
-  PianoNoteDisplayMode,
-  OpenGraphConfig,
-  NavigationMenuConfig,
-  SongCategoriesConfig
-} from '../types';
+import { UserProfile, Group, Song, Setlist, SetlistSongOverride, SetlistHistoryRecord, StageSettings, DisplaySettings, SongTypographySettings, SectionColors, SectionBorders, SongCardMetadataSettings, SongMetadataVisibility, UserRole, AccessPermission, SyncStatus, CustomPad, PlanningTeam, PlanningTeamMember, PlanningLocation, PlanningAvailability, PlanningAssignment, PlanningAvailabilityStatus, PlanningPole, MemberGroup, VocalProfile, AvailabilityRequest, AvailabilityRequestScope, ChangelogEntry, PlanningSlotStatus, PianoNoteDisplayMode } from '../types';
 import { subscribeChangelogEntries } from '../services/changelogService';
 import { buildMemberNotifications } from '../utils/dashboardUtils';
-import { sanitizeVocalProfile, splitLegacyVocalRolesAndTessitura } from '../utils/vocalRangeUtils';
+import { splitLegacyVocalRolesAndTessitura } from '../utils/vocalRangeUtils';
 import { isMainAppAdmin } from '../utils/roadmapUtils';
 import { sanitizePhoneInput, validatePhoneInput } from '../utils/memberPhoneUtils';
-import {
-  DEFAULT_APP_BRANDING,
-  applyAppBrandingToDocument,
-  readCachedBrandingConfig,
-  sanitizeBrandingConfig
-} from '../utils/brandingUtils';
-import {
-  DEFAULT_OPEN_GRAPH_CONFIG,
-  applyOpenGraphToDocument,
-  sanitizeOpenGraphConfig
-} from '../utils/openGraphUtils';
-import {
-  DEFAULT_NAVIGATION_MENU_CONFIG,
-  readCachedNavigationMenuConfig,
-  sanitizeNavigationMenuConfig,
-  writeCachedNavigationMenuConfig
-} from '../utils/navigationMenuUtils';
-import {
-  DEFAULT_CATEGORY_SUGGESTIONS,
-  DEFAULT_SONG_CATEGORIES_CONFIG,
-  MAX_CUSTOM_CATEGORIES,
-  MAX_HIDDEN_CATEGORIES,
-  collectExcludedTagUsage,
-  filterExcludedCategoryTags,
-  loadCachedSongCategoriesConfig,
-  normalizeCategoryKey,
-  renameTagInList,
-  sanitizeCategoryList,
-  sanitizeSongCategoriesConfig,
-  saveCachedSongCategoriesConfig
-} from '../utils/categoryUtils';
-import {
-  DEFAULT_MEMBER_SKILLS_CONFIG,
-  MAX_DEFAULT_REGIE_ROLES,
-  MAX_MEMBER_REGIE_ROLES,
-  applySkillMutationsToList,
-  applySkillsMutationToProfile,
-  readCachedMemberSkillsConfig,
-  sanitizeMemberSkillsConfig,
-  sanitizeSkillList,
-  writeCachedMemberSkillsConfig
-} from '../utils/memberSkillsUtils';
-import {
-  DEFAULT_PLANNING_EVENT_TYPES_CONFIG,
-  appendSetlistToDerouleMoments,
-  buildLinkedRehearsalSyncPatch,
-  findLinkedRehearsalAssignments,
-  getTodayIsoDate,
-  isValidIsoDate,
-  makeAvailabilityDocId,
-  normalizePlanningEventType,
-  readCachedPlanningEventTypesConfig,
-  removeSetlistFromDerouleMoments,
-  resolveAssignmentTeamIds,
-  resolvePrimarySetlistFromDeroule,
-  sanitizeDerouleSetlistMoments,
-  sanitizePlanningEventTypesConfig,
-  sanitizePlanningSlots,
-  sanitizePlanningTeamIds,
-  sanitizePlanningTeamMembers,
-  sanitizePlanningTeamNames,
-  writeCachedPlanningEventTypesConfig
-} from '../utils/planningUtils';
+import { DEFAULT_CATEGORY_SUGGESTIONS, MAX_CUSTOM_CATEGORIES, MAX_HIDDEN_CATEGORIES, collectExcludedTagUsage, filterExcludedCategoryTags, normalizeCategoryKey, renameTagInList, sanitizeCategoryList } from '../utils/categoryUtils';
+import { MAX_MEMBER_REGIE_ROLES, sanitizeSkillList } from '../utils/memberSkillsUtils';
+import { appendSetlistToDerouleMoments, buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, getTodayIsoDate, isValidIsoDate, makeAvailabilityDocId, normalizePlanningEventType, removeSetlistFromDerouleMoments, resolveAssignmentTeamIds, resolvePrimarySetlistFromDeroule, sanitizeDerouleSetlistMoments, sanitizePlanningSlots, sanitizePlanningTeamIds, sanitizePlanningTeamMembers, sanitizePlanningTeamNames } from '../utils/planningUtils';
 import {
   detectSetlistKeyChanges,
   getPersonalKeysCacheKey,
@@ -139,57 +36,15 @@ import {
   isRegieOnlyAccesses,
   legacyRoleToAccesses,
   normalizeAccessList,
+  normalizeJoinableAccessList,
   resolveMemberAccesses
 } from '../utils/accessUtils';
 import { DEFAULT_DISPLAY_SETTINGS, DEFAULT_SONG_METADATA_VISIBILITY } from '../utils/displayDefaults';
-import { 
-  auth, 
-  db, 
-  storage,
-  storageRef,
-  uploadBytes,
-  getDownloadURL,
-  collection, 
-  doc, 
-  getDoc, 
-  getDocs, 
-  limit,
-  setDoc, 
-  addDoc, 
-  updateDoc, 
-  deleteDoc, 
-  query, 
-  where, 
-  onSnapshot, 
-  signOut,
-  serverTimestamp,
-  arrayUnion,
-  writeBatch,
-  deleteField,
-  OperationType,
-  handleFirestoreError
-} from '../firebase';
+import { auth, db, storage, storageRef, uploadBytes, getDownloadURL, collection, doc, getDoc, getDocs, limit, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, signOut, serverTimestamp, arrayUnion, writeBatch, deleteField, OperationType, handleFirestoreError } from '../firebase';
 import { onAuthStateChanged, updateProfile, User as FirebaseUser } from 'firebase/auth';
 import { fetchYouTubeDuration, getYouTubeVideoId } from '../utils/chordUtils';
 import { detectSongLanguage } from '../utils/languageUtils';
-import { 
-  registerServiceWorker, 
-  checkForAppUpdateDetailed,
-  refreshAppCachePreservingOfflineData,
-  formatBuildInfo,
-  canAutoReloadForBuild,
-  markAutoReloadForBuild,
-  isDevEnvironmentHost,
-  detectPWAEnvironment,
-  AppBuildInfo,
-  cacheSongInWorker, 
-  cacheSetlistInWorker, 
-  cacheAllDataInWorker,
-  getAllCachedSongs,
-  getAllCachedSetlists,
-  clearAllLocalCaches,
-  getOfflineStorageStats 
-} from '../utils/pwaCache';
+import { registerServiceWorker, checkForAppUpdateDetailed, refreshAppCachePreservingOfflineData, formatBuildInfo, canAutoReloadForBuild, markAutoReloadForBuild, isDevEnvironmentHost, detectPWAEnvironment, cacheSongInWorker, cacheSetlistInWorker, cacheAllDataInWorker, getAllCachedSongs, getAllCachedSetlists, clearAllLocalCaches, getOfflineStorageStats } from '../utils/pwaCache';
 import { 
   deleteSongFromIndexedDB, 
   deleteSetlistFromIndexedDB,
@@ -199,387 +54,8 @@ import {
 } from '../utils/indexedDB';
 import { padAudio } from '../utils/padAudio';
 import { NotificationProvider, useNotificationActions } from './NotificationContext';
-
-const EMPTY_NOTIFICATIONS: AppNotification[] = [];
-
-const stripUndefined = <T extends Record<string, any>>(obj: T): T => {
-  const result: Record<string, any> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) {
-      result[k] = v;
-    }
-  }
-  return result as T;
-};
-
-const sanitizePersonalCapos = (raw: unknown): Record<string, number> => {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const result: Record<string, number> = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    const fret = typeof v === 'number' ? Math.trunc(v) : Number(v);
-    if (typeof k === 'string' && k.length > 0 && k.length <= 260 && Number.isFinite(fret) && fret >= 1 && fret <= 7) {
-      result[k] = fret;
-    }
-  }
-  return result;
-};
-
-const getPersonalCaposCacheKey = (uid?: string | null, guest = false, groupId?: string | null): string => {
-  if (guest || !uid) {
-    return `melobook_personal_capos_guest_${groupId || 'default'}`;
-  }
-  return `melobook_personal_capos_${uid}`;
-};
-
-const generateInviteCode = (): string => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return code;
-};
-
-const DEFAULT_GROUP: Group = {
-  id: 'default-group',
-  name: 'Bibliothèque Principale',
-  ownerId: 'admin-kriveravelasquez',
-  members: [],
-  inviteCode: 'LOUAN7',
-  description: 'Bibliothèque de louange et chants partagés.'
-};
-
-const DEFAULT_STAGE_SETTINGS: StageSettings = {
-  fontSize: 18,
-  showChords: true,
-  transposeOffset: 0,
-  notation: 'standard',
-  autoScrollSpeed: 3,
-  isAutoScrolling: false,
-  columns: 1,
-  theme: 'dark',
-  capo: 0,
-  showMetronome: false,
-  soundMetronome: false,
-  reduceMotion: false,
-  keepScreenAwake: true
-};
-
-interface AppContextType {
-  currentUser: UserProfile | null;
-  firebaseUser: FirebaseUser | null;
-  authLoading: boolean;
-  isGuest: boolean;
-  enterGuestMode: (libraryCode: string, target?: { setlistId?: string; songId?: string }) => Promise<Group>;
-  exitGuestMode: () => void;
-  toggleLibraryGuestMode: (groupId: string, enabled: boolean) => Promise<boolean>;
-  needsLibraryOnboarding: boolean;
-  setNeedsLibraryOnboarding: (needs: boolean) => void;
-  setSignupInProgress: (inProgress: boolean) => void;
-  completeSignupCreateLibrary: (
-    libraryName: string,
-    libraryDescription?: string,
-    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
-  ) => Promise<Group>;
-  completeSignupJoinLibrary: (
-    libraryIdentifier: string,
-    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
-  ) => Promise<Group>;
-  groups: Group[];
-  currentGroup: Group | null;
-  // Aliases Bibliothèque
-  libraries: Group[];
-  currentLibrary: Group | null;
-  songs: Song[];
-  setlists: Setlist[];
-  activeTab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin';
-  setActiveTab: (tab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => void;
-  editorSubTab: 'data' | 'chords';
-  setEditorSubTab: (tab: 'data' | 'chords') => void;
-  selectedSong: Song | null;
-  setSelectedSong: (song: Song | null) => void;
-  selectedSetlist: Setlist | null;
-  setSelectedSetlist: (setlist: Setlist | null) => void;
-  activeSetlistIndex: number;
-  setActiveSetlistIndex: (index: number) => void;
-  isLiveSetlistOpen: boolean;
-  setIsLiveSetlistOpen: (open: boolean) => void;
-  isLiveAddSongModalOpen: boolean;
-  setIsLiveAddSongModalOpen: (open: boolean) => void;
-  liveSetlistOriginTab: 'planning' | 'setlists';
-  editorReturnTarget: 'stage' | 'setlistLive' | 'repertoire' | null;
-  setEditorReturnTarget: (target: 'stage' | 'setlistLive' | 'repertoire' | null) => void;
-  stageSettings: StageSettings;
-  updateStageSettings: (settings: Partial<StageSettings>) => void;
-  displaySettings: DisplaySettings;
-  updateDisplaySettings: (settings: { 
-    typography?: Partial<SongTypographySettings>; 
-    sectionColors?: Partial<SectionColors>;
-    sectionBorders?: Partial<SectionBorders>;
-    chordColor?: string;
-    metadataVisibility?: Partial<SongMetadataVisibility>;
-  }, silent?: boolean) => void;
-  resetDisplaySettings: () => void;
-  songCardMetadata: SongCardMetadataSettings;
-  updateSongCardMetadata: (settings: Partial<SongCardMetadataSettings>) => void;
-  isOffline: boolean;
-  isOnline: boolean;
-  syncStatus: SyncStatus;
-  lastSyncedAt: Date | null;
-  syncNow: () => Promise<void>;
-  isAuthModalOpen: boolean;
-  setIsAuthModalOpen: (open: boolean) => void;
-  isPianoOpen: boolean;
-  setIsPianoOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
-  isMetronomeOpen: boolean;
-  setIsMetronomeOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
-  isTunerOpen: boolean;
-  setIsTunerOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
-  isInstallable: boolean;
-  isIOS: boolean;
-  isPWAInstalled: boolean;
-  canInstallPWA: boolean;
-  isIOSInstallGuideOpen: boolean;
-  setIsIOSInstallGuideOpen: (open: boolean) => void;
-  promptInstall: () => void;
-  isUpdateAvailable: boolean;
-  isUpdateDismissed: boolean;
-  isApplyingUpdate: boolean;
-  isCheckingUpdate: boolean;
-  appBuildInfo: AppBuildInfo;
-  checkForManualUpdate: () => Promise<void>;
-  applyAppUpdate: () => Promise<void>;
-  dismissUpdateBanner: () => void;
-  
-  // Offline & IndexedDB Storage
-  offlineStats: {
-    songCount: number;
-    setlistCount: number;
-    lastCachedAt: string | null;
-    usageBytes: number;
-    quotaBytes: number;
-    isSupported: boolean;
-  };
-  refreshOfflineStats: () => Promise<void>;
-  cacheAllSongsOffline: () => Promise<void>;
-  clearOfflineStorage: () => Promise<void>;
-  
-  // Snackbar Notifications
-  notifications: AppNotification[];
-  showNotification: (
-    messageOrOptions: string | { title?: string; message: string; type?: NotificationType; duration?: number },
-    type?: NotificationType,
-    duration?: number
-  ) => void;
-  dismissNotification: (id: string) => void;
-  
-  // Actions
-  createSong: (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  importSong: (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  updateSong: (id: string, songData: Partial<Song>) => Promise<void>;
-  deleteSong: (id: string) => Promise<void>;
-  linkSongs: (songId1: string, songId2: string) => Promise<void>;
-  unlinkSongs: (songId1: string, songId2: string) => Promise<void>;
-  createLanguageVersion: (sourceSongId: string, targetLanguage: string, customTitle?: string, customArtist?: string) => Promise<string>;
-  autoDetectSongLanguages: (songIds?: string[]) => Promise<number>;
-  
-  createSetlist: (setlistData: Omit<Setlist, 'id' | 'groupId' | 'createdAt'>) => Promise<string>;
-  updateSetlist: (id: string, setlistData: Partial<Setlist>, options?: { silent?: boolean }) => Promise<void>;
-  deleteSetlist: (id: string) => Promise<void>;
-  updateSetlistSongOverride: (setlistId: string, songId: string, override: Partial<SetlistSongOverride>) => Promise<void>;
-  removeSetlistSongOverride: (setlistId: string, songId: string) => Promise<void>;
-  
-  // Setlist History
-  setlistHistory: SetlistHistoryRecord[];
-  recordSetlistHistory: (recordData: Omit<SetlistHistoryRecord, 'id' | 'groupId' | 'createdAt'>) => Promise<string>;
-  updateSetlistHistory: (id: string, recordData: Partial<SetlistHistoryRecord>) => Promise<void>;
-  deleteSetlistHistory: (id: string) => Promise<void>;
-  
-  createGroup: (name: string, description?: string) => Promise<string>;
-  updateGroup: (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>>) => Promise<boolean>;
-  deleteGroup: (groupId: string, options?: { deleteAssociatedData?: boolean }) => Promise<boolean>;
-  joinGroup: (inviteCode: string) => Promise<boolean>;
-  switchGroup: (groupId: string) => void;
-  assignMembersToGroup: (groupId: string, memberUids: string[]) => Promise<boolean>;
-  removeMemberFromGroup: (groupId: string, memberUid: string) => Promise<boolean>;
-  setGroupMembers: (groupId: string, memberUids: string[]) => Promise<boolean>;
-  // Aliases Bibliothèque
-  createLibrary: (name: string, description?: string) => Promise<string>;
-  updateLibrary: (libraryId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>>) => Promise<boolean>;
-  deleteLibrary: (libraryId: string, options?: { deleteAssociatedData?: boolean }) => Promise<boolean>;
-  joinLibrary: (inviteCode: string) => Promise<boolean>;
-  switchLibrary: (libraryId: string) => void;
-  assignMembersToLibrary: (libraryId: string, memberUids: string[]) => Promise<boolean>;
-  removeMemberFromLibrary: (libraryId: string, memberUid: string) => Promise<boolean>;
-  setLibraryMembers: (libraryId: string, memberUids: string[]) => Promise<boolean>;
-  
-  // Permissions & Accès cumulables
-  isSuperAdmin: boolean;
-  effectiveAccesses: AccessPermission[];
-  hasAccess: (access: AccessPermission) => boolean;
-  isRegieOnly: boolean;
-  isAdmin: boolean;
-  isLeader: boolean;
-  isEditor: boolean;
-  isMember: boolean;
-  isViewer: boolean;
-  canAccessRepertoire: boolean;
-  canAccessSetlistsView: boolean;
-  canAccessStage: boolean;
-  canAccessProjection: boolean;
-  canAccessTools: boolean;
-  canAccessGroupsView: boolean;
-  canManageSongs: boolean;
-  canManageSetlists: boolean;
-  canAccessPlanning: boolean;
-  canAccessMembers: boolean;
-  canManagePlanning: boolean;
-  canManageGroups: boolean;
-  canAccessSettings: boolean;
-
-  // Global App Branding (Supreme Admin only writes, all users read)
-  appBranding: AppBrandingConfig;
-  saveAppBranding: (nextConfig: AppBrandingConfig) => Promise<void>;
-  resetAppBranding: () => Promise<void>;
-  // Global Open Graph Config (Supreme Admin only writes, all users & server read)
-  openGraphConfig: OpenGraphConfig;
-  saveOpenGraphConfig: (nextConfig: OpenGraphConfig) => Promise<void>;
-  resetOpenGraphConfig: () => Promise<void>;
-  // Global Default Instruments & Vocal Roles (Supreme Admin only writes, all users read)
-  memberSkillsConfig: MemberSkillsConfig;
-  saveMemberSkillsConfig: (nextConfig: MemberSkillsConfig, mutation?: MemberSkillsMutation) => Promise<number>;
-  saveGroupRegieRolesConfig: (regieRoles: string[] | null, mutation?: MemberSkillsMutation) => Promise<number>;
-  resetMemberSkillsConfig: () => Promise<void>;
-  // Global Planning Event Types (Supreme Admin only writes, all users read)
-  planningEventTypesConfig: PlanningEventTypesConfig;
-  savePlanningEventTypesConfig: (nextEventTypes: string[]) => Promise<void>;
-  resetPlanningEventTypesConfig: () => Promise<void>;
-  // Global Navigation Menu Layout (Supreme Admin only writes, all users read)
-  navigationMenuConfig: NavigationMenuConfig;
-  saveNavigationMenuConfig: (nextConfig: NavigationMenuConfig) => Promise<void>;
-  resetNavigationMenuConfig: () => Promise<void>;
-  // Global Song Category Exclusions (Supreme Admin only writes, all users read)
-  songCategoriesConfig: SongCategoriesConfig;
-  saveSongCategoriesConfig: (nextExcludedTags: string[]) => Promise<void>;
-  resetSongCategoriesConfig: () => Promise<void>;
-  // Per-Library Shared Song Categories (members with chants or admin access write)
-  libraryCustomCategories: string[];
-  libraryHiddenCategories: string[];
-  createLibraryCategory: (name: string) => Promise<boolean>;
-  renameLibraryCategory: (oldName: string, newName: string) => Promise<{ updatedSongs: number; ok: boolean }>;
-  deleteLibraryCategory: (name: string, removeFromSongs: boolean) => Promise<{ updatedSongs: number; ok: boolean }>;
-  restoreDefaultLibraryCategories: () => Promise<void>;
-  cleanExcludedTagsFromSongs: () => Promise<{ cleanedSongs: number; removedOccurrences: number }>;
-  fetchLibraryMembersForSuperAdmin: (groupId: string) => Promise<UserProfile[]>;
-  updateGroupMemberAccessesForSuperAdmin: (groupId: string, userId: string, newAccesses: AccessPermission[]) => Promise<void>;
-  
-  allUsers: UserProfile[];
-  updateUserAccesses: (userId: string, newAccesses: AccessPermission[]) => Promise<void>;
-  bulkUpdateUserAccesses: (userIds: string[], newAccesses: AccessPermission[]) => Promise<boolean>;
-  updateUserRole: (userId: string, newRole: UserRole) => Promise<void>;
-  bulkUpdateUserRole: (userIds: string[], newRole: UserRole) => Promise<boolean>;
-  bulkRemoveMembersFromGroup: (groupId: string, memberUids: string[]) => Promise<boolean>;
-  bulkDeleteUserAccounts: (userIds: string[]) => Promise<boolean>;
-  setAdminByEmail: (targetEmail: string, roleOrAccesses?: UserRole | AccessPermission[]) => Promise<void>;
-  handleSignOut: () => Promise<void>;
-
-  updateMemberDirectoryInfo: (
-    memberUid: string,
-    data: {
-      instruments: string[];
-      vocalRoles: string[];
-      regieRoles?: string[];
-      vocalProfile?: VocalProfile | null;
-      firstName?: string;
-      lastName?: string;
-      phone?: string;
-    }
-  ) => Promise<void>;
-
-  // Custom Pads management
-  customPads: CustomPad[];
-  createCustomPad: (padData: Omit<CustomPad, 'id' | 'groupId' | 'createdAt'>) => Promise<string>;
-  deleteCustomPad: (id: string) => Promise<void>;
-  uploadPadAudio: (file: File) => Promise<string>;
-
-  // Per-account personal capo (defaults to 0) & personal key overrides
-  personalCapos: Record<string, number>;
-  setPersonalCapo: (capoKey: string, fret: number) => Promise<void>;
-  personalKeys: Record<string, string>;
-  setPersonalKey: (storageKey: string, keyValue: string | null) => Promise<void>;
-  pianoNoteDisplay: PianoNoteDisplayMode;
-  setPianoNoteDisplay: (mode: PianoNoteDisplayMode) => Promise<void>;
-
-  // Gestion de planning & Équipes unifiées
-  planningTeams: PlanningTeam[];
-  planningLocations: PlanningLocation[];
-  planningAvailabilities: PlanningAvailability[];
-  planningAssignments: PlanningAssignment[];
-  selectedPlanningTargetId: string | null;
-  setSelectedPlanningTargetId: (id: string | null) => void;
-  openPlanningForSetlist: (setlistId: string) => void;
-  createPlanningTeam: (data: Omit<PlanningTeam, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  updatePlanningTeam: (
-    id: string,
-    data: Partial<Pick<PlanningTeam, 'name' | 'description' | 'color' | 'defaultLocation' | 'defaultLocationAddress' | 'members'>>
-  ) => Promise<void>;
-  deletePlanningTeam: (id: string) => Promise<void>;
-  createPlanningLocation: (data: Omit<PlanningLocation, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  updatePlanningLocation: (
-    id: string,
-    data: Partial<
-      Pick<
-        PlanningLocation,
-        | 'name'
-        | 'address'
-        | 'notes'
-        | 'defaultCallTime'
-        | 'defaultServiceTime'
-        | 'defaultRehearsalLocation'
-        | 'defaultRehearsalLocationAddress'
-        | 'defaultRehearsalTime'
-      >
-    >
-  ) => Promise<void>;
-  deletePlanningLocation: (id: string) => Promise<void>;
-  setPlanningTeamAssignmentsForMember: (memberUid: string, selectedTeamIds: string[]) => Promise<void>;
-  setPlanningAvailability: (data: {
-    date: string;
-    status: PlanningAvailabilityStatus;
-    preferredPoles?: PlanningPole[];
-    note?: string | null;
-    targetUid?: string;
-    targetDisplayName?: string;
-  }) => Promise<void>;
-  deletePlanningAvailability: (id: string) => Promise<void>;
-  savePlanningAssignment: (
-    data: Omit<PlanningAssignment, 'groupId' | 'createdAt' | 'updatedAt'> & { id?: string },
-    options?: { silent?: boolean }
-  ) => Promise<string>;
-  deletePlanningAssignment: (id: string) => Promise<void>;
-  linkSetlistToAssignment: (setlistId: string, assignmentId: string) => Promise<boolean>;
-  unlinkSetlistFromAssignment: (setlistId: string, assignmentId: string) => Promise<boolean>;
-
-  // Member Dashboard: targeted availability requests, slot confirmation, notifications & direct launchers
-  availabilityRequests: AvailabilityRequest[];
-  createAvailabilityRequest: (data: {
-    title: string;
-    message?: string;
-    dates: string[];
-    targetScope: AvailabilityRequestScope;
-    targetTeamIds?: string[];
-    targetUids?: string[];
-    dueDate?: string | null;
-  }) => Promise<string>;
-  deleteAvailabilityRequest: (id: string) => Promise<void>;
-  respondToPlanningSlot: (assignmentId: string, slotId: string, status: PlanningSlotStatus) => Promise<void>;
-  memberNotifications: MemberNotificationItem[];
-  unreadNotificationsCount: number;
-  markNotificationRead: (notificationId: string) => Promise<void>;
-  markAllNotificationsRead: () => Promise<void>;
-  openDashboardRehearsal: (setlistId: string, songIndex?: number) => void;
-  openDashboardSongInStage: (songId: string, setlistId?: string | null) => void;
-}
+import { AppContextType, DEFAULT_STAGE_SETTINGS, EMPTY_NOTIFICATIONS, generateInviteCode, getPersonalCaposCacheKey, loadLibraryLocalCache, sanitizePersonalCapos, stripUndefined } from './appContextShared';
+import { useAppConfigs } from './useAppConfigs';
 
 const AppContext = createContext<AppContextType | null>(null);
 
@@ -2219,10 +1695,30 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     completeSignupCreateLibraryRef.current = completeSignupCreateLibrary;
   }, [completeSignupCreateLibrary]);
 
+  const [pendingJoinGroup, setPendingJoinGroup] = useState<{
+    groupId: string;
+    name: string;
+    inviteCode: string;
+    setlistId?: string;
+    songId?: string;
+  } | null>(null);
+
+  const dismissPendingJoinGroup = useCallback(() => {
+    setPendingJoinGroup(null);
+    pendingDeepLinkRef.current = null;
+    if (typeof window !== 'undefined' && window.location.search) {
+      const params = new URLSearchParams(window.location.search);
+      ['inviteCode', 'joinCode', 'invite', 'code', 'setlistId', 'songId', 'song'].forEach(k => params.delete(k));
+      const qs = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+    }
+  }, []);
+
   // Compléter l'inscription en rejoignant une bibliothèque existante via son identifiant
   const completeSignupJoinLibrary = useCallback(async (
     libraryIdentifier: string,
-    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string },
+    requestedAccesses?: AccessPermission[]
   ): Promise<Group> => {
     const user = auth.currentUser;
     if (!user) {
@@ -2289,17 +1785,25 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     }, 'Musicien');
     const storedFirst = cleanFirst || (fallbackParts?.firstName && fallbackParts?.lastName ? fallbackParts.firstName : undefined);
     const storedLast = cleanLast || (fallbackParts?.firstName && fallbackParts?.lastName ? fallbackParts.lastName : undefined);
-    const accessesInLibrary = resolveMemberAccesses(matchedGroup, uid, 'member', ['pupitre']);
+    const isAlreadyMember = matchedGroup.ownerId === uid || Boolean(matchedGroup.members?.includes(uid));
+    const safeRequestedAccesses = normalizeJoinableAccessList(requestedAccesses);
+    const accessesInLibrary = isAlreadyMember
+      ? resolveMemberAccesses(matchedGroup, uid, 'member', safeRequestedAccesses)
+      : safeRequestedAccesses;
     const roleInLibrary: UserRole = accessesToLegacyRole(accessesInLibrary);
 
     try {
-      if (!matchedGroup.members?.includes(uid)) {
+      if (!isAlreadyMember) {
         await updateDoc(doc(db, 'groups', matchedGroup.id), {
-          members: arrayUnion(uid)
+          members: arrayUnion(uid),
+          [`memberAccesses.${uid}`]: safeRequestedAccesses,
+          [`memberRoles.${uid}`]: roleInLibrary
         });
         matchedGroup = {
           ...matchedGroup,
-          members: [...(matchedGroup.members || []), uid]
+          members: [...(matchedGroup.members || []), uid],
+          memberAccesses: { ...(matchedGroup.memberAccesses || {}), [uid]: safeRequestedAccesses },
+          memberRoles: { ...(matchedGroup.memberRoles || {}), [uid]: roleInLibrary }
         };
       }
 
@@ -2350,7 +1854,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
       setCurrentUser(userProfile);
       setNeedsLibraryOnboarding(false);
-      setActiveTab(permissionsRef.current.isSuperAdmin ? 'dashboard' : 'repertoire');
+      setPendingJoinGroup(null);
+      const isJoiningRegieOnly = isRegieOnlyAccesses(accessesInLibrary);
+      setActiveTab(
+        permissionsRef.current.isSuperAdmin
+          ? 'dashboard'
+          : isJoiningRegieOnly
+            ? 'presentation'
+            : 'repertoire'
+      );
 
       showNotification({
         title: `Bibliothèque « ${matchedGroup.name} » rejointe`,
@@ -2475,42 +1987,61 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     setSelectedSetlist(null);
   }, []);
 
-  const guestLinkCheckedRef = useRef(false);
+  // When an already-authenticated user opens a shared setlist/song link,
+  // switch directly if already member, or prompt them to join with access selection.
+  const authDeepLinkCheckedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (authLoading || guestLinkCheckedRef.current || typeof window === 'undefined') return;
-    if (auth.currentUser || isGuest) return;
-    guestLinkCheckedRef.current = true;
+    if (authLoading || isGuest || needsLibraryOnboarding || !currentUser?.uid) return;
+    const pending = pendingDeepLinkRef.current;
+    const inviteCode = pending?.inviteCode?.trim().toUpperCase();
+    if (!inviteCode) return;
 
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const hashParams = window.location.hash ? new URLSearchParams(window.location.hash.replace(/^#/, '')) : null;
-      const libraryCodeParam =
-        params.get('inviteCode') ||
-        params.get('joinCode') ||
-        params.get('invite') ||
-        params.get('code') ||
-        hashParams?.get('inviteCode') ||
-        hashParams?.get('joinCode') ||
-        hashParams?.get('invite') ||
-        hashParams?.get('code');
-      if (libraryCodeParam && libraryCodeParam.trim()) {
-        const targetSetlistId = (params.get('setlistId') || hashParams?.get('setlistId') || '').trim();
-        const targetSongId = (params.get('songId') || params.get('song') || hashParams?.get('songId') || hashParams?.get('song') || '').trim();
-        enterGuestMode(libraryCodeParam, {
-          ...(targetSetlistId ? { setlistId: targetSetlistId } : {}),
-          ...(targetSongId ? { songId: targetSongId } : {}),
-        }).catch((err) => {
-          showNotification(
-            err?.message || "L'accès visiteur est désactivé pour cette bibliothèque. Créez un compte pour la rejoindre.",
-            'warning',
-            4500
-          );
-        });
+    const existingMemberGroup = allGroups.find(
+      g =>
+        g.inviteCode?.toUpperCase() === inviteCode &&
+        (g.ownerId === currentUser.uid || Boolean(g.members?.includes(currentUser.uid)))
+    );
+    if (existingMemberGroup) {
+      if (currentGroup?.id !== existingMemberGroup.id) {
+        setCurrentGroup(existingMemberGroup);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('songbook_current_group_id', existingMemberGroup.id);
+        }
       }
-    } catch (e) {
-      console.warn('Visitor deep-link note:', e);
+      setPendingJoinGroup(null);
+      return;
     }
-  }, [authLoading, isGuest, enterGuestMode, showNotification]);
+
+    const checkKey = `${currentUser.uid}:${inviteCode}`;
+    if (authDeepLinkCheckedRef.current === checkKey) return;
+    authDeepLinkCheckedRef.current = checkKey;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const inviteSnap = await getDoc(doc(db, 'library_invites', inviteCode));
+        if (cancelled) return;
+        if (inviteSnap.exists()) {
+          const data = inviteSnap.data() as { groupId?: string; name?: string; inviteCode?: string };
+          if (data.groupId) {
+            setPendingJoinGroup({
+              groupId: data.groupId,
+              name: data.name || 'Bibliothèque partagée',
+              inviteCode: (data.inviteCode || inviteCode).toUpperCase(),
+              ...(pending?.setlistId ? { setlistId: pending.setlistId } : {}),
+              ...(pending?.songId ? { songId: pending.songId } : {})
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('Authenticated invite deep-link lookup note:', e);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, isGuest, needsLibraryOnboarding, currentUser?.uid, allGroups, currentGroup?.id]);
 
   const libraryMemberDocsRef = useRef<UserProfile[]>([]);
   const resolvedUserProfilesRef = useRef<Record<string, Partial<UserProfile>>>({});
@@ -2670,7 +2201,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         isSuperAdmin ||
         currentGroup.ownerId === currentUser.uid ||
         curAccesses.includes('admin') ||
-        curAccesses.includes('setlists');
+        curAccesses.includes('membre');
 
       snap.forEach(d => {
         const data = d.data() as Partial<UserProfile>;
@@ -2767,24 +2298,6 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
     if (!isGuest) {
       // Hydratation immédiate depuis le cache local isolé de CETTE bibliothèque avant réponse Firestore
-      const loadLibraryLocalCache = <T extends { id?: string }>(key: string): T[] => {
-        try {
-          const raw = localStorage.getItem(key);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (!Array.isArray(parsed)) return [];
-            const seen = new Set<string>();
-            return parsed.filter((item): item is T => {
-              if (!item || typeof item !== 'object') return false;
-              const itemId = typeof item.id === 'string' ? item.id : '';
-              if (!itemId || seen.has(itemId)) return false;
-              seen.add(itemId);
-              return true;
-            });
-          }
-        } catch {}
-        return [];
-      };
 
       const cachedSongs = loadLibraryLocalCache<Song>(`songbook_cached_songs_${targetGroupId}`);
       const cachedSetlists = loadLibraryLocalCache<Setlist>(`songbook_cached_setlists_${targetGroupId}`);
@@ -3220,549 +2733,36 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     return () => unsubGroups();
   }, [currentUser?.uid, isGuest, isSuperAdmin]);
 
-  // Configuration globale de l'app (Logo, couleurs, police) - lecture universelle, écriture Admin Suprême
-  const [appBranding, setAppBranding] = useState<AppBrandingConfig>(() => readCachedBrandingConfig());
-
-  useEffect(() => {
-    applyAppBrandingToDocument(appBranding);
-  }, [appBranding]);
-
-  useEffect(() => {
-    const brandingRef = doc(db, 'app_config', 'branding');
-    const unsubBranding = onSnapshot(brandingRef, (snap) => {
-      if (snap.exists()) {
-        setAppBranding(sanitizeBrandingConfig({ id: 'branding', ...snap.data() }));
-      } else {
-        setAppBranding(DEFAULT_APP_BRANDING);
-      }
-    }, (err) => {
-      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
-        console.warn('App branding sync note:', err.message);
-      }
-    });
-    return () => unsubBranding();
-  }, []);
-
-  const saveAppBranding = useCallback(async (nextConfig: AppBrandingConfig): Promise<void> => {
-    const authUid = auth.currentUser?.uid;
-    if (!isSuperAdmin || !authUid) {
-      showNotification("Seul l'Admin Suprême peut modifier la configuration globale de l'application", 'error');
-      throw new Error('Unauthorized');
-    }
-    const clean = sanitizeBrandingConfig(nextConfig);
-    setAppBranding(clean);
-    applyAppBrandingToDocument(clean);
-
-    try {
-      await setDoc(doc(db, 'app_config', 'branding'), {
-        id: 'branding',
-        logoMode: clean.logoMode,
-        customLogoDataUrl: clean.customLogoDataUrl ?? null,
-        accentColor: clean.accentColor,
-        lightBgColor: clean.lightBgColor,
-        lightSurfaceColor: clean.lightSurfaceColor,
-        darkBgColor: clean.darkBgColor,
-        darkSurfaceColor: clean.darkSurfaceColor,
-        fontFamily: clean.fontFamily,
-        updatedBy: authUid,
-        updatedAt: serverTimestamp()
-      });
-      showNotification({
-        title: 'Identité globale mise à jour',
-        message: "Le logo, les couleurs et la police ont été appliqués à toute l'application.",
-        type: 'success'
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/branding');
-    }
-  }, [isSuperAdmin, showNotification]);
-
-  const resetAppBranding = useCallback(async (): Promise<void> => {
-    await saveAppBranding(DEFAULT_APP_BRANDING);
-  }, [saveAppBranding]);
-
-  // Configuration globale Open Graph (métadonnées & image de partage) - lecture universelle, écriture Admin Suprême
-  const [openGraphConfig, setOpenGraphConfig] = useState<OpenGraphConfig>(DEFAULT_OPEN_GRAPH_CONFIG);
-
-  useEffect(() => {
-    applyOpenGraphToDocument(openGraphConfig);
-  }, [openGraphConfig]);
-
-  useEffect(() => {
-    const ogRef = doc(db, 'app_config', 'open_graph');
-    const unsubOg = onSnapshot(ogRef, (snap) => {
-      if (snap.exists()) {
-        setOpenGraphConfig(sanitizeOpenGraphConfig({ id: 'open_graph', ...snap.data() }));
-      } else {
-        setOpenGraphConfig(DEFAULT_OPEN_GRAPH_CONFIG);
-      }
-    }, (err) => {
-      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
-        console.warn('Open Graph sync note:', err.message);
-      }
-    });
-    return () => unsubOg();
-  }, []);
-
-  const saveOpenGraphConfig = useCallback(async (nextConfig: OpenGraphConfig): Promise<void> => {
-    const authUid = auth.currentUser?.uid;
-    if (!isSuperAdmin || !authUid) {
-      showNotification("Seul l'Admin Suprême peut modifier la configuration Open Graph", 'error');
-      throw new Error('Unauthorized');
-    }
-    const clean = sanitizeOpenGraphConfig(nextConfig);
-    setOpenGraphConfig(clean);
-    applyOpenGraphToDocument(clean);
-
-    try {
-      await setDoc(doc(db, 'app_config', 'open_graph'), {
-        id: 'open_graph',
-        siteName: clean.siteName,
-        title: clean.title,
-        description: clean.description,
-        twitterCard: clean.twitterCard,
-        imageMode: clean.imageMode,
-        imageAspectRatio: clean.imageAspectRatio,
-        customImageDataUrl: clean.customImageDataUrl ?? null,
-        imageVersion: clean.imageVersion,
-        updatedBy: authUid,
-        updatedAt: serverTimestamp()
-      });
-      fetch('/api/open-graph/refresh', { method: 'POST' }).catch(() => {});
-      showNotification({
-        title: 'Protocole Open Graph mis à jour',
-        message: 'Les métadonnées et la vignette de partage social ont été enregistrées.',
-        type: 'success'
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/open_graph');
-    }
-  }, [isSuperAdmin, showNotification]);
-
-  const resetOpenGraphConfig = useCallback(async (): Promise<void> => {
-    await saveOpenGraphConfig({
-      ...DEFAULT_OPEN_GRAPH_CONFIG,
-      imageVersion: Date.now()
-    });
-  }, [saveOpenGraphConfig]);
-
-  // Configuration globale des instruments et voix par défaut (lecture universelle, écriture Admin Suprême)
-  const [memberSkillsConfig, setMemberSkillsConfig] = useState<MemberSkillsConfig>(() => readCachedMemberSkillsConfig());
-
-  useEffect(() => {
-    const skillsRef = doc(db, 'app_config', 'member_skills');
-    const unsubSkills = onSnapshot(skillsRef, (snap) => {
-      if (snap.exists()) {
-        const clean = sanitizeMemberSkillsConfig({ id: 'member_skills', ...snap.data() });
-        setMemberSkillsConfig(clean);
-        writeCachedMemberSkillsConfig(clean);
-      } else {
-        setMemberSkillsConfig(DEFAULT_MEMBER_SKILLS_CONFIG);
-      }
-    }, (err) => {
-      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
-        console.warn('Member skills sync note:', err.message);
-      }
-    });
-    return () => unsubSkills();
-  }, []);
-
-  const saveMemberSkillsConfig = useCallback(async (
-    nextConfig: MemberSkillsConfig,
-    mutation?: MemberSkillsMutation
-  ): Promise<number> => {
-    const authUid = auth.currentUser?.uid;
-    if (!isSuperAdmin || !authUid) {
-      showNotification("Seul l'Admin Suprême peut modifier les instruments et voix par défaut", 'error');
-      throw new Error('Unauthorized');
-    }
-    const clean = sanitizeMemberSkillsConfig(nextConfig);
-    setMemberSkillsConfig(clean);
-    writeCachedMemberSkillsConfig(clean);
-
-    try {
-      await setDoc(doc(db, 'app_config', 'member_skills'), {
-        id: 'member_skills',
-        instruments: clean.instruments,
-        vocalRoles: clean.vocalRoles,
-        voiceTypes: clean.voiceTypes,
-        regieRoles: clean.regieRoles,
-        updatedBy: authUid,
-        updatedAt: serverTimestamp()
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/member_skills');
-    }
-
-    const hasMutations = Boolean(
-      mutation &&
-      ((mutation.instrumentRenames?.length || 0) > 0 ||
-        (mutation.instrumentDeletions?.length || 0) > 0 ||
-        (mutation.vocalRoleRenames?.length || 0) > 0 ||
-        (mutation.vocalRoleDeletions?.length || 0) > 0 ||
-        (mutation.voiceTypeRenames?.length || 0) > 0 ||
-        (mutation.voiceTypeDeletions?.length || 0) > 0 ||
-        (mutation.regieRoleRenames?.length || 0) > 0 ||
-        (mutation.regieRoleDeletions?.length || 0) > 0)
-    );
-
-    let updatedProfilesCount = 0;
-    if (hasMutations && mutation) {
-      try {
-        const groupsSnap = await getDocs(collection(db, 'groups'));
-        let batch = writeBatch(db);
-        let batchOps = 0;
-
-        for (const groupDoc of groupsSnap.docs) {
-          const groupHasCustomRegie = Array.isArray((groupDoc.data() as Partial<Group>)?.regieRoles);
-          const groupMutation: MemberSkillsMutation = groupHasCustomRegie
-            ? { ...mutation, regieRoleRenames: undefined, regieRoleDeletions: undefined }
-            : mutation;
-          const membersSnap = await getDocs(collection(db, 'groups', groupDoc.id, 'members'));
-          for (const memberDoc of membersSnap.docs) {
-            const mData = memberDoc.data() as Record<string, unknown>;
-            const rawInst = Array.isArray(mData.instruments)
-              ? mData.instruments.filter((x): x is string => typeof x === 'string')
-              : [];
-            const rawVoc = Array.isArray(mData.vocalRoles)
-              ? mData.vocalRoles.filter((x): x is string => typeof x === 'string')
-              : [];
-            const rawRegie = Array.isArray(mData.regieRoles)
-              ? mData.regieRoles.filter((x): x is string => typeof x === 'string')
-              : [];
-            const rawVocalProfile = sanitizeVocalProfile(mData.vocalProfile);
-            const migrated = applySkillsMutationToProfile(rawInst, rawVoc, groupMutation, rawVocalProfile, rawRegie);
-            if (!migrated.changed) continue;
-
-            const patch: Record<string, unknown> = {
-              instruments: migrated.instruments,
-              vocalRoles: migrated.vocalRoles,
-              ...(Array.isArray(mData.regieRoles) ? { regieRoles: migrated.regieRoles } : {}),
-              updatedAt: serverTimestamp()
-            };
-            if (migrated.vocalProfileChanged) {
-              patch.vocalProfile = migrated.vocalProfile;
-            }
-            if ('photoURL' in mData) patch.photoURL = deleteField();
-            if ('bio' in mData) patch.bio = deleteField();
-
-            batch.update(memberDoc.ref, patch);
-            batchOps += 1;
-            updatedProfilesCount += 1;
-            if (batchOps >= 400) {
-              await batch.commit();
-              batch = writeBatch(db);
-              batchOps = 0;
-            }
-          }
-        }
-        if (batchOps > 0) {
-          await batch.commit();
-        }
-      } catch (err) {
-        console.warn('Member skills propagation note:', err);
-      }
-
-      const activeGroupHasCustomRegie = Array.isArray(currentGroup?.regieRoles);
-      const localMutation: MemberSkillsMutation = activeGroupHasCustomRegie
-        ? { ...mutation, regieRoleRenames: undefined, regieRoleDeletions: undefined }
-        : mutation;
-
-      setAllUsers(prev => prev.map(u => {
-        const migrated = applySkillsMutationToProfile(u.instruments, u.vocalRoles, localMutation, u.vocalProfile, u.regieRoles);
-        return migrated.changed
-          ? {
-              ...u,
-              instruments: migrated.instruments,
-              vocalRoles: migrated.vocalRoles,
-              ...(Array.isArray(u.regieRoles) ? { regieRoles: migrated.regieRoles } : {}),
-              ...(migrated.vocalProfileChanged ? { vocalProfile: migrated.vocalProfile } : {})
-            }
-          : u;
-      }));
-    }
-
-    showNotification({
-      title: 'Référentiel instruments, voix & régie enregistré',
-      message: updatedProfilesCount > 0
-        ? `Catalogue mis à jour et ${updatedProfilesCount} fiche${updatedProfilesCount > 1 ? 's' : ''} membre${updatedProfilesCount > 1 ? 's' : ''} actualisée${updatedProfilesCount > 1 ? 's' : ''}.`
-        : "Les choix par défaut ont été appliqués à toute l'application.",
-      type: 'success'
-    });
-
-    return updatedProfilesCount;
-  }, [isSuperAdmin, currentGroup?.regieRoles, showNotification]);
-
-  const saveGroupRegieRolesConfig = useCallback(async (
-    regieRoles: string[] | null,
-    mutation?: MemberSkillsMutation
-  ): Promise<number> => {
-    if (blockIfGuest() || !currentGroup?.id || !currentUser?.uid) {
-      throw new Error('Unauthorized');
-    }
-    const curAccesses = resolveMemberAccesses(currentGroup, currentUser.uid, currentUser.role, currentUser.accesses);
-    const canEdit =
-      isSuperAdmin ||
-      currentGroup.ownerId === currentUser.uid ||
-      curAccesses.includes('admin');
-    if (!canEdit) {
-      showNotification('Seuls les administrateurs de cette bibliothèque peuvent modifier les rôles Régie.', 'error');
-      throw new Error('Unauthorized');
-    }
-
-    const nextRegieRoles = regieRoles === null
-      ? null
-      : sanitizeSkillList(regieRoles, [], MAX_DEFAULT_REGIE_ROLES);
-
-    try {
-      await updateDoc(doc(db, 'groups', currentGroup.id), {
-        regieRoles: nextRegieRoles,
-        updatedAt: serverTimestamp()
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${currentGroup.id}`);
-    }
-
-    setAllGroups(prev => prev.map(g => (g.id === currentGroup.id ? { ...g, regieRoles: nextRegieRoles } : g)));
-    setCurrentGroup(prev => (prev && prev.id === currentGroup.id ? { ...prev, regieRoles: nextRegieRoles } : prev));
-
-    let updatedProfilesCount = 0;
-    const hasRegieMutations = Boolean(
-      mutation && ((mutation.regieRoleRenames?.length || 0) > 0 || (mutation.regieRoleDeletions?.length || 0) > 0)
-    );
-
-    if (hasRegieMutations && mutation) {
-      try {
-        const membersSnap = await getDocs(collection(db, 'groups', currentGroup.id, 'members'));
-        let batch = writeBatch(db);
-        let batchOps = 0;
-
-        for (const memberDoc of membersSnap.docs) {
-          const mData = memberDoc.data() as Record<string, unknown>;
-          if (!Array.isArray(mData.regieRoles)) continue;
-          const rawRegie = mData.regieRoles.filter((x): x is string => typeof x === 'string');
-          const res = applySkillMutationsToList(
-            rawRegie,
-            mutation.regieRoleRenames,
-            mutation.regieRoleDeletions,
-            MAX_MEMBER_REGIE_ROLES
-          );
-          if (!res.changed) continue;
-          batch.update(memberDoc.ref, {
-            regieRoles: res.next,
-            updatedAt: serverTimestamp()
-          });
-          batchOps += 1;
-          updatedProfilesCount += 1;
-          if (batchOps >= 400) {
-            await batch.commit();
-            batch = writeBatch(db);
-            batchOps = 0;
-          }
-        }
-        if (batchOps > 0) {
-          await batch.commit();
-        }
-      } catch (err) {
-        console.warn('Group regie roles propagation note:', err);
-      }
-
-      setAllUsers(prev => prev.map(u => {
-        if (!Array.isArray(u.regieRoles)) return u;
-        const res = applySkillMutationsToList(
-          u.regieRoles,
-          mutation.regieRoleRenames,
-          mutation.regieRoleDeletions,
-          MAX_MEMBER_REGIE_ROLES
-        );
-        return res.changed ? { ...u, regieRoles: res.next } : u;
-      }));
-    }
-
-    showNotification({
-      title: nextRegieRoles === null ? 'Rôles Régie réinitialisés' : 'Rôles Régie enregistrés',
-      message: nextRegieRoles === null
-        ? 'Cette bibliothèque utilise désormais le référentiel standard.'
-        : updatedProfilesCount > 0
-          ? `Liste mise à jour et ${updatedProfilesCount} fiche${updatedProfilesCount > 1 ? 's' : ''} actualisée${updatedProfilesCount > 1 ? 's' : ''}.`
-          : `Rôles Régie mis à jour pour « ${currentGroup.name} ».`,
-      type: 'success'
-    });
-
-    return updatedProfilesCount;
-  }, [blockIfGuest, currentGroup, currentUser, isSuperAdmin, showNotification]);
-
-  const resetMemberSkillsConfig = useCallback(async (): Promise<void> => {
-    await saveMemberSkillsConfig(DEFAULT_MEMBER_SKILLS_CONFIG);
-  }, [saveMemberSkillsConfig]);
-
-  // Configuration globale des types d'événements du Planning (lecture universelle, écriture Admin Suprême)
-  const [planningEventTypesConfig, setPlanningEventTypesConfig] = useState<PlanningEventTypesConfig>(
-    () => readCachedPlanningEventTypesConfig()
-  );
-
-  useEffect(() => {
-    const eventTypesRef = doc(db, 'app_config', 'event_types');
-    const unsubEventTypes = onSnapshot(eventTypesRef, (snap) => {
-      if (snap.exists()) {
-        const clean = sanitizePlanningEventTypesConfig({ id: 'event_types', ...snap.data() });
-        setPlanningEventTypesConfig(clean);
-        writeCachedPlanningEventTypesConfig(clean);
-      } else {
-        setPlanningEventTypesConfig(DEFAULT_PLANNING_EVENT_TYPES_CONFIG);
-      }
-    }, (err) => {
-      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
-        console.warn('Planning event types sync note:', err.message);
-      }
-    });
-    return () => unsubEventTypes();
-  }, []);
-
-  const savePlanningEventTypesConfig = useCallback(async (nextEventTypes: string[]): Promise<void> => {
-    const authUid = auth.currentUser?.uid;
-    if (!isSuperAdmin || !authUid) {
-      showNotification("Seul l'Admin Suprême peut modifier les types d'événements", 'error');
-      throw new Error('Unauthorized');
-    }
-    const clean = sanitizePlanningEventTypesConfig({ id: 'event_types', eventTypes: nextEventTypes });
-    setPlanningEventTypesConfig(clean);
-    writeCachedPlanningEventTypesConfig(clean);
-
-    try {
-      await setDoc(doc(db, 'app_config', 'event_types'), {
-        id: 'event_types',
-        eventTypes: clean.eventTypes,
-        updatedBy: authUid,
-        updatedAt: serverTimestamp()
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/event_types');
-    }
-
-    showNotification({
-      title: 'Types d’événements enregistrés',
-      message: 'La liste globale des types d’événements a été mise à jour.',
-      type: 'success'
-    });
-  }, [isSuperAdmin, showNotification]);
-
-  const resetPlanningEventTypesConfig = useCallback(async (): Promise<void> => {
-    await savePlanningEventTypesConfig(DEFAULT_PLANNING_EVENT_TYPES_CONFIG.eventTypes);
-  }, [savePlanningEventTypesConfig]);
-
-  // Configuration globale de l'ordre des menus (lecture universelle, écriture Admin Suprême)
-  const [navigationMenuConfig, setNavigationMenuConfig] = useState<NavigationMenuConfig>(
-    () => readCachedNavigationMenuConfig()
-  );
-
-  useEffect(() => {
-    const navRef = doc(db, 'app_config', 'navigation_menu');
-    const unsubNav = onSnapshot(navRef, (snap) => {
-      if (snap.exists()) {
-        const clean = sanitizeNavigationMenuConfig({ id: 'navigation_menu', ...snap.data() });
-        setNavigationMenuConfig(clean);
-        writeCachedNavigationMenuConfig(clean);
-      } else {
-        setNavigationMenuConfig(DEFAULT_NAVIGATION_MENU_CONFIG);
-      }
-    }, (err) => {
-      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
-        console.warn('Navigation menu sync note:', err.message);
-      }
-    });
-    return () => unsubNav();
-  }, []);
-
-  const saveNavigationMenuConfig = useCallback(async (nextConfig: NavigationMenuConfig): Promise<void> => {
-    const authUid = auth.currentUser?.uid;
-    if (!isSuperAdmin || !authUid) {
-      showNotification("Seul l'Admin Suprême peut modifier l'organisation globale des menus", 'error');
-      throw new Error('Unauthorized');
-    }
-    const clean = sanitizeNavigationMenuConfig(nextConfig);
-    setNavigationMenuConfig(clean);
-    writeCachedNavigationMenuConfig(clean);
-
-    try {
-      await setDoc(doc(db, 'app_config', 'navigation_menu'), {
-        id: 'navigation_menu',
-        groups: clean.groups.map(g => ({
-          id: g.id,
-          label: g.label,
-          items: g.items
-        })),
-        desktopNavOrder: clean.desktopNavOrder,
-        updatedBy: authUid,
-        updatedAt: serverTimestamp()
-      });
-      showNotification({
-        title: 'Menus enregistrés globalement',
-        message: "L'ordre des groupes et des menus a été appliqué à toute l'application.",
-        type: 'success'
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/navigation_menu');
-    }
-  }, [isSuperAdmin, showNotification]);
-
-  const resetNavigationMenuConfig = useCallback(async (): Promise<void> => {
-    await saveNavigationMenuConfig(DEFAULT_NAVIGATION_MENU_CONFIG);
-  }, [saveNavigationMenuConfig]);
-
-  // Configuration globale des catégories de chants exclues (lecture universelle, écriture Admin Suprême)
-  const [songCategoriesConfig, setSongCategoriesConfig] = useState<SongCategoriesConfig>(
-    () => loadCachedSongCategoriesConfig()
-  );
-
-  useEffect(() => {
-    const catRef = doc(db, 'app_config', 'song_categories');
-    const unsubCat = onSnapshot(catRef, (snap) => {
-      if (snap.exists()) {
-        const clean = sanitizeSongCategoriesConfig({ id: 'song_categories', ...snap.data() });
-        setSongCategoriesConfig(clean);
-        saveCachedSongCategoriesConfig(clean);
-      } else {
-        setSongCategoriesConfig(DEFAULT_SONG_CATEGORIES_CONFIG);
-      }
-    }, (err) => {
-      if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
-        console.warn('Song categories config sync note:', err.message);
-      }
-    });
-    return () => unsubCat();
-  }, []);
-
-  const saveSongCategoriesConfig = useCallback(async (nextExcludedTags: string[]): Promise<void> => {
-    const authUid = auth.currentUser?.uid;
-    if (!isSuperAdmin || !authUid) {
-      showNotification("Seul l'Admin Suprême peut modifier la liste globale d'exclusion", 'error');
-      throw new Error('Unauthorized');
-    }
-    const clean = sanitizeSongCategoriesConfig({ id: 'song_categories', excludedTags: nextExcludedTags });
-    setSongCategoriesConfig(clean);
-    saveCachedSongCategoriesConfig(clean);
-
-    try {
-      await setDoc(doc(db, 'app_config', 'song_categories'), {
-        id: 'song_categories',
-        excludedTags: clean.excludedTags,
-        updatedBy: authUid,
-        updatedAt: serverTimestamp()
-      });
-      showNotification({
-        title: 'Exclusions enregistrées',
-        message: `${clean.excludedTags.length} catégorie(s) exclue(s) appliquée(s) globalement.`,
-        type: 'success'
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/song_categories');
-    }
-  }, [isSuperAdmin, showNotification]);
-
-  const resetSongCategoriesConfig = useCallback(async (): Promise<void> => {
-    await saveSongCategoriesConfig(DEFAULT_SONG_CATEGORIES_CONFIG.excludedTags);
-  }, [saveSongCategoriesConfig]);
+  const {
+    appBranding,
+    saveAppBranding,
+    resetAppBranding,
+    openGraphConfig,
+    saveOpenGraphConfig,
+    resetOpenGraphConfig,
+    memberSkillsConfig,
+    saveMemberSkillsConfig,
+    saveGroupRegieRolesConfig,
+    resetMemberSkillsConfig,
+    planningEventTypesConfig,
+    savePlanningEventTypesConfig,
+    resetPlanningEventTypesConfig,
+    navigationMenuConfig,
+    saveNavigationMenuConfig,
+    resetNavigationMenuConfig,
+    songCategoriesConfig,
+    saveSongCategoriesConfig,
+    resetSongCategoriesConfig,
+  } = useAppConfigs({
+    currentUser,
+    currentGroup,
+    isSuperAdmin,
+    blockIfGuest,
+    setAllGroups,
+    setAllUsers,
+    setCurrentGroup,
+    showNotification,
+  });
 
   // Catégories de chants partagées par bibliothèque (stockées sur /groups/{groupId})
   const libraryCustomCategories = useMemo(
@@ -6038,7 +5038,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     return true;
   }, [allGroups, isLibraryAdminForGroup, currentGroup?.id, showNotification]);
 
-  const joinGroup = useCallback(async (inviteCode: string): Promise<boolean> => {
+  const joinGroup = useCallback(async (inviteCode: string, requestedAccesses?: AccessPermission[]): Promise<boolean> => {
     if (blockIfGuest()) return false;
     const authUser = auth.currentUser;
     if (!authUser || !currentUser) return false;
@@ -6074,16 +5074,24 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
       if (matchedGroup) {
         const uid = authUser.uid;
-        const accessesInLib = resolveMemberAccesses(matchedGroup, uid, 'member', ['pupitre']);
+        const isAlreadyMember = matchedGroup.ownerId === uid || Boolean(matchedGroup.members?.includes(uid));
+        const safeRequestedAccesses = normalizeJoinableAccessList(requestedAccesses);
+        const accessesInLib = isAlreadyMember
+          ? resolveMemberAccesses(matchedGroup, uid, 'member', safeRequestedAccesses)
+          : safeRequestedAccesses;
         const roleInLib: UserRole = accessesToLegacyRole(accessesInLib);
 
-        if (!matchedGroup.members?.includes(uid)) {
+        if (!isAlreadyMember) {
           await updateDoc(doc(db, 'groups', matchedGroup.id), {
-            members: arrayUnion(uid)
+            members: arrayUnion(uid),
+            [`memberAccesses.${uid}`]: safeRequestedAccesses,
+            [`memberRoles.${uid}`]: roleInLib
           });
           matchedGroup = {
             ...matchedGroup,
-            members: [...(matchedGroup.members || []), uid]
+            members: [...(matchedGroup.members || []), uid],
+            memberAccesses: { ...(matchedGroup.memberAccesses || {}), [uid]: safeRequestedAccesses },
+            memberRoles: { ...(matchedGroup.memberRoles || {}), [uid]: roleInLib }
           };
         }
 
@@ -6109,6 +5117,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         setCustomPads([]);
         setSelectedSong(null);
         setSelectedSetlist(null);
+        setPendingJoinGroup(null);
         setAllGroups(prev => {
           if (prev.find(g => g.id === finalGroup.id)) {
             return prev.map(g => g.id === finalGroup.id ? { ...g, ...finalGroup } : g);
@@ -6530,7 +5539,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       isSuperAdmin ||
       currentGroup.ownerId === currentUser.uid ||
       curAccesses.includes('admin');
-    const isRespOrAdmin = isLibraryAdmin || curAccesses.includes('setlists');
+    const isRespOrAdmin = isLibraryAdmin || curAccesses.includes('membre');
 
     if (!isSelf && !isRespOrAdmin) {
       showNotification('Permission refusée pour modifier cette fiche.', 'error');
@@ -6846,21 +5855,21 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [isGuest, effectiveAccesses]);
 
   const isAdmin = !isGuest && effectiveAccesses.includes('admin');
-  const isLeader = !isGuest && !isAdmin && effectiveAccesses.includes('setlists');
-  const isEditor = !isGuest && !isAdmin && !isLeader && effectiveAccesses.includes('chants');
-  const isMember = !isGuest && !isAdmin && !isLeader && !isEditor && effectiveAccesses.includes('pupitre');
+  const isMember = !isGuest && !isAdmin && effectiveAccesses.includes('membre');
+  const isLeader = isMember;
+  const isEditor = isMember;
   const isRegieOnly = !isGuest && Boolean(currentUser) && isRegieOnlyAccesses(effectiveAccesses);
   const isViewer = isGuest || isRegieOnly;
 
-  const canAccessRepertoire = isGuest || effectiveAccesses.some(a => a === 'admin' || a === 'setlists' || a === 'chants' || a === 'pupitre');
+  const canAccessRepertoire = isGuest || effectiveAccesses.some(a => a === 'admin' || a === 'membre');
   const canAccessSetlistsView = canAccessRepertoire;
-  const canAccessStage = isGuest || effectiveAccesses.some(a => a === 'admin' || a === 'setlists' || a === 'chants' || a === 'pupitre');
-  const canAccessProjection = isGuest || effectiveAccesses.some(a => a === 'admin' || a === 'setlists' || a === 'chants' || a === 'pupitre' || a === 'regie');
+  const canAccessStage = isGuest || effectiveAccesses.some(a => a === 'admin' || a === 'membre');
+  const canAccessProjection = isGuest || effectiveAccesses.some(a => a === 'admin' || a === 'membre' || a === 'regie');
   const canAccessTools = !isRegieOnly && (isGuest || canAccessRepertoire);
   const canAccessGroupsView = !isGuest && !isRegieOnly;
 
-  const canManageSongs = !isGuest && (effectiveAccesses.includes('admin') || effectiveAccesses.includes('chants'));
-  const canManageSetlists = !isGuest && (effectiveAccesses.includes('admin') || effectiveAccesses.includes('setlists'));
+  const canManageSongs = !isGuest && (effectiveAccesses.includes('admin') || effectiveAccesses.includes('membre'));
+  const canManageSetlists = !isGuest && (effectiveAccesses.includes('admin') || effectiveAccesses.includes('membre'));
   const canAccessPlanning = isGuest || Boolean(currentUser);
   const canAccessMembers = !isGuest && Boolean(currentUser);
   const canManagePlanning = canManageSetlists;
@@ -7120,6 +6129,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setSignupInProgress,
       completeSignupCreateLibrary,
       completeSignupJoinLibrary,
+      pendingJoinGroup,
+      dismissPendingJoinGroup,
+      hasPendingDeepLink: Boolean(pendingDeepLinkRef.current?.setlistId || pendingDeepLinkRef.current?.songId || pendingDeepLinkRef.current?.inviteCode),
+      pendingDeepLinkInfo: pendingDeepLinkRef.current,
       isSuperAdmin,
       effectiveAccesses,
       hasAccess,
@@ -7332,6 +6345,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setSignupInProgress,
       completeSignupCreateLibrary,
       completeSignupJoinLibrary,
+      pendingJoinGroup,
+      dismissPendingJoinGroup,
       isSuperAdmin,
       effectiveAccesses,
       hasAccess,

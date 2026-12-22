@@ -600,7 +600,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                                                     <span>
                                                       {isOwner
                                                         ? 'Propriétaire'
-                                                        : ACCESS_DEFINITIONS[accesses[0] || 'pupitre']
+                                                        : ACCESS_DEFINITIONS[accesses[0] || 'membre']
                                                             .shortLabel}
                                                     </span>
                                                     {skills.length > 0 && (

@@ -8,10 +8,10 @@ const group: Group = {
   ownerId: 'u1',
   members: ['u1', 'u2', 'u3', 'u4'],
   memberAccesses: {
-    u1: ['admin', 'setlists', 'chants', 'pupitre', 'regie'],
-    u2: ['pupitre'],
+    u1: ['admin', 'membre', 'regie'],
+    u2: ['membre'],
     u3: ['regie'],
-    u4: ['pupitre']
+    u4: ['membre']
   },
   inviteCode: 'TEST01'
 };

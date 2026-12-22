@@ -25,9 +25,7 @@ import {
 
 const ACCESS_ICONS: Record<AccessPermission, React.FC<{ className?: string }>> = {
   admin: Shield,
-  setlists: Award,
-  chants: FileEdit,
-  pupitre: UserCheck,
+  membre: UserCheck,
   regie: Monitor
 };
 
@@ -48,28 +46,27 @@ const CAPABILITY_TESTS: CapabilityTest[] = [
   },
   {
     id: 'manage-setlist',
-    name: 'Créer, organiser et fixer les clés d’une setlist',
-    allowedAccesses: ['admin', 'setlists'],
-    explanation: 'Accessible avec Admin ou Setlists.'
+    name: 'Créer, organiser et fixer les clés d’une setlist / planning',
+    allowedAccesses: ['admin', 'membre'],
+    explanation: 'Accessible avec Admin ou Membre.'
   },
   {
     id: 'edit-chordpro',
     name: 'Créer, importer et modifier des chants',
-    allowedAccesses: ['admin', 'chants'],
-    explanation: 'Accessible avec Admin ou Chants.'
+    allowedAccesses: ['admin', 'membre'],
+    explanation: 'Accessible avec Admin ou Membre.'
   },
   {
     id: 'personal-transpose',
     name: 'Lire les chants/setlists & transposer en Mode Scène',
-    allowedAccesses: ['admin', 'setlists', 'chants', 'pupitre'],
-    personalAccesses: ['pupitre'],
-    explanation: 'Inclus dans Pupitre (accès par défaut) ainsi que Chants, Setlists et Admin.'
+    allowedAccesses: ['admin', 'membre'],
+    explanation: 'Inclus dans Membre et Admin.'
   },
   {
     id: 'projection-mode',
     name: 'Piloter le module Projections',
-    allowedAccesses: ['admin', 'setlists', 'chants', 'pupitre', 'regie'],
-    explanation: 'Seule fonctionnalité ouverte lorsque le membre possède uniquement Régie.'
+    allowedAccesses: ['admin', 'membre', 'regie'],
+    explanation: 'Seule fonctionnalité de diffusion ouverte lorsque le membre possède uniquement Régie (en plus du planning et de l’annuaire).'
   }
 ];
 
@@ -88,7 +85,7 @@ export const RoleHierarchyChart: React.FC<RoleHierarchyChartProps> = ({
   currentRole,
   onOpenMatrixModal
 }) => {
-  const [selectedAccess, setSelectedAccess] = useState<AccessPermission>('pupitre');
+  const [selectedAccess, setSelectedAccess] = useState<AccessPermission>('membre');
   const [activeTestId, setActiveTestId] = useState<string | null>(null);
 
   const activeAccessList = currentAccesses || (currentRole ? legacyRoleToAccesses(currentRole) : []);
@@ -98,9 +95,7 @@ export const RoleHierarchyChart: React.FC<RoleHierarchyChartProps> = ({
   const userCountsByAccess = React.useMemo(() => {
     const counts: Record<AccessPermission, number> = {
       admin: 0,
-      setlists: 0,
-      chants: 0,
-      pupitre: 0,
+      membre: 0,
       regie: 0
     };
     allUsers.forEach(u => {

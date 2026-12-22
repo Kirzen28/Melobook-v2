@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_SONG_DURATION,
   DEFAULT_SONG_DURATION_SECONDS,
+  computeSetlistDurationSummary,
   fetchYouTubeDuration,
   getSongDuration,
   isSongDurationAuto,
@@ -73,6 +74,27 @@ assert.deepEqual(
 assert.deepEqual(
   resolveSongDurationInfo(undefinedSong, '05:00'),
   { duration: '05:00', isDefault: false, seconds: 300 }
+);
+
+// 6b. Setlist duration summary keeps 4-min fallback and marks approximate when any song is default
+const definedSong = { ...undefinedSong, duration: '03:30', durationMode: 'custom' as const };
+assert.deepEqual(computeSetlistDurationSummary([]), {
+  totalSeconds: 0,
+  isApproximate: false,
+  label: ''
+});
+assert.deepEqual(computeSetlistDurationSummary([{ song: definedSong }]), {
+  totalSeconds: 210,
+  isApproximate: false,
+  label: '03:30'
+});
+assert.deepEqual(
+  computeSetlistDurationSummary([{ song: definedSong }, { song: undefinedSong }]),
+  { totalSeconds: 450, isApproximate: true, label: '~07:30' }
+);
+assert.deepEqual(
+  computeSetlistDurationSummary([{ song: definedSong }, { song: undefinedSong, overrideDuration: '05:00' }]),
+  { totalSeconds: 510, isApproximate: false, label: '08:30' }
 );
 
 // 7. fetchYouTubeDuration caches API success, falls back to YT.Player on 404, and cleans up

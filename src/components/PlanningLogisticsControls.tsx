@@ -55,7 +55,7 @@ import {
   sortMembersByAvailability,
   togglePreferredPlanningPole
 } from '../utils/planningUtils';
-import { formatSetlistDuration, resolveSongDurationInfo } from '../utils/chordUtils';
+import { APPROXIMATE_SETLIST_DURATION_TITLE, computeSetlistDurationSummary } from '../utils/chordUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
@@ -861,7 +861,8 @@ export const PlanningLeadMemberSelect: React.FC<PlanningLeadMemberSelectProps> =
           label: 'Disponibles',
           options: availableMembers.map(({ user, availability }) => ({
             value: user.uid,
-            label: formatMemberLeadOptionLabel(user, availability)
+            label: formatMemberLeadOptionLabel(user, availability),
+            selectedLabel: formatMemberDisplayName(user.displayName || user.email, 'Membre')
           }))
         }]
       : []),
@@ -870,7 +871,8 @@ export const PlanningLeadMemberSelect: React.FC<PlanningLeadMemberSelectProps> =
           label: 'Autres membres',
           options: otherMembers.map(({ user, availability }) => ({
             value: user.uid,
-            label: formatMemberLeadOptionLabel(user, availability)
+            label: formatMemberLeadOptionLabel(user, availability),
+            selectedLabel: formatMemberDisplayName(user.displayName || user.email, 'Membre')
           }))
         }]
       : []),
@@ -879,7 +881,8 @@ export const PlanningLeadMemberSelect: React.FC<PlanningLeadMemberSelectProps> =
           label: 'Absents',
           options: unavailableMembers.map(({ user, availability }) => ({
             value: user.uid,
-            label: formatMemberLeadOptionLabel(user, availability)
+            label: formatMemberLeadOptionLabel(user, availability),
+            selectedLabel: formatMemberDisplayName(user.displayName || user.email, 'Membre')
           }))
         }]
       : [])
@@ -1733,7 +1736,7 @@ export const PlanningDerouleSetlistsEditor: React.FC<PlanningDerouleSetlistsEdit
 
   const totalSummary = useMemo(() => {
     let songCount = 0;
-    let totalSeconds = 0;
+    const durationItems: Array<{ song: Song; overrideDuration?: string }> = [];
     for (const entry of orderedEntries) {
       const st = entry.setlistId ? setlistsById.get(entry.setlistId) : undefined;
       if (!st) continue;
@@ -1741,15 +1744,17 @@ export const PlanningDerouleSetlistsEditor: React.FC<PlanningDerouleSetlistsEdit
         const song = songsById?.get(sid);
         if (song) {
           songCount += 1;
-          totalSeconds += resolveSongDurationInfo(song).seconds;
+          durationItems.push({ song, overrideDuration: st.songOverrides?.[sid]?.duration });
         } else if (!songsById) {
           songCount += 1;
         }
       }
     }
+    const durSummary = computeSetlistDurationSummary(durationItems);
     return {
       songCount,
-      durationLabel: totalSeconds > 0 ? formatSetlistDuration(totalSeconds) : null
+      durationLabel: durSummary.label || null,
+      isDurationApproximate: durSummary.isApproximate
     };
   }, [orderedEntries, setlistsById, songsById]);
 
@@ -1772,7 +1777,10 @@ export const PlanningDerouleSetlistsEditor: React.FC<PlanningDerouleSetlistsEdit
             {!compact && totalSummary.durationLabel && (
               <>
                 <span className="text-slate-300 dark:text-gray-600">·</span>
-                <span className="text-[11px] font-mono text-slate-500 dark:text-gray-400">
+                <span
+                  title={totalSummary.isDurationApproximate ? APPROXIMATE_SETLIST_DURATION_TITLE : undefined}
+                  className="text-[11px] font-mono text-slate-500 dark:text-gray-400"
+                >
                   {totalSummary.durationLabel}
                 </span>
               </>
@@ -2055,11 +2063,17 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
       : linkedSetlist.songIds.length
     : 0;
 
-  const totalSeconds = useMemo(
-    () => resolvedSongs.reduce((acc, s) => acc + resolveSongDurationInfo(s).seconds, 0),
-    [resolvedSongs]
+  const durationSummary = useMemo(
+    () =>
+      computeSetlistDurationSummary(
+        resolvedSongs.map((s) => ({
+          song: s,
+          overrideDuration: linkedSetlist?.songOverrides?.[s.id]?.duration
+        }))
+      ),
+    [resolvedSongs, linkedSetlist?.songOverrides]
   );
-  const durationLabel = totalSeconds > 0 ? formatSetlistDuration(totalSeconds) : null;
+  const durationLabel = durationSummary.label || null;
   const directorLabel = linkedSetlist?.directorName?.trim() || null;
 
   const hasOverflowActions = Boolean(
@@ -2412,7 +2426,12 @@ const SortableDerouleSetlistRow: React.FC<SortableDerouleSetlistRowProps> = ({
                     <span aria-hidden="true" className="text-slate-300 dark:text-gray-600">
                       ·
                     </span>
-                    <span className="font-mono">{durationLabel}</span>
+                    <span
+                      title={durationSummary.isApproximate ? APPROXIMATE_SETLIST_DURATION_TITLE : undefined}
+                      className="font-mono"
+                    >
+                      {durationLabel}
+                    </span>
                   </span>
                 )}
               </div>

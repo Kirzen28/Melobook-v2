@@ -54,8 +54,15 @@ service cloud.firestore {
 
     function isValidAccessList(listVal) {
       return listVal is list
-        && listVal.size() <= 5
-        && listVal.hasOnly(['admin', 'setlists', 'chants', 'pupitre', 'regie']);
+        && listVal.size() <= 6
+        && listVal.hasOnly(['admin', 'membre', 'regie', 'setlists', 'chants', 'pupitre']);
+    }
+
+    function isValidJoinAccessList(listVal) {
+      return listVal is list
+        && listVal.size() >= 1
+        && listVal.size() <= 2
+        && listVal.hasOnly(['membre', 'regie']);
     }
 
     function libraryRole(groupId) {
@@ -73,14 +80,24 @@ service cloud.firestore {
           g.memberAccesses is map
           && request.auth.uid in g.memberAccesses
           && g.memberAccesses[request.auth.uid] is list
-          && ('admin' in g.memberAccesses[request.auth.uid] || accessKey in g.memberAccesses[request.auth.uid])
+          && (
+            'admin' in g.memberAccesses[request.auth.uid]
+            || accessKey in g.memberAccesses[request.auth.uid]
+            || (accessKey in ['membre', 'chants', 'setlists', 'pupitre'] && 'membre' in g.memberAccesses[request.auth.uid])
+            || (accessKey == 'membre' && (
+              'setlists' in g.memberAccesses[request.auth.uid]
+              || 'chants' in g.memberAccesses[request.auth.uid]
+              || 'pupitre' in g.memberAccesses[request.auth.uid]
+            ))
+          )
         )
         || (
           (!(g.memberAccesses is map) || !(request.auth.uid in g.memberAccesses))
           && (
             (accessKey == 'admin' && libraryRole(groupId) == 'admin') ||
-            (accessKey == 'chants' && libraryRole(groupId) in ['admin', 'leader', 'editor']) ||
-            (accessKey == 'setlists' && libraryRole(groupId) in ['admin', 'leader']) ||
+            (accessKey == 'membre' && libraryRole(groupId) in ['admin', 'leader', 'editor', 'member']) ||
+            (accessKey == 'chants' && libraryRole(groupId) in ['admin', 'leader', 'editor', 'member']) ||
+            (accessKey == 'setlists' && libraryRole(groupId) in ['admin', 'leader', 'editor', 'member']) ||
             (accessKey == 'pupitre' && libraryRole(groupId) in ['admin', 'leader', 'editor', 'member']) ||
             (accessKey == 'regie' && libraryRole(groupId) in ['admin', 'leader', 'editor', 'member', 'viewer'])
           )
@@ -92,11 +109,11 @@ service cloud.firestore {
     }
 
     function canEditLibrarySongs(groupId) {
-      return isLibraryMember(groupId) && hasLibraryAccess(groupId, 'chants');
+      return isLibraryMember(groupId) && (hasLibraryAccess(groupId, 'membre') || hasLibraryAccess(groupId, 'chants'));
     }
 
     function canEditLibrarySetlists(groupId) {
-      return isLibraryMember(groupId) && hasLibraryAccess(groupId, 'setlists');
+      return isLibraryMember(groupId) && (hasLibraryAccess(groupId, 'membre') || hasLibraryAccess(groupId, 'setlists'));
     }
 
     function isGuestReadableLibrary(groupId) {
@@ -860,22 +877,40 @@ service cloud.firestore {
             )
             && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'inviteCode', 'googleDriveFolderId', 'googleDriveFolderUrl', 'googleDriveFolderName', 'regieRoles', 'customCategories', 'hiddenCategories', 'members', 'memberRoles', 'memberAccesses', 'updatedAt'])
           ) ||
-          // Action 3: Members with chants or admin access manage shared library song categories only
+          // Action 3: Members with membre, chants, or admin access manage shared library song categories only
           (
             (existing().members is list && request.auth.uid in existing().members)
             && (
-              (existing().memberAccesses is map && request.auth.uid in existing().memberAccesses && existing().memberAccesses[request.auth.uid] is list && ('chants' in existing().memberAccesses[request.auth.uid] || 'admin' in existing().memberAccesses[request.auth.uid])) ||
-              ((!(existing().memberAccesses is map) || !(request.auth.uid in existing().memberAccesses)) && (existing().memberRoles is map && existing().memberRoles.get(request.auth.uid, 'member') in ['admin', 'leader', 'editor']))
+              (existing().memberAccesses is map && request.auth.uid in existing().memberAccesses && existing().memberAccesses[request.auth.uid] is list && ('membre' in existing().memberAccesses[request.auth.uid] || 'chants' in existing().memberAccesses[request.auth.uid] || 'admin' in existing().memberAccesses[request.auth.uid])) ||
+              ((!(existing().memberAccesses is map) || !(request.auth.uid in existing().memberAccesses)) && (existing().memberRoles is map && existing().memberRoles.get(request.auth.uid, 'member') in ['admin', 'leader', 'editor', 'member']))
             )
             && incoming().diff(existing()).affectedKeys().hasOnly(['customCategories', 'hiddenCategories', 'updatedAt'])
           ) ||
-          // Action 4: Authenticated user joins this library by adding only themselves to members
+          // Action 4: Authenticated user joins this library by adding only themselves and choosing only membre and/or regie (never admin)
           (
             !(request.auth.uid in existing().members)
             && request.auth.uid in incoming().members
             && incoming().members.hasAll(existing().members)
             && incoming().members.size() == existing().members.size() + 1
-            && incoming().diff(existing()).affectedKeys().hasOnly(['members'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['members', 'memberAccesses', 'memberRoles'])
+            && (
+              !incoming().diff(existing()).affectedKeys().hasAny(['memberAccesses']) ||
+              (
+                incoming().memberAccesses is map
+                && request.auth.uid in incoming().memberAccesses
+                && isValidJoinAccessList(incoming().memberAccesses[request.auth.uid])
+                && incoming().memberAccesses.diff(existing().get('memberAccesses', {})).affectedKeys().hasOnly([request.auth.uid])
+              )
+            )
+            && (
+              !incoming().diff(existing()).affectedKeys().hasAny(['memberRoles']) ||
+              (
+                incoming().memberRoles is map
+                && request.auth.uid in incoming().memberRoles
+                && incoming().memberRoles[request.auth.uid] in ['member', 'viewer']
+                && incoming().memberRoles.diff(existing().get('memberRoles', {})).affectedKeys().hasOnly([request.auth.uid])
+              )
+            )
           )
         );
       allow delete: if isSignedIn() && isValidId(groupId) && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
@@ -889,7 +924,11 @@ service cloud.firestore {
           && incoming().uid == memberId
           && (
             isLibraryAdmin(groupId) ||
-            (memberId == request.auth.uid && incoming().role == 'member' && (!('accesses' in incoming()) || incoming().accesses == ['pupitre'])) ||
+            (
+              memberId == request.auth.uid
+              && incoming().role in ['member', 'viewer']
+              && (!('accesses' in incoming()) || isValidJoinAccessList(incoming().accesses))
+            ) ||
             (groupData(groupId).ownerId == request.auth.uid && memberId == request.auth.uid && incoming().role == 'admin') ||
             (canEditLibrarySetlists(groupId) && (memberId in groupData(groupId).members || groupData(groupId).ownerId == memberId) && incoming().role == 'member' && !('accesses' in incoming()))
           );

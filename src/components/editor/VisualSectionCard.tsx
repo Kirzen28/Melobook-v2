@@ -2139,7 +2139,7 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
                 <button
                   type="button"
                   onClick={handleAddLine}
-                  className="block mx-auto mt-2 text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                  className="mx-auto mt-2 inline-flex items-center justify-center px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                 >
                   + Commencer à écrire dans le champ de texte
                 </button>

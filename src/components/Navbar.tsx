@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { NAV_SPRING, POPOVER_MOTION } from '../utils/motionPresets';
 import { useApp } from '../context/AppContext';
 import { AppSelect } from './AppSelect';
+import { NotificationsBellPanel } from './NotificationsBellPanel';
 import { 
   Music2, 
   ListMusic, 
@@ -130,8 +131,10 @@ export const Navbar: React.FC = () => {
   }, [isMobileMenuOpen]);
 
   const handleNavClick = (tab: any) => {
-    setIsLiveAddSongModalOpen(false);
-    setIsLiveSetlistOpen(false);
+    if (activeTab !== 'editor') {
+      setIsLiveAddSongModalOpen(false);
+      setIsLiveSetlistOpen(false);
+    }
     setActiveTab(tab);
     setIsMobileMenuOpen(false);
   };
@@ -313,7 +316,7 @@ export const Navbar: React.FC = () => {
     switch (tabId) {
       case 'dashboard':
         return (
-          <button key={tabId} type="button" onClick={() => setActiveTab('dashboard')} className={baseCls}>
+          <button key={tabId} type="button" onClick={() => handleNavClick('dashboard')} className={baseCls}>
             {activePill}
             <LayoutDashboard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span>Mon espace</span>
@@ -326,7 +329,7 @@ export const Navbar: React.FC = () => {
         );
       case 'repertoire':
         return (
-          <button key={tabId} type="button" onClick={() => setActiveTab('repertoire')} className={baseCls}>
+          <button key={tabId} type="button" onClick={() => handleNavClick('repertoire')} className={baseCls}>
             {activePill}
             <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span>Chants</span>
@@ -334,7 +337,7 @@ export const Navbar: React.FC = () => {
         );
       case 'setlists':
         return (
-          <button key={tabId} type="button" onClick={() => setActiveTab('setlists')} className={baseCls}>
+          <button key={tabId} type="button" onClick={() => handleNavClick('setlists')} className={baseCls}>
             {activePill}
             <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span>Setlists</span>
@@ -342,7 +345,7 @@ export const Navbar: React.FC = () => {
         );
       case 'planning':
         return (
-          <button key={tabId} type="button" onClick={() => setActiveTab('planning')} className={baseCls}>
+          <button key={tabId} type="button" onClick={() => handleNavClick('planning')} className={baseCls}>
             {activePill}
             <CalendarCheck2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span>Planning</span>
@@ -350,7 +353,7 @@ export const Navbar: React.FC = () => {
         );
       case 'presentation':
         return (
-          <button key={tabId} type="button" onClick={() => setActiveTab('presentation')} className={baseCls}>
+          <button key={tabId} type="button" onClick={() => handleNavClick('presentation')} className={baseCls}>
             {activePill}
             <Tv className={`w-3.5 h-3.5 shrink-0 ${isRegieOnly ? 'text-cyan-700 dark:text-cyan-400' : 'text-blue-600 dark:text-blue-400'}`} />
             <span>{isRegieOnly ? 'Projections' : 'Projection'}</span>
@@ -358,7 +361,7 @@ export const Navbar: React.FC = () => {
         );
       case 'members':
         return (
-          <button key={tabId} type="button" onClick={() => setActiveTab('members')} className={baseCls}>
+          <button key={tabId} type="button" onClick={() => handleNavClick('members')} className={baseCls}>
             {activePill}
             <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span>Membres</span>
@@ -366,7 +369,7 @@ export const Navbar: React.FC = () => {
         );
       case 'groups':
         return (
-          <button key={tabId} type="button" onClick={() => setActiveTab('groups')} className={baseCls}>
+          <button key={tabId} type="button" onClick={() => handleNavClick('groups')} className={baseCls}>
             {activePill}
             <Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span>Bibliothèques</span>
@@ -880,6 +883,9 @@ export const Navbar: React.FC = () => {
                 <span className="hidden lg:inline">Admin Suprême</span>
               </button>
             )}
+
+            {/* Panneau global de notifications & rappels */}
+            <NotificationsBellPanel />
 
             {/* Hamburger Dropdown Menu (accessible mobile et desktop) */}
             <div className="relative" ref={mobileMenuRef}>

@@ -216,7 +216,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
                 Actif
               </span>
             )}
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-bold">{effectiveTempo} BPM</span>
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-bold">{effectiveTempo ? `${effectiveTempo} BPM` : '— BPM'}</span>
           </div>
         </div>
 
@@ -224,7 +224,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
         <div className="flex items-center justify-between gap-1 mb-2.5">
           <button
             type="button"
-            onClick={() => handleUpdateTempo(Math.max(30, effectiveTempo - 5))}
+            onClick={() => handleUpdateTempo(Math.max(30, (effectiveTempo ?? 100) - 5))}
             className="px-2 py-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
             title="-5 BPM"
           >
@@ -232,7 +232,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
           </button>
           <button
             type="button"
-            onClick={() => handleUpdateTempo(Math.max(30, effectiveTempo - 1))}
+            onClick={() => handleUpdateTempo(Math.max(30, (effectiveTempo ?? 100) - 1))}
             className="p-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
             title="-1 BPM"
           >
@@ -256,7 +256,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
                       commitTempoInput();
                     } else if (e.key === 'Escape') {
                       setIsEditingTempoPopover(false);
-                      setTempoInputValue(String(effectiveTempo));
+                      setTempoInputValue(effectiveTempo ? String(effectiveTempo) : '');
                     }
                   }}
                   onBlur={commitTempoInput}
@@ -283,7 +283,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
             <button
               type="button"
               onClick={() => {
-                setTempoInputValue(String(effectiveTempo));
+                setTempoInputValue(effectiveTempo ? String(effectiveTempo) : '');
                 setIsEditingTempoPopover(true);
                 setTimeout(() => {
                   tempoInputRef.current?.focus();
@@ -295,7 +295,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
             >
               <div className="flex items-center gap-1">
                 <span className="font-mono font-bold text-lg text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-800 dark:group-hover:text-emerald-300 transition-colors">
-                  {effectiveTempo}
+                  {effectiveTempo ?? '—'}
                 </span>
               </div>
               <div className="text-[9px] text-gray-500 group-hover:text-gray-400 font-sans uppercase">
@@ -306,7 +306,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
 
           <button
             type="button"
-            onClick={() => handleUpdateTempo(Math.min(260, effectiveTempo + 1))}
+            onClick={() => handleUpdateTempo(Math.min(260, (effectiveTempo ?? 100) + 1))}
             className="p-1.5 rounded bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#30303A] cursor-pointer shrink-0"
             title="+1 BPM"
           >
@@ -314,7 +314,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
           </button>
           <button
             type="button"
-            onClick={() => handleUpdateTempo(Math.min(260, effectiveTempo + 5))}
+            onClick={() => handleUpdateTempo(Math.min(260, (effectiveTempo ?? 100) + 5))}
             className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-xl sm:rounded-lg bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#282832] text-slate-700 dark:text-gray-300 text-xs font-mono border border-slate-300 dark:border-[#30303A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0 transition-all active:scale-95"
             title="+5 BPM"
           >

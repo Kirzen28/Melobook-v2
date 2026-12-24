@@ -106,7 +106,10 @@ import {
   sanitizeCategoryList
 } from '../utils/categoryUtils';
 
-type SuperAdminSubTab = 'libraries' | 'branding' | 'navigation' | 'categories';
+import { useEscapeKey } from '../utils/useEscapeKey';
+import { SongCleanupTab } from './admin/SongCleanupTab';
+
+type SuperAdminSubTab = 'libraries' | 'branding' | 'navigation' | 'categories' | 'bpm';
 
 export const SuperAdminView: React.FC = () => {
   const {
@@ -131,7 +134,8 @@ export const SuperAdminView: React.FC = () => {
     resetNavigationMenuConfig,
     songCategoriesConfig,
     saveSongCategoriesConfig,
-    resetSongCategoriesConfig
+    resetSongCategoriesConfig,
+    showNotification
   } = useApp();
 
   const [subTab, setSubTab] = useState<SuperAdminSubTab>('libraries');
@@ -236,6 +240,12 @@ export const SuperAdminView: React.FC = () => {
     setIsSavingExcluded(true);
     try {
       await saveSongCategoriesConfig(excludedTagsDraft);
+    } catch (err) {
+      showNotification({
+        title: "Erreur d'enregistrement",
+        message: err instanceof Error ? err.message : "Impossible d'enregistrer les catégories exclues.",
+        type: 'error'
+      });
     } finally {
       setIsSavingExcluded(false);
     }
@@ -247,6 +257,12 @@ export const SuperAdminView: React.FC = () => {
       await resetSongCategoriesConfig();
       setExcludedTagsDraft([...DEFAULT_EXCLUDED_CATEGORY_TAGS]);
       setIsConfirmingResetExcluded(false);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de réinitialisation',
+        message: err instanceof Error ? err.message : 'Impossible de réinitialiser les catégories exclues.',
+        type: 'error'
+      });
     } finally {
       setIsSavingExcluded(false);
     }
@@ -329,6 +345,9 @@ export const SuperAdminView: React.FC = () => {
     return groups.find(g => g.id === inspectGroup.id) || inspectGroup;
   }, [inspectGroup, groups]);
 
+  useEscapeKey(Boolean(liveInspectGroup), () => setInspectGroup(null));
+  useEscapeKey(Boolean(groupToDelete && !isDeletingGroup), () => setGroupToDelete(null));
+
   const filteredGroups = useMemo(() => {
     const term = librarySearch.trim().toLowerCase();
     return [...groups]
@@ -396,6 +415,12 @@ export const SuperAdminView: React.FC = () => {
     try {
       const list = await fetchLibraryMembersForSuperAdmin(group.id);
       setInspectMembers(list);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de chargement',
+        message: err instanceof Error ? err.message : 'Impossible de charger les membres de cette bibliothèque.',
+        type: 'error'
+      });
     } finally {
       setIsLoadingMembers(false);
     }
@@ -414,6 +439,13 @@ export const SuperAdminView: React.FC = () => {
     setInspectMembers(prev => prev.map(m => (m.uid === member.uid ? { ...m, accesses: nextAccesses } : m)));
     try {
       await updateGroupMemberAccessesForSuperAdmin(liveInspectGroup.id, member.uid, nextAccesses);
+    } catch (err) {
+      setInspectMembers(prev => prev.map(m => (m.uid === member.uid ? { ...m, accesses: currentAccesses } : m)));
+      showNotification({
+        title: 'Erreur de mise à jour des accès',
+        message: err instanceof Error ? err.message : 'Impossible de modifier les droits de ce membre.',
+        type: 'error'
+      });
     } finally {
       setUpdatingMemberUid(null);
     }
@@ -430,6 +462,12 @@ export const SuperAdminView: React.FC = () => {
     setTogglingGuestGroupId(group.id);
     try {
       await toggleLibraryGuestMode(group.id, !group.guestEnabled);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur mode visiteur',
+        message: err instanceof Error ? err.message : 'Impossible de modifier le mode visiteur.',
+        type: 'error'
+      });
     } finally {
       setTogglingGuestGroupId(null);
     }
@@ -446,6 +484,12 @@ export const SuperAdminView: React.FC = () => {
         setInspectMembers([]);
       }
       setGroupToDelete(null);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de suppression',
+        message: err instanceof Error ? err.message : 'Impossible de supprimer cette bibliothèque.',
+        type: 'error'
+      });
     } finally {
       setIsDeletingGroup(false);
     }
@@ -572,6 +616,12 @@ export const SuperAdminView: React.FC = () => {
           })
         );
       }
+    } catch (err) {
+      showNotification({
+        title: "Erreur d'enregistrement",
+        message: err instanceof Error ? err.message : "Impossible d'enregistrer l'apparence globale.",
+        type: 'error'
+      });
     } finally {
       setIsSavingBranding(false);
     }
@@ -597,6 +647,12 @@ export const SuperAdminView: React.FC = () => {
     try {
       await Promise.all([resetAppBranding(), resetOpenGraphConfig()]);
       setIsConfirmingResetAll(false);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de réinitialisation',
+        message: err instanceof Error ? err.message : "Impossible de réinitialiser l'apparence globale.",
+        type: 'error'
+      });
     } finally {
       setIsSavingBranding(false);
     }
@@ -614,6 +670,12 @@ export const SuperAdminView: React.FC = () => {
     setIsSavingMenu(true);
     try {
       await saveNavigationMenuConfig(sanitizeNavigationMenuConfig(menuDraft));
+    } catch (err) {
+      showNotification({
+        title: "Erreur d'enregistrement",
+        message: err instanceof Error ? err.message : "Impossible d'enregistrer l'organisation des menus.",
+        type: 'error'
+      });
     } finally {
       setIsSavingMenu(false);
     }
@@ -629,6 +691,12 @@ export const SuperAdminView: React.FC = () => {
     try {
       await resetNavigationMenuConfig();
       setIsConfirmingResetMenu(false);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de réinitialisation',
+        message: err instanceof Error ? err.message : "Impossible de réinitialiser l'organisation des menus.",
+        type: 'error'
+      });
     } finally {
       setIsSavingMenu(false);
     }
@@ -715,6 +783,18 @@ export const SuperAdminView: React.FC = () => {
           >
             <Tag className="w-3.5 h-3.5 text-rose-500" />
             <span>Catégories exclues</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('bpm')}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              subTab === 'bpm'
+                ? 'bg-white dark:bg-[#1E1E24] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#2E2E36]'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Gauge className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+            <span>Nettoyage chants</span>
           </button>
         </div>
       </div>
@@ -2203,9 +2283,23 @@ export const SuperAdminView: React.FC = () => {
         </div>
       )}
 
+      {/* ==================== TAB 5: SONG CLEANUP (100 BPM / 04:00 / INCOMPLETE) ==================== */}
+      {subTab === 'bpm' && <SongCleanupTab />}
+
       {/* ==================== MODAL: LIBRARY MEMBER ACCESS INSPECTOR ==================== */}
       {liveInspectGroup && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Accès membres ${liveInspectGroup.name}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setInspectGroup(null);
+              setInspectMembers([]);
+            }
+          }}
+        >
           <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#24242A] rounded-2xl w-full max-w-3xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-[#222226] flex items-center justify-between gap-3">
               <div className="min-w-0">
@@ -2316,7 +2410,17 @@ export const SuperAdminView: React.FC = () => {
 
       {/* ==================== MODAL: DELETE LIBRARY CONFIRMATION ==================== */}
       {groupToDelete && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Supprimer la bibliothèque ${groupToDelete.name}`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeletingGroup) {
+              setGroupToDelete(null);
+            }
+          }}
+        >
           <div className="bg-white dark:bg-[#141418] border border-slate-200 dark:border-[#2E2E38] rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">

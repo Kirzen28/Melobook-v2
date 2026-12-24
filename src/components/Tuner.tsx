@@ -622,7 +622,7 @@ export const Tuner: React.FC = () => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isTunerOpen) {
+      if (e.key === 'Escape' && isTunerOpen && !e.defaultPrevented && !document.querySelector('[data-app-select-portal="true"]')) {
         setIsTunerOpen(false);
       }
     };
@@ -651,15 +651,15 @@ export const Tuner: React.FC = () => {
             exit={SHEET_PANEL_MOTION.exit}
             transition={SHEET_PANEL_MOTION.transition}
             id="tuner-main-card"
-            className="w-full sm:max-w-lg bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2B2B30] rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-[#E0E0E0] max-h-[92vh] sm:max-h-[88vh]"
+            className="w-full sm:max-w-lg bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2B2B30] rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-[#E0E0E0] max-h-[92vh] sm:max-h-[88vh] pb-[var(--safe-bottom)] sm:pb-0"
             role="dialog"
             aria-modal="true"
             aria-label="Accordeur"
           >
         {/* Header Bar */}
-        <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#18181B] border-b border-slate-200 dark:border-[#26262B] flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-2.5 bg-white dark:bg-[#18181B] border-b border-slate-200 dark:border-[#26262B] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2">
-            <div className={`p-1.5 rounded-md ${isListening ? 'bg-blue-600/20 text-blue-600 dark:text-blue-400' : 'bg-[#EDF1F5] dark:bg-[#222] text-slate-600 dark:text-gray-400'}`}>
+            <div className={`p-1.5 rounded-md border ${isListening ? 'bg-blue-600/15 border-blue-500/35 text-blue-700 dark:text-blue-400' : 'bg-slate-100 dark:bg-[#222] border-slate-200 dark:border-[#32323A] text-slate-600 dark:text-gray-400'}`}>
               <Gauge className="w-4 h-4" />
             </div>
             <div className="flex items-center gap-2">
@@ -676,8 +676,9 @@ export const Tuner: React.FC = () => {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              aria-label="Fermer l'accordeur"
               onClick={() => setIsTunerOpen(false)}
-              className="p-1.5 rounded-md bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-rose-100 dark:hover:bg-rose-900/30 text-slate-600 dark:text-gray-400 hover:text-rose-800 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-xl sm:rounded-md bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-rose-100 dark:hover:bg-rose-900/30 text-slate-700 dark:text-gray-300 hover:text-rose-800 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 cursor-pointer"
               title="Fermer l'accordeur"
             >
               <X className="w-4 h-4" />
@@ -806,7 +807,7 @@ export const Tuner: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setErrorDetails(null)}
-                  className="px-2.5 py-1.5 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white text-xs transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C24] hover:bg-slate-200 dark:hover:bg-[#252530] border border-slate-300 dark:border-[#30303E] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white text-xs font-medium transition-colors cursor-pointer"
                 >
                   Ignorer
                 </button>

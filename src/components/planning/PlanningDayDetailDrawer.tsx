@@ -1914,7 +1914,7 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                                       <button
                                         type="button"
                                         onClick={() => openInlineAddForPole(pole)}
-                                        className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                        className="px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors inline-flex items-center gap-1 cursor-pointer"
                                         aria-label={`Ajouter en ${shortHeading}`}
                                       >
                                         <Plus className="w-3.5 h-3.5" />
@@ -1942,7 +1942,7 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                                               <button
                                                 type="button"
                                                 onClick={() => setSlotExternalMode(false)}
-                                                className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                                className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                                               >
                                                 Membre
                                               </button>
@@ -2129,7 +2129,7 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                                                         <button
                                                           type="button"
                                                           onClick={() => setShowExtraInstrumentChoices(v => !v)}
-                                                          className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                                          className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                                                         >
                                                           {pole === 'chant'
                                                             ? showExtraInstrumentChoices
@@ -2145,7 +2145,7 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                                                       <button
                                                         type="button"
                                                         onClick={handleShowAllMembersWithoutSkill}
-                                                        className="text-[11px] font-medium text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:underline cursor-pointer tabular-nums"
+                                                        className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#27272F] border border-slate-300 dark:border-[#32323C] text-slate-700 dark:text-gray-300 transition-colors cursor-pointer tabular-nums"
                                                       >
                                                         {assignedTeamsForActiveTarget.length > 0 && !showOtherTeamsMembers
                                                           ? `Voir ${assignedTeamsForActiveTarget.length > 1 ? 'les équipes' : 'l’équipe'} (${filteredMembersForSlotAdd.length})`

@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Song } from '../types';
-import { buildPresentationSlides, buildBilingualPresentationSlides, buildBiblePresentationSlides, buildBilingualBiblePresentationSlides, cleanBibleVerseText, broadcastPresentationState, pushPresentationStateToServer, PresentationSlide, PresentationState, PresentationQueueItem, PersistedPresentationSession, getSavedPresentationQueueSession, savePresentationQueueSession, groupPupitreSlidesForDisplay, getSavedFontScale, saveFontScale, getSavedBaseFontSize, saveBaseFontSize, DEFAULT_BASE_FONT_SIZE_PX, MIN_BASE_FONT_SIZE_PX, MAX_BASE_FONT_SIZE_PX, getSavedAutoLayout, saveAutoLayout, getSavedBackgroundImage, saveBackgroundImage, getSavedBackgroundOverlay, saveBackgroundOverlay, getTargetTimestampFromTime, formatRemainingTime, CountdownState, CountdownThemeId, COUNTDOWN_THEMES, MediaPresentationState, DEFAULT_TEXT_ANIMATION, PresentationTextAnimationConfig, getSavedTextAnimation, saveTextAnimation, SectionJumpTarget, getSectionStartSlideIndices, resolveNextSectionSlideIndex, resolveDirectSlideIndex, ExternalDisplayStatus, resolveExternalDisplayStatus, subscribeToDisplayPresence, resolveFrozenBroadcastPayload } from '../utils/presentationUtils';
+import { buildPresentationSlides, buildBilingualPresentationSlides, buildBiblePresentationSlides, buildBilingualBiblePresentationSlides, cleanBibleVerseText, broadcastPresentationState, PresentationSlide, PresentationState, PresentationQueueItem, PersistedPresentationSession, getSavedPresentationQueueSession, savePresentationQueueSession, groupPupitreSlidesForDisplay, getSavedFontScale, saveFontScale, getSavedBaseFontSize, saveBaseFontSize, DEFAULT_BASE_FONT_SIZE_PX, MIN_BASE_FONT_SIZE_PX, MAX_BASE_FONT_SIZE_PX, getSavedAutoLayout, saveAutoLayout, getSavedBackgroundImage, saveBackgroundImage, getSavedBackgroundOverlay, saveBackgroundOverlay, getTargetTimestampFromTime, formatRemainingTime, CountdownState, CountdownThemeId, COUNTDOWN_THEMES, MediaPresentationState, DEFAULT_TEXT_ANIMATION, PresentationTextAnimationConfig, getSavedTextAnimation, saveTextAnimation, SectionJumpTarget, getSectionStartSlideIndices, resolveNextSectionSlideIndex, resolveDirectSlideIndex, ExternalDisplayStatus, resolveExternalDisplayStatus, subscribeToDisplayPresence, resolveFrozenBroadcastPayload } from '../utils/presentationUtils';
 import { stripParentheses } from '../utils/chordUtils';
 import { getLinkedSongVersions } from '../utils/languageUtils';
 import { includesIgnoreAccents, getSongSearchScore } from '../utils/songSearchUtils';
 import { BibleProjectionHandle } from './BibleProjectionModule';
 import { MediaProjectionHandle } from './MediaProjectionModule';
 import { shouldIgnoreShortcutEvent } from '../utils/keyboardShortcuts';
+import { authFetch } from '../utils/authFetch';
 import { requestFullscreenSafe, exitFullscreenSafe, getIsNativeFullscreen } from '../utils/fullscreen';
 import {
   AiSongTranslation,
@@ -57,6 +58,8 @@ export const PresentationManager: React.FC = () => {
     isGuest,
     canManageSongs
   } = useApp();
+
+  const activeGroupId = currentUser?.currentGroupId || undefined;
 
   const songsById = useMemo(() => new Map(songs.map(s => [s.id, s])), [songs]);
   const setlistsById = useMemo(() => new Map(setlists.map(st => [st.id, st])), [setlists]);
@@ -787,7 +790,7 @@ export const PresentationManager: React.FC = () => {
     setIsAligningLinked(true);
     setAlignLinkedError(null);
     try {
-      const response = await fetch('/api/align-linked-lyrics', {
+      const response = await authFetch('/api/align-linked-lyrics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1121,7 +1124,7 @@ export const PresentationManager: React.FC = () => {
     }
 
     const decision = resolveFrozenBroadcastPayload(
-      statePayload,
+      activeGroupId && !statePayload.groupId ? { ...statePayload, groupId: activeGroupId } : statePayload,
       isFrozenRef.current,
       frozenStateRef.current,
       { forceResync }
@@ -1129,7 +1132,6 @@ export const PresentationManager: React.FC = () => {
     if (!decision.shouldEmit || !decision.payloadToEmit) return;
 
     broadcastPresentationState(decision.payloadToEmit);
-    pushPresentationStateToServer(decision.payloadToEmit);
     try {
       if (popupRef.current && !popupRef.current.closed) {
         popupRef.current.postMessage({
@@ -1138,7 +1140,7 @@ export const PresentationManager: React.FC = () => {
         }, '*');
       }
     } catch {}
-  }, []);
+  }, [activeGroupId]);
 
   // Diffusion de l'état vers tous les canaux
   const broadcastCurrentState = useCallback((
@@ -1917,9 +1919,10 @@ export const PresentationManager: React.FC = () => {
 
   // Ouvrir la pop-up de projection
   const handleOpenProjectionWindow = () => {
-    const targetUrl = currentSong 
-      ? `${window.location.origin}${window.location.pathname}?mode=presentation&songId=${encodeURIComponent(currentSong.id)}`
-      : `${window.location.origin}${window.location.pathname}?mode=presentation`;
+    const params = new URLSearchParams({ mode: 'presentation' });
+    if (currentSong) params.set('songId', currentSong.id);
+    if (activeGroupId) params.set('groupId', activeGroupId);
+    const targetUrl = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
 
     broadcastCurrentState(
       currentQueueItem,

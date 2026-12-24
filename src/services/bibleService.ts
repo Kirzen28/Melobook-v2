@@ -1,4 +1,5 @@
 import { BiblePassageData, BibleVerseItem } from '../types';
+import { authFetch } from '../utils/authFetch';
 import { BIBLE_BOOKS, BibleBookInfo, OFFLINE_KEY_VERSES } from '../data/bibleBooksData';
 import { cleanBibleVerseText } from '../utils/presentationUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
@@ -172,7 +173,7 @@ export async function getChapterVerses(
 
   try {
     // Essai via le proxy serveur local Express
-    const localRes = await fetch(`/api/bible/chapter?translation=${encodeURIComponent(apiCode)}&bookId=${bookId}&chapter=${chapter}`, {
+    const localRes = await authFetch(`/api/bible/chapter?translation=${encodeURIComponent(apiCode)}&bookId=${bookId}&chapter=${chapter}`, {
       headers: { 'Accept': 'application/json' }
     });
     if (localRes.ok) {

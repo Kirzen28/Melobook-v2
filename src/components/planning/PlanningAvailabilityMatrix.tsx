@@ -165,7 +165,7 @@ export const PlanningAvailabilityMatrix: React.FC<PlanningAvailabilityMatrixProp
                 <button
                   type="button"
                   onClick={resetAllMatrixFilters}
-                  className="px-2 py-1 rounded-md text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   Réinitialiser les filtres
                 </button>

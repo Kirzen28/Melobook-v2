@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Bell, Calendar, Check, ChevronDown, Copy, Edit3, HelpCircle, MessageCircle, Trash2, UserCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AccessPermission, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningMoment, PlanningPole, PlanningRecurrenceFrequency, PlanningSlot, PlanningTeam, PlanningTeamMember, Setlist, Song, UserProfile } from '../types';
-import { AVAILABILITY_STATUS_META, DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS, PlanningRecurrenceDurationPreset, appendSetlistToDerouleMoments, buildAssignedRolesByUid, buildDefaultPlanningEventTitle, buildDerouleSetlistEntry, buildLinkedRehearsalSyncPatch, buildPlanningPoleMetaMap, computeRecurrenceEndDate, countAvailableMembers, countAvailableMembersForSkill, extractPoleSkillOptions, extractPoleTessituraOptions, filterMembersForChosenSkill, findLegacyRehearsalsToMigrate, findLinkedRehearsalAssignments, findPlanningLocationByName, findSeriesTargetsToAffect, formatLinkedRehearsalTitle, formatPlanningDateFr, generateRecurringDates, getAssignmentForSetlist, getNextAvailabilityStatus, getTodayIsoDate, groupRehearsalsByDate, isSkillLabelMatch, isValidIsoDate, mergeTeamMembersIntoSlots, normalizePlanningEventType, normalizePlanningTimeFromEight, normalizePreferredPlanningPoles, resolveAssignmentTeams, resolveDerouleSetlistEntries, resolveLocationRehearsalDefaults, resolveMembersForTeamScope, resolvePlanningLocationAddress, resolvePrimarySetlistFromDeroule, resolveTeamDefaultLocationPatch, sanitizeDerouleSetlistMoments, sortMembersByAvailability, suggestRoleLabelForMemberInPole } from '../utils/planningUtils';
+import { AVAILABILITY_STATUS_META, DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS, PlanningRecurrenceDurationPreset, appendSetlistToDerouleMoments, buildAssignedRolesByUid, buildDefaultPlanningEventTitle, buildDerouleSetlistEntry, buildLinkedRehearsalSyncPatch, buildPlanningPoleMetaMap, computeRecurrenceEndDate, countAvailableMembers, countAvailableMembersForSkill, extractPoleSkillOptions, extractPoleTessituraOptions, filterMembersForChosenSkill, findLegacyRehearsalsToMigrate, findLinkedRehearsalAssignments, findPlanningLocationByName, findSeriesTargetsToAffect, formatLinkedRehearsalTitle, formatPlanningDateFr, generateRecurringDates, getAssignmentForSetlist, getNextAvailabilityStatus, getTodayIsoDate, groupRehearsalsByDate, isSkillLabelMatch, isValidIsoDate, mergeTeamMembersIntoSlots, normalizePlanningEventType, normalizePlanningTimeFromEight, resolveAssignmentTeams, resolveDerouleSetlistEntries, resolveLocationRehearsalDefaults, resolveMembersForTeamScope, resolvePlanningLocationAddress, resolvePrimarySetlistFromDeroule, resolveTeamDefaultLocationPatch, sanitizeDerouleSetlistMoments, sortMembersByAvailability, suggestRoleLabelForMemberInPole } from '../utils/planningUtils';
 import { isStandardTessitura } from '../utils/vocalRangeUtils';
 import {
   PlanningExportPeriodMode,
@@ -11,7 +11,7 @@ import {
   generatePlanningCsv,
   generatePlanningPdf
 } from '../utils/planningExport';
-import { PlanningEventTypesModal, PlanningLocationsModal, PlanningPreferredPolesSelect } from './PlanningLogisticsControls';
+import { PlanningEventTypesModal, PlanningLocationsModal } from './PlanningLogisticsControls';
 import { MemberSkillsModal } from './MemberSkillsModal';
 import { AppMultiSelectGroup, AppMultiSelectOption } from './AppMultiSelect';
 import { AvailabilityRequestModal } from './AvailabilityRequestModal';
@@ -2904,17 +2904,6 @@ export const PlanningManager: React.FC = () => {
     );
   };
 
-  const handleChangePreferredPoles = async (date: string, nextPoles: PlanningPole[]) => {
-    const existing = myAvailByDate.get(date);
-    const currentStatus: PlanningAvailabilityStatus = existing?.status || 'available';
-    await setPlanningAvailability({
-      date,
-      status: currentStatus,
-      preferredPoles: normalizePreferredPlanningPoles(nextPoles),
-      note: existing?.note
-    });
-  };
-
   const cycleMyAvailability = async (dateStr: string) => {
     if (!currentUser || isGuest || !isValidIsoDate(dateStr)) return;
     const existing = myAvailByDate.get(dateStr);
@@ -2951,7 +2940,6 @@ export const PlanningManager: React.FC = () => {
     const av = myAvailByDate.get(dateStr);
     const currentStatus = av?.status;
     const currentStatusMeta = currentStatus ? AVAILABILITY_STATUS_META[currentStatus] : null;
-    const preferredPoles = av?.preferredPoles || [];
     const isEditingNote = editingNoteDate === dateStr;
 
     const cardThemeClass =
@@ -3040,16 +3028,6 @@ export const PlanningManager: React.FC = () => {
         </div>
 
         <div className={`pt-3 border-t space-y-2.5 text-xs ${dividerThemeClass}`}>
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-[11px] font-medium text-slate-600 dark:text-gray-400">
-              Pôles souhaités
-            </span>
-            <PlanningPreferredPolesSelect
-              selectedPoles={preferredPoles}
-              onChange={(nextPoles) => void handleChangePreferredPoles(dateStr, nextPoles)}
-            />
-          </div>
-
           {isEditingNote ? (
             <form
               onSubmit={async (e) => {

@@ -14,6 +14,7 @@ import {
   Lock,
   User as UserIcon,
   ArrowRight,
+  ArrowLeft,
   Eye,
   EyeOff,
   KeyRound,
@@ -24,15 +25,20 @@ import {
   Plus,
   LogOut,
   Database,
-  Check,
   QrCode,
-  Music,
-  Monitor,
-  Shield
+  Phone
 } from 'lucide-react';
 import { AccessPermission } from '../types';
-import { ACCESS_DEFINITIONS, JOINABLE_ACCESSES, normalizeJoinableAccessList } from '../utils/accessUtils';
+import { normalizeJoinableAccessList } from '../utils/accessUtils';
 import { ShareTargetFromQr } from '../utils/guestCodeParser';
+import { sanitizePhoneInput, validatePhoneInput } from '../utils/memberPhoneUtils';
+import { SignupMemberProfileStep } from './SignupMemberProfileStep';
+import {
+  JoinAccessSelector,
+  PasswordStrengthMeter,
+  SignupStepper,
+  evaluatePasswordStrength
+} from './SignupFormParts';
 
 const GuestQrScannerModal = lazy(() =>
   import('./GuestQrScannerModal').then(m => ({ default: m.GuestQrScannerModal }))
@@ -45,6 +51,8 @@ export const LoginPage: React.FC = () => {
     firebaseUser,
     needsLibraryOnboarding,
     setNeedsLibraryOnboarding,
+    needsMemberProfileOnboarding,
+    setNeedsMemberProfileOnboarding,
     setSignupInProgress,
     completeSignupCreateLibrary,
     completeSignupJoinLibrary,
@@ -81,6 +89,7 @@ export const LoginPage: React.FC = () => {
   })();
 
   const [tab, setTab] = useState<'signin' | 'signup'>('signin');
+  const [signupStep, setSignupStep] = useState<1 | 2>(1);
   const [isResetPassword, setIsResetPassword] = useState(false);
   const [isGuestEntry, setIsGuestEntry] = useState(false);
   const [qrScannerMode, setQrScannerMode] = useState<'guest' | 'member' | null>(null);
@@ -91,6 +100,7 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [lastName, setLastName] = useState('');
   const [firstName, setFirstName] = useState('');
+  const [phone, setPhone] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   // Library choice fields (signup & onboarding)
@@ -115,60 +125,7 @@ export const LoginPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Real-time password strength checks (used during signup)
-  const passwordChecks = {
-    minLength: password.length >= 8,
-    hasUpper: /[A-Z]/.test(password),
-    hasLower: /[a-z]/.test(password),
-    hasNumber: /[0-9]/.test(password),
-    hasSpecial: /[^A-Za-z0-9]/.test(password)
-  };
-  const passwordCorePassedCount = [
-    passwordChecks.minLength,
-    passwordChecks.hasUpper,
-    passwordChecks.hasLower,
-    passwordChecks.hasNumber
-  ].filter(Boolean).length;
-  const isPasswordStrongEnough = passwordCorePassedCount === 4;
-  const passwordStrength = (() => {
-    if (!password) {
-      return { level: 0, label: '', color: 'bg-[#EDF1F5] dark:bg-[#262630]', textColor: 'text-slate-600 dark:text-gray-400', feedback: '' };
-    }
-    if (password.length < 6 || passwordCorePassedCount <= 1) {
-      return {
-        level: 1,
-        label: 'Faible',
-        color: 'bg-rose-500',
-        textColor: 'text-rose-600 dark:text-rose-400',
-        feedback: 'Mot de passe trop faible : utilisez au moins 8 caractères, une majuscule, une minuscule et un chiffre.'
-      };
-    }
-    if (passwordCorePassedCount <= 3) {
-      return {
-        level: 2,
-        label: 'Moyen',
-        color: 'bg-amber-500',
-        textColor: 'text-amber-600 dark:text-amber-400',
-        feedback: 'Presque bon : complétez tous les critères ci-dessous.'
-      };
-    }
-    if (passwordChecks.hasSpecial || password.length >= 12) {
-      return {
-        level: 4,
-        label: 'Très fort',
-        color: 'bg-emerald-500',
-        textColor: 'text-emerald-600 dark:text-emerald-400',
-        feedback: 'Mot de passe très sécurisé.'
-      };
-    }
-    return {
-      level: 3,
-      label: 'Valide',
-      color: 'bg-blue-500',
-      textColor: 'text-blue-600 dark:text-blue-400',
-      feedback: 'Mot de passe valide (ajoutez un caractère spécial pour le renforcer).'
-    };
-  })();
+  const { isStrongEnough: isPasswordStrongEnough } = evaluatePasswordStrength(password);
 
   const handleEmailPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -211,12 +168,25 @@ export const LoginPage: React.FC = () => {
     }
 
     if (tab === 'signup') {
+      const cleanPhone = sanitizePhoneInput(phone);
+      const phoneErr = validatePhoneInput(cleanPhone);
       if (!lastName.trim() || !firstName.trim()) {
         setErrorMsg('Veuillez renseigner votre nom et votre prénom.');
+        setSignupStep(1);
+        return;
+      }
+      if (phoneErr) {
+        setErrorMsg(phoneErr);
+        setSignupStep(1);
         return;
       }
       if (!isPasswordStrongEnough) {
         setErrorMsg('Le mot de passe doit contenir au moins 8 caractères, une majuscule, une minuscule et un chiffre.');
+        setSignupStep(1);
+        return;
+      }
+      if (signupStep === 1) {
+        setSignupStep(2);
         return;
       }
       if (libraryChoice === 'create' && !libraryName.trim()) {
@@ -239,6 +209,7 @@ export const LoginPage: React.FC = () => {
       if (tab === 'signup') {
         const cleanFirst = firstName.trim().slice(0, 80);
         const cleanLast = lastName.trim().slice(0, 80);
+        const cleanPhone = sanitizePhoneInput(phone);
         const finalName = formatFirstLastDisplayName(cleanFirst, cleanLast) || cleanEmail.split('@')[0];
         setSignupInProgress(true);
         try {
@@ -246,20 +217,28 @@ export const LoginPage: React.FC = () => {
           await updateProfile(userCred.user, { displayName: finalName });
 
           if (libraryChoice === 'create') {
-            await completeSignupCreateLibrary(libraryName.trim(), libraryDescription.trim(), {
-              displayName: finalName,
-              firstName: cleanFirst,
-              lastName: cleanLast
-            });
+            await completeSignupCreateLibrary(
+              libraryName.trim(),
+              libraryDescription.trim(),
+              {
+                displayName: finalName,
+                firstName: cleanFirst,
+                lastName: cleanLast,
+                ...(cleanPhone ? { phone: cleanPhone } : {})
+              },
+              { keepProfileOnboardingOpen: true }
+            );
           } else {
             await completeSignupJoinLibrary(
               libraryIdentifier.trim(),
               {
                 displayName: finalName,
                 firstName: cleanFirst,
-                lastName: cleanLast
+                lastName: cleanLast,
+                ...(cleanPhone ? { phone: cleanPhone } : {})
               },
-              selectedJoinAccesses
+              selectedJoinAccesses,
+              { keepProfileOnboardingOpen: true }
             );
           }
         } catch (signupErr) {
@@ -314,9 +293,19 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
     try {
       if (libraryChoice === 'create') {
-        await completeSignupCreateLibrary(libraryName.trim(), libraryDescription.trim());
+        await completeSignupCreateLibrary(
+          libraryName.trim(),
+          libraryDescription.trim(),
+          undefined,
+          { keepProfileOnboardingOpen: true }
+        );
       } else {
-        await completeSignupJoinLibrary(libraryIdentifier.trim(), undefined, selectedJoinAccesses);
+        await completeSignupJoinLibrary(
+          libraryIdentifier.trim(),
+          undefined,
+          selectedJoinAccesses,
+          { keepProfileOnboardingOpen: true }
+        );
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Impossible de configurer la bibliothèque.');
@@ -371,6 +360,7 @@ export const LoginPage: React.FC = () => {
     setIsGuestEntry(false);
     setIsResetPassword(false);
     setTab('signup');
+    setSignupStep(1);
     setLibraryChoice('join');
     setLibraryIdentifier(scannedCode);
     setErrorMsg('');
@@ -502,61 +492,10 @@ export const LoginPage: React.FC = () => {
             Saisissez l'identifiant ou scannez le QR code partagé par le responsable de la bibliothèque pour accéder directement à sa base de données.
           </p>
 
-          <div className="pt-2 border-t border-slate-200 dark:border-[#222228] space-y-2">
-            <label className="block text-[11px] font-semibold text-slate-800 dark:text-gray-200">
-              Choisissez vos accès
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              {JOINABLE_ACCESSES.map(acc => {
-                const isSelected = selectedJoinAccesses.includes(acc);
-                const meta = ACCESS_DEFINITIONS[acc];
-                const isMembre = acc === 'membre';
-                return (
-                  <button
-                    key={acc}
-                    type="button"
-                    onClick={() => toggleJoinAccess(acc)}
-                    className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
-                      isSelected
-                        ? isMembre
-                          ? 'bg-emerald-600/15 border-emerald-500 text-slate-900 dark:text-white ring-1 ring-emerald-500/30'
-                          : 'bg-cyan-600/15 border-cyan-500 text-slate-900 dark:text-white ring-1 ring-cyan-500/30'
-                        : 'bg-slate-50 dark:bg-[#16161A] border-slate-300 dark:border-[#262630] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5 mb-0.5">
-                      <span className="flex items-center gap-1 text-[11px] font-bold">
-                        {isMembre ? (
-                          <Music className={`w-3 h-3 ${isSelected ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500'}`} />
-                        ) : (
-                          <Monitor className={`w-3 h-3 ${isSelected ? 'text-cyan-700 dark:text-cyan-400' : 'text-gray-500'}`} />
-                        )}
-                        <span>{meta.label}</span>
-                      </span>
-                      <span
-                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
-                          isSelected
-                            ? isMembre
-                              ? 'bg-emerald-600 border-emerald-500 text-white'
-                              : 'bg-cyan-600 border-cyan-500 text-white'
-                            : 'border-slate-400 dark:border-[#3A3A48]'
-                        }`}
-                      >
-                        {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
-                      {isMembre ? 'Chants, setlists & planning' : 'Projections grand écran'}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-[10px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5">
-              <Shield className="w-3 h-3 shrink-0 text-blue-500" />
-              <span>L’accès Admin est attribué par un administrateur du groupe.</span>
-            </p>
-          </div>
+          <JoinAccessSelector
+            selectedAccesses={selectedJoinAccesses}
+            onToggle={toggleJoinAccess}
+          />
         </div>
       )}
     </div>
@@ -572,7 +511,7 @@ export const LoginPage: React.FC = () => {
         }}
       />
 
-      <div className="relative z-10 w-full max-w-[440px]">
+      <div className={`relative z-10 w-full transition-all ${firebaseUser && needsMemberProfileOnboarding ? 'max-w-[520px]' : 'max-w-[440px]'}`}>
         {/* Brand Header */}
         <div className="text-center mb-6">
           <div className="inline-flex p-3 rounded-2xl bg-slate-50 dark:bg-[#141417] border border-slate-200 dark:border-[#222225] shadow-xl shadow-cyan-950/20 mb-3">
@@ -580,15 +519,25 @@ export const LoginPage: React.FC = () => {
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Melobook</h1>
           <p className="text-xs text-slate-600 dark:text-gray-400 mt-1">
-            Partitions, setlists & répertoires par bibliothèque
+            Partitions, setlists &amp; répertoires par bibliothèque
           </p>
         </div>
 
         {/* Main Card */}
         <div className="bg-white dark:bg-[#121214] border border-slate-200 dark:border-[#222225] rounded-2xl p-6 sm:p-7 shadow-2xl backdrop-blur-xl">
-          {firebaseUser && needsLibraryOnboarding ? (
-            /* ÉTAPE DE CONFIGURATION BIBLIOTHÈQUE (si pas encore de bibliothèque) */
+          {firebaseUser && needsMemberProfileOnboarding ? (
+            /* ÉTAPE 3 : FICHE MEMBRE (ÉQUIPE, INSTRUMENTS, VOIX, RÉGIE, TÉLÉPHONE) */
+            <div>
+              <SignupStepper activeStep={3} />
+              <SignupMemberProfileStep
+                initialPhone={phone}
+                onComplete={() => setNeedsMemberProfileOnboarding(false)}
+              />
+            </div>
+          ) : firebaseUser && needsLibraryOnboarding ? (
+            /* ÉTAPE 2 : CONFIGURATION BIBLIOTHÈQUE (si pas encore de bibliothèque) */
             <div className="space-y-4">
+              <SignupStepper activeStep={2} />
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-[#1E1E22]">
                 <div className="min-w-0">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -628,7 +577,7 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-md shadow-blue-900/30 transition-all active:scale-[0.99] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500/40 text-white font-semibold text-xs shadow-md shadow-blue-900/30 transition-all active:scale-[0.99] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {loading ? (
                     <RefreshCw className="w-4 h-4 animate-spin" />
@@ -636,8 +585,8 @@ export const LoginPage: React.FC = () => {
                     <>
                       <span>
                         {libraryChoice === 'create'
-                          ? 'Créer la bibliothèque et entrer'
-                          : 'Rejoindre la bibliothèque'}
+                          ? 'Continuer vers mon profil'
+                          : 'Rejoindre et compléter mon profil'}
                       </span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </>
@@ -746,13 +695,14 @@ export const LoginPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setTab('signin');
+                      setSignupStep(1);
                       setErrorMsg('');
                       setSuccessMsg('');
                     }}
                     className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                       tab === 'signin'
                         ? 'bg-[#EDF1F5] dark:bg-[#1E1E22] text-slate-900 dark:text-white shadow-sm border border-slate-300 dark:border-[#2F2F35]'
-                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        : 'border border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Connexion
@@ -761,6 +711,7 @@ export const LoginPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setTab('signup');
+                      setSignupStep(1);
                       if (libraryIdentifier.trim()) {
                         setLibraryChoice('join');
                       }
@@ -770,13 +721,15 @@ export const LoginPage: React.FC = () => {
                     className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                       tab === 'signup'
                         ? 'bg-[#EDF1F5] dark:bg-[#1E1E22] text-slate-900 dark:text-white shadow-sm border border-slate-300 dark:border-[#2F2F35]'
-                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        : 'border border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Créer un compte
                   </button>
                 </div>
               )}
+
+              {tab === 'signup' && !isResetPassword && <SignupStepper activeStep={signupStep} />}
 
               {isResetPassword && (
                 <div className="mb-5 flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#1E1E22]">
@@ -813,179 +766,191 @@ export const LoginPage: React.FC = () => {
               )}
 
               <form onSubmit={handleEmailPasswordSubmit} className="space-y-3.5">
-                {tab === 'signup' && !isResetPassword && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
-                        Prénom
-                      </label>
-                      <div className="relative">
-                        <UserIcon className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          autoComplete="given-name"
-                          placeholder="Alex"
-                          value={firstName}
-                          onChange={(e) => setFirstName(e.target.value)}
-                          maxLength={80}
-                          className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
-                        Nom de famille
-                      </label>
-                      <div className="relative">
-                        <UserIcon className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          autoComplete="family-name"
-                          placeholder="Dupont"
-                          value={lastName}
-                          onChange={(e) => setLastName(e.target.value)}
-                          maxLength={80}
-                          className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
-                          required
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
-                    Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="email"
-                      placeholder="nom@exemple.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
-                      required
-                    />
-                  </div>
-                </div>
-
-                {!isResetPassword && (
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="text-xs font-medium text-slate-700 dark:text-gray-300">
-                        Mot de passe
-                      </label>
-                      {tab === 'signin' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsResetPassword(true);
-                            setErrorMsg('');
-                            setSuccessMsg('');
-                          }}
-                          className="text-[11px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 cursor-pointer"
-                        >
-                          Mot de passe oublié ?
-                        </button>
-                      )}
-                    </div>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        placeholder="••••••••"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-9 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
-                        required
-                        minLength={tab === 'signup' ? 8 : 6}
-                      />
+                {tab === 'signup' && !isResetPassword && signupStep === 2 ? (
+                  <>
+                    {renderLibraryChoiceFields()}
+                    <div className="flex items-center gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-0.5 cursor-pointer"
-                        tabIndex={-1}
+                        disabled={loading}
+                        onClick={() => {
+                          setErrorMsg('');
+                          setSignupStep(1);
+                        }}
+                        className="px-3.5 py-2.5 rounded-xl bg-[#EDF1F5] dark:bg-[#1A1A20] hover:bg-slate-200 dark:hover:bg-[#24242C] border border-slate-300 dark:border-[#30303A] text-slate-700 dark:text-gray-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                       >
-                        {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Retour</span>
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="flex-1 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500/40 text-white font-semibold text-xs shadow-md shadow-blue-900/30 transition-all active:scale-[0.99] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        {loading ? (
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <>
+                            <span>
+                              {libraryChoice === 'create'
+                                ? 'Créer & continuer'
+                                : 'Rejoindre & continuer'}
+                            </span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </>
+                        )}
                       </button>
                     </div>
-
-                    {tab === 'signup' && (
-                      <div className="mt-2.5 p-2.5 rounded-xl bg-[#F4F6F9] dark:bg-[#0D0D10] border border-slate-200 dark:border-[#222228] space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex-1 grid grid-cols-4 gap-1">
-                            {[1, 2, 3, 4].map((step) => (
-                              <span
-                                key={step}
-                                className={`h-1 rounded-full transition-colors ${
-                                  passwordStrength.level >= step ? passwordStrength.color : 'bg-[#EDF1F5] dark:bg-[#262630]'
-                                }`}
-                              />
-                            ))}
+                  </>
+                ) : (
+                  <>
+                    {tab === 'signup' && !isResetPassword && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                            Prénom
+                          </label>
+                          <div className="relative">
+                            <UserIcon className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              autoComplete="given-name"
+                              placeholder="Alex"
+                              value={firstName}
+                              onChange={(e) => setFirstName(e.target.value)}
+                              maxLength={80}
+                              className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
+                              required
+                            />
                           </div>
-                          {password && (
-                            <span className={`text-[10px] font-semibold ${passwordStrength.textColor}`}>
-                              {passwordStrength.label}
-                            </span>
-                          )}
                         </div>
 
-                        <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10px]">
-                          {[
-                            { ok: passwordChecks.minLength, label: '8 caractères min.' },
-                            { ok: passwordChecks.hasUpper, label: '1 majuscule (A-Z)' },
-                            { ok: passwordChecks.hasLower, label: '1 minuscule (a-z)' },
-                            { ok: passwordChecks.hasNumber, label: '1 chiffre (0-9)' }
-                          ].map((rule) => (
-                            <div
-                              key={rule.label}
-                              className={`flex items-center gap-1 transition-colors ${
-                                rule.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-gray-400'
-                              }`}
-                            >
-                              <Check className={`w-3 h-3 shrink-0 ${rule.ok ? 'opacity-100' : 'opacity-30'}`} />
-                              <span>{rule.label}</span>
-                            </div>
-                          ))}
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                            Nom de famille
+                          </label>
+                          <div className="relative">
+                            <UserIcon className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                              type="text"
+                              autoComplete="family-name"
+                              placeholder="Dupont"
+                              value={lastName}
+                              onChange={(e) => setLastName(e.target.value)}
+                              maxLength={80}
+                              className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
+                              required
+                            />
+                          </div>
                         </div>
-
-                        {password && (
-                          <p className={`text-[10px] leading-snug ${passwordStrength.textColor}`}>
-                            {passwordStrength.feedback}
-                          </p>
-                        )}
                       </div>
                     )}
-                  </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                        Email
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="email"
+                          placeholder="nom@exemple.com"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    {tab === 'signup' && !isResetPassword && (
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                          Téléphone <span className="text-slate-500 dark:text-gray-500 font-normal">(optionnel)</span>
+                        </label>
+                        <div className="relative">
+                          <Phone className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="tel"
+                            autoComplete="tel"
+                            placeholder="+33 6 12 34 56 78"
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            maxLength={32}
+                            className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {!isResetPassword && (
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label className="text-xs font-medium text-slate-700 dark:text-gray-300">
+                            Mot de passe
+                          </label>
+                          {tab === 'signin' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsResetPassword(true);
+                                setErrorMsg('');
+                                setSuccessMsg('');
+                              }}
+                              className="px-2 py-1 rounded-lg bg-[#EDF1F5] dark:bg-[#1A1A20] border border-slate-200 dark:border-[#2A2A34] text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 cursor-pointer transition-colors"
+                            >
+                              Mot de passe oublié ?
+                            </button>
+                          )}
+                        </div>
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            placeholder="••••••••"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            className="w-full bg-slate-50 dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-xl pl-9 pr-9 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none transition-colors"
+                            required
+                            minLength={tab === 'signup' ? 8 : 6}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-1 rounded-lg hover:bg-slate-200/70 dark:hover:bg-[#24242C] cursor-pointer transition-colors"
+                            tabIndex={-1}
+                          >
+                            {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+
+                        {tab === 'signup' && <PasswordStrengthMeter password={password} showFeedback />}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full py-2.5 px-4 mt-2 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500/40 text-white font-semibold text-xs shadow-md shadow-blue-900/30 transition-all active:scale-[0.99] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {loading ? (
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <>
+                          <span>
+                            {isResetPassword
+                              ? 'Envoyer le lien'
+                              : tab === 'signin'
+                              ? 'Se connecter'
+                              : 'Continuer vers la bibliothèque'}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </>
+                      )}
+                    </button>
+                  </>
                 )}
-
-                {tab === 'signup' && !isResetPassword && renderLibraryChoiceFields()}
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-2.5 px-4 mt-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-md shadow-blue-900/30 transition-all active:scale-[0.99] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {loading ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <>
-                      <span>
-                        {isResetPassword
-                          ? 'Envoyer le lien'
-                          : tab === 'signin'
-                          ? 'Se connecter'
-                          : libraryChoice === 'create'
-                          ? 'Créer mon compte et ma bibliothèque'
-                          : 'Créer mon compte et rejoindre'}
-                      </span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </>
-                  )}
-                </button>
               </form>
 
               {!isResetPassword && (
@@ -995,13 +960,14 @@ export const LoginPage: React.FC = () => {
                     onClick={() => {
                       const nextTab = tab === 'signin' ? 'signup' : 'signin';
                       setTab(nextTab);
+                      setSignupStep(1);
                       if (nextTab === 'signup' && libraryIdentifier.trim()) {
                         setLibraryChoice('join');
                       }
                       setErrorMsg('');
                       setSuccessMsg('');
                     }}
-                    className="text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                    className="w-full py-2 px-3 rounded-xl bg-[#F4F6F9] dark:bg-[#16161B] hover:bg-slate-200/70 dark:hover:bg-[#1E1E26] border border-slate-200 dark:border-[#2A2A35] text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
                   >
                     {tab === 'signin' ? (
                       <>

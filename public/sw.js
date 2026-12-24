@@ -190,6 +190,35 @@ self.addEventListener('message', (event) => {
   }
 });
 
+// Clic sur une notification native : ramener l'app au premier plan et ouvrir la cible
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const params = new URLSearchParams();
+  if (data.targetTab) params.set('notifTab', String(data.targetTab));
+  if (data.targetSetlistId) params.set('notifSetlist', String(data.targetSetlistId));
+  if (data.targetSongId) params.set('notifSong', String(data.targetSongId));
+  if (data.targetPlanningId) params.set('notifPlanning', String(data.targetPlanningId));
+  if (data.targetRoadmapItemId) params.set('notifRoadmap', String(data.targetRoadmapItemId));
+  if (data.notificationId) params.set('notifId', String(data.notificationId));
+  const targetUrl = params.toString() ? `/?${params.toString()}` : '/';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.postMessage({ type: 'NOTIFICATION_CLICK', data });
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
+  );
+});
+
 // Interception des requêtes réseau pour fonctionnement hors-ligne robuste
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo, useEffect, useImperativeHandle, useCallback } from 'react';
+import { authFetch } from '../utils/authFetch';
 import {
   Video,
   Image as ImageIcon,
@@ -218,7 +219,7 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
 
     const promise = (async () => {
       try {
-        const res = await fetch(`/api/youtube-title?videoId=${encodeURIComponent(videoId)}`);
+        const res = await authFetch(`/api/youtube-title?videoId=${encodeURIComponent(videoId)}`);
         if (res.ok) {
           const data = await res.json();
           if (typeof data?.title === 'string' && data.title.trim()) {
@@ -485,7 +486,7 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
 
   const uploadLocalMediaForProjection = async (file: File, detectedType: MediaType, fallbackUrl: string): Promise<string> => {
     try {
-      const res = await fetch('/api/presentation-media', {
+      const res = await authFetch('/api/presentation-media', {
         method: 'POST',
         headers: {
           'Content-Type': file.type || 'application/octet-stream'

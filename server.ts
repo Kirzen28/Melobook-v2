@@ -18,6 +18,18 @@ import {
   injectOpenGraphHtml,
   invalidateOpenGraphCache
 } from './server/openGraphService';
+import {
+  generateMediaId,
+  isValidGroupId,
+  isValidMediaId,
+  PresentationStateStore,
+  sanitizeLyricBlocks,
+  SlidingWindowRateLimiter
+} from './server/securityHelpers';
+import {
+  createRateLimitMiddleware,
+  requireFirebaseAuth
+} from './server/firebaseAuthMiddleware';
 
 dotenv.config();
 
@@ -55,13 +67,47 @@ async function startServer() {
     }
   }));
 
+  const ONE_MIN_MS = 60 * 1000;
+  const aiLyricsLimiter = createRateLimitMiddleware(
+    new SlidingWindowRateLimiter({ maxRequests: 15, windowMs: ONE_MIN_MS }),
+    'Limite de requêtes IA atteinte. Patientez une minute avant de réessayer.'
+  );
+  const aiChangelogLimiter = createRateLimitMiddleware(
+    new SlidingWindowRateLimiter({ maxRequests: 10, windowMs: ONE_MIN_MS }),
+    'Limite de génération de changelog atteinte. Patientez une minute.'
+  );
+  const externalSearchLimiter = createRateLimitMiddleware(
+    new SlidingWindowRateLimiter({ maxRequests: 30, windowMs: ONE_MIN_MS }),
+    'Trop de recherches externes. Patientez quelques instants.'
+  );
+  const proxyLimiter = createRateLimitMiddleware(
+    new SlidingWindowRateLimiter({ maxRequests: 60, windowMs: ONE_MIN_MS }),
+    'Trop de requêtes. Patientez quelques instants.'
+  );
+  const mediaUploadLimiter = createRateLimitMiddleware(
+    new SlidingWindowRateLimiter({ maxRequests: 20, windowMs: ONE_MIN_MS }),
+    'Limite d’envoi de médias atteinte. Patientez une minute.'
+  );
+  const ogRefreshLimiter = createRateLimitMiddleware(
+    new SlidingWindowRateLimiter({ maxRequests: 10, windowMs: ONE_MIN_MS }),
+    'Limite de rafraîchissement atteinte. Patientez une minute.'
+  );
+  const presentationReadLimiter = createRateLimitMiddleware(
+    new SlidingWindowRateLimiter({ maxRequests: 180, windowMs: ONE_MIN_MS }),
+    'Trop de requêtes de lecture projection.'
+  );
+  const presentationWriteLimiter = createRateLimitMiddleware(
+    new SlidingWindowRateLimiter({ maxRequests: 120, windowMs: ONE_MIN_MS }),
+    'Trop de mises à jour de projection.'
+  );
+
   // Health check
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', serverTime: new Date().toISOString() });
   });
 
   // Dynamic Open Graph endpoints for social crawlers
-  app.post('/api/open-graph/refresh', (_req, res) => {
+  app.post('/api/open-graph/refresh', requireFirebaseAuth, ogRefreshLimiter, (_req, res) => {
     invalidateOpenGraphCache();
     res.json({ ok: true });
   });
@@ -85,18 +131,42 @@ async function startServer() {
     }
   });
 
-  // Presentation State Sync (Brave & cross-window resilient)
-  let latestPresentationState: any = null;
-
-  app.get('/api/presentation-state', (_req, res) => {
-    res.json({ ok: true, state: latestPresentationState });
+  // Presentation State Sync isolated per group ID (Brave & cross-window resilient)
+  // shortcut: authenticates signed-in users without server-side Firestore membership check (needs IAM beyond Starter Tier).
+  const presentationStateStore = new PresentationStateStore({
+    maxGroups: 100,
+    ttlMs: 6 * 60 * 60 * 1000,
+    maxSerializedBytes: 512 * 1024,
   });
 
-  app.post('/api/presentation-state', (req, res) => {
-    if (req.body && req.body.state) {
-      latestPresentationState = { ...req.body.state, updatedAt: Date.now() };
+  app.get('/api/presentation-state', requireFirebaseAuth, presentationReadLimiter, (req, res) => {
+    const groupId = typeof req.query.groupId === 'string' ? req.query.groupId.trim() : '';
+    if (!isValidGroupId(groupId)) {
+      return res.status(400).json({ error: 'Identifiant de groupe invalide ou manquant.' });
     }
-    res.json({ ok: true, state: latestPresentationState });
+    return res.json({ ok: true, state: presentationStateStore.get(groupId) });
+  });
+
+  app.post('/api/presentation-state', requireFirebaseAuth, presentationWriteLimiter, (req, res) => {
+    const rawGroupId =
+      typeof req.body?.groupId === 'string'
+        ? req.body.groupId.trim()
+        : typeof req.body?.state?.groupId === 'string'
+        ? req.body.state.groupId.trim()
+        : '';
+    if (!isValidGroupId(rawGroupId)) {
+      return res.status(400).json({ error: 'Identifiant de groupe invalide ou manquant.' });
+    }
+    const result = presentationStateStore.set(rawGroupId, req.body?.state);
+    if ('reason' in result) {
+      const status = result.reason === 'payload_too_large' ? 413 : 400;
+      const msg =
+        result.reason === 'payload_too_large'
+          ? 'État de projection trop volumineux.'
+          : 'État de projection invalide.';
+      return res.status(status).json({ error: msg });
+    }
+    return res.json({ ok: true, state: result.state });
   });
 
   // Temporary in-memory media store for local files and Drive media projected across windows/screens
@@ -109,6 +179,8 @@ async function startServer() {
 
   app.post(
     '/api/presentation-media',
+    requireFirebaseAuth,
+    mediaUploadLimiter,
     express.raw({ type: '*/*', limit: '50mb' }),
     (req, res) => {
       const body = req.body;
@@ -119,17 +191,18 @@ async function startServer() {
       const allowedPrefix = rawMime.startsWith('image/') || rawMime.startsWith('video/') || rawMime.startsWith('audio/');
       const mimeType = allowedPrefix ? rawMime : 'application/octet-stream';
 
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      const id = generateMediaId();
       presentationMediaStore.set(id, body, mimeType);
       return res.json({ ok: true, id, url: `/api/presentation-media/${id}` });
     }
   );
 
-  app.post('/api/drive/cache-media', async (req, res) => {
+  app.post('/api/drive/cache-media', requireFirebaseAuth, mediaUploadLimiter, async (req, res) => {
     try {
-      const authHeader = req.headers.authorization;
-      if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ error: 'Authentification Google Drive requise' });
+      const rawDriveToken = req.headers['x-google-access-token'];
+      const driveToken = typeof rawDriveToken === 'string' ? rawDriveToken.trim() : '';
+      if (!driveToken) {
+        return res.status(401).json({ error: 'Authentification Google Drive requise', code: 'DRIVE_AUTH_REQUIRED' });
       }
 
       const fileId = typeof req.body?.fileId === 'string' ? req.body.fileId.trim() : '';
@@ -139,7 +212,7 @@ async function startServer() {
 
       const driveUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`;
       const driveRes = await fetch(driveUrl, {
-        headers: { Authorization: authHeader },
+        headers: { Authorization: `Bearer ${driveToken}` },
         signal: AbortSignal.timeout(45000)
       });
 
@@ -151,7 +224,8 @@ async function startServer() {
               ? 'Session Google Drive expirée'
               : status === 403 || status === 404
               ? 'Fichier Google Drive inaccessible'
-              : 'Erreur lors du téléchargement depuis Google Drive'
+              : 'Erreur lors du téléchargement depuis Google Drive',
+          ...(status === 401 ? { code: 'DRIVE_AUTH_REQUIRED' } : {})
         });
       }
 
@@ -170,7 +244,7 @@ async function startServer() {
       const allowedPrefix = rawMime.startsWith('image/') || rawMime.startsWith('video/') || rawMime.startsWith('audio/');
       const mimeType = allowedPrefix ? rawMime : 'application/octet-stream';
 
-      const id = `drv-${fileId}-${Date.now()}`;
+      const id = generateMediaId(fileId);
       presentationMediaStore.set(id, buffer, mimeType);
       return res.json({ ok: true, id, url: `/api/presentation-media/${id}`, mimeType });
     } catch (err: any) {
@@ -180,6 +254,9 @@ async function startServer() {
   });
 
   app.get('/api/presentation-media/:id', (req, res) => {
+    if (!isValidMediaId(req.params.id)) {
+      return res.status(400).send('Identifiant média invalide');
+    }
     const entry = presentationMediaStore.get(req.params.id);
     if (!entry) {
       return res.status(404).send('Média introuvable ou expiré');
@@ -227,7 +304,7 @@ async function startServer() {
   // Bible proxy & high-speed in-memory cache
   const bibleChapterCache = new Map<string, any[]>();
 
-  app.get('/api/bible/chapter', async (req, res) => {
+  app.get('/api/bible/chapter', requireFirebaseAuth, proxyLimiter, async (req, res) => {
     try {
       const rawTranslation = (req.query.translation as string) || 'FRLSG';
       const aliasMap: Record<string, string> = {
@@ -285,7 +362,7 @@ async function startServer() {
     return hours * 3600 + mins * 60 + secs;
   }
 
-  app.get('/api/youtube-duration', async (req, res) => {
+  app.get('/api/youtube-duration', requireFirebaseAuth, proxyLimiter, async (req, res) => {
     try {
       const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
       const rawVideoId = typeof req.query.videoId === 'string' ? req.query.videoId.trim() : '';
@@ -358,7 +435,7 @@ async function startServer() {
 
   const youtubeTitleCache = new Map<string, string>();
 
-  app.get('/api/youtube-title', async (req, res) => {
+  app.get('/api/youtube-title', requireFirebaseAuth, proxyLimiter, async (req, res) => {
     try {
       const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
       const rawVideoId = typeof req.query.videoId === 'string' ? req.query.videoId.trim() : '';
@@ -420,12 +497,12 @@ async function startServer() {
 
   // Fetch full song details and chords on-demand from external site
 
-  app.post('/api/external-song-detail', async (req, res) => {
+  app.post('/api/external-song-detail', requireFirebaseAuth, externalSearchLimiter, async (req, res) => {
     try {
-      const { pageTitle, tabUrl, source } = req.body;
-      const target = tabUrl || pageTitle;
-      if (!target) {
-        return res.status(400).json({ error: 'Titre ou lien de partition requis' });
+      const { pageTitle, tabUrl, source } = req.body || {};
+      const target = typeof (tabUrl || pageTitle) === 'string' ? String(tabUrl || pageTitle).trim() : '';
+      if (!target || target.length > 1024) {
+        return res.status(400).json({ error: 'Titre ou lien de partition invalide ou requis' });
       }
 
       if (source === 'Shir.fr') {
@@ -471,14 +548,17 @@ async function startServer() {
   });
 
   // Search external songs directly in real site directories
-  app.post('/api/external-search', async (req, res) => {
+  app.post('/api/external-search', requireFirebaseAuth, externalSearchLimiter, async (req, res) => {
     try {
-      const { query, source } = req.body;
+      const { query, source } = req.body || {};
       if (!query || typeof query !== 'string' || !query.trim()) {
         return res.status(400).json({ error: 'Le terme de recherche est requis' });
       }
 
       const q = query.trim();
+      if (q.length > 200) {
+        return res.status(400).json({ error: 'Terme de recherche trop long (max 200 caractères)' });
+      }
 
       // 1. Direct search on individual site if selected
       if (source === 'Shir.fr') {
@@ -581,15 +661,16 @@ Ne JAMAIS inventer de faux titres. Réponds uniquement avec un tableau JSON vali
   });
 
   // Traduction automatique de paroles de chants pour le mode projection (tokens gratuits Gemini)
-  app.post('/api/translate-lyrics', async (req, res) => {
+  app.post('/api/translate-lyrics', requireFirebaseAuth, aiLyricsLimiter, async (req, res) => {
     try {
       const { title, sourceLanguage, targetLanguage, blocks } = req.body || {};
 
-      if (!targetLanguage || typeof targetLanguage !== 'string' || !targetLanguage.trim()) {
+      if (!targetLanguage || typeof targetLanguage !== 'string' || !targetLanguage.trim() || targetLanguage.trim().length > 60) {
         return res.status(400).json({ error: 'La langue cible est requise.' });
       }
-      if (!Array.isArray(blocks) || blocks.length === 0) {
-        return res.status(400).json({ error: 'Aucune parole à traduire.' });
+      const checkedBlocks = sanitizeLyricBlocks(blocks);
+      if ('error' in checkedBlocks) {
+        return res.status(400).json({ error: checkedBlocks.error });
       }
 
       const gemini = getGeminiFreeClient();
@@ -597,11 +678,7 @@ Ne JAMAIS inventer de faux titres. Réponds uniquement avec un tableau JSON vali
         return res.status(500).json({ error: 'Clé API Gemini non configurée dans Settings > Secrets.' });
       }
 
-      const sanitizedBlocks = blocks.map((b: any, idx: number) => ({
-        index: idx,
-        sectionTitle: String(b?.sectionTitle || 'Paroles'),
-        lines: Array.isArray(b?.lines) ? b.lines.map((l: any) => String(l ?? '')) : []
-      }));
+      const sanitizedBlocks = checkedBlocks.blocks;
 
       const prompt = `Traduis ce chant en ${targetLanguage.trim()}${sourceLanguage ? ` (langue source : ${sourceLanguage})` : ''}.
 Titre original : ${String(title || 'Sans titre')}
@@ -687,7 +764,7 @@ ${JSON.stringify(sanitizedBlocks)}`;
   });
 
   // Alignement logique par IA entre un chant principal et un chant lié (structures différentes, mêmes paroles)
-  app.post('/api/align-linked-lyrics', async (req, res) => {
+  app.post('/api/align-linked-lyrics', requireFirebaseAuth, aiLyricsLimiter, async (req, res) => {
     try {
       const {
         primaryTitle,
@@ -698,11 +775,13 @@ ${JSON.stringify(sanitizedBlocks)}`;
         secondaryBlocks
       } = req.body || {};
 
-      if (!Array.isArray(primaryBlocks) || primaryBlocks.length === 0) {
-        return res.status(400).json({ error: 'Les blocs du chant principal sont requis.' });
+      const checkedPrimary = sanitizeLyricBlocks(primaryBlocks);
+      if (!checkedPrimary.ok) {
+        return res.status(400).json({ error: 'Les blocs du chant principal sont invalides ou manquants.' });
       }
-      if (!Array.isArray(secondaryBlocks) || secondaryBlocks.length === 0) {
-        return res.status(400).json({ error: 'Les blocs du chant lié sont requis.' });
+      const checkedSecondary = sanitizeLyricBlocks(secondaryBlocks);
+      if (!checkedSecondary.ok) {
+        return res.status(400).json({ error: 'Les blocs du chant lié sont invalides ou manquants.' });
       }
 
       const gemini = getGeminiFreeClient();
@@ -710,17 +789,8 @@ ${JSON.stringify(sanitizedBlocks)}`;
         return res.status(500).json({ error: 'Clé API Gemini non configurée dans Settings > Secrets.' });
       }
 
-      const sanitizedPrimary = primaryBlocks.map((b: any, idx: number) => ({
-        index: idx,
-        sectionTitle: String(b?.sectionTitle || 'Paroles'),
-        lines: Array.isArray(b?.lines) ? b.lines.map((l: any) => String(l ?? '')) : []
-      }));
-
-      const sanitizedSecondary = secondaryBlocks.map((b: any, idx: number) => ({
-        index: idx,
-        sectionTitle: String(b?.sectionTitle || 'Paroles'),
-        lines: Array.isArray(b?.lines) ? b.lines.map((l: any) => String(l ?? '')) : []
-      }));
+      const sanitizedPrimary = checkedPrimary.blocks;
+      const sanitizedSecondary = checkedSecondary.blocks;
 
       const prompt = `Tu es un expert en chants chrétiens multilingues et en synchronisation de paroles pour la projection bilingue.
 Nous avons deux versions liées d'un même chant qui ont les mêmes paroles/sens mais une structure différente (sections dans un ordre différent, couplets fusionnés ou séparés, refrains répétés ou omis, découpage de lignes différent).
@@ -812,7 +882,7 @@ ${JSON.stringify(sanitizedSecondary)}`;
   });
 
   // Génération automatique de note de version (Nouveautés, Améliorations, Corrections) par IA
-  app.post('/api/generate-changelog', async (req, res) => {
+  app.post('/api/generate-changelog', requireFirebaseAuth, aiChangelogLimiter, async (req, res) => {
     try {
       const { roadmapItems, notes, latestVersion } = req.body || {};
 

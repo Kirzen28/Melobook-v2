@@ -109,6 +109,39 @@ export const fetchLiveRoadmapItems = async (maxItems = 60): Promise<RoadmapItem[
   }
 };
 
+export const fetchRecentRoadmapItems = async (maxItems = 25): Promise<RoadmapItem[]> => {
+  const path = 'roadmap_items';
+  try {
+    const q = query(collection(db, path), orderBy('updatedAt', 'desc'), limit(maxItems));
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        title: String(data.title || ''),
+        description: String(data.description || ''),
+        category: data.category === 'bug' ? 'bug' : 'idea',
+        status:
+          data.status === 'planned' || data.status === 'in_progress' || data.status === 'live'
+            ? data.status
+            : 'idea_bug',
+        featureId: typeof data.featureId === 'string' && data.featureId ? data.featureId : null,
+        featureName: typeof data.featureName === 'string' && data.featureName ? data.featureName : null,
+        images: Array.isArray(data.images) ? data.images : [],
+        authorId: String(data.authorId || ''),
+        authorName: formatMemberDisplayName(String(data.authorName || ''), 'Utilisateur'),
+        likesCount: typeof data.likesCount === 'number' ? data.likesCount : 0,
+        commentsCount: typeof data.commentsCount === 'number' ? data.commentsCount : 0,
+        lastCommentId: data.lastCommentId || null,
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt
+      };
+    });
+  } catch {
+    return [];
+  }
+};
+
 export const subscribeUserRoadmapLikes = (
   userId: string,
   onUpdate: (likedItemIds: Set<string>) => void,

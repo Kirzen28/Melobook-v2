@@ -2,11 +2,13 @@ import type {
   AvailabilityRequest,
   ChangelogEntry,
   MemberNotificationItem,
+  MemberNotificationPreferences,
   PlanningAssignment,
   PlanningAvailability,
   PlanningPole,
   PlanningSlot,
   PlanningTeam,
+  RoadmapItem,
   Setlist,
   Song
 } from '../types';
@@ -18,6 +20,12 @@ import {
   normalizePlanningEventType,
   shiftIsoDate
 } from './planningUtils';
+import {
+  AssignmentChangeNotice,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  formatLeadHoursLabel,
+  parseEventStartMs
+} from './notificationUtils';
 
 export interface MemberAssignmentSummary {
   assignment: PlanningAssignment;
@@ -244,6 +252,7 @@ function parseTimestampMs(raw: any, fallbackDate?: string): number {
 export function buildMemberNotifications(params: {
   uid: string;
   todayIso?: string;
+  nowMs?: number;
   assignments: PlanningAssignment[];
   availabilities: PlanningAvailability[];
   availabilityRequests: AvailabilityRequest[];
@@ -252,10 +261,14 @@ export function buildMemberNotifications(params: {
   songs: Song[];
   changelogEntries: ChangelogEntry[];
   readIds: string[];
+  preferences?: MemberNotificationPreferences;
+  assignmentChanges?: AssignmentChangeNotice[];
+  roadmapItems?: RoadmapItem[];
 }): MemberNotificationItem[] {
   const {
     uid,
     todayIso = getTodayIsoDate(),
+    nowMs = Date.now(),
     assignments,
     availabilities,
     availabilityRequests,
@@ -263,10 +276,14 @@ export function buildMemberNotifications(params: {
     setlists,
     songs,
     changelogEntries,
-    readIds
+    readIds,
+    preferences = DEFAULT_NOTIFICATION_PREFERENCES,
+    assignmentChanges = [],
+    roadmapItems = []
   } = params;
 
   if (!uid) return [];
+  const cats = preferences.categories || DEFAULT_NOTIFICATION_PREFERENCES.categories;
   const readSet = new Set(readIds);
   const items: MemberNotificationItem[] = [];
   const answeredDates = new Set(
@@ -274,40 +291,56 @@ export function buildMemberNotifications(params: {
   );
   const songById = new Map(songs.map((s) => [s.id, s]));
   const setlistById = new Map(setlists.map((s) => [s.id, s]));
-  const in7DaysIso = shiftIsoDate(todayIso, 7);
+  const leadDays = preferences.eventLeadDays;
+  const leadHours = preferences.eventLeadHours;
+  const availReminderDays = preferences.availabilityReminderDays;
+  const eventWindowIso = leadDays > 0 ? shiftIsoDate(todayIso, leadDays) : '';
+  const availWindowIso = availReminderDays > 0 ? shiftIsoDate(todayIso, availReminderDays) : '';
+  const recentThresholdMs = nowMs - 7 * 24 * 60 * 60 * 1000;
 
-  // 1. Targeted availability requests with unanswered dates
-  for (const req of availabilityRequests) {
-    if (!isMemberTargetedByAvailabilityRequest(req, uid, teams)) continue;
-    const futureDates = (req.dates || []).filter((d) => isValidIsoDate(d) && d >= todayIso);
-    const pendingCount = futureDates.filter((d) => !answeredDates.has(d)).length;
-    if (pendingCount === 0) continue;
+  // 1. Targeted availability requests with unanswered dates + deadline reminders
+  if (cats.availability) {
+    for (const req of availabilityRequests) {
+      if (!isMemberTargetedByAvailabilityRequest(req, uid, teams)) continue;
+      const futureDates = (req.dates || []).filter((d) => isValidIsoDate(d) && d >= todayIso).sort();
+      const pendingDates = futureDates.filter((d) => !answeredDates.has(d));
+      if (pendingDates.length === 0) continue;
 
-    const id = `avail-req:${req.id}`;
-    items.push({
-      id,
-      category: 'availability',
-      title: `Demande de disponibilités : ${req.title}`,
-      description: `${pendingCount} date${pendingCount > 1 ? 's' : ''} en attente de votre réponse${
-        req.dueDate ? ` · Avant le ${formatPlanningDateFr(req.dueDate)}` : ''
-      }.`,
-      dateLabel: req.dueDate ? formatPlanningDateFr(req.dueDate) : undefined,
-      timestampMs: parseTimestampMs(req.updatedAt || req.createdAt, futureDates[0]) || Date.now(),
-      unread: !readSet.has(id),
-      priority: 'high',
-      actionLabel: 'Répondre',
-      targetTab: 'dashboard'
-    });
+      const targetRefDate = req.dueDate && isValidIsoDate(req.dueDate) ? req.dueDate : pendingDates[0];
+      const isUrgentReminder = Boolean(availWindowIso && targetRefDate <= availWindowIso);
+      const id = isUrgentReminder
+        ? `avail-rem:${req.id}:${targetRefDate}:${availReminderDays}`
+        : `avail-req:${req.id}`;
+
+      items.push({
+        id,
+        category: 'availability',
+        title: isUrgentReminder
+          ? `Rappel disponibilités : ${req.title}`
+          : `Demande de disponibilités : ${req.title}`,
+        description: `${pendingDates.length} date${pendingDates.length > 1 ? 's' : ''} en attente de votre réponse${
+          req.dueDate ? ` · Avant le ${formatPlanningDateFr(req.dueDate)}` : ''
+        }.`,
+        dateLabel: req.dueDate ? formatPlanningDateFr(req.dueDate) : undefined,
+        timestampMs: parseTimestampMs(req.updatedAt || req.createdAt, pendingDates[0]) || nowMs,
+        unread: !readSet.has(id),
+        priority: 'high',
+        actionLabel: 'Répondre',
+        targetTab: 'dashboard'
+      });
+    }
   }
 
-  // 2. Upcoming assignments (pending confirmation + imminent services/rehearsals)
+  // 2. Upcoming assignments (pending confirmation + J-N and H-N reminders) & key/logistics changes
   for (const a of assignments) {
     if (!isValidIsoDate(a.date) || a.date < todayIso) continue;
     const mySlots = (a.slots || []).filter((s) => s.uid === uid);
     if (mySlots.length === 0) continue;
 
+    const eventKind = normalizePlanningEventType(a.eventType) === 'repetition' ? 'Répétition' : 'Service';
     const pendingSlots = mySlots.filter((s) => s.status === 'assigned');
-    if (pendingSlots.length > 0) {
+
+    if (cats.assignment && pendingSlots.length > 0) {
       const rolesSummary = pendingSlots.map((s) => s.roleLabel).filter(Boolean).join(', ');
       const id = `slot-pending:${a.id}:${pendingSlots.map((s) => s.id).join('-')}`;
       items.push({
@@ -318,27 +351,56 @@ export function buildMemberNotifications(params: {
           a.callTime ? ` à ${a.callTime}` : ''
         } · Poste : ${rolesSummary || 'Membre'}.`,
         dateLabel: formatPlanningDateFr(a.date),
-        timestampMs: parseTimestampMs(a.updatedAt || a.createdAt, a.date) || Date.now(),
+        timestampMs: parseTimestampMs(a.updatedAt || a.createdAt, a.date) || nowMs,
         unread: !readSet.has(id),
         priority: 'high',
         actionLabel: 'Confirmer',
         targetTab: 'dashboard',
         targetPlanningId: a.id
       });
-    } else if (a.date <= in7DaysIso) {
-      const eventKind = normalizePlanningEventType(a.eventType) === 'repetition' ? 'Répétition' : 'Service';
-      const id = `upcoming-svc:${a.id}:${a.date}`;
+    }
+
+    // Imminent hour-based reminder (e.g. 2h before callTime/serviceTime)
+    const startMs = parseEventStartMs(a.date, a.callTime || a.serviceTime);
+    const msUntilStart = startMs !== null ? startMs - nowMs : null;
+    const hasHourReminder =
+      cats.rehearsal &&
+      leadHours > 0 &&
+      msUntilStart !== null &&
+      msUntilStart > 0 &&
+      msUntilStart <= leadHours * 60 * 60 * 1000;
+
+    if (hasHourReminder) {
+      const id = `upcoming-hr:${a.id}:${a.date}:${leadHours}`;
+      items.push({
+        id,
+        category: 'rehearsal',
+        title: `${eventKind} dans moins de ${formatLeadHoursLabel(leadHours)} · ${a.title}`,
+        description: `${formatPlanningDateFr(a.date)}${a.callTime ? ` · Appel ${a.callTime}` : a.serviceTime ? ` · Début ${a.serviceTime}` : ''}${
+          a.location ? ` · ${a.location}` : ''
+        }.`,
+        dateLabel: formatPlanningDateFr(a.date),
+        timestampMs: startMs! - leadHours * 60 * 60 * 1000,
+        unread: !readSet.has(id),
+        priority: 'high',
+        actionLabel: a.setlistId ? 'Ouvrir setlist' : 'Voir planning',
+        targetTab: a.setlistId ? 'stage' : 'planning',
+        targetSetlistId: a.setlistId || undefined,
+        targetPlanningId: a.id
+      });
+    } else if (cats.rehearsal && eventWindowIso && a.date <= eventWindowIso && pendingSlots.length === 0) {
+      const id = `upcoming-svc:${a.id}:${a.date}:d${leadDays}`;
       items.push({
         id,
         category: 'rehearsal',
         title: `${eventKind} proche · ${a.title}`,
-        description: `Prévu le ${formatPlanningDateFr(a.date)}${
+        description: `Prévu le ${formatPlanningDateFr(a.date)}${a.callTime ? ` à ${a.callTime}` : ''}${
           a.location ? ` · ${a.location}` : ''
         }.`,
         dateLabel: formatPlanningDateFr(a.date),
-        timestampMs: parseTimestampMs(a.updatedAt || a.createdAt, a.date),
+        timestampMs: parseTimestampMs(a.updatedAt || a.createdAt, a.date) || nowMs,
         unread: !readSet.has(id),
-        priority: 'normal',
+        priority: a.date === todayIso ? 'high' : 'normal',
         actionLabel: a.setlistId ? 'Ouvrir setlist' : 'Voir planning',
         targetTab: a.setlistId ? 'stage' : 'planning',
         targetSetlistId: a.setlistId || undefined,
@@ -347,36 +409,110 @@ export function buildMemberNotifications(params: {
     }
 
     // 3. Recent setlist key changes on upcoming assigned setlists
-    const linkedSetlist = a.setlistId ? setlistById.get(a.setlistId) : null;
-    if (linkedSetlist?.songOverrides) {
-      for (const [songId, override] of Object.entries(linkedSetlist.songOverrides)) {
-        if (!override?.key || !override.keyUpdatedAt) continue;
-        if (override.keyUpdatedByUid === uid) continue;
-        const song = songById.get(songId);
-        if (!song) continue;
-        const id = `setlist-key:${linkedSetlist.id}:${songId}:${override.keyUpdatedAt}`;
-        items.push({
-          id,
-          category: 'setlist',
-          title: `Tonalité ajustée · ${song.title}`,
-          description: `${linkedSetlist.name} : tonalité définie sur ${override.key}${
-            override.keyUpdatedByName ? ` par ${override.keyUpdatedByName}` : ''
-          }.`,
-          dateLabel: formatPlanningDateFr(a.date),
-          timestampMs: override.keyUpdatedAt,
-          unread: !readSet.has(id),
-          priority: 'normal',
-          actionLabel: 'Voir le chant',
-          targetTab: 'stage',
-          targetSetlistId: linkedSetlist.id,
-          targetSongId: song.id
-        });
+    if (cats.setlist) {
+      const linkedSetlist = a.setlistId ? setlistById.get(a.setlistId) : null;
+      if (linkedSetlist?.songOverrides) {
+        for (const [songId, override] of Object.entries(linkedSetlist.songOverrides)) {
+          if (!override?.key || !override.keyUpdatedAt) continue;
+          if (override.keyUpdatedByUid === uid) continue;
+          const song = songById.get(songId);
+          if (!song) continue;
+          const id = `setlist-key:${linkedSetlist.id}:${songId}:${override.keyUpdatedAt}`;
+          items.push({
+            id,
+            category: 'setlist',
+            title: `Tonalité ajustée · ${song.title}`,
+            description: `${linkedSetlist.name} : tonalité définie sur ${override.key}${
+              override.keyUpdatedByName ? ` par ${override.keyUpdatedByName}` : ''
+            }.`,
+            dateLabel: formatPlanningDateFr(a.date),
+            timestampMs: override.keyUpdatedAt,
+            unread: !readSet.has(id),
+            priority: 'normal',
+            actionLabel: 'Voir le chant',
+            targetTab: 'stage',
+            targetSetlistId: linkedSetlist.id,
+            targetSongId: song.id
+          });
+        }
       }
     }
   }
 
-  // 4. Latest changelog entry
-  if (changelogEntries.length > 0) {
+  // 4. Detected schedule/location/setlist changes on assigned upcoming events
+  if (cats.setlist && assignmentChanges.length > 0) {
+    for (const ch of assignmentChanges) {
+      if (!ch.date || ch.date < todayIso) continue;
+      items.push({
+        id: ch.id,
+        category: 'setlist',
+        title: `Modification planning · ${ch.title}`,
+        description: `${formatPlanningDateFr(ch.date)} : ${ch.summary}.`,
+        dateLabel: formatPlanningDateFr(ch.date),
+        timestampMs: ch.timestampMs,
+        unread: !readSet.has(ch.id),
+        priority: 'high',
+        actionLabel: 'Voir planning',
+        targetTab: 'planning',
+        targetPlanningId: ch.assignmentId,
+        targetSetlistId: ch.setlistId
+      });
+    }
+  }
+
+  // 5. Newly added songs in the active library (last 7 days, max 3)
+  if (cats.songs && songs.length > 0) {
+    const recentSongs = songs
+      .map((s) => ({ song: s, ts: parseTimestampMs((s as any).createdAt) }))
+      .filter((x) => x.ts >= recentThresholdMs)
+      .sort((a, b) => b.ts - a.ts)
+      .slice(0, 3);
+
+    for (const { song, ts } of recentSongs) {
+      const id = `new-song:${song.id}`;
+      items.push({
+        id,
+        category: 'songs',
+        title: `Nouveau chant · ${song.title}`,
+        description: song.artist ? `Ajouté au répertoire · ${song.artist}` : 'Ajouté au répertoire de la bibliothèque.',
+        timestampMs: ts,
+        unread: !readSet.has(id),
+        priority: 'normal',
+        actionLabel: 'Ouvrir',
+        targetTab: 'repertoire',
+        targetSongId: song.id
+      });
+    }
+  }
+
+  // 6. Recent roadmap comments (last 7 days, max 3)
+  if (cats.roadmap && roadmapItems.length > 0) {
+    const commented = roadmapItems
+      .filter((item) => item.commentsCount > 0 && item.lastCommentId)
+      .map((item) => ({ item, ts: parseTimestampMs(item.updatedAt || item.createdAt) }))
+      .filter((x) => x.ts >= recentThresholdMs)
+      .sort((a, b) => b.ts - a.ts)
+      .slice(0, 3);
+
+    for (const { item, ts } of commented) {
+      const id = `roadmap-comment:${item.id}:${item.lastCommentId}`;
+      items.push({
+        id,
+        category: 'roadmap',
+        title: `Commentaire feuille de route · ${item.title}`,
+        description: `${item.commentsCount} commentaire${item.commentsCount > 1 ? 's' : ''} sur cette carte.`,
+        timestampMs: ts,
+        unread: !readSet.has(id),
+        priority: 'normal',
+        actionLabel: 'Voir la carte',
+        targetTab: 'roadmap',
+        targetRoadmapItemId: item.id
+      });
+    }
+  }
+
+  // 7. Latest changelog entry
+  if (cats.changelog && changelogEntries.length > 0) {
     const latest = [...changelogEntries].sort((a, b) =>
       (b.releaseDate || '').localeCompare(a.releaseDate || '')
     )[0];

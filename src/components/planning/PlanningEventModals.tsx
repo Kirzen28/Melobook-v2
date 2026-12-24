@@ -1,6 +1,7 @@
 import React from 'react';
 import { NotificationType, PlanningAssignment, PlanningEventTypesConfig, PlanningLocation, PlanningMoment, PlanningRecurrenceFrequency, PlanningSlot, PlanningTeam, Setlist, Song } from '../../types';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../../utils/motionPresets';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { PlanningRecurrenceDurationPreset, RECURRENCE_FREQUENCY_LABELS, appendSetlistToDerouleMoments, buildDefaultPlanningEventTitle, formatPlanningDateFr, isValidIsoDate, normalizePlanningEventType, normalizePlanningTimeFromEight, resolveDerouleSetlistEntries, resolveLocationRehearsalDefaults, resolvePrimarySetlistFromDeroule, resolveTeamDefaultLocationPatch, sanitizeDerouleSetlistMoments } from '../../utils/planningUtils';
 import { AppSelect } from '../AppSelect';
 import { LiveSetlistPlayer } from '../LiveSetlistPlayer';
@@ -240,6 +241,12 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
   songsById,
   todayIso,
 }) => {
+  useEscapeKey(isCreatePlanOpen, () => setIsCreatePlanOpen(false));
+  useEscapeKey(isApplyModalOpen, () => setIsApplyModalOpen(false));
+  useEscapeKey(isSaveAsTeamOpen, () => setIsSaveAsTeamOpen(false));
+  useEscapeKey(isCreateSetlistOpen, () => setIsCreateSetlistOpen(false));
+  useEscapeKey(isLinkExistingSetlistOpen, () => setIsLinkExistingSetlistOpen(false));
+  useEscapeKey(Boolean(editingSetlist), () => setEditingSetlist(null));
   return (
     <>
       {/* Create Planned Date Modal (Louange or Répétition) */}
@@ -248,6 +255,9 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Créer une date au planning"
             onClick={() => setIsCreatePlanOpen(false)}
           >
             <motion.div
@@ -378,7 +388,7 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setShowCustomTitleInput(true)}
-                                  className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                                  className="px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                                 >
                                   <Pencil className="w-3 h-3" />
                                   <span>Personnaliser</span>
@@ -835,6 +845,9 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Appliquer une équipe type"
             onClick={() => setIsApplyModalOpen(false)}
           >
             <motion.div
@@ -925,6 +938,9 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Enregistrer comme équipe type"
             onClick={() => setIsSaveAsTeamOpen(false)}
           >
             <motion.div
@@ -1013,6 +1029,9 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Créer une setlist"
             onClick={() => {
               setCreateSetlistTargetId(null);
               setIsCreateSetlistOpen(false);
@@ -1104,6 +1123,9 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Lier une setlist existante"
             onClick={() => setIsLinkExistingSetlistOpen(false)}
           >
             <motion.div
@@ -1271,6 +1293,9 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
           <motion.div
             {...MODAL_BACKDROP_MOTION}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modifier la setlist"
             onClick={() => setEditingSetlist(null)}
           >
             <motion.div

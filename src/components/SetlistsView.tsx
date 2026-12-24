@@ -468,6 +468,11 @@ export const SetlistsView: React.FC = () => {
           setAddSongsTargetId(newId);
         }
       }
+    } catch (err) {
+      showNotification(
+        err instanceof Error ? err.message : 'Impossible de créer la setlist.',
+        'error'
+      );
     } finally {
       setIsCreatingSetlist(false);
     }
@@ -483,12 +488,19 @@ export const SetlistsView: React.FC = () => {
   const handleSaveEditInfo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSetlist || !editName.trim()) return;
-    await updateSetlist(editingSetlist.id, {
-      name: editName.trim().slice(0, 200),
-      date: isValidIsoDate(editDate) ? editDate : '',
-      notes: editNotes.trim().slice(0, 5000)
-    });
-    setEditingSetlist(null);
+    try {
+      await updateSetlist(editingSetlist.id, {
+        name: editName.trim().slice(0, 200),
+        date: isValidIsoDate(editDate) ? editDate : '',
+        notes: editNotes.trim().slice(0, 5000)
+      });
+      setEditingSetlist(null);
+    } catch (err) {
+      showNotification(
+        err instanceof Error ? err.message : 'Impossible de mettre à jour la setlist.',
+        'error'
+      );
+    }
   };
 
   const handleDuplicate = async (st: Setlist) => {
@@ -557,6 +569,11 @@ export const SetlistsView: React.FC = () => {
     try {
       await linkSetlistToAssignment(linkModalSetlist.id, assignment.id);
       setLinkModalSetlist(null);
+    } catch (err) {
+      showNotification(
+        err instanceof Error ? err.message : "Impossible de lier la setlist à l'événement.",
+        'error'
+      );
     } finally {
       setIsLinkingEvent(false);
     }
@@ -647,6 +664,11 @@ export const SetlistsView: React.FC = () => {
 
       showNotification(`Événement « ${finalTitle} » créé et lié à la setlist.`, 'success');
       setCreateEventSetlist(null);
+    } catch (err) {
+      showNotification(
+        err instanceof Error ? err.message : "Impossible de créer l'événement.",
+        'error'
+      );
     } finally {
       setIsCreatingEvent(false);
     }
@@ -1344,6 +1366,9 @@ export const SetlistsView: React.FC = () => {
         {isQuickCreateOpen && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Nouvelle setlist rapide"
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setIsQuickCreateOpen(false)}
           >
@@ -1461,6 +1486,9 @@ export const SetlistsView: React.FC = () => {
         {editingSetlist && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modifier la setlist"
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setEditingSetlist(null)}
           >
@@ -1556,6 +1584,9 @@ export const SetlistsView: React.FC = () => {
         {linkModalSetlist && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Lier ${linkModalSetlist.name} à un événement`}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setLinkModalSetlist(null)}
           >
@@ -1696,6 +1727,9 @@ export const SetlistsView: React.FC = () => {
         {createEventSetlist && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Créer un événement depuis ${createEventSetlist.name}`}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setCreateEventSetlist(null)}
           >

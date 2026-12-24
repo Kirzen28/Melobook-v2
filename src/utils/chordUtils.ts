@@ -344,7 +344,7 @@ export interface ParsedSongData {
   album?: string;
   key: string;
   hasExplicitKey?: boolean;
-  tempo: number;
+  tempo?: number;
   bpm?: number;
   timeSignature: string;
   duration?: string;
@@ -1252,7 +1252,7 @@ export function parseChordPro(chordProText: string): ParsedSongData {
   let album = '';
   let key = 'C';
   let hasExplicitKey = false;
-  let tempo = 120;
+  let tempo: number | undefined = undefined;
   let timeSignature = '4/4';
   let duration = '';
   let capo = 0;
@@ -1350,11 +1350,13 @@ export function parseChordPro(chordProText: string): ParsedSongData {
           currentSection.key = value;
         }
       } else if (tag === 'tempo' || tag === 'bpm') {
-        const parsedTempo = parseInt(value, 10) || 120;
-        if (!hasStartedBody && !inExplicitBlock && sections.length === 0 && currentSection.lines.length === 0) {
-          tempo = parsedTempo;
-        } else {
-          currentSection.tempo = parsedTempo;
+        const parsedTempo = parseInt(value, 10);
+        if (!isNaN(parsedTempo) && parsedTempo > 0) {
+          if (!hasStartedBody && !inExplicitBlock && sections.length === 0 && currentSection.lines.length === 0) {
+            tempo = parsedTempo;
+          } else {
+            currentSection.tempo = parsedTempo;
+          }
         }
       } else if (tag === 'time' || tag === 'timesignature') {
         if (!hasStartedBody && !inExplicitBlock && sections.length === 0 && currentSection.lines.length === 0) {
@@ -1717,10 +1719,13 @@ export function calculateSongAutoDuration(
   contentChordPro?: string,
   tempo?: number,
   timeSignature?: string
-): AutoDurationResult {
+): AutoDurationResult | null {
   const rawText = contentChordPro || '';
   const parsed = parseChordPro(rawText);
-  const resolvedTempo = Number(tempo) || Number(parsed.bpm) || Number(parsed.tempo) || 100;
+  const resolvedTempo = Number(tempo) || Number(parsed.bpm) || Number(parsed.tempo) || 0;
+  if (resolvedTempo <= 0) {
+    return null;
+  }
   const bpm = Math.max(40, Math.min(260, resolvedTempo));
 
   // Extract beats per bar (e.g., "4/4" -> 4, "3/4" -> 3, "6/8" -> 6)
@@ -1987,12 +1992,13 @@ export async function fetchYouTubeDuration(youtubeUrl?: string): Promise<{ secon
   if (existing) return existing;
 
   const task = (async (): Promise<{ seconds: number; formatted: string } | null> => {
-    if (typeof fetch === 'function') {
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
       let timeoutId: ReturnType<typeof setTimeout> | null = null;
       try {
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
         timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
-        const res = await fetch(`/api/youtube-duration?url=${encodeURIComponent(youtubeUrl.trim())}`, {
+        const { authFetch } = await import('./authFetch');
+        const res = await authFetch(`/api/youtube-duration?url=${encodeURIComponent(youtubeUrl.trim())}`, {
           signal: controller?.signal
         });
         if (timeoutId) clearTimeout(timeoutId);
@@ -2057,7 +2063,7 @@ export interface SongDurationInfo {
 }
 
 /**
- * Resolve song duration and whether it is an undefined default fallback ('04:00').
+ * Resolve song duration and whether it is undefined (no fake 04:00 fallback).
  * Preserves explicit custom durations, ChordPro {duration:} tags, and YouTube-fetched durations.
  * Never estimates duration from tempo or structure.
  */
@@ -2079,9 +2085,9 @@ export function resolveSongDurationInfo(
 
   if (!song) {
     return {
-      duration: DEFAULT_SONG_DURATION,
+      duration: '',
       isDefault: true,
-      seconds: DEFAULT_SONG_DURATION_SECONDS
+      seconds: 0
     };
   }
 
@@ -2098,9 +2104,9 @@ export function resolveSongDurationInfo(
       }
     }
     return {
-      duration: DEFAULT_SONG_DURATION,
+      duration: '',
       isDefault: true,
-      seconds: DEFAULT_SONG_DURATION_SECONDS
+      seconds: 0
     };
   }
 
@@ -2120,9 +2126,9 @@ export function resolveSongDurationInfo(
   }
 
   return {
-    duration: DEFAULT_SONG_DURATION,
+    duration: '',
     isDefault: true,
-    seconds: DEFAULT_SONG_DURATION_SECONDS
+    seconds: 0
   };
 }
 
@@ -2238,7 +2244,7 @@ export function formatSetlistDuration(totalSeconds: number): string {
 }
 
 export const APPROXIMATE_SETLIST_DURATION_TITLE =
-  'Durée approximative : certains chants sans durée définie sont comptés 4 min';
+  'Durée partielle : certains chants n’ont pas de durée renseignée';
 
 export function computeSetlistDurationSummary(
   items: Array<{
@@ -2254,17 +2260,28 @@ export function computeSetlistDurationSummary(
 ): { totalSeconds: number; isApproximate: boolean; label: string } {
   let totalSeconds = 0;
   let isApproximate = false;
+  let songCount = 0;
   for (const item of items) {
     if (!item.song) continue;
+    songCount += 1;
     const info = resolveSongDurationInfo(item.song, item.overrideDuration ?? undefined);
-    totalSeconds += info.seconds;
-    if (info.isDefault) isApproximate = true;
+    if (info.isDefault) {
+      isApproximate = true;
+    } else {
+      totalSeconds += info.seconds;
+    }
   }
-  const base = totalSeconds > 0 ? formatSetlistDuration(totalSeconds) : '';
+  if (songCount === 0) {
+    return { totalSeconds: 0, isApproximate: false, label: '' };
+  }
+  if (totalSeconds === 0) {
+    return { totalSeconds: 0, isApproximate: true, label: '—' };
+  }
+  const base = formatSetlistDuration(totalSeconds);
   return {
     totalSeconds,
     isApproximate,
-    label: base ? (isApproximate ? `~${base}` : base) : ''
+    label: isApproximate ? `~${base}` : base
   };
 }
 

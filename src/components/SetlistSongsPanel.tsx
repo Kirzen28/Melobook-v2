@@ -796,20 +796,20 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
       </span>
     );
   }
-  if (effectiveTempo) {
-    leftMetaParts.push(<span key="tempo">{effectiveTempo} BPM</span>);
-  }
-  if (!durationInfo.isDefault && durationInfo.duration) {
-    leftMetaParts.push(
-      <span
-        key="duration"
-        title={`Durée : ${durationInfo.duration}`}
-        className="font-mono tabular-nums"
-      >
-        {durationInfo.duration}
-      </span>
-    );
-  }
+  leftMetaParts.push(
+    <span key="tempo" className="font-mono tabular-nums">
+      {effectiveTempo ? `${effectiveTempo} BPM` : '— BPM'}
+    </span>
+  );
+  leftMetaParts.push(
+    <span
+      key="duration"
+      title={durationInfo.isDefault ? 'Durée non renseignée' : `Durée : ${durationInfo.duration}`}
+      className={`font-mono tabular-nums ${durationInfo.isDefault ? 'text-slate-500 dark:text-gray-500' : ''}`}
+    >
+      {durationInfo.isDefault ? '—' : durationInfo.duration}
+    </span>
+  );
 
   let leadMetaPart: React.ReactNode = null;
   if (allowSelectLeads) {

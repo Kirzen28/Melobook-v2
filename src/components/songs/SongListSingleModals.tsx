@@ -1,5 +1,6 @@
 import React from 'react';
 import { Setlist, Song, UserProfile } from '../../types';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { APPROXIMATE_SETLIST_DURATION_TITLE, computeSetlistDurationSummary } from '../../utils/chordUtils';
 import { LanguageVersionModal } from '../LanguageVersionModal';
 import { SongImportModal } from '../SongImportModal';
@@ -114,6 +115,14 @@ export const SongListSingleModals: React.FC<SongListSingleModalsProps> = ({
   songs,
   toggleTagOnSong,
 }) => {
+  useEscapeKey(Boolean(openCategorySongId), () => {
+    setOpenCategorySongId(null);
+    setDeletingCatName(null);
+  });
+  useEscapeKey(Boolean(addToSetlistSong && !isSavingSetlists), () => {
+    setAddToSetlistSong(null);
+    setIsCreatingNewSetlist(false);
+  });
   return (
     <>
       {/* Modal: Gérer les catégories du chant */}
@@ -124,6 +133,9 @@ export const SongListSingleModals: React.FC<SongListSingleModalsProps> = ({
         return (
           <div 
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Gérer les catégories de ${currentSongForCategories.title}`}
             onClick={() => {
               setOpenCategorySongId(null);
               setDeletingCatName(null);
@@ -220,7 +232,7 @@ export const SongListSingleModals: React.FC<SongListSingleModalsProps> = ({
                           <button
                             type="button"
                             onClick={() => handleQuickCreateCategoryForSong(currentSongForCategories.id, quickCatSearch)}
-                            className="block mx-auto mt-1.5 text-blue-600 dark:text-blue-400 font-semibold hover:underline"
+                            className="mx-auto mt-1.5 inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                           >
                             + Créer &quot;{quickCatSearch.trim()}&quot;
                           </button>
@@ -343,7 +355,13 @@ export const SongListSingleModals: React.FC<SongListSingleModalsProps> = ({
 
       {/* Modal: Add / Manage Song in Setlists (Multi-select, Search, Sort & Quick Create) */}
       {addToSetlistSong && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Ajouter ${addToSetlistSong.title} à une setlist`}
+          onClick={(e) => { if (e.target === e.currentTarget && !isSavingSetlists) setAddToSetlistSong(null); }}
+        >
           <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             
             {/* Modal Header */}
@@ -540,7 +558,7 @@ export const SongListSingleModals: React.FC<SongListSingleModalsProps> = ({
                       setNewSetlistName(setlistSearchQuery.trim());
                       setIsCreatingNewSetlist(true);
                     }}
-                    className="mt-2.5 text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-semibold hover:underline flex items-center justify-center gap-1 mx-auto"
+                    className="mt-2.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors inline-flex items-center justify-center gap-1 mx-auto cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                     <span>Créer la setlist « {setlistSearchQuery.trim()} »</span>
@@ -557,7 +575,7 @@ export const SongListSingleModals: React.FC<SongListSingleModalsProps> = ({
                           const allIds = filteredAndSortedSetlists.map(s => s.id);
                           setSelectedSetlistIds(prev => Array.from(new Set([...prev, ...allIds])));
                         }}
-                        className="text-blue-600 dark:text-blue-400 hover:underline"
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                       >
                         Tout cocher
                       </button>
@@ -568,7 +586,7 @@ export const SongListSingleModals: React.FC<SongListSingleModalsProps> = ({
                           const visibleIds = new Set(filteredAndSortedSetlists.map(s => s.id));
                           setSelectedSetlistIds(prev => prev.filter(id => !visibleIds.has(id)));
                         }}
-                        className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:underline"
+                        className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#27272F] border border-slate-300 dark:border-[#32323C] text-slate-700 dark:text-gray-300 transition-colors cursor-pointer"
                       >
                         Décocher
                       </button>

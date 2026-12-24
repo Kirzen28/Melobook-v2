@@ -61,6 +61,7 @@ import { UserAvatar } from '../utils/avatarPresets';
 import { DuplicateCleanerSection } from './DuplicateCleanerSection';
 import { GroupAnalyticsDashboard } from './GroupAnalyticsDashboard';
 import { compareMembersByFirstName, formatMemberDisplayName } from '../utils/memberNameUtils';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 const ACCESS_ICONS: Record<AccessPermission, React.FC<{ className?: string }>> = {
   admin: Shield,
@@ -356,7 +357,8 @@ export const GroupManager: React.FC = () => {
     setIsAuthModalOpen,
     canManageGroups,
     isSuperAdmin,
-    toggleLibraryGuestMode
+    toggleLibraryGuestMode,
+    showNotification
   } = useApp();
 
   const [newGroupName, setNewGroupName] = useState('');
@@ -415,6 +417,11 @@ export const GroupManager: React.FC = () => {
       setLibraryToDelete(null);
     } catch (err) {
       console.error('Delete library error:', err);
+      showNotification({
+        title: 'Erreur de suppression',
+        message: err instanceof Error ? err.message : 'Impossible de supprimer cette bibliothèque.',
+        type: 'error'
+      });
     } finally {
       setIsDeletingLibrary(false);
     }
@@ -473,6 +480,12 @@ export const GroupManager: React.FC = () => {
     setIsBulkActionLoading(true);
     try {
       await bulkUpdateUserAccesses(selectedUserUids, nextAccesses);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de mise à jour des accès',
+        message: err instanceof Error ? err.message : 'Impossible de modifier les accès sélectionnés.',
+        type: 'error'
+      });
     } finally {
       setIsBulkActionLoading(false);
     }
@@ -484,6 +497,12 @@ export const GroupManager: React.FC = () => {
     setBulkLibraryMenuOpen(false);
     try {
       await assignMembersToGroup(targetGroupId, selectedUserUids);
+    } catch (err) {
+      showNotification({
+        title: "Erreur d'assignation",
+        message: err instanceof Error ? err.message : 'Impossible d’ajouter les membres à cette bibliothèque.',
+        type: 'error'
+      });
     } finally {
       setIsBulkActionLoading(false);
     }
@@ -494,6 +513,12 @@ export const GroupManager: React.FC = () => {
     setIsBulkActionLoading(true);
     try {
       await bulkRemoveMembersFromGroup(currentGroup.id, selectedUserUids);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de retrait',
+        message: err instanceof Error ? err.message : 'Impossible de retirer les membres sélectionnés.',
+        type: 'error'
+      });
     } finally {
       setIsBulkActionLoading(false);
     }
@@ -506,6 +531,12 @@ export const GroupManager: React.FC = () => {
       await bulkDeleteUserAccounts(selectedUserUids);
       setSelectedUserUids([]);
       setIsBulkDeleteModalOpen(false);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de suppression',
+        message: err instanceof Error ? err.message : 'Impossible de supprimer les comptes sélectionnés.',
+        type: 'error'
+      });
     } finally {
       setIsBulkActionLoading(false);
     }
@@ -532,10 +563,19 @@ export const GroupManager: React.FC = () => {
     setIsUpdatingGuestMode(true);
     try {
       await toggleLibraryGuestMode(currentGroup.id, !currentGroup.guestEnabled);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur mode visiteur',
+        message: err instanceof Error ? err.message : 'Impossible de modifier le mode visiteur.',
+        type: 'error'
+      });
     } finally {
       setIsUpdatingGuestMode(false);
     }
   };
+
+  useEscapeKey(Boolean(libraryToDelete) && !isDeletingLibrary, () => setLibraryToDelete(null));
+  useEscapeKey(isBulkDeleteModalOpen && !isBulkActionLoading, () => setIsBulkDeleteModalOpen(false));
 
   const [createStatus, setCreateStatus] = useState<string | null>(null);
 
@@ -550,12 +590,21 @@ export const GroupManager: React.FC = () => {
     e.preventDefault();
     if (!currentGroup || !editGroupName.trim()) return;
     setIsSavingGroupEdit(true);
-    await updateGroup(currentGroup.id, {
-      name: editGroupName.trim(),
-      description: editGroupDesc.trim()
-    });
-    setIsSavingGroupEdit(false);
-    setIsEditingGroup(false);
+    try {
+      await updateGroup(currentGroup.id, {
+        name: editGroupName.trim(),
+        description: editGroupDesc.trim()
+      });
+      setIsEditingGroup(false);
+    } catch (err) {
+      showNotification({
+        title: "Erreur d'enregistrement",
+        message: err instanceof Error ? err.message : 'Impossible de mettre à jour la bibliothèque.',
+        type: 'error'
+      });
+    } finally {
+      setIsSavingGroupEdit(false);
+    }
   };
 
   useEffect(() => {
@@ -609,6 +658,10 @@ export const GroupManager: React.FC = () => {
       if (ok) {
         setIsEditingDriveFolder(false);
       }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Impossible d'enregistrer le dossier Google Drive.";
+      setDriveConfigError(msg);
+      showNotification({ title: 'Erreur Google Drive', message: msg, type: 'error' });
     } finally {
       setIsSavingDriveFolder(false);
     }
@@ -627,6 +680,12 @@ export const GroupManager: React.FC = () => {
       setDriveUrlInput('');
       setDriveNameInput('');
       setDriveConfigError(null);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur Google Drive',
+        message: err instanceof Error ? err.message : 'Impossible de dissocier le dossier Google Drive.',
+        type: 'error'
+      });
     } finally {
       setIsSavingDriveFolder(false);
     }
@@ -636,38 +695,66 @@ export const GroupManager: React.FC = () => {
     e.preventDefault();
     if (!newGroupName.trim()) return;
     const name = newGroupName.trim();
-    await createGroup(name, newGroupDesc.trim());
-    setNewGroupName('');
-    setNewGroupDesc('');
-    setCreateStatus(`La bibliothèque « ${name} » a été créée avec succès.`);
-    setTimeout(() => setCreateStatus(null), 4000);
+    try {
+      await createGroup(name, newGroupDesc.trim());
+      setNewGroupName('');
+      setNewGroupDesc('');
+      setCreateStatus(`La bibliothèque « ${name} » a été créée avec succès.`);
+      setTimeout(() => setCreateStatus(null), 4000);
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de création',
+        message: err instanceof Error ? err.message : 'Impossible de créer la bibliothèque.',
+        type: 'error'
+      });
+    }
   };
 
   const handleJoinGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!joinCodeInput.trim()) return;
-    const success = await joinGroup(joinCodeInput.trim());
-    if (success) {
-      setJoinStatus('success');
-      setJoinCodeInput('');
-      setTimeout(() => setJoinStatus('idle'), 3000);
-    } else {
+    try {
+      const success = await joinGroup(joinCodeInput.trim());
+      if (success) {
+        setJoinStatus('success');
+        setJoinCodeInput('');
+        setTimeout(() => setJoinStatus('idle'), 3000);
+      } else {
+        setJoinStatus('error');
+        setTimeout(() => setJoinStatus('idle'), 3000);
+      }
+    } catch (err) {
       setJoinStatus('error');
       setTimeout(() => setJoinStatus('idle'), 3000);
+      showNotification({
+        title: "Erreur d'adhésion",
+        message: err instanceof Error ? err.message : 'Impossible de rejoindre cette bibliothèque.',
+        type: 'error'
+      });
     }
   };
 
   const handleScannedJoinCode = async (scannedCode: string) => {
     setIsJoinQrScannerOpen(false);
     setJoinCodeInput(scannedCode);
-    const success = await joinGroup(scannedCode);
-    if (success) {
-      setJoinStatus('success');
-      setJoinCodeInput('');
-      setTimeout(() => setJoinStatus('idle'), 3000);
-    } else {
+    try {
+      const success = await joinGroup(scannedCode);
+      if (success) {
+        setJoinStatus('success');
+        setJoinCodeInput('');
+        setTimeout(() => setJoinStatus('idle'), 3000);
+      } else {
+        setJoinStatus('error');
+        setTimeout(() => setJoinStatus('idle'), 3000);
+      }
+    } catch (err) {
       setJoinStatus('error');
       setTimeout(() => setJoinStatus('idle'), 3000);
+      showNotification({
+        title: "Erreur d'adhésion",
+        message: err instanceof Error ? err.message : 'Impossible de rejoindre cette bibliothèque.',
+        type: 'error'
+      });
     }
   };
 
@@ -764,7 +851,7 @@ export const GroupManager: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setLibraryToDelete(currentGroup)}
-                        className="text-[11px] text-rose-600 dark:text-rose-400 hover:text-rose-800 dark:hover:text-rose-300 hover:underline flex items-center gap-1 cursor-pointer py-1"
+                        className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 transition-colors inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Supprimer cette bibliothèque...</span>
@@ -926,7 +1013,7 @@ export const GroupManager: React.FC = () => {
                                   type="button"
                                   onClick={handleClearDriveFolder}
                                   disabled={isSavingDriveFolder}
-                                  className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 transition-colors inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                                 >
                                   <Trash2 className="w-3 h-3" />
                                   <span>Dissocier ce dossier</span>
@@ -1443,7 +1530,12 @@ export const GroupManager: React.FC = () => {
 
       {/* Modal de suppression de bibliothèque avec avertissement et options */}
       {libraryToDelete && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Supprimer la bibliothèque"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+        >
           <div className="bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#2E2E38] rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="flex items-start gap-3.5">
@@ -1560,7 +1652,12 @@ export const GroupManager: React.FC = () => {
 
       {/* Modal de confirmation suppression de comptes en masse */}
       {isBulkDeleteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Supprimer les comptes sélectionnés"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-150"
+        >
           <div className="w-full max-w-md bg-slate-50 dark:bg-[#16161C] border border-slate-300 dark:border-[#2E2E3C] rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">

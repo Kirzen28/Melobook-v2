@@ -22,7 +22,7 @@ import {
   MetronomeSound, 
   MetronomeSubdivision 
 } from '../utils/metronomeAudio';
-import { metronome } from '../utils/chordUtils';
+import { metronome, parseTimeSignatureToBeats } from '../utils/chordUtils';
 import { readScopedStoragePref, writeScopedStoragePref } from '../utils/viewPrefsUtils';
 
 export interface SignatureOption {
@@ -73,8 +73,32 @@ export const SOUND_OPTIONS: SoundOption[] = [
 const TIME_SIGNATURE_PRESETS = SIGNATURE_OPTIONS;
 
 export const MetronomePopup: React.FC = () => {
-  const { isMetronomeOpen, setIsMetronomeOpen, currentUser, isGuest } = useApp();
+  const { isMetronomeOpen, setIsMetronomeOpen, currentUser, isGuest, selectedSong } = useApp();
   const prefUid = !isGuest ? currentUser?.uid || null : null;
+
+  const openSongBpm = React.useMemo(() => {
+    if (!selectedSong) return null;
+    const direct = Number(selectedSong.tempo) || Number(selectedSong.bpm) || 0;
+    if (direct >= 30 && direct <= 260) return Math.round(direct);
+    const match = (selectedSong.contentChordPro || '').match(/^\s*\{(?:tempo|bpm)\s*:\s*(\d+(?:\.\d+)?)\s*\}\s*$/im);
+    if (match) {
+      const parsed = Math.round(Number(match[1]));
+      if (parsed >= 30 && parsed <= 260) return parsed;
+    }
+    return null;
+  }, [selectedSong]);
+
+  const openSongBeats = React.useMemo(() => {
+    if (!selectedSong) return null;
+    const rawSig =
+      (selectedSong.timeSignature || '').trim() ||
+      ((selectedSong.contentChordPro || '').match(/^\s*\{time\s*:\s*([^}]+)\s*\}\s*$/im)?.[1] || '').trim();
+    if (!rawSig) return null;
+    const beats = parseTimeSignatureToBeats(rawSig).beatsPerMeasure;
+    return beats >= 2 && beats <= 12 ? beats : null;
+  }, [selectedSong]);
+
+  const syncedKeyRef = useRef<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState<boolean>(() => metronomeAudio.getState().isPlaying);
   const [bpm, setBpm] = useState<number>(() => metronomeAudio.getState().bpm);
@@ -168,6 +192,23 @@ export const MetronomePopup: React.FC = () => {
     setBeatsPerMeasure(beats);
     metronomeAudio.setBeatsPerMeasure(beats);
   }, []);
+
+  // Auto-sync tempo & signature from open song when opened or switched (never interrupt active playback)
+  useEffect(() => {
+    if (!isMetronomeOpen) {
+      syncedKeyRef.current = null;
+      return;
+    }
+    const nextKey = selectedSong ? `${selectedSong.id}:${openSongBpm ?? ''}:${openSongBeats ?? ''}` : null;
+    if (!nextKey || syncedKeyRef.current === nextKey || isPlaying) return;
+    syncedKeyRef.current = nextKey;
+    if (openSongBpm !== null) {
+      handleBpmChange(openSongBpm);
+    }
+    if (openSongBeats !== null) {
+      handleBeatsChange(openSongBeats);
+    }
+  }, [isMetronomeOpen, selectedSong, openSongBpm, openSongBeats, isPlaying, handleBpmChange, handleBeatsChange]);
 
   // Change subdivision
   const handleSubdivisionChange = useCallback((sub: MetronomeSubdivision) => {
@@ -308,7 +349,7 @@ export const MetronomePopup: React.FC = () => {
             transition={SHEET_PANEL_MOTION.transition}
             className={`w-full sm:max-w-lg bg-slate-50 dark:bg-[#141416] border ${
               flashActive ? 'border-amber-400 shadow-amber-500/20' : 'border-slate-300 dark:border-[#2B2B30]'
-            } rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-[#E0E0E0] transition-colors`}
+            } rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-[#E0E0E0] transition-colors pb-[var(--safe-bottom)] sm:pb-0`}
             role="dialog"
             aria-modal="true"
             aria-label="Métronome"
@@ -319,8 +360,25 @@ export const MetronomePopup: React.FC = () => {
             <div className={`p-1.5 rounded-md border ${isPlaying ? 'bg-blue-600/15 border-blue-500/35 text-blue-700 dark:text-blue-400' : 'bg-slate-100 dark:bg-[#222] border-slate-200 dark:border-[#32323A] text-slate-600 dark:text-gray-400'}`}>
               <MetronomeIcon className="w-4 h-4" />
             </div>
-            <div>
+            <div className="flex items-center gap-2 min-w-0">
               <span className="text-sm font-bold text-slate-900 dark:text-white tracking-wide">Métronome</span>
+              {selectedSong && openSongBpm !== null && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleBpmChange(openSongBpm);
+                    if (openSongBeats !== null) handleBeatsChange(openSongBeats);
+                  }}
+                  title={`Synchroniser sur « ${selectedSong.title} » (${openSongBpm} BPM)`}
+                  className={`hidden xs:inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono font-semibold transition-colors cursor-pointer truncate max-w-[160px] ${
+                    bpm === openSongBpm
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-blue-500/10 hover:bg-blue-500/20 border-blue-500/30 text-blue-700 dark:text-blue-300'
+                  }`}
+                >
+                  <span>Chant {openSongBpm}</span>
+                </button>
+              )}
             </div>
           </div>
 

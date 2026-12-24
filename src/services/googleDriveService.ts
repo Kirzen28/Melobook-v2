@@ -1,4 +1,5 @@
 import { initializeApp, getApps } from 'firebase/app';
+import { authFetch } from '../utils/authFetch';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -292,11 +293,11 @@ export async function cacheDriveMediaForProjection(
   file: DriveMediaItem,
   accessToken: string
 ): Promise<string> {
-  const res = await fetch('/api/drive/cache-media', {
+  const res = await authFetch('/api/drive/cache-media', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`
+      'X-Google-Access-Token': accessToken
     },
     body: JSON.stringify({
       fileId: file.id,
@@ -306,11 +307,11 @@ export async function cacheDriveMediaForProjection(
   });
 
   if (!res.ok) {
-    if (res.status === 401) {
+    const errBody = await res.json().catch(() => ({}));
+    if (res.status === 401 && errBody?.code !== 'FIREBASE_AUTH_REQUIRED') {
       clearDriveTokenInMemory();
       throw new DriveApiError('Session Google Drive expirée. Reconnectez-vous.', 401);
     }
-    const errBody = await res.json().catch(() => ({}));
     throw new DriveApiError(
       errBody?.error || `Impossible de charger le média Drive (${res.status})`,
       res.status

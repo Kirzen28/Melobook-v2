@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
+import { MODAL_BACKDROP_MOTION, SHEET_PANEL_MOTION } from '../utils/motionPresets';
 import { 
   X, 
   ChevronLeft, 
@@ -89,8 +89,42 @@ const MINOR_KEY_CHOICES: KeyChoicePair[] = [
   { root: 11, latin: 'Si', anglo: 'B' },
 ];
 
+function parseSongKeyForPiano(rawKey?: string | null): { pair: KeyChoicePair; scaleId: 'major' | 'minor_nat' } | null {
+  if (!rawKey) return null;
+  const cleaned = rawKey.trim().replace(/♭/g, 'b').replace(/♯/g, '#');
+  if (!cleaned) return null;
+  const match = cleaned.match(/^(Do|Ré|Re|Mi|Fa|Sol|La|Si|[A-Ga-g])([#b]?)(m|min|mineur)?$/i);
+  if (!match) return null;
+  const token = (match[1] + (match[2] || '')).toLowerCase().replace(/^re/, 'ré');
+  const isMinor = Boolean(match[3]);
+  const pool = isMinor ? MINOR_KEY_CHOICES : MAJOR_KEY_CHOICES;
+  const exact = pool.find(
+    c => c.anglo.toLowerCase() === token || c.latin.toLowerCase() === token
+  );
+  if (exact) return { pair: exact, scaleId: isMinor ? 'minor_nat' : 'major' };
+  const enharmonic: Record<string, string> = {
+    db: 'c#', eb: 'd#', gb: 'f#', ab: 'g#', bb: 'a#',
+    'réb': 'do#', mib: 'ré#', solb: 'fa#', lab: 'sol#', sib: 'la#'
+  };
+  const alt = enharmonic[token];
+  if (!alt) return null;
+  const fallback = pool.find(
+    c => c.anglo.toLowerCase() === alt || c.latin.toLowerCase() === alt
+  );
+  return fallback ? { pair: fallback, scaleId: isMinor ? 'minor_nat' : 'major' } : null;
+}
+
 export const MiniPianoPopup: React.FC = () => {
-  const { isPianoOpen, setIsPianoOpen, pianoNoteDisplay, setPianoNoteDisplay } = useApp();
+  const { isPianoOpen, setIsPianoOpen, pianoNoteDisplay, setPianoNoteDisplay, selectedSong } = useApp();
+
+  const openSongPianoKey = useMemo(() => {
+    if (!selectedSong) return null;
+    const rawKey =
+      (selectedSong.key || '').trim() ||
+      ((selectedSong.contentChordPro || '').match(/^\s*\{key\s*:\s*([^}]+)\s*\}\s*$/im)?.[1] || '').trim();
+    return parseSongKeyForPiano(rawKey);
+  }, [selectedSong]);
+  const syncedPianoSongRef = useRef<string | null>(null);
 
   // Responsive default octaves based on screen size and orientation
   const [numOctaves, setNumOctaves] = useState<number>(() => {
@@ -176,13 +210,21 @@ export const MiniPianoPopup: React.FC = () => {
     pianoAudio.setTimbre(timbre);
   }, [volume, isMuted, timbre]);
 
-  // Clean up sounds when popup closes
+  // Clean up sounds when popup closes, sync key with open song when opened
   useEffect(() => {
     if (!isPianoOpen) {
       pianoAudio.stopAll();
       setPressedMidis(new Set());
+      syncedPianoSongRef.current = null;
+      return;
     }
-  }, [isPianoOpen]);
+    const nextKey = selectedSong ? `${selectedSong.id}:${openSongPianoKey?.pair.anglo || ''}:${openSongPianoKey?.scaleId || ''}` : null;
+    if (!nextKey || !openSongPianoKey || syncedPianoSongRef.current === nextKey) return;
+    syncedPianoSongRef.current = nextKey;
+    setSelectedRoot(openSongPianoKey.pair.root);
+    setSelectedScaleId(openSongPianoKey.scaleId);
+    setSelectedKeyPair(openSongPianoKey.pair);
+  }, [isPianoOpen, selectedSong, openSongPianoKey]);
 
   // Global mouse/pointer up listener to stop notes
   useEffect(() => {
@@ -223,6 +265,9 @@ export const MiniPianoPopup: React.FC = () => {
         const midi = baseMidi + keyToMidiOffset[k];
         handleNoteStart(midi);
       } else if (k === 'escape') {
+        if (e.defaultPrevented || document.querySelector('[data-app-select-portal="true"]')) return;
+        if (showKeyMenu) { setShowKeyMenu(false); return; }
+        if (isSettingsOpen) { setIsSettingsOpen(false); return; }
         setIsPianoOpen(false);
       }
     };
@@ -243,7 +288,7 @@ export const MiniPianoPopup: React.FC = () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [isPianoOpen, baseOctave, isSustainOn]);
+  }, [isPianoOpen, baseOctave, isSustainOn, showKeyMenu, isSettingsOpen, setIsPianoOpen]);
 
   // Calculate notes for current scale / tonality highlighting
   const tonalityNotes = useMemo(() => {
@@ -385,29 +430,29 @@ export const MiniPianoPopup: React.FC = () => {
           animate={MODAL_BACKDROP_MOTION.animate}
           exit={MODAL_BACKDROP_MOTION.exit}
           transition={MODAL_BACKDROP_MOTION.transition}
-          className="fixed inset-0 z-50 flex items-center justify-center pt-[max(0.75rem,var(--safe-top))] pb-[max(0.75rem,var(--safe-bottom))] pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] bg-black/50 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs select-none"
           onClick={() => setIsPianoOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Piano"
         >
           <motion.div
-            initial={MODAL_PANEL_MOTION.initial}
-            animate={MODAL_PANEL_MOTION.animate}
-            exit={MODAL_PANEL_MOTION.exit}
-            transition={MODAL_PANEL_MOTION.transition}
+            initial={SHEET_PANEL_MOTION.initial}
+            animate={SHEET_PANEL_MOTION.animate}
+            exit={SHEET_PANEL_MOTION.exit}
+            transition={SHEET_PANEL_MOTION.transition}
             onClick={(e) => e.stopPropagation()}
-            className="h-[360px] sm:h-[400px] max-h-[72vh] w-full max-w-xl md:max-w-2xl lg:max-w-3xl bg-white dark:bg-[#0E0E12] text-slate-900 dark:text-[#E0E0E0] rounded-2xl border border-slate-300 dark:border-[#2D2D36] shadow-2xl flex flex-col select-none touch-none relative"
+            className="h-[340px] sm:h-[400px] max-h-[75dvh] w-full max-w-xl md:max-w-2xl lg:max-w-3xl bg-slate-50 dark:bg-[#141416] text-slate-900 dark:text-[#E0E0E0] rounded-t-2xl sm:rounded-2xl border border-slate-300 dark:border-[#2B2B30] shadow-2xl flex flex-col select-none touch-none relative overflow-hidden pb-[var(--safe-bottom)] sm:pb-0"
           >
         {/* 1. Header Toolbar */}
-      <header className="relative sm:static shrink-0 px-3 py-2 sm:px-4 sm:py-2.5 bg-slate-50 dark:bg-[#141418] border-b border-slate-200 dark:border-[#24242C] flex items-center justify-between gap-2 flex-wrap text-xs shadow-md z-30">
+      <header className="relative sm:static shrink-0 px-4 py-2.5 bg-white dark:bg-[#18181B] border-b border-slate-200 dark:border-[#26262B] flex items-center justify-between gap-2 flex-wrap text-xs z-30">
         {/* Left: Branding & Octave navigation */}
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white tracking-wide">
-            <div className="w-6 h-6 rounded-md bg-blue-600/30 border border-blue-500/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
-              <Music className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white tracking-wide">
+            <div className="p-1.5 rounded-md bg-blue-600/15 border border-blue-500/35 flex items-center justify-center text-blue-700 dark:text-blue-400">
+              <Music className="w-4 h-4" />
             </div>
-            <span className="hidden xs:inline text-xs sm:text-sm font-semibold">Piano</span>
+            <span className="hidden xs:inline text-sm font-bold tracking-wide">Piano</span>
           </div>
 
           {/* Octave Shift Controls */}
@@ -438,6 +483,20 @@ export const MiniPianoPopup: React.FC = () => {
 
         {/* Right: Tonalité (même affichage que dans un chant), Sustain, Réglages, Close */}
         <div className="flex items-center gap-1.5 sm:gap-2 ml-auto flex-wrap">
+          {selectedSong && openSongPianoKey && (selectedRoot !== openSongPianoKey.pair.root || selectedScaleId !== openSongPianoKey.scaleId) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedRoot(openSongPianoKey.pair.root);
+                setSelectedScaleId(openSongPianoKey.scaleId);
+                setSelectedKeyPair(openSongPianoKey.pair);
+              }}
+              title={`Revenir à la tonalité du chant « ${selectedSong.title} »`}
+              className="h-7 sm:h-8 inline-flex items-center gap-1 px-2 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 text-[11px] font-semibold transition-colors cursor-pointer"
+            >
+              <span>Chant</span>
+            </button>
+          )}
           {/* Tonalité : Identique à l'affichage dans un chant */}
           <div className="sm:relative" ref={keyMenuRef}>
             <button
@@ -742,8 +801,10 @@ export const MiniPianoPopup: React.FC = () => {
 
           {/* Close button */}
           <button
+            type="button"
+            aria-label="Fermer le piano"
             onClick={() => setIsPianoOpen(false)}
-            className="p-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#202028] hover:bg-rose-100 dark:hover:bg-rose-950/40 text-slate-600 dark:text-gray-400 hover:text-rose-800 dark:hover:text-rose-300 border border-slate-300 dark:border-[#353542] hover:border-rose-500/50 transition-colors cursor-pointer ml-1"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-xl sm:rounded-md bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-rose-100 dark:hover:bg-rose-900/30 text-slate-700 dark:text-gray-300 hover:text-rose-800 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 cursor-pointer ml-1"
             title="Fermer le piano"
           >
             <X className="w-4 h-4" />

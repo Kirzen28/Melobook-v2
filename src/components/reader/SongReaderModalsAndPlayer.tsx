@@ -1,5 +1,6 @@
 import React from 'react';
 import { Song, StageSettings } from '../../types';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { getSpotifyEmbedUrl, getYouTubeEmbedUrl, isDirectAudioUrl } from '../../utils/chordUtils';
 import { PRESET_LANGUAGES, getLanguageMeta, getLinkedSongVersions } from '../../utils/languageUtils';
 import { AppSelect } from '../AppSelect';
@@ -109,6 +110,8 @@ export const SongReaderModalsAndPlayer: React.FC<SongReaderModalsAndPlayerProps>
   songs,
   stageSettings,
 }) => {
+  useEscapeKey(showAddTranslationModal, () => setShowAddTranslationModal(false));
+  useEscapeKey(showSetlistVersionModal, () => setShowSetlistVersionModal(false));
   return (
     <>
       {/* Modals & Popups (Hidden in Print) */}
@@ -158,6 +161,9 @@ export const SongReaderModalsAndPlayer: React.FC<SongReaderModalsAndPlayerProps>
       {showAddTranslationModal && song && (
         <div 
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-100"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ajouter une version traduite"
           onClick={() => setShowAddTranslationModal(false)}
         >
           <div 
@@ -278,6 +284,9 @@ export const SongReaderModalsAndPlayer: React.FC<SongReaderModalsAndPlayerProps>
         return (
           <div 
             className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-100"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Changer de version de langue"
             onClick={() => setShowSetlistVersionModal(false)}
           >
             <div 
@@ -644,7 +653,7 @@ export const SongReaderModalsAndPlayer: React.FC<SongReaderModalsAndPlayerProps>
                           href={`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:underline flex items-center gap-0.5"
+                          className="px-2 py-0.5 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#27272F] border border-slate-300 dark:border-[#32323C] text-slate-700 dark:text-gray-300 font-medium transition-colors inline-flex items-center gap-0.5"
                         >
                           <span>Voir sur YouTube</span>
                           <ExternalLink className="w-2.5 h-2.5" />

@@ -603,6 +603,12 @@ export const MembersDirectory: React.FC = () => {
         }
       }
       setConfirmDeleteTeamId(null);
+    } catch (err) {
+      showNotification({
+        title: "Erreur d'enregistrement",
+        message: err instanceof Error ? err.message : "Impossible d'enregistrer cette équipe.",
+        type: 'error'
+      });
     } finally {
       setIsSavingTeam(false);
     }
@@ -614,13 +620,21 @@ export const MembersDirectory: React.FC = () => {
       setConfirmDeleteTeamId(id);
       return;
     }
-    await deletePlanningTeam(id);
-    setConfirmDeleteTeamId(null);
-    const remaining = planningTeams.filter(t => t.id !== id);
-    if (remaining.length > 0) {
-      loadTeamIntoEditor(remaining[0]);
-    } else {
-      resetTeamEditorToNew();
+    try {
+      await deletePlanningTeam(id);
+      setConfirmDeleteTeamId(null);
+      const remaining = planningTeams.filter(t => t.id !== id);
+      if (remaining.length > 0) {
+        loadTeamIntoEditor(remaining[0]);
+      } else {
+        resetTeamEditorToNew();
+      }
+    } catch (err) {
+      showNotification({
+        title: 'Erreur de suppression',
+        message: err instanceof Error ? err.message : 'Impossible de supprimer cette équipe.',
+        type: 'error'
+      });
     }
   };
 
@@ -784,6 +798,12 @@ export const MembersDirectory: React.FC = () => {
         }
       }
       setEditingMember(null);
+    } catch (err) {
+      showNotification({
+        title: "Erreur d'enregistrement",
+        message: err instanceof Error ? err.message : 'Impossible de mettre à jour la fiche membre.',
+        type: 'error'
+      });
     } finally {
       setIsSaving(false);
     }
@@ -1509,6 +1529,9 @@ export const MembersDirectory: React.FC = () => {
         {inspectingMember && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Fiche de ${formatMemberDisplayName(inspectingMember, 'Membre')}`}
             className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setInspectingMember(null)}
           >
@@ -1858,6 +1881,9 @@ export const MembersDirectory: React.FC = () => {
         {editingMember && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Modifier ${formatMemberDisplayName(editingMember, 'Membre')}`}
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setEditingMember(null)}
           >
@@ -2440,6 +2466,9 @@ export const MembersDirectory: React.FC = () => {
         {isTeamsModalOpen && canManageTeams && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Équipes types"
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setIsTeamsModalOpen(false)}
           >
@@ -2608,14 +2637,14 @@ export const MembersDirectory: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setTeamDraftMemberIds(allUsers.map(u => u.uid))}
-                          className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                         >
                           Tout cocher
                         </button>
                         <button
                           type="button"
                           onClick={() => setTeamDraftMemberIds([])}
-                          className="text-slate-500 dark:text-gray-400 hover:underline cursor-pointer"
+                          className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#27272F] border border-slate-300 dark:border-[#32323C] text-slate-700 dark:text-gray-300 transition-colors cursor-pointer"
                         >
                           Vider
                         </button>

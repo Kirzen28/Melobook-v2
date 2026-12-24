@@ -429,7 +429,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
               bottom: coords.bottom,
               maxHeight: coords.maxHeight
             }}
-            className={`z-[9999] flex flex-col bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2D] rounded-lg shadow-2xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 ${
+            className={`z-[9999] flex flex-col bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2D] rounded-xl shadow-2xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 ${
               coords.placement === 'top' ? 'origin-bottom' : 'origin-top'
             }`}
           >
@@ -476,7 +476,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
                       <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400 select-none">
                         {group.label}
                       </div>
-                      <div className="space-y-0.5">
+                      <div className="space-y-1">
                         {group.options.map(renderOptionButton)}
                       </div>
                     </div>

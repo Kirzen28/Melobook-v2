@@ -41,7 +41,14 @@ import { Maximize2, Minimize2, EyeOff, Timer, Clock, Sparkles, BookOpen, Music, 
 
 
 export const PresentationDisplay: React.FC = () => {
-  const { songs, selectedSong } = useApp();
+  const { songs, selectedSong, currentUser } = useApp();
+  const activeGroupId = useMemo(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('groupId')?.trim();
+      if (fromUrl) return fromUrl;
+    } catch {}
+    return currentUser?.currentGroupId || undefined;
+  }, [currentUser?.currentGroupId]);
   useWakeLock(true);
   
   // 1. État unique de projection avec horodatage strict pour éliminer les race conditions
@@ -325,11 +332,12 @@ export const PresentationDisplay: React.FC = () => {
     };
   }, []);
 
-  // 6. Polling serveur HTTP de secours (toutes les 800ms, filtré par timestamp)
+  // 6. Polling serveur HTTP de secours (toutes les 800ms, isolé par groupId et filtré par timestamp)
   useEffect(() => {
+    if (!activeGroupId) return;
     let active = true;
     const poll = async () => {
-      const serverState = await fetchPresentationStateFromServer();
+      const serverState = await fetchPresentationStateFromServer(activeGroupId);
       if (active && serverState) {
         updateStateIfNewer(serverState);
       }
@@ -340,7 +348,7 @@ export const PresentationDisplay: React.FC = () => {
       active = false;
       clearInterval(interval);
     };
-  }, [updateStateIfNewer]);
+  }, [activeGroupId, updateStateIfNewer]);
 
   // 7. Navigation locale directe depuis l'écran de projection
   const handleLocalNav = useCallback((newIndex: number) => {

@@ -1,61 +1,50 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { UserProfile, Group, Song, Setlist, SetlistSongOverride, SetlistHistoryRecord, StageSettings, DisplaySettings, SongTypographySettings, SectionColors, SectionBorders, SongCardMetadataSettings, SongMetadataVisibility, UserRole, AccessPermission, SyncStatus, CustomPad, PlanningTeam, PlanningTeamMember, PlanningLocation, PlanningAvailability, PlanningAssignment, PlanningAvailabilityStatus, PlanningPole, MemberGroup, VocalProfile, AvailabilityRequest, AvailabilityRequestScope, ChangelogEntry, PlanningSlotStatus, PianoNoteDisplayMode } from '../types';
+import { UserProfile, Group, Song, Setlist, SetlistHistoryRecord, StageSettings, DisplaySettings, SongTypographySettings, SectionColors, SectionBorders, SongCardMetadataSettings, SongMetadataVisibility, UserRole, AccessPermission, SyncStatus, CustomPad, PlanningTeam, PlanningTeamMember, PlanningLocation, PlanningAvailability, PlanningAssignment, MemberGroup, AvailabilityRequest, ChangelogEntry, MemberNotificationItem, MemberNotificationPreferences, PianoNoteDisplayMode, RoadmapItem } from '../types';
 import { subscribeChangelogEntries } from '../services/changelogService';
+import { fetchRecentRoadmapItems } from '../services/roadmapService';
 import { buildMemberNotifications } from '../utils/dashboardUtils';
+import { getTodayIsoDate } from '../utils/planningUtils';
+import { requestLeaveEditor } from '../utils/editorLeaveGuard';
+import {
+  AssignmentChangeNotice,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  diffUpcomingAssignmentChanges,
+  getNativeNotificationPermission,
+  loadAssignmentChanges,
+  loadAssignmentSnapshots,
+  loadDeliveredNativeIds,
+  loadLocalNotificationPrefs,
+  pickNativeNotificationsToDispatch,
+  requestNativeNotificationPermission,
+  sanitizeNotificationPreferences,
+  saveAssignmentChanges,
+  saveAssignmentSnapshots,
+  saveDeliveredNativeIds,
+  saveLocalNotificationPrefs,
+  showNativeNotification
+} from '../utils/notificationUtils';
 import { splitLegacyVocalRolesAndTessitura } from '../utils/vocalRangeUtils';
 import { isMainAppAdmin } from '../utils/roadmapUtils';
-import { sanitizePhoneInput, validatePhoneInput } from '../utils/memberPhoneUtils';
-import { DEFAULT_CATEGORY_SUGGESTIONS, MAX_CUSTOM_CATEGORIES, MAX_HIDDEN_CATEGORIES, collectExcludedTagUsage, filterExcludedCategoryTags, normalizeCategoryKey, renameTagInList, sanitizeCategoryList } from '../utils/categoryUtils';
-import { MAX_MEMBER_REGIE_ROLES, sanitizeSkillList } from '../utils/memberSkillsUtils';
-import { appendSetlistToDerouleMoments, buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, getTodayIsoDate, isValidIsoDate, makeAvailabilityDocId, normalizePlanningEventType, removeSetlistFromDerouleMoments, resolveAssignmentTeamIds, resolvePrimarySetlistFromDeroule, sanitizeDerouleSetlistMoments, sanitizePlanningSlots, sanitizePlanningTeamIds, sanitizePlanningTeamMembers, sanitizePlanningTeamNames } from '../utils/planningUtils';
-import {
-  detectSetlistKeyChanges,
-  getPersonalKeysCacheKey,
-  getPersonalSongStorageKey,
-  getPianoNoteDisplayCacheKey,
-  getSeenSetlistKeyVersionsCacheKey,
-  normalizePersonalKeyValue,
-  sanitizePersonalKeys,
-  sanitizePianoNoteDisplay,
-  sanitizeSeenSetlistKeyVersions
-} from '../utils/personalMusicSettings';
-import {
-  computeLegacyGroupToTeamMigrations,
-  computePlanningTeamMembershipUpdates,
-  normalizeMemberGroupColor
-} from '../utils/memberGroupsUtils';
-import {
-  formatFirstLastDisplayName,
-  formatMemberDisplayName,
-  splitMemberNameParts
-} from '../utils/memberNameUtils';
-import {
-  ALL_ACCESSES,
-  accessesToLegacyRole,
-  formatAccessSummary,
-  isRegieOnlyAccesses,
-  legacyRoleToAccesses,
-  normalizeAccessList,
-  normalizeJoinableAccessList,
-  resolveMemberAccesses
-} from '../utils/accessUtils';
+import { sanitizePhoneInput } from '../utils/memberPhoneUtils';
+import { sanitizePlanningTeamMembers } from '../utils/planningUtils';
+import { detectSetlistKeyChanges, getPersonalKeysCacheKey, getPianoNoteDisplayCacheKey, getSeenSetlistKeyVersionsCacheKey, normalizePersonalKeyValue, sanitizePersonalKeys, sanitizePianoNoteDisplay, sanitizeSeenSetlistKeyVersions } from '../utils/personalMusicSettings';
+import { computeLegacyGroupToTeamMigrations, computePlanningTeamMembershipUpdates } from '../utils/memberGroupsUtils';
+import { formatMemberDisplayName, splitMemberNameParts } from '../utils/memberNameUtils';
+import { ALL_ACCESSES, accessesToLegacyRole, isRegieOnlyAccesses, normalizeAccessList, normalizeJoinableAccessList, resolveMemberAccesses } from '../utils/accessUtils';
 import { DEFAULT_DISPLAY_SETTINGS, DEFAULT_SONG_METADATA_VISIBILITY } from '../utils/displayDefaults';
-import { auth, db, storage, storageRef, uploadBytes, getDownloadURL, collection, doc, getDoc, getDocs, limit, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, signOut, serverTimestamp, arrayUnion, writeBatch, deleteField, OperationType, handleFirestoreError } from '../firebase';
-import { onAuthStateChanged, updateProfile, User as FirebaseUser } from 'firebase/auth';
-import { fetchYouTubeDuration, getYouTubeVideoId } from '../utils/chordUtils';
+import { auth, db, storage, storageRef, uploadBytes, getDownloadURL, collection, doc, getDoc, getDocs, limit, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, signOut, serverTimestamp, arrayUnion, deleteField, OperationType, handleFirestoreError } from '../firebase';
+import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { detectSongLanguage } from '../utils/languageUtils';
 import { registerServiceWorker, checkForAppUpdateDetailed, refreshAppCachePreservingOfflineData, formatBuildInfo, canAutoReloadForBuild, markAutoReloadForBuild, isDevEnvironmentHost, detectPWAEnvironment, cacheSongInWorker, cacheSetlistInWorker, cacheAllDataInWorker, getAllCachedSongs, getAllCachedSetlists, clearAllLocalCaches, getOfflineStorageStats } from '../utils/pwaCache';
-import { 
-  deleteSongFromIndexedDB, 
-  deleteSetlistFromIndexedDB,
-  saveCustomPadToIndexedDB,
-  getAllCustomPadsFromIndexedDB,
-  deleteCustomPadFromIndexedDB
-} from '../utils/indexedDB';
+import { saveCustomPadToIndexedDB, getAllCustomPadsFromIndexedDB, deleteCustomPadFromIndexedDB } from '../utils/indexedDB';
 import { padAudio } from '../utils/padAudio';
 import { NotificationProvider, useNotificationActions } from './NotificationContext';
 import { AppContextType, DEFAULT_STAGE_SETTINGS, EMPTY_NOTIFICATIONS, generateInviteCode, getPersonalCaposCacheKey, loadLibraryLocalCache, sanitizePersonalCapos, stripUndefined } from './appContextShared';
 import { useAppConfigs } from './useAppConfigs';
+import { useLibraryCategories } from './useLibraryCategories';
+import { useSongAndSetlistActions } from './useSongAndSetlistActions';
+import { usePlanningActions } from './usePlanningActions';
+import { useGroupAndMemberActions } from './useGroupAndMemberActions';
 
 const AppContext = createContext<AppContextType | null>(null);
 
@@ -77,6 +66,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [isGuest, setIsGuest] = useState<boolean>(false);
   const [needsLibraryOnboarding, setNeedsLibraryOnboarding] = useState<boolean>(false);
+  const [needsMemberProfileOnboarding, setNeedsMemberProfileOnboarding] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const isSuperAdmin = useMemo(() => {
     if (isGuest) return false;
@@ -100,6 +90,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     canManageSetlists: false,
     canAccessSettings: true
   });
+
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
 
   const setActiveTab = useCallback((tab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => {
     const p = permissionsRef.current;
@@ -142,15 +135,23 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       else if (tab === 'presentation' && !p.canAccessProjection) resolvedTab = fallback;
     }
 
-    if (resolvedTab !== 'planning' && resolvedTab !== 'setlists' && resolvedTab !== 'editor') {
-      setIsLiveSetlistOpen(false);
-      setIsLiveAddSongModalOpen(false);
-      setEditorReturnTarget(null);
+    const applyTab = () => {
+      if (resolvedTab !== 'planning' && resolvedTab !== 'setlists' && resolvedTab !== 'editor') {
+        setIsLiveSetlistOpen(false);
+        setIsLiveAddSongModalOpen(false);
+        setEditorReturnTarget(null);
+      }
+      setActiveTabState(resolvedTab);
+      if (!isGuest && typeof window !== 'undefined') {
+        localStorage.setItem('songbook_active_tab', resolvedTab);
+      }
+    };
+
+    if (activeTabRef.current === 'editor' && resolvedTab !== 'editor') {
+      requestLeaveEditor(applyTab);
+      return;
     }
-    setActiveTabState(resolvedTab);
-    if (!isGuest && typeof window !== 'undefined') {
-      localStorage.setItem('songbook_active_tab', resolvedTab);
-    }
+    applyTab();
   }, [isGuest]);
 
   useEffect(() => {
@@ -331,6 +332,17 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
   const [hasNotificationStateDoc, setHasNotificationStateDoc] = useState<boolean>(false);
   const [dashboardChangelogEntries, setDashboardChangelogEntries] = useState<ChangelogEntry[]>([]);
+  const [recentRoadmapItems, setRecentRoadmapItems] = useState<RoadmapItem[]>([]);
+  const [notificationPreferences, setNotificationPreferences] = useState<MemberNotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [nativeNotificationPermission, setNativeNotificationPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNativeNotificationPermission()
+  );
+  const [notificationNowMs, setNotificationNowMs] = useState<number>(() => Date.now());
+  const [assignmentChanges, setAssignmentChanges] = useState<AssignmentChangeNotice[]>([]);
+  const [requestedSettingsSection, setRequestedSettingsSection] = useState<string | null>(null);
+  const deliveredNativeIdsRef = useRef<string[]>([]);
+  const hasSeededNativeIdsRef = useRef<boolean>(false);
+  const lastRoadmapFetchAtRef = useRef<number>(0);
   // Legacy member_groups kept strictly internal for automatic migration -> planning_teams
   const [memberGroups, setMemberGroups] = useState<MemberGroup[]>([]);
   const [planningTeamsSyncedGroupId, setPlanningTeamsSyncedGroupId] = useState<string | null>(null);
@@ -1017,10 +1029,20 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const clearOfflineStorage = useCallback(async () => {
     try {
       await clearAllLocalCaches();
+      try {
+        const draftKeys: string[] = [];
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('melobook_editor_draft_')) draftKeys.push(k);
+        }
+        draftKeys.forEach(k => localStorage.removeItem(k));
+      } catch {
+        // Ignore storage access errors
+      }
       await refreshOfflineStats();
       showNotification({
         title: 'Stockage local réinitialisé',
-        message: 'Le cache hors-ligne IndexedDB a été vidé avec succès.',
+        message: 'Le cache hors-ligne et les brouillons locaux ont été vidés.',
         type: 'info'
       });
     } catch (e) {
@@ -1572,7 +1594,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const completeSignupCreateLibrary = useCallback(async (
     libraryName: string,
     libraryDescription = '',
-    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string; phone?: string },
+    options?: { keepProfileOnboardingOpen?: boolean }
   ): Promise<Group> => {
     const user = auth.currentUser;
     if (!user) {
@@ -1591,6 +1614,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       : { displayName: typeof displayNameOverride === 'string' ? displayNameOverride : undefined };
     const cleanFirst = overrideObj.firstName?.trim().slice(0, 80) || undefined;
     const cleanLast = overrideObj.lastName?.trim().slice(0, 80) || undefined;
+    const cleanPhone = overrideObj.phone?.trim().slice(0, 32) || undefined;
     const fallbackParts = (!cleanFirst && !cleanLast && overrideObj.displayName)
       ? splitMemberNameParts(overrideObj.displayName)
       : null;
@@ -1622,6 +1646,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       displayName: finalDisplayName,
       firstName: storedFirst,
       lastName: storedLast,
+      phone: cleanPhone,
       currentGroupId: newId,
       role: 'admin',
       accesses: [...ALL_ACCESSES]
@@ -1632,6 +1657,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       displayName: finalDisplayName,
       firstName: storedFirst,
       lastName: storedLast,
+      phone: cleanPhone,
       role: 'admin' as UserRole,
       accesses: [...ALL_ACCESSES]
     });
@@ -1679,6 +1705,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     }
     setCurrentUser(userProfile);
     setNeedsLibraryOnboarding(false);
+    if (options?.keepProfileOnboardingOpen) {
+      setNeedsMemberProfileOnboarding(true);
+    }
     setActiveTab(permissionsRef.current.isSuperAdmin ? 'dashboard' : 'repertoire');
 
     showNotification({
@@ -1717,8 +1746,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   // Compléter l'inscription en rejoignant une bibliothèque existante via son identifiant
   const completeSignupJoinLibrary = useCallback(async (
     libraryIdentifier: string,
-    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string },
-    requestedAccesses?: AccessPermission[]
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string; phone?: string },
+    requestedAccesses?: AccessPermission[],
+    options?: { keepProfileOnboardingOpen?: boolean }
   ): Promise<Group> => {
     const user = auth.currentUser;
     if (!user) {
@@ -1774,6 +1804,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       : { displayName: typeof displayNameOverride === 'string' ? displayNameOverride : undefined };
     const cleanFirst = overrideObj.firstName?.trim().slice(0, 80) || undefined;
     const cleanLast = overrideObj.lastName?.trim().slice(0, 80) || undefined;
+    const cleanPhone = overrideObj.phone?.trim().slice(0, 32) || undefined;
     const fallbackParts = (!cleanFirst && !cleanLast && overrideObj.displayName)
       ? splitMemberNameParts(overrideObj.displayName)
       : null;
@@ -1812,6 +1843,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         displayName: finalDisplayName,
         firstName: storedFirst,
         lastName: storedLast,
+        phone: cleanPhone,
         role: roleInLibrary,
         accesses: accessesInLibrary
       });
@@ -1826,6 +1858,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         displayName: finalDisplayName,
         firstName: storedFirst,
         lastName: storedLast,
+        phone: cleanPhone,
         currentGroupId: matchedGroup.id,
         role: roleInLibrary,
         accesses: accessesInLibrary
@@ -1854,6 +1887,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
       setCurrentUser(userProfile);
       setNeedsLibraryOnboarding(false);
+      if (options?.keepProfileOnboardingOpen) {
+        setNeedsMemberProfileOnboarding(true);
+      }
       setPendingJoinGroup(null);
       const isJoiningRegieOnly = isRegieOnlyAccesses(accessesInLibrary);
       setActiveTab(
@@ -2641,15 +2677,25 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     };
   }, [currentGroup?.id, currentUser?.uid, isGuest]);
 
-  // Sync user notification read state & latest changelog entries for Member Dashboard
+  // Sync user notification read state, preferences & latest changelog entries
   useEffect(() => {
     if (isGuest || !currentUser?.uid) {
       setReadNotificationIds([]);
       setHasNotificationStateDoc(false);
       setDashboardChangelogEntries([]);
+      setRecentRoadmapItems([]);
+      setAssignmentChanges([]);
+      setNotificationPreferences(DEFAULT_NOTIFICATION_PREFERENCES);
+      deliveredNativeIdsRef.current = [];
+      hasSeededNativeIdsRef.current = false;
       return;
     }
     const uid = currentUser.uid;
+    setNativeNotificationPermission(getNativeNotificationPermission());
+    setNotificationPreferences(loadLocalNotificationPrefs(uid));
+    deliveredNativeIdsRef.current = loadDeliveredNativeIds(uid);
+    hasSeededNativeIdsRef.current = deliveredNativeIdsRef.current.length > 0;
+
     if (typeof window !== 'undefined') {
       try {
         const cached = localStorage.getItem(`melobook_read_notifs_${uid}`);
@@ -2668,7 +2714,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       (snap) => {
         if (snap.exists()) {
           setHasNotificationStateDoc(true);
-          const data = snap.data() as { readIds?: unknown };
+          const data = snap.data() as { readIds?: unknown; preferences?: unknown };
           const ids = Array.isArray(data?.readIds)
             ? data.readIds.filter((x): x is string => typeof x === 'string').slice(0, 200)
             : [];
@@ -2677,6 +2723,11 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             try {
               localStorage.setItem(`melobook_read_notifs_${uid}`, JSON.stringify(ids));
             } catch {}
+          }
+          if (data?.preferences) {
+            const cleanPrefs = sanitizeNotificationPreferences(data.preferences);
+            setNotificationPreferences(cleanPrefs);
+            saveLocalNotificationPrefs(uid, cleanPrefs);
           }
         } else {
           setHasNotificationStateDoc(false);
@@ -2693,11 +2744,69 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setDashboardChangelogEntries(entries);
     });
 
+    const loadRecentRoadmapIfStale = () => {
+      const now = Date.now();
+      if (now - lastRoadmapFetchAtRef.current < 10 * 60 * 1000) return;
+      lastRoadmapFetchAtRef.current = now;
+      fetchRecentRoadmapItems(25).then((items) => {
+        if (items.length > 0) setRecentRoadmapItems(items);
+      });
+    };
+    loadRecentRoadmapIfStale();
+
+    const tickInterval = window.setInterval(() => {
+      if (!document.hidden) {
+        setNotificationNowMs(Date.now());
+      }
+    }, 5 * 60 * 1000);
+
+    const onVisibility = () => {
+      if (!document.hidden) {
+        setNotificationNowMs(Date.now());
+        setNativeNotificationPermission(getNativeNotificationPermission());
+        loadRecentRoadmapIfStale();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
       unsubNotifState();
       unsubChangelog();
+      window.clearInterval(tickInterval);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [currentUser?.uid, isGuest]);
+
+  // Detect schedule/location/setlist changes on upcoming assigned events
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    const groupId = currentGroup?.id;
+    if (isGuest || !uid || !groupId) {
+      setAssignmentChanges([]);
+      return;
+    }
+    const existingChanges = loadAssignmentChanges(uid, groupId);
+    if (planningAssignments.length === 0) {
+      setAssignmentChanges(existingChanges);
+      return;
+    }
+    const prevSnaps = loadAssignmentSnapshots(uid, groupId);
+    const { nextSnapshots, changes } = diffUpcomingAssignmentChanges({
+      assignments: planningAssignments,
+      uid,
+      todayIso: getTodayIsoDate(),
+      prevSnapshots: prevSnaps,
+    });
+    saveAssignmentSnapshots(uid, groupId, nextSnapshots);
+    if (changes.length > 0) {
+      const existingIds = new Set(existingChanges.map((c) => c.id));
+      const merged = [...changes.filter((c) => !existingIds.has(c.id)), ...existingChanges].slice(0, 30);
+      saveAssignmentChanges(uid, groupId, merged);
+      setAssignmentChanges(merged);
+    } else {
+      setAssignmentChanges(existingChanges);
+    }
+  }, [currentUser?.uid, currentGroup?.id, isGuest, planningAssignments]);
 
   // Synchronisation en temps réel des bibliothèques (toutes pour l'Admin Suprême, sinon celles dont l'utilisateur est membre)
   useEffect(() => {
@@ -2764,1829 +2873,115 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     showNotification,
   });
 
-  // Catégories de chants partagées par bibliothèque (stockées sur /groups/{groupId})
-  const libraryCustomCategories = useMemo(
-    () => sanitizeCategoryList(currentGroup?.customCategories, MAX_CUSTOM_CATEGORIES),
-    [currentGroup?.customCategories]
-  );
-  const libraryHiddenCategories = useMemo(
-    () => sanitizeCategoryList(currentGroup?.hiddenCategories, MAX_HIDDEN_CATEGORIES),
-    [currentGroup?.hiddenCategories]
-  );
-
-  const persistGroupCategories = useCallback(async (
-    nextCustom: string[],
-    nextHidden: string[]
-  ): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const groupId = currentGroup?.id;
-    if (!groupId) {
-      showNotification('Aucune bibliothèque active sélectionnée', 'error');
-      return false;
-    }
-    if (!permissionsRef.current.canManageSongs) {
-      showNotification("Vous n'avez pas les droits pour modifier les catégories de cette bibliothèque", 'error');
-      return false;
-    }
-    const cleanCustom = sanitizeCategoryList(nextCustom, MAX_CUSTOM_CATEGORIES);
-    const cleanHidden = sanitizeCategoryList(nextHidden, MAX_HIDDEN_CATEGORIES);
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId), {
-        customCategories: cleanCustom,
-        hiddenCategories: cleanHidden,
-        updatedAt: serverTimestamp()
-      });
-      setAllGroups(prev => prev.map(g => (
-        g.id === groupId ? { ...g, customCategories: cleanCustom, hiddenCategories: cleanHidden } : g
-      )));
-      setCurrentGroup(prev => (
-        prev && prev.id === groupId ? { ...prev, customCategories: cleanCustom, hiddenCategories: cleanHidden } : prev
-      ));
-      return true;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${groupId}`);
-      return false;
-    }
-  }, [blockIfGuest, currentGroup?.id, showNotification]);
-
-  const commitSongTagPatches = useCallback(async (
-    patches: Array<{ songId: string; tags: string[] }>
-  ): Promise<number> => {
-    const groupId = currentGroup?.id;
-    if (!groupId || patches.length === 0) return 0;
-
-    const BATCH_LIMIT = 400;
-    for (let i = 0; i < patches.length; i += BATCH_LIMIT) {
-      const slice = patches.slice(i, i + BATCH_LIMIT);
-      const batch = writeBatch(db);
-      for (const patch of slice) {
-        batch.update(doc(db, 'groups', groupId, 'songs', patch.songId), {
-          tags: patch.tags,
-          updatedAt: serverTimestamp()
-        });
-      }
-      await batch.commit();
-    }
-
-    const patchMap = new Map(patches.map(p => [p.songId, p.tags]));
-    setSongs(prev => prev.map(s => (patchMap.has(s.id) ? { ...s, tags: patchMap.get(s.id)! } : s)));
-    setSelectedSong(prev => (prev && patchMap.has(prev.id) ? { ...prev, tags: patchMap.get(prev.id)! } : prev));
-    return patches.length;
-  }, [currentGroup?.id]);
-
-  const createLibraryCategory = useCallback(async (name: string): Promise<boolean> => {
-    const trimmed = name.trim().slice(0, 60);
-    if (!trimmed) return false;
-    const key = normalizeCategoryKey(trimmed);
-    const nextHidden = libraryHiddenCategories.filter(c => normalizeCategoryKey(c) !== key);
-    const alreadyCustom = libraryCustomCategories.some(c => normalizeCategoryKey(c) === key);
-    const nextCustom = alreadyCustom ? libraryCustomCategories : [...libraryCustomCategories, trimmed];
-    if (alreadyCustom && nextHidden.length === libraryHiddenCategories.length) return true;
-    return persistGroupCategories(nextCustom, nextHidden);
-  }, [libraryCustomCategories, libraryHiddenCategories, persistGroupCategories]);
-
-  const renameLibraryCategory = useCallback(async (
-    oldName: string,
-    newName: string
-  ): Promise<{ updatedSongs: number; ok: boolean }> => {
-    if (blockIfGuest()) return { updatedSongs: 0, ok: false };
-    const groupId = currentGroup?.id;
-    const trimmedOld = oldName.trim();
-    const trimmedNew = newName.trim().slice(0, 60);
-    if (!groupId || !trimmedOld || !trimmedNew || !permissionsRef.current.canManageSongs) {
-      return { updatedSongs: 0, ok: false };
-    }
-    const oldKey = normalizeCategoryKey(trimmedOld);
-    const newKey = normalizeCategoryKey(trimmedNew);
-    if (trimmedOld === trimmedNew) return { updatedSongs: 0, ok: true };
-
-    const isDefaultOld = DEFAULT_CATEGORY_SUGGESTIONS.some(c => normalizeCategoryKey(c) === oldKey);
-    const isDefaultNew = DEFAULT_CATEGORY_SUGGESTIONS.some(c => normalizeCategoryKey(c) === newKey);
-
-    let nextCustom = libraryCustomCategories.filter(c => normalizeCategoryKey(c) !== oldKey);
-    if (!isDefaultNew && !nextCustom.some(c => normalizeCategoryKey(c) === newKey)) {
-      nextCustom = [...nextCustom, trimmedNew];
-    }
-
-    let nextHidden = libraryHiddenCategories.filter(c => normalizeCategoryKey(c) !== newKey);
-    if (isDefaultOld && oldKey !== newKey) {
-      const canonicalOld = DEFAULT_CATEGORY_SUGGESTIONS.find(c => normalizeCategoryKey(c) === oldKey) || trimmedOld;
-      if (!nextHidden.some(c => normalizeCategoryKey(c) === oldKey)) {
-        nextHidden = [...nextHidden, canonicalOld];
-      }
-    }
-
-    const ok = await persistGroupCategories(nextCustom, nextHidden);
-    if (!ok) return { updatedSongs: 0, ok: false };
-
-    const patches: Array<{ songId: string; tags: string[] }> = [];
-    for (const song of songs) {
-      const { nextTags, changed } = renameTagInList(song.tags, trimmedOld, trimmedNew);
-      if (changed) {
-        patches.push({ songId: song.id, tags: nextTags });
-      }
-    }
-
-    try {
-      const updatedSongs = await commitSongTagPatches(patches);
-      return { updatedSongs, ok: true };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${groupId}/songs`);
-      return { updatedSongs: 0, ok: false };
-    }
-  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, libraryCustomCategories, libraryHiddenCategories, persistGroupCategories, songs]);
-
-  const deleteLibraryCategory = useCallback(async (
-    name: string,
-    removeFromSongs: boolean
-  ): Promise<{ updatedSongs: number; ok: boolean }> => {
-    if (blockIfGuest()) return { updatedSongs: 0, ok: false };
-    const groupId = currentGroup?.id;
-    const trimmed = name.trim();
-    if (!groupId || !trimmed || !permissionsRef.current.canManageSongs) return { updatedSongs: 0, ok: false };
-    const key = normalizeCategoryKey(trimmed);
-
-    const nextCustom = libraryCustomCategories.filter(c => normalizeCategoryKey(c) !== key);
-    const defaultMatch = DEFAULT_CATEGORY_SUGGESTIONS.find(c => normalizeCategoryKey(c) === key);
-    const nextHidden = defaultMatch && !libraryHiddenCategories.some(c => normalizeCategoryKey(c) === key)
-      ? [...libraryHiddenCategories, defaultMatch]
-      : libraryHiddenCategories;
-
-    const ok = await persistGroupCategories(nextCustom, nextHidden);
-    if (!ok) return { updatedSongs: 0, ok: false };
-
-    if (!removeFromSongs) return { updatedSongs: 0, ok: true };
-
-    const patches: Array<{ songId: string; tags: string[] }> = [];
-    for (const song of songs) {
-      if (!song.tags?.some(t => normalizeCategoryKey(t) === key)) continue;
-      const nextTags = song.tags.filter(t => normalizeCategoryKey(t) !== key);
-      patches.push({ songId: song.id, tags: nextTags });
-    }
-
-    try {
-      const updatedSongs = await commitSongTagPatches(patches);
-      return { updatedSongs, ok: true };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${groupId}/songs`);
-      return { updatedSongs: 0, ok: false };
-    }
-  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, libraryCustomCategories, libraryHiddenCategories, persistGroupCategories, songs]);
-
-  const restoreDefaultLibraryCategories = useCallback(async (): Promise<void> => {
-    await persistGroupCategories(libraryCustomCategories, []);
-  }, [libraryCustomCategories, persistGroupCategories]);
-
-  const cleanExcludedTagsFromSongs = useCallback(async (): Promise<{ cleanedSongs: number; removedOccurrences: number }> => {
-    if (blockIfGuest() || !permissionsRef.current.canManageSongs || !currentGroup?.id) {
-      return { cleanedSongs: 0, removedOccurrences: 0 };
-    }
-    const usage = collectExcludedTagUsage(songs, songCategoriesConfig.excludedTags);
-    if (usage.affectedSongs.length === 0) {
-      return { cleanedSongs: 0, removedOccurrences: 0 };
-    }
-    try {
-      const patches = usage.affectedSongs.map(a => ({ songId: a.songId, tags: a.remainingTags }));
-      const cleanedSongs = await commitSongTagPatches(patches);
-      return { cleanedSongs, removedOccurrences: usage.totalRemovedOccurrences };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${currentGroup.id}/songs`);
-      return { cleanedSongs: 0, removedOccurrences: 0 };
-    }
-  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, songCategoriesConfig.excludedTags, songs]);
-
-  // Song Actions (scopées dans /groups/{groupId}/songs)
-  const createSong = useCallback(async (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => {
-    if (blockIfGuest()) return '';
-    const groupId = currentGroup?.id;
-    if (!groupId) {
-      showNotification('Aucune bibliothèque active sélectionnée', 'error');
-      return '';
-    }
-    const newId = 'song_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
-    const safeTitle = (typeof songData.title === 'string' ? songData.title : '').trim().slice(0, 240) || 'Nouveau Chant';
-    const safeChordPro = (typeof songData.contentChordPro === 'string' ? songData.contentChordPro : '').slice(0, 100000);
-    const resolvedLanguage = ((typeof songData.language === 'string' && songData.language.trim())
-      ? songData.language
-      : detectSongLanguage(safeTitle, safeChordPro || (typeof songData.content === 'string' ? songData.content : undefined))).slice(0, 40);
-
-    const toFiniteInt = (val: unknown): number | undefined => {
-      if (typeof val === 'number' && Number.isFinite(val)) return Math.round(val);
-      if (typeof val === 'string' && val.trim() !== '') {
-        const parsed = Number(val);
-        if (Number.isFinite(parsed)) return Math.round(parsed);
-      }
-      return undefined;
-    };
-    const toSafeStr = (val: unknown, maxLen: number): string | undefined =>
-      typeof val === 'string' ? val.slice(0, maxLen) : undefined;
-    const toSafeStrList = (val: unknown, maxItems: number): string[] | undefined =>
-      Array.isArray(val) ? val.filter((x): x is string => typeof x === 'string').slice(0, maxItems) : undefined;
-
-    const resolvedBpm = toFiniteInt(songData.bpm) ?? toFiniteInt(songData.tempo);
-    const resolvedTimeSig = toSafeStr(songData.timeSignature, 20);
-    const resolvedYoutubeUrl = toSafeStr(songData.youtubeUrl, 1000);
-    const hasValidYoutube = Boolean(resolvedYoutubeUrl && getYouTubeVideoId(resolvedYoutubeUrl));
-    const explicitDuration = toSafeStr(songData.duration, 32);
-    const cleanExplicitDuration = (explicitDuration && explicitDuration.trim().toLowerCase() !== 'auto')
-      ? explicitDuration.trim()
-      : undefined;
-    const hasExplicitCustomDuration = Boolean(
-      cleanExplicitDuration &&
-      songData.durationMode !== 'auto'
-    );
-    const resolvedDurationMode: 'auto' | 'custom' = hasExplicitCustomDuration ? 'custom' : 'auto';
-    const resolvedDuration = hasExplicitCustomDuration
-      ? cleanExplicitDuration
-      : (hasValidYoutube ? cleanExplicitDuration : undefined);
-
-    const newSong: Song = stripUndefined({
-      id: newId,
-      groupId,
-      title: safeTitle,
-      artist: toSafeStr(songData.artist, 200),
-      album: toSafeStr(songData.album, 200),
-      key: toSafeStr(songData.key, 24),
-      tempo: toFiniteInt(songData.tempo),
-      bpm: toFiniteInt((songData as any).bpm),
-      timeSignature: resolvedTimeSig,
-      duration: resolvedDuration,
-      durationMode: resolvedDurationMode,
-      ccli: toSafeStr(songData.ccli, 64),
-      copyright: toSafeStr(songData.copyright, 500),
-      youtubeUrl: resolvedYoutubeUrl,
-      audioUrl: toSafeStr(songData.audioUrl, 1000),
-      spotifyUrl: toSafeStr(songData.spotifyUrl, 1000),
-      contentChordPro: safeChordPro,
-      content: toSafeStr(songData.content, 100000),
-      folderId: songData.folderId === null ? null : toSafeStr(songData.folderId, 128),
-      capo: toFiniteInt(songData.capo),
-      tags: toSafeStrList(songData.tags, 50),
-      language: resolvedLanguage,
-      linkedSongIds: toSafeStrList(songData.linkedSongIds, 50),
-      notes: toSafeStr(songData.notes, 5000),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    });
-
-    songsRef.current = [newSong, ...songsRef.current.filter(s => s.id !== newId)];
-    setSongs(prev => {
-      const filtered = prev.filter(s => s.id !== newId);
-      return [newSong, ...filtered];
-    });
-    setSelectedSong(newSong);
-
-    showNotification('Enregistré');
-
-    try {
-      const docRef = doc(db, 'groups', groupId, 'songs', newId);
-      await setDoc(docRef, stripUndefined({ ...newSong, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
-      if (resolvedDurationMode === 'auto' && resolvedYoutubeUrl && getYouTubeVideoId(resolvedYoutubeUrl)) {
-        fetchYouTubeDuration(resolvedYoutubeUrl).then((ytDur) => {
-          if (!ytDur?.formatted || ytDur.formatted === resolvedDuration) return;
-          const nextUpdatedAt = new Date().toISOString();
-          songsRef.current = songsRef.current.map(s => s.id === newId ? { ...s, duration: ytDur.formatted, durationMode: 'auto', updatedAt: nextUpdatedAt } : s);
-          setSongs(prev => prev.map(s => s.id === newId ? { ...s, duration: ytDur.formatted, durationMode: 'auto', updatedAt: nextUpdatedAt } : s));
-          setSelectedSong(prev => (prev && prev.id === newId) ? { ...prev, duration: ytDur.formatted, durationMode: 'auto', updatedAt: nextUpdatedAt } : prev);
-          updateDoc(docRef, { duration: ytDur.formatted, durationMode: 'auto', updatedAt: serverTimestamp() }).catch(() => {});
-        }).catch(() => {});
-      }
-    } catch (e) {
-      console.warn('Saved song locally (Firestore offline/error):', e);
-    }
-
-    return newId;
-  }, [currentGroup?.id, showNotification]);
-
-  const importSong = useCallback(async (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => {
-    const cleanedTags = filterExcludedCategoryTags(songData.tags, songCategoriesConfig.excludedTags);
-    return await createSong({ ...songData, tags: cleanedTags });
-  }, [createSong, songCategoriesConfig.excludedTags]);
-
-  const updateSong = useCallback(async (id: string, songData: Partial<Song>) => {
-    if (blockIfGuest()) return;
-    const existing = songsRef.current.find(s => s.id === id) || songs.find(s => s.id === id);
-    const groupId = existing?.groupId || currentGroup?.id;
-    if (!groupId) return;
-
-    const resolvedData: Partial<Song> = { ...songData };
-    if ('language' in songData && (!songData.language || !songData.language.trim())) {
-      const titleToUse = songData.title || existing?.title;
-      const contentToUse = songData.contentChordPro || songData.content || existing?.contentChordPro || existing?.content;
-      resolvedData.language = detectSongLanguage(titleToUse, contentToUse) || '';
-    }
-
-    const prevSongs = songsRef.current;
-    const nextUpdatedAt = new Date().toISOString();
-    songsRef.current = prevSongs.map(s => s.id === id ? { ...s, ...resolvedData, updatedAt: nextUpdatedAt } : s);
-    setSongs(prev => prev.map(s => s.id === id ? { ...s, ...resolvedData, updatedAt: nextUpdatedAt } : s));
-    setSelectedSong(prev => (prev && prev.id === id) ? { ...prev, ...resolvedData, updatedAt: nextUpdatedAt } : prev);
-
-    const docRef = doc(db, 'groups', groupId, 'songs', id);
-    const baseRepairFields: Partial<Song> = {
-      id,
-      groupId,
-      ...(existing && !existing.title && !resolvedData.title ? { title: 'Nouveau Chant' } : {}),
-      ...(existing && typeof existing.contentChordPro !== 'string' && typeof resolvedData.contentChordPro !== 'string'
-        ? { contentChordPro: existing.content || '' }
-        : {})
-    };
-
-    try {
-      await updateDoc(docRef, stripUndefined({ ...resolvedData, ...baseRepairFields, updatedAt: serverTimestamp() }));
-      showNotification('Enregistré');
-    } catch (e: any) {
-      if (e?.code === 'not-found' && existing) {
-        try {
-          await setDoc(docRef, stripUndefined({
-            ...existing,
-            ...resolvedData,
-            id,
-            groupId,
-            title: resolvedData.title || existing.title || 'Nouveau Chant',
-            contentChordPro: resolvedData.contentChordPro ?? existing.contentChordPro ?? existing.content ?? '',
-            updatedAt: serverTimestamp()
-          }), { merge: true });
-          showNotification('Enregistré');
-          return;
-        } catch (fallbackErr: any) {
-          if (fallbackErr?.code === 'unavailable') {
-            showNotification('Enregistré');
-            return;
-          }
-          songsRef.current = prevSongs;
-          setSongs(prevSongs);
-          if (existing) {
-            setSelectedSong(prev => (prev && prev.id === id) ? existing : prev);
-          }
-          showNotification("Erreur lors de l'enregistrement", 'error');
-          handleFirestoreError(fallbackErr, OperationType.UPDATE, `groups/${groupId}/songs/${id}`);
-        }
-      }
-      if (e?.code === 'unavailable') {
-        showNotification('Enregistré');
-        return;
-      }
-      songsRef.current = prevSongs;
-      setSongs(prevSongs);
-      if (existing) {
-        setSelectedSong(prev => (prev && prev.id === id) ? existing : prev);
-      }
-      showNotification("Erreur lors de l'enregistrement", 'error');
-      handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/songs/${id}`);
-    }
-  }, [songs, currentGroup?.id, showNotification]);
-
-  const autoDetectSongLanguages = useCallback(async (songIds?: string[]): Promise<number> => {
-    if (blockIfGuest()) return 0;
-    const targetSongs = songIds && songIds.length > 0
-      ? songs.filter(s => songIds.includes(s.id))
-      : songs;
-
-    const updates: { id: string; groupId: string; language: string }[] = [];
-    for (const s of targetSongs) {
-      const gid = s.groupId || currentGroup?.id;
-      if (!gid) continue;
-      const detected = detectSongLanguage(s.title, s.contentChordPro || s.content);
-      if (detected && detected !== s.language) {
-        updates.push({ id: s.id, groupId: gid, language: detected });
-      }
-    }
-
-    if (updates.length === 0) return 0;
-
-    setSongs(prev => prev.map(s => {
-      const found = updates.find(u => u.id === s.id);
-      return found ? { ...s, language: found.language, updatedAt: new Date().toISOString() } : s;
-    }));
-
-    if (selectedSong) {
-      const found = updates.find(u => u.id === selectedSong.id);
-      if (found) {
-        setSelectedSong(prev => prev ? { ...prev, language: found.language } : null);
-      }
-    }
-
-    showNotification('Enregistré');
-
-    for (const u of updates) {
-      try {
-        const docRef = doc(db, 'groups', u.groupId, 'songs', u.id);
-        await updateDoc(docRef, { language: u.language, updatedAt: serverTimestamp() });
-      } catch (e) {
-        console.warn('Updated song language locally (Firestore offline/error):', e);
-      }
-    }
-
-    return updates.length;
-  }, [songs, currentGroup?.id, selectedSong, showNotification]);
-
-  const deleteSong = useCallback(async (id: string) => {
-    if (blockIfGuest()) return;
-    const groupId = songsRef.current.find(s => s.id === id)?.groupId || songs.find(s => s.id === id)?.groupId || currentGroup?.id;
-
-    try {
-      const currentDeleted = new Set<string>(JSON.parse(localStorage.getItem('songbook_deleted_song_ids') || '[]'));
-      currentDeleted.add(id);
-      localStorage.setItem('songbook_deleted_song_ids', JSON.stringify(Array.from(currentDeleted)));
-    } catch (e) {}
-
-    songsRef.current = songsRef.current.filter(s => s.id !== id);
-    setSongs(prev => prev.filter(s => s.id !== id));
-    if (selectedSong?.id === id) {
-      setSelectedSong(songsRef.current[0] || null);
-    }
-
-    const affectedSetlists = setlistsRef.current.filter(st => st.songIds.includes(id));
-    const nextSetlists = setlistsRef.current.map(st =>
-      st.songIds.includes(id)
-        ? { ...st, songIds: st.songIds.filter(sId => sId !== id) }
-        : st
-    );
-    setlistsRef.current = nextSetlists;
-    setSetlists(nextSetlists);
-    setSelectedSetlist(prev =>
-      prev && prev.songIds.includes(id)
-        ? { ...prev, songIds: prev.songIds.filter(sId => sId !== id) }
-        : prev
-    );
-
-    showNotification({ title: 'Supprimé', type: 'info' });
-
-    deleteSongFromIndexedDB(id).catch(e => console.warn('Suppression chant IndexedDB note:', e));
-
-    if (groupId) {
-      try {
-        await deleteDoc(doc(db, 'groups', groupId, 'songs', id));
-      } catch (e) {
-        console.warn('Deleted song locally:', e);
-      }
-
-      for (const st of affectedSetlists) {
-        const cleanedSongIds = st.songIds.filter(sId => sId !== id);
-        try {
-          await updateDoc(doc(db, 'groups', st.groupId || groupId, 'setlists', st.id), { songIds: cleanedSongIds });
-        } catch (e) {
-          console.warn('Cleaned deleted song from setlist locally:', st.id, e);
-        }
-      }
-    }
-  }, [selectedSong?.id, songs, currentGroup?.id, showNotification]);
-
-  const linkSongs = useCallback(async (songId1: string, songId2: string) => {
-    if (blockIfGuest()) return;
-    if (!songId1 || !songId2 || songId1 === songId2) return;
-
-    setSongs(prev => {
-      const song1 = prev.find(s => s.id === songId1);
-      const song2 = prev.find(s => s.id === songId2);
-      if (!song1 || !song2) return prev;
-
-      const group1 = new Set<string>([songId1, ...(song1.linkedSongIds || [])]);
-      const group2 = new Set<string>([songId2, ...(song2.linkedSongIds || [])]);
-      const allMerged = Array.from(new Set([...group1, ...group2]));
-
-      return prev.map(s => {
-        if (allMerged.includes(s.id)) {
-          return {
-            ...s,
-            linkedSongIds: allMerged.filter(id => id !== s.id)
-          };
-        }
-        return s;
-      });
-    });
-
-    setSelectedSong(prev => {
-      if (!prev) return null;
-      const song1 = songs.find(s => s.id === songId1);
-      const song2 = songs.find(s => s.id === songId2);
-      const group1 = new Set<string>([songId1, ...(song1?.linkedSongIds || [])]);
-      const group2 = new Set<string>([songId2, ...(song2?.linkedSongIds || [])]);
-      const allMerged = Array.from(new Set([...group1, ...group2]));
-      if (allMerged.includes(prev.id)) {
-        return { ...prev, linkedSongIds: allMerged.filter(id => id !== prev.id) };
-      }
-      return prev;
-    });
-
-    try {
-      const song1 = songs.find(s => s.id === songId1);
-      const song2 = songs.find(s => s.id === songId2);
-      const groupId = song1?.groupId || song2?.groupId || currentGroup?.id;
-      if (song1 && song2 && groupId) {
-        const group1 = new Set<string>([songId1, ...(song1.linkedSongIds || [])]);
-        const group2 = new Set<string>([songId2, ...(song2.linkedSongIds || [])]);
-        const allMerged = Array.from(new Set([...group1, ...group2]));
-
-        for (const sId of allMerged) {
-          const linksForSong = allMerged.filter(id => id !== sId);
-          await updateDoc(doc(db, 'groups', groupId, 'songs', sId), { linkedSongIds: linksForSong, updatedAt: serverTimestamp() });
-        }
-      }
-    } catch (e) {
-      console.warn('Updated links locally:', e);
-    }
-
-    showNotification('Enregistré');
-  }, [songs, currentGroup?.id, showNotification]);
-
-  const unlinkSongs = useCallback(async (songId1: string, songId2: string) => {
-    if (blockIfGuest()) return;
-    if (!songId1 || !songId2 || songId1 === songId2) return;
-
-    setSongs(prev => {
-      const song1 = prev.find(s => s.id === songId1);
-      const peersOf1 = new Set<string>([songId1, ...(song1?.linkedSongIds || [])]);
-
-      return prev.map(s => {
-        if (peersOf1.has(s.id)) {
-          const newLinks = (s.linkedSongIds || []).filter(id => id !== songId2);
-          return { ...s, linkedSongIds: newLinks };
-        }
-        if (s.id === songId2) {
-          const newLinks = (s.linkedSongIds || []).filter(id => !peersOf1.has(id));
-          return { ...s, linkedSongIds: newLinks };
-        }
-        return s;
-      });
-    });
-
-    setSelectedSong(prev => {
-      if (!prev) return null;
-      const song1 = songs.find(s => s.id === songId1);
-      const peersOf1 = new Set<string>([songId1, ...(song1?.linkedSongIds || [])]);
-      if (peersOf1.has(prev.id)) {
-        return {
-          ...prev,
-          linkedSongIds: (prev.linkedSongIds || []).filter(id => id !== songId2)
-        };
-      }
-      if (prev.id === songId2) {
-        return {
-          ...prev,
-          linkedSongIds: (prev.linkedSongIds || []).filter(id => !peersOf1.has(id))
-        };
-      }
-      return prev;
-    });
-
-    try {
-      const song1 = songs.find(s => s.id === songId1);
-      const song2 = songs.find(s => s.id === songId2);
-      const groupId = song1?.groupId || song2?.groupId || currentGroup?.id;
-      if (groupId) {
-        const peersOf1 = new Set<string>([songId1, ...(song1?.linkedSongIds || [])]);
-
-        if (song1) {
-          const newLinks1 = (song1.linkedSongIds || []).filter(id => id !== songId2);
-          await updateDoc(doc(db, 'groups', groupId, 'songs', songId1), { linkedSongIds: newLinks1, updatedAt: serverTimestamp() });
-        }
-
-        if (song2) {
-          const newLinks2 = (song2.linkedSongIds || []).filter(id => !peersOf1.has(id));
-          await updateDoc(doc(db, 'groups', groupId, 'songs', songId2), { linkedSongIds: newLinks2, updatedAt: serverTimestamp() });
-        }
-
-        for (const peerId of peersOf1) {
-          if (peerId !== songId1 && peerId !== songId2) {
-            const peer = songs.find(s => s.id === peerId);
-            if (peer && (peer.linkedSongIds || []).includes(songId2)) {
-              const peerLinks = (peer.linkedSongIds || []).filter(id => id !== songId2);
-              await updateDoc(doc(db, 'groups', groupId, 'songs', peerId), { linkedSongIds: peerLinks, updatedAt: serverTimestamp() });
-            }
-          }
-        }
-      }
-    } catch (e) {
-      console.warn('Unlinked songs locally:', e);
-    }
-
-    showNotification({ title: 'Dissocié', type: 'info' });
-  }, [songs, currentGroup?.id, showNotification]);
-
-  const createLanguageVersion = useCallback(async (sourceSongId: string, targetLanguage: string, customTitle?: string, customArtist?: string) => {
-    if (blockIfGuest()) return '';
-    const sourceSong = songs.find(s => s.id === sourceSongId);
-    if (!sourceSong) throw new Error('Source song not found');
-
-    const resolvedArtist = customArtist?.trim() || sourceSong.artist;
-    const isDifferentArtist = Boolean(customArtist?.trim() && customArtist.trim().toLowerCase() !== (sourceSong.artist || '').toLowerCase());
-    const defaultSuffix = isDifferentArtist ? customArtist!.trim() : targetLanguage;
-    const newTitle = customTitle?.trim() || (isDifferentArtist ? sourceSong.title : `${sourceSong.title} - ${targetLanguage}`);
-    const newSongData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'> = {
-      title: newTitle,
-      artist: resolvedArtist,
-      key: sourceSong.key,
-      tempo: sourceSong.tempo,
-      timeSignature: sourceSong.timeSignature,
-      duration: sourceSong.duration,
-      durationMode: sourceSong.durationMode,
-      capo: sourceSong.capo,
-      tags: sourceSong.tags ? [...sourceSong.tags] : [],
-      language: targetLanguage,
-      linkedSongIds: [sourceSongId, ...(sourceSong.linkedSongIds || []).filter(id => id !== sourceSongId)],
-      notes: sourceSong.notes ? `Version ${defaultSuffix}. ${sourceSong.notes}` : `Version ${defaultSuffix}`,
-      contentChordPro: sourceSong.contentChordPro
-    };
-
-    const newId = await createSong(newSongData);
-
-    await linkSongs(sourceSongId, newId);
-    if (sourceSong.linkedSongIds && sourceSong.linkedSongIds.length > 0) {
-      for (const linkedId of sourceSong.linkedSongIds) {
-        await linkSongs(linkedId, newId);
-      }
-    }
-
-    showNotification('Enregistré');
-
-    return newId;
-  }, [songs, createSong, linkSongs, showNotification]);
-
-  // Setlist Actions (scopées dans /groups/{groupId}/setlists)
-  const createSetlist = useCallback(async (setlistData: Omit<Setlist, 'id' | 'groupId' | 'createdAt'>) => {
-    if (blockIfGuest()) return '';
-    const groupId = currentGroup?.id;
-    if (!groupId) {
-      showNotification('Aucune bibliothèque active sélectionnée', 'error');
-      return '';
-    }
-    const newId = 'setlist_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-    const newSetlist: Setlist = {
-      ...setlistData,
-      id: newId,
-      groupId,
-      createdAt: new Date().toISOString()
-    };
-
-    setlistsRef.current = [newSetlist, ...setlistsRef.current.filter(st => st.id !== newId)];
-    setSetlists(prev => [newSetlist, ...prev]);
-    setSelectedSetlist(newSetlist);
-
-    showNotification('Enregistré');
-
-    try {
-      await setDoc(doc(db, 'groups', groupId, 'setlists', newId), stripUndefined({ ...newSetlist, createdAt: serverTimestamp() }));
-    } catch (e) {
-      console.warn('Saved setlist locally:', e);
-    }
-
-    return newId;
-  }, [currentGroup?.id, showNotification]);
-
-  const updateSetlist = useCallback(async (id: string, setlistData: Partial<Setlist>, options?: { silent?: boolean }) => {
-    if (blockIfGuest()) return;
-    const prevSetlist = setlistsRef.current.find(st => st.id === id) || setlists.find(st => st.id === id);
-    const groupId = prevSetlist?.groupId || currentGroup?.id;
-    if (!groupId) return;
-
-    const cleanSetlistData: Partial<Setlist> = { ...setlistData };
-    if ('directorUid' in cleanSetlistData) {
-      cleanSetlistData.directorUid = cleanSetlistData.directorUid
-        ? String(cleanSetlistData.directorUid).trim().slice(0, 128)
-        : null;
-    }
-    if ('directorName' in cleanSetlistData) {
-      cleanSetlistData.directorName = cleanSetlistData.directorName
-        ? String(cleanSetlistData.directorName).trim().slice(0, 120)
-        : null;
-    }
-
-    const nextSetlists = setlistsRef.current.map(st => st.id === id ? { ...st, ...cleanSetlistData } : st);
-    setlistsRef.current = nextSetlists;
-    setSetlists(prev => prev.map(st => st.id === id ? { ...st, ...cleanSetlistData } : st));
-    setSelectedSetlist(prev => prev?.id === id ? { ...prev, ...cleanSetlistData } : prev);
-
-    // Sync setlist rename / date changes to linked Louange & Répétition planning assignments
-    const renamedTitle = typeof setlistData.name === 'string' ? setlistData.name.trim().slice(0, 200) : undefined;
-    const linkedLouangeIds = renamedTitle
-      ? planningAssignments
-          .filter(a => normalizePlanningEventType(a.eventType) !== 'repetition' && (a.setlistId === id || a.id === id))
-          .map(a => a.id)
-      : [];
-    const childRehearsals = renamedTitle
-      ? findLinkedRehearsalAssignments(planningAssignments, [id, ...linkedLouangeIds])
-      : [];
-
-    if (renamedTitle && (linkedLouangeIds.length > 0 || childRehearsals.length > 0)) {
-      const louangeIdSet = new Set(linkedLouangeIds);
-      const childIdSet = new Set(childRehearsals.map(c => c.id));
-      const updatedBy = currentUser?.uid || null;
-      const updatedByName = currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null;
-
-      setPlanningAssignments(prev =>
-        prev.map(a => {
-          if (louangeIdSet.has(a.id)) {
-            const shouldRenameTitle = !prevSetlist?.name || a.title === prevSetlist.name;
-            return {
-              ...a,
-              setlistName: renamedTitle,
-              ...(shouldRenameTitle ? { title: renamedTitle } : {})
-            };
-          }
-          if (childIdSet.has(a.id)) {
-            const parent = prev.find(p => p.id === a.parentAssignmentId || (louangeIdSet.has(p.id) && p.setlistId === id));
-            const nextParentTitle = parent
-              ? (!prevSetlist?.name || parent.title === prevSetlist.name ? renamedTitle : parent.title)
-              : renamedTitle;
-            const patch = buildLinkedRehearsalSyncPatch({
-              title: nextParentTitle,
-              setlistId: id,
-              setlistName: renamedTitle,
-              slots: parent?.slots || a.slots
-            });
-            return { ...a, ...patch };
-          }
-          return a;
-        })
-      );
-
-      for (const a of planningAssignments) {
-        if (louangeIdSet.has(a.id)) {
-          const shouldRenameTitle = !prevSetlist?.name || a.title === prevSetlist.name;
-          updateDoc(doc(db, 'groups', groupId, 'planning_assignments', a.id), {
-            setlistName: renamedTitle,
-            ...(shouldRenameTitle ? { title: renamedTitle } : {}),
-            updatedBy,
-            updatedByName,
-            updatedAt: serverTimestamp()
-          }).catch(() => {});
-        } else if (childIdSet.has(a.id)) {
-          const parent = planningAssignments.find(p => p.id === a.parentAssignmentId || (louangeIdSet.has(p.id) && p.setlistId === id));
-          const nextParentTitle = parent
-            ? (!prevSetlist?.name || parent.title === prevSetlist.name ? renamedTitle : parent.title)
-            : renamedTitle;
-          const patch = buildLinkedRehearsalSyncPatch({
-            title: nextParentTitle,
-            setlistId: id,
-            setlistName: renamedTitle,
-            slots: parent?.slots || a.slots
-          });
-          updateDoc(doc(db, 'groups', groupId, 'planning_assignments', a.id), {
-            ...patch,
-            updatedBy,
-            updatedByName,
-            updatedAt: serverTimestamp()
-          }).catch(() => {});
-        }
-      }
-    }
-
-    if (!options?.silent) {
-      showNotification('Enregistré');
-    }
-
-    try {
-      const docRef = doc(db, 'groups', groupId, 'setlists', id);
-      await updateDoc(docRef, stripUndefined(cleanSetlistData));
-    } catch (e) {
-      console.warn('Updated setlist locally:', e);
-    }
-  }, [setlists, currentGroup?.id, planningAssignments, currentUser?.uid, currentUser?.displayName, showNotification]);
-
-  const deleteSetlist = useCallback(async (id: string) => {
-    if (blockIfGuest()) return;
-    const groupId = setlists.find(st => st.id === id)?.groupId || currentGroup?.id;
-
-    try {
-      const currentDeleted = new Set<string>(JSON.parse(localStorage.getItem('songbook_deleted_setlist_ids') || '[]'));
-      currentDeleted.add(id);
-      localStorage.setItem('songbook_deleted_setlist_ids', JSON.stringify(Array.from(currentDeleted)));
-    } catch (e) {}
-
-    setlistsRef.current = setlistsRef.current.filter(st => st.id !== id);
-    setSetlists(prev => prev.filter(st => st.id !== id));
-    if (selectedSetlist?.id === id) {
-      setSelectedSetlist(null);
-    }
-
-    const referencingAssignments = planningAssignments.filter(
-      a => a.setlistId === id || (Array.isArray(a.moments) && a.moments.some(m => m.setlistId === id))
-    );
-    if (referencingAssignments.length > 0) {
-      const refIds = new Set(referencingAssignments.map(a => a.id));
-      const updatedBy = currentUser?.uid || null;
-      const updatedByName = currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null;
-      const computeCleanAssignmentAfterSetlistDelete = (a: PlanningAssignment) => {
-        const nextMoments = removeSetlistFromDerouleMoments(a.moments, { setlistId: id });
-        const nextPrimary = a.setlistId === id
-          ? resolvePrimarySetlistFromDeroule(nextMoments)
-          : { setlistId: a.setlistId ?? null, setlistName: a.setlistName ?? null };
-        return { nextMoments, nextPrimary };
-      };
-
-      setPlanningAssignments(prev =>
-        prev.map(a => {
-          if (!refIds.has(a.id)) return a;
-          const { nextMoments, nextPrimary } = computeCleanAssignmentAfterSetlistDelete(a);
-          return {
-            ...a,
-            setlistId: nextPrimary.setlistId,
-            setlistName: nextPrimary.setlistName,
-            moments: nextMoments
-          };
-        })
-      );
-      if (groupId) {
-        for (const a of referencingAssignments) {
-          const { nextMoments, nextPrimary } = computeCleanAssignmentAfterSetlistDelete(a);
-          updateDoc(doc(db, 'groups', groupId, 'planning_assignments', a.id), {
-            setlistId: nextPrimary.setlistId,
-            setlistName: nextPrimary.setlistName,
-            moments: nextMoments,
-            updatedBy,
-            updatedByName,
-            updatedAt: serverTimestamp()
-          }).catch(() => {});
-        }
-      }
-    }
-
-    showNotification({ title: 'Supprimé', type: 'info' });
-
-    deleteSetlistFromIndexedDB(id).catch(e => console.warn('Suppression setlist IndexedDB note:', e));
-
-    if (groupId) {
-      try {
-        await deleteDoc(doc(db, 'groups', groupId, 'setlists', id));
-      } catch (e) {
-        console.warn('Deleted setlist locally:', e);
-      }
-    }
-  }, [setlists, currentGroup?.id, selectedSetlist?.id, planningAssignments, currentUser?.uid, currentUser?.displayName, showNotification]);
-
-  const updateSetlistSongOverride = useCallback(async (setlistId: string, songId: string, override: Partial<SetlistSongOverride>) => {
-    if (blockIfGuest()) return;
-    const prevSetlistsSnapshot = setlistsRef.current;
-    const latestSetlist = prevSetlistsSnapshot.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
-    const groupId = latestSetlist?.groupId || currentGroup?.id;
-    if (!groupId) return;
-
-    const activeUid = currentUser?.uid || auth.currentUser?.uid || null;
-    const isSetlistDirector = Boolean(activeUid && latestSetlist?.directorUid && latestSetlist.directorUid === activeUid);
-    if (!permissionsRef.current.canManageSetlists && !isSetlistDirector) {
-      showNotification({ title: 'Action réservée au responsable ou directeur de la setlist', type: 'error' });
-      return;
-    }
-
-    const cleanOverride: Partial<SetlistSongOverride> = { ...override };
-    if ('leadUid' in cleanOverride) {
-      cleanOverride.leadUid = cleanOverride.leadUid ? String(cleanOverride.leadUid).trim().slice(0, 128) : null;
-    }
-    if ('leadName' in cleanOverride) {
-      cleanOverride.leadName = cleanOverride.leadName ? String(cleanOverride.leadName).trim().slice(0, 120) : null;
-    }
-
-    const storageKey = getPersonalSongStorageKey(songId, setlistId);
-    const isKeyOverrideChange = 'key' in cleanOverride;
-    if (isKeyOverrideChange) {
-      const normalizedKey = cleanOverride.key ? normalizePersonalKeyValue(cleanOverride.key) : null;
-      cleanOverride.key = normalizedKey;
-      const nowTs = Date.now();
-      cleanOverride.keyUpdatedAt = nowTs;
-      cleanOverride.keyUpdatedByUid = activeUid;
-      cleanOverride.keyUpdatedByName = currentUser?.displayName || null;
-      recordSeenKeyVersion(storageKey, nowTs);
-    }
-
-    const buildMergedOverrides = (currentOverrides: Record<string, SetlistSongOverride> = {}) => {
-      const nextEntry: SetlistSongOverride = { ...(currentOverrides[songId] || {}), ...cleanOverride };
-      if (nextEntry.leadUid === null) delete nextEntry.leadUid;
-      if (nextEntry.leadName === null) delete nextEntry.leadName;
-      if (nextEntry.key === null || nextEntry.key === '') delete nextEntry.key;
-      if (isKeyOverrideChange) delete nextEntry.transposeOffset;
-      if ('sectionRepeats' in cleanOverride && (!cleanOverride.sectionRepeats || Object.keys(cleanOverride.sectionRepeats).length === 0)) {
-        delete nextEntry.sectionRepeats;
-      }
-      const newOverrides = { ...currentOverrides };
-      if (Object.keys(nextEntry).length === 0) {
-        delete newOverrides[songId];
-      } else {
-        newOverrides[songId] = stripUndefined(nextEntry);
-      }
-      return newOverrides;
-    };
-
-    const updatedOverrides = buildMergedOverrides(latestSetlist?.songOverrides || {});
-    setlistsRef.current = prevSetlistsSnapshot.map(st =>
-      st.id === setlistId ? { ...st, songOverrides: updatedOverrides } : st
-    );
-    setSetlists(prev => prev.map(st =>
-      st.id === setlistId ? { ...st, songOverrides: buildMergedOverrides(st.songOverrides || {}) } : st
-    ));
-
-    if (selectedSetlist?.id === setlistId) {
-      setSelectedSetlist(prev => {
-        if (!prev) return null;
-        return {
-          ...prev,
-          songOverrides: buildMergedOverrides(prev.songOverrides || {})
-        };
-      });
-    }
-
-    if (isKeyOverrideChange) {
-      void resetPersonalModulationsForKeys([storageKey]);
-    }
-
-    showNotification('Enregistré');
-
-    try {
-      const docRef = doc(db, 'groups', groupId, 'setlists', setlistId);
-      await updateDoc(docRef, { songOverrides: stripUndefined(updatedOverrides) });
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        setlistsRef.current = prevSetlistsSnapshot;
-        setSetlists(prevSetlistsSnapshot);
-        if (selectedSetlist?.id === setlistId && latestSetlist) {
-          setSelectedSetlist(latestSetlist);
-        }
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${setlistId}`);
-        return;
-      }
-      console.warn('Updated setlist song override locally:', e);
-    }
-  }, [setlists, currentGroup?.id, selectedSetlist?.id, currentUser?.uid, currentUser?.displayName, showNotification, recordSeenKeyVersion, resetPersonalModulationsForKeys]);
-
-  const removeSetlistSongOverride = useCallback(async (setlistId: string, songId: string) => {
-    if (blockIfGuest()) return;
-    const prevSetlistsSnapshot = setlistsRef.current;
-    const latestSetlist = prevSetlistsSnapshot.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
-    const groupId = latestSetlist?.groupId || currentGroup?.id;
-    if (!groupId) return;
-
-    const activeUid = currentUser?.uid || auth.currentUser?.uid || null;
-    const isSetlistDirector = Boolean(activeUid && latestSetlist?.directorUid && latestSetlist.directorUid === activeUid);
-    if (!permissionsRef.current.canManageSetlists && !isSetlistDirector) {
-      showNotification({ title: 'Action réservée au responsable ou directeur de la setlist', type: 'error' });
-      return;
-    }
-
-    const hadKeyOverride = Boolean(latestSetlist?.songOverrides?.[songId]?.key);
-    const storageKey = getPersonalSongStorageKey(songId, setlistId);
-    if (hadKeyOverride) {
-      recordSeenKeyVersion(storageKey, Date.now());
-    }
-
-    const updatedOverrides: Record<string, SetlistSongOverride> = { ...(latestSetlist?.songOverrides || {}) };
-    delete updatedOverrides[songId];
-
-    setlistsRef.current = prevSetlistsSnapshot.map(st =>
-      st.id === setlistId ? { ...st, songOverrides: updatedOverrides } : st
-    );
-
-    setSetlists(prev => prev.map(st => {
-      if (st.id !== setlistId) return st;
-      const currentOverrides = { ...(st.songOverrides || {}) };
-      delete currentOverrides[songId];
-      return { ...st, songOverrides: currentOverrides };
-    }));
-
-    if (selectedSetlist?.id === setlistId) {
-      setSelectedSetlist(prev => {
-        if (!prev) return null;
-        const currentOverrides = { ...(prev.songOverrides || {}) };
-        delete currentOverrides[songId];
-        return { ...prev, songOverrides: currentOverrides };
-      });
-    }
-
-    if (hadKeyOverride) {
-      void resetPersonalModulationsForKeys([storageKey]);
-    }
-
-    showNotification({ title: 'Réinitialisé', type: 'info' });
-
-    try {
-      const docRef = doc(db, 'groups', groupId, 'setlists', setlistId);
-      await updateDoc(docRef, { songOverrides: stripUndefined(updatedOverrides) });
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        setlistsRef.current = prevSetlistsSnapshot;
-        setSetlists(prevSetlistsSnapshot);
-        if (selectedSetlist?.id === setlistId && latestSetlist) {
-          setSelectedSetlist(latestSetlist);
-        }
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${setlistId}`);
-        return;
-      }
-      console.warn('Removed setlist song override locally:', e);
-    }
-  }, [setlists, currentGroup?.id, selectedSetlist?.id, currentUser?.uid, showNotification, recordSeenKeyVersion, resetPersonalModulationsForKeys]);
-
-  // Setlist History Actions (scopées dans /groups/{groupId}/setlist_history)
-  const recordSetlistHistory = useCallback(async (recordData: Omit<SetlistHistoryRecord, 'id' | 'groupId' | 'createdAt'>) => {
-    if (blockIfGuest()) return '';
-    const groupId = currentGroup?.id;
-    if (!groupId) return '';
-    const newId = 'history_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
-    const newRecord: SetlistHistoryRecord = {
-      ...recordData,
-      id: newId,
-      groupId,
-      createdAt: new Date().toISOString()
-    };
-
-    setSetlistHistory(prev => [newRecord, ...prev]);
-
-    try {
-      await setDoc(doc(db, 'groups', groupId, 'setlist_history', newId), stripUndefined({ ...newRecord, createdAt: serverTimestamp() }));
-    } catch (e) {
-      console.warn('Saved setlist history locally:', e);
-    }
-
-    return newId;
-  }, [currentGroup?.id]);
-
-  const updateSetlistHistory = useCallback(async (id: string, recordData: Partial<SetlistHistoryRecord>) => {
-    if (blockIfGuest()) return;
-    const groupId = setlistHistory.find(h => h.id === id)?.groupId || currentGroup?.id;
-    if (!groupId) return;
-
-    setSetlistHistory(prev => prev.map(item => item.id === id ? { ...item, ...recordData } : item));
-
-    try {
-      const docRef = doc(db, 'groups', groupId, 'setlist_history', id);
-      await updateDoc(docRef, stripUndefined(recordData));
-    } catch (e) {
-      console.warn('Updated setlist history locally:', e);
-    }
-  }, [setlistHistory, currentGroup?.id]);
-
-  const deleteSetlistHistory = useCallback(async (id: string) => {
-    if (blockIfGuest()) return;
-    const groupId = setlistHistory.find(h => h.id === id)?.groupId || currentGroup?.id;
-
-    try {
-      const currentDeleted = new Set<string>(JSON.parse(localStorage.getItem('songbook_deleted_history_ids') || '[]'));
-      currentDeleted.add(id);
-      localStorage.setItem('songbook_deleted_history_ids', JSON.stringify(Array.from(currentDeleted)));
-    } catch (e) {}
-
-    setSetlistHistory(prev => prev.filter(item => item.id !== id));
-
-    if (groupId) {
-      try {
-        await deleteDoc(doc(db, 'groups', groupId, 'setlist_history', id));
-      } catch (e) {
-        console.warn('Deleted setlist history locally:', e);
-      }
-    }
-  }, [setlistHistory, currentGroup?.id]);
+  const {
+    libraryCustomCategories,
+    libraryHiddenCategories,
+    createLibraryCategory,
+    renameLibraryCategory,
+    deleteLibraryCategory,
+    restoreDefaultLibraryCategories,
+    cleanExcludedTagsFromSongs,
+  } = useLibraryCategories({
+    blockIfGuest,
+    currentGroup,
+    permissionsRef,
+    setAllGroups,
+    setCurrentGroup,
+    setSelectedSong,
+    setSongs,
+    showNotification,
+    songCategoriesConfig,
+    songs,
+  });
+
+  const {
+    createSong,
+    importSong,
+    updateSong,
+    autoDetectSongLanguages,
+    deleteSong,
+    linkSongs,
+    unlinkSongs,
+    createLanguageVersion,
+    createSetlist,
+    updateSetlist,
+    deleteSetlist,
+    updateSetlistSongOverride,
+    removeSetlistSongOverride,
+    recordSetlistHistory,
+    updateSetlistHistory,
+    deleteSetlistHistory,
+  } = useSongAndSetlistActions({
+    blockIfGuest,
+    currentGroup,
+    currentUser,
+    permissionsRef,
+    planningAssignments,
+    recordSeenKeyVersion,
+    resetPersonalModulationsForKeys,
+    selectedSetlist,
+    selectedSong,
+    setPlanningAssignments,
+    setSelectedSetlist,
+    setSelectedSong,
+    setSetlistHistory,
+    setSetlists,
+    setSongs,
+    setlistHistory,
+    setlists,
+    setlistsRef,
+    showNotification,
+    songCategoriesConfig,
+    songs,
+    songsRef,
+  });
 
   // Gestion de planning Actions (scopées dans /groups/{groupId}/planning_*)
-  const createPlanningTeam = useCallback(async (
-    data: Omit<PlanningTeam, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>
-  ): Promise<string> => {
-    if (blockIfGuest()) return '';
-    const groupId = currentGroup?.id;
-    if (!groupId) return '';
-    const newId = 'team_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
-    const cleanName = (data.name || '').trim().slice(0, 120) || 'Équipe';
-    const cleanDesc = data.description ? data.description.trim().slice(0, 500) : undefined;
-    const cleanColor = normalizeMemberGroupColor(data.color);
-    const cleanDefaultLocation = data.defaultLocation ? data.defaultLocation.trim().slice(0, 200) : null;
-    const cleanDefaultLocationAddress =
-      cleanDefaultLocation && data.defaultLocationAddress
-        ? data.defaultLocationAddress.trim().slice(0, 300)
-        : null;
-    const cleanMembers = sanitizePlanningTeamMembers(data.members || []);
-
-    const newTeam: PlanningTeam = stripUndefined({
-      id: newId,
-      groupId,
-      name: cleanName,
-      description: cleanDesc,
-      color: cleanColor,
-      defaultLocation: cleanDefaultLocation,
-      defaultLocationAddress: cleanDefaultLocationAddress,
-      members: cleanMembers,
-      createdBy: currentUser?.uid,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    });
-
-    setPlanningTeams(prev => [...prev, newTeam].sort((a, b) => a.name.localeCompare(b.name, 'fr')));
-    showNotification('Équipe enregistrée');
-
-    try {
-      await setDoc(doc(db, 'groups', groupId, 'planning_teams', newId), stripUndefined({
-        ...newTeam,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      }));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.CREATE, `groups/${groupId}/planning_teams/${newId}`);
-      }
-      console.warn('Saved planning team locally:', e);
-    }
-
-    return newId;
-  }, [blockIfGuest, currentGroup?.id, currentUser?.uid, showNotification]);
-
-  const updatePlanningTeam = useCallback(async (
-    id: string,
-    data: Partial<Pick<PlanningTeam, 'name' | 'description' | 'color' | 'defaultLocation' | 'defaultLocationAddress' | 'members'>>
-  ): Promise<void> => {
-    if (blockIfGuest()) return;
-    const groupId = planningTeams.find(t => t.id === id)?.groupId || currentGroup?.id;
-    if (!groupId) return;
-
-    const nextDefaultLocation =
-      data.defaultLocation !== undefined
-        ? (data.defaultLocation ? data.defaultLocation.trim().slice(0, 200) : null)
-        : undefined;
-    const nextDefaultLocationAddress =
-      data.defaultLocation !== undefined && !nextDefaultLocation
-        ? null
-        : data.defaultLocationAddress !== undefined
-          ? (data.defaultLocationAddress ? data.defaultLocationAddress.trim().slice(0, 300) : null)
-          : undefined;
-
-    const patch: Partial<PlanningTeam> = stripUndefined({
-      name: typeof data.name === 'string' ? (data.name.trim().slice(0, 120) || 'Équipe') : undefined,
-      description: typeof data.description === 'string' ? data.description.trim().slice(0, 500) : undefined,
-      color: data.color !== undefined ? normalizeMemberGroupColor(data.color) : undefined,
-      defaultLocation: nextDefaultLocation,
-      defaultLocationAddress: nextDefaultLocationAddress,
-      members: data.members !== undefined ? sanitizePlanningTeamMembers(data.members) : undefined,
-      updatedAt: new Date().toISOString()
-    });
-
-    setPlanningTeams(prev =>
-      prev.map(t => (t.id === id ? { ...t, ...patch } : t)).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
-    );
-    showNotification('Équipe mise à jour');
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId, 'planning_teams', id), stripUndefined({
-        ...patch,
-        updatedAt: serverTimestamp()
-      }));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_teams/${id}`);
-      }
-      console.warn('Updated planning team locally:', e);
-    }
-  }, [blockIfGuest, planningTeams, currentGroup?.id, showNotification]);
-
-  const deletePlanningTeam = useCallback(async (id: string): Promise<void> => {
-    if (blockIfGuest()) return;
-    const groupId = planningTeams.find(t => t.id === id)?.groupId || currentGroup?.id;
-    setPlanningTeams(prev => prev.filter(t => t.id !== id));
-    showNotification({ title: 'Équipe supprimée', type: 'info' });
-    if (!groupId) return;
-
-    try {
-      await deleteDoc(doc(db, 'groups', groupId, 'planning_teams', id));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_teams/${id}`);
-      }
-      console.warn('Deleted planning team locally:', e);
-    }
-  }, [blockIfGuest, planningTeams, currentGroup?.id, showNotification]);
-
-  const createPlanningLocation = useCallback(async (
-    data: Omit<PlanningLocation, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>
-  ): Promise<string> => {
-    if (blockIfGuest()) return '';
-    const groupId = currentGroup?.id;
-    if (!groupId) return '';
-
-    const cleanName = (data.name || '').trim().slice(0, 120);
-    if (!cleanName) return '';
-    const cleanAddress = typeof data.address === 'string' && data.address.trim() ? data.address.trim().slice(0, 300) : undefined;
-    const cleanNotes = typeof data.notes === 'string' && data.notes.trim() ? data.notes.trim().slice(0, 300) : undefined;
-    const cleanCallTime = typeof data.defaultCallTime === 'string' && data.defaultCallTime.trim() ? data.defaultCallTime.trim().slice(0, 20) : undefined;
-    const cleanServiceTime = typeof data.defaultServiceTime === 'string' && data.defaultServiceTime.trim() ? data.defaultServiceTime.trim().slice(0, 20) : undefined;
-    const cleanRehLoc = typeof data.defaultRehearsalLocation === 'string' && data.defaultRehearsalLocation.trim() ? data.defaultRehearsalLocation.trim().slice(0, 200) : undefined;
-    const cleanRehAddr = typeof data.defaultRehearsalLocationAddress === 'string' && data.defaultRehearsalLocationAddress.trim() ? data.defaultRehearsalLocationAddress.trim().slice(0, 300) : undefined;
-    const cleanRehTime = typeof data.defaultRehearsalTime === 'string' && data.defaultRehearsalTime.trim() ? data.defaultRehearsalTime.trim().slice(0, 20) : undefined;
-    const newId = 'loc_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
-
-    const newLoc: PlanningLocation = stripUndefined({
-      id: newId,
-      groupId,
-      name: cleanName,
-      address: cleanAddress,
-      notes: cleanNotes,
-      defaultCallTime: cleanCallTime,
-      defaultServiceTime: cleanServiceTime,
-      defaultRehearsalLocation: cleanRehLoc,
-      defaultRehearsalLocationAddress: cleanRehAddr,
-      defaultRehearsalTime: cleanRehTime,
-      createdBy: currentUser?.uid,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    });
-
-    setPlanningLocations(prev => [...prev, newLoc].sort((a, b) => a.name.localeCompare(b.name, 'fr')));
-    showNotification('Lieu enregistré');
-
-    try {
-      await setDoc(doc(db, 'groups', groupId, 'planning_locations', newId), stripUndefined({
-        ...newLoc,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      }));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.CREATE, `groups/${groupId}/planning_locations/${newId}`);
-      }
-      console.warn('Saved planning location locally:', e);
-    }
-
-    return newId;
-  }, [blockIfGuest, currentGroup?.id, currentUser?.uid, showNotification]);
-
-  const updatePlanningLocation = useCallback(async (
-    id: string,
-    data: Partial<
-      Pick<
-        PlanningLocation,
-        | 'name'
-        | 'address'
-        | 'notes'
-        | 'defaultCallTime'
-        | 'defaultServiceTime'
-        | 'defaultRehearsalLocation'
-        | 'defaultRehearsalLocationAddress'
-        | 'defaultRehearsalTime'
-      >
-    >
-  ): Promise<void> => {
-    if (blockIfGuest()) return;
-    const groupId = planningLocations.find(l => l.id === id)?.groupId || currentGroup?.id;
-    if (!groupId) return;
-
-    const cleanTrim = (val: string | null | undefined, max: number) =>
-      typeof val === 'string' ? val.trim().slice(0, max) || undefined : undefined;
-
-    const patch: Partial<PlanningLocation> = stripUndefined({
-      name: typeof data.name === 'string' ? (data.name.trim().slice(0, 120) || 'Lieu') : undefined,
-      address: cleanTrim(data.address, 300),
-      notes: cleanTrim(data.notes, 300),
-      defaultCallTime: cleanTrim(data.defaultCallTime, 20),
-      defaultServiceTime: cleanTrim(data.defaultServiceTime, 20),
-      defaultRehearsalLocation: cleanTrim(data.defaultRehearsalLocation, 200),
-      defaultRehearsalLocationAddress: cleanTrim(data.defaultRehearsalLocationAddress, 300),
-      defaultRehearsalTime: cleanTrim(data.defaultRehearsalTime, 20),
-      updatedAt: new Date().toISOString()
-    });
-
-    setPlanningLocations(prev =>
-      prev.map(l => {
-        if (l.id !== id) return l;
-        return {
-          ...l,
-          ...(patch.name !== undefined ? { name: patch.name } : {}),
-          ...(data.address !== undefined ? { address: cleanTrim(data.address, 300) } : {}),
-          ...(data.notes !== undefined ? { notes: cleanTrim(data.notes, 300) } : {}),
-          ...(data.defaultCallTime !== undefined ? { defaultCallTime: cleanTrim(data.defaultCallTime, 20) } : {}),
-          ...(data.defaultServiceTime !== undefined ? { defaultServiceTime: cleanTrim(data.defaultServiceTime, 20) } : {}),
-          ...(data.defaultRehearsalLocation !== undefined ? { defaultRehearsalLocation: cleanTrim(data.defaultRehearsalLocation, 200) } : {}),
-          ...(data.defaultRehearsalLocationAddress !== undefined ? { defaultRehearsalLocationAddress: cleanTrim(data.defaultRehearsalLocationAddress, 300) } : {}),
-          ...(data.defaultRehearsalTime !== undefined ? { defaultRehearsalTime: cleanTrim(data.defaultRehearsalTime, 20) } : {}),
-          updatedAt: patch.updatedAt
-        };
-      }).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
-    );
-    showNotification('Lieu mis à jour');
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId, 'planning_locations', id), {
-        ...(patch.name !== undefined ? { name: patch.name } : {}),
-        ...(data.address !== undefined ? { address: cleanTrim(data.address, 300) ?? null } : {}),
-        ...(data.notes !== undefined ? { notes: cleanTrim(data.notes, 300) ?? null } : {}),
-        ...(data.defaultCallTime !== undefined ? { defaultCallTime: cleanTrim(data.defaultCallTime, 20) ?? null } : {}),
-        ...(data.defaultServiceTime !== undefined ? { defaultServiceTime: cleanTrim(data.defaultServiceTime, 20) ?? null } : {}),
-        ...(data.defaultRehearsalLocation !== undefined ? { defaultRehearsalLocation: cleanTrim(data.defaultRehearsalLocation, 200) ?? null } : {}),
-        ...(data.defaultRehearsalLocationAddress !== undefined ? { defaultRehearsalLocationAddress: cleanTrim(data.defaultRehearsalLocationAddress, 300) ?? null } : {}),
-        ...(data.defaultRehearsalTime !== undefined ? { defaultRehearsalTime: cleanTrim(data.defaultRehearsalTime, 20) ?? null } : {}),
-        updatedAt: serverTimestamp()
-      });
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_locations/${id}`);
-      }
-      console.warn('Updated planning location locally:', e);
-    }
-  }, [blockIfGuest, planningLocations, currentGroup?.id, showNotification]);
-
-  const deletePlanningLocation = useCallback(async (id: string): Promise<void> => {
-    if (blockIfGuest()) return;
-    const groupId = planningLocations.find(l => l.id === id)?.groupId || currentGroup?.id;
-    setPlanningLocations(prev => prev.filter(l => l.id !== id));
-    showNotification({ title: 'Lieu supprimé', type: 'info' });
-    if (!groupId) return;
-
-    try {
-      await deleteDoc(doc(db, 'groups', groupId, 'planning_locations', id));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_locations/${id}`);
-      }
-      console.warn('Deleted planning location locally:', e);
-    }
-  }, [blockIfGuest, planningLocations, currentGroup?.id, showNotification]);
-
-  const setPlanningAvailability = useCallback(async (data: {
-    date: string;
-    status: PlanningAvailabilityStatus;
-    preferredPoles?: PlanningPole[];
-    note?: string | null;
-    targetUid?: string;
-    targetDisplayName?: string;
-  }): Promise<void> => {
-    if (blockIfGuest()) return;
-    const groupId = currentGroup?.id;
-    const uid = data.targetUid || currentUser?.uid;
-    if (!groupId || !uid || !isValidIsoDate(data.date)) return;
-
-    const cleanDate = data.date.trim().slice(0, 10);
-    const docId = makeAvailabilityDocId(cleanDate, uid);
-    const targetUser = uid === currentUser?.uid ? currentUser : allUsers.find(u => u.uid === uid);
-    const displayName = formatMemberDisplayName(
-      data.targetDisplayName
-        ? data.targetDisplayName
-        : (targetUser || 'Musicien'),
-      'Musicien'
-    );
-    const cleanPoles = Array.isArray(data.preferredPoles)
-      ? Array.from(new Set(data.preferredPoles.filter((p): p is PlanningPole => p === 'musique' || p === 'chant' || p === 'regie'))).slice(0, 5)
-      : undefined;
-    const cleanNote = typeof data.note === 'string'
-      ? (data.note.trim().slice(0, 300) || undefined)
-      : undefined;
-
-    const payload: PlanningAvailability = stripUndefined({
-      id: docId,
-      groupId,
-      date: cleanDate,
-      uid,
-      displayName,
-      status: data.status,
-      preferredPoles: cleanPoles,
-      note: cleanNote,
-      updatedAt: new Date().toISOString()
-    });
-
-    setPlanningAvailabilities(prev => [...prev.filter(a => a.id !== docId), payload]);
-    showNotification('Disponibilité enregistrée');
-
-    const docRef = doc(db, 'groups', groupId, 'planning_availabilities', docId);
-    const exists = planningAvailabilities.some(a => a.id === docId);
-
-    try {
-      if (exists) {
-        await updateDoc(docRef, stripUndefined({
-          status: data.status,
-          displayName,
-          preferredPoles: cleanPoles ?? null,
-          note: cleanNote ?? null,
-          updatedAt: serverTimestamp()
-        }));
-      } else {
-        await setDoc(docRef, stripUndefined({
-          ...payload,
-          updatedAt: serverTimestamp()
-        }));
-      }
-    } catch (e: any) {
-      if (e?.code === 'not-found') {
-        try {
-          await setDoc(docRef, stripUndefined({
-            ...payload,
-            updatedAt: serverTimestamp()
-          }));
-        } catch (err: any) {
-          if (err?.code === 'permission-denied') {
-            handleFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_availabilities/${docId}`);
-          }
-        }
-      } else if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.WRITE, `groups/${groupId}/planning_availabilities/${docId}`);
-      } else {
-        console.warn('Saved planning availability locally:', e);
-      }
-    }
-  }, [blockIfGuest, currentGroup?.id, currentUser?.uid, currentUser?.displayName, allUsers, planningAvailabilities, showNotification]);
-
-  const deletePlanningAvailability = useCallback(async (id: string): Promise<void> => {
-    if (blockIfGuest()) return;
-    const groupId = planningAvailabilities.find(a => a.id === id)?.groupId || currentGroup?.id;
-    setPlanningAvailabilities(prev => prev.filter(a => a.id !== id));
-    showNotification({ title: 'Disponibilité effacée', type: 'info' });
-    if (!groupId) return;
-
-    try {
-      await deleteDoc(doc(db, 'groups', groupId, 'planning_availabilities', id));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_availabilities/${id}`);
-      }
-      console.warn('Deleted planning availability locally:', e);
-    }
-  }, [blockIfGuest, planningAvailabilities, currentGroup?.id, showNotification]);
-
-  const savePlanningAssignment = useCallback(async (
-    data: Omit<PlanningAssignment, 'groupId' | 'createdAt' | 'updatedAt'> & { id?: string },
-    options?: { silent?: boolean }
-  ): Promise<string> => {
-    if (blockIfGuest()) return '';
-    const groupId = currentGroup?.id;
-    if (!groupId) return '';
-
-    const resolvedId = (data.id && data.id.trim())
-      || (data.eventType !== 'repetition' && data.setlistId && data.setlistId.trim())
-      || ('plan_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6));
-    const safeDate = isValidIsoDate(data.date) ? data.date.trim().slice(0, 10) : getTodayIsoDate();
-    const safeTitle = (data.title || data.setlistName || 'Événement').trim().slice(0, 200) || 'Événement';
-    const cleanSlots = sanitizePlanningSlots(data.slots || []);
-
-    const existing = planningAssignments.find(a => a.id === resolvedId);
-    const resolvedEventType = normalizePlanningEventType(data.eventType ?? existing?.eventType);
-    const rawParentId = data.parentAssignmentId !== undefined
-      ? data.parentAssignmentId
-      : existing?.parentAssignmentId;
-    const resolvedParentId =
-      resolvedEventType === 'repetition' &&
-      typeof rawParentId === 'string' &&
-      rawParentId.trim() &&
-      rawParentId.trim() !== resolvedId
-        ? rawParentId.trim().slice(0, 128)
-        : null;
-
-    const resolvedTeamIds =
-      data.teamPresetIds !== undefined
-        ? sanitizePlanningTeamIds(data.teamPresetIds)
-        : data.teamPresetId !== undefined
-          ? (typeof data.teamPresetId === 'string' && data.teamPresetId.trim() ? [data.teamPresetId.trim().slice(0, 128)] : [])
-          : resolveAssignmentTeamIds(existing);
-    const resolvedTeamNames =
-      data.teamPresetNames !== undefined
-        ? sanitizePlanningTeamNames(data.teamPresetNames)
-        : data.teamPresetName !== undefined
-          ? (typeof data.teamPresetName === 'string' && data.teamPresetName.trim() ? [data.teamPresetName.trim().slice(0, 120)] : [])
-          : Array.isArray(existing?.teamPresetNames) && existing.teamPresetNames.length > 0
-            ? sanitizePlanningTeamNames(existing.teamPresetNames)
-            : (typeof existing?.teamPresetName === 'string' && existing.teamPresetName.trim() ? [existing.teamPresetName.trim().slice(0, 120)] : []);
-
-    const payload: PlanningAssignment = stripUndefined({
-      id: resolvedId,
-      groupId,
-      eventType: resolvedEventType,
-      eventCategory:
-        data.eventCategory !== undefined
-          ? (data.eventCategory ? data.eventCategory.trim().slice(0, 80) : null)
-          : (existing?.eventCategory ?? null),
-      parentAssignmentId: resolvedParentId,
-      setlistId: data.setlistId ?? null,
-      setlistName: data.setlistName ? data.setlistName.trim().slice(0, 200) : null,
-      date: safeDate,
-      title: safeTitle,
-      callTime: data.callTime !== undefined ? (data.callTime ? data.callTime.trim().slice(0, 20) : null) : (existing?.callTime ?? null),
-      serviceTime: data.serviceTime !== undefined ? (data.serviceTime ? data.serviceTime.trim().slice(0, 20) : null) : (existing?.serviceTime ?? null),
-      location: data.location !== undefined ? (data.location ? data.location.trim().slice(0, 200) : null) : (existing?.location ?? null),
-      locationAddress: data.locationAddress !== undefined ? (data.locationAddress ? data.locationAddress.trim().slice(0, 300) : null) : (existing?.locationAddress ?? null),
-      rehearsalDate: data.rehearsalDate !== undefined ? (data.rehearsalDate && isValidIsoDate(data.rehearsalDate) ? data.rehearsalDate.trim().slice(0, 10) : null) : (existing?.rehearsalDate && isValidIsoDate(existing.rehearsalDate) ? existing.rehearsalDate : null),
-      rehearsalTime: data.rehearsalTime !== undefined ? (data.rehearsalTime ? data.rehearsalTime.trim().slice(0, 20) : null) : (existing?.rehearsalTime ?? null),
-      rehearsalLocation: data.rehearsalLocation !== undefined ? (data.rehearsalLocation ? data.rehearsalLocation.trim().slice(0, 200) : null) : (existing?.rehearsalLocation ?? null),
-      teamPresetId: resolvedTeamIds[0] ?? null,
-      teamPresetName: resolvedTeamNames[0] ?? null,
-      teamPresetIds: resolvedTeamIds.length > 0 ? resolvedTeamIds : null,
-      teamPresetNames: resolvedTeamNames.length > 0 ? resolvedTeamNames : null,
-      recurrenceId: data.recurrenceId !== undefined ? (data.recurrenceId ? data.recurrenceId.trim().slice(0, 128) : null) : (existing?.recurrenceId ?? null),
-      recurrenceFrequency: data.recurrenceFrequency !== undefined ? (data.recurrenceFrequency || null) : (existing?.recurrenceFrequency ?? null),
-      recurrenceUntil: data.recurrenceUntil !== undefined ? (data.recurrenceUntil && isValidIsoDate(data.recurrenceUntil) ? data.recurrenceUntil.trim().slice(0, 10) : null) : (existing?.recurrenceUntil && isValidIsoDate(existing.recurrenceUntil) ? existing.recurrenceUntil : null),
-      slots: cleanSlots,
-      ...(data.moments !== undefined
-        ? { moments: sanitizeDerouleSetlistMoments(data.moments) }
-        : existing?.moments !== undefined
-          ? { moments: sanitizeDerouleSetlistMoments(existing.moments) }
-          : {}),
-      notes: data.notes !== undefined ? (data.notes ? data.notes.trim().slice(0, 5000) : null) : (existing?.notes ?? null),
-      updatedBy: currentUser?.uid || null,
-      updatedByName: currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null,
-      createdAt: existing?.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    }) as PlanningAssignment;
-
-    const linkedChildren =
-      resolvedEventType === 'louange'
-        ? findLinkedRehearsalAssignments(planningAssignments, [resolvedId, payload.setlistId])
-        : [];
-    const childSyncPatch =
-      linkedChildren.length > 0 ? buildLinkedRehearsalSyncPatch(payload) : null;
-    const linkedChildIds = new Set(linkedChildren.map(c => c.id));
-
-    setPlanningAssignments(prev => {
-      const updated = [
-        ...prev.filter(a => a.id !== resolvedId).map(a =>
-          childSyncPatch && linkedChildIds.has(a.id)
-            ? {
-                ...a,
-                ...childSyncPatch,
-                updatedBy: payload.updatedBy,
-                updatedByName: payload.updatedByName,
-                updatedAt: payload.updatedAt
-              }
-            : a
-        ),
-        payload
-      ];
-      return updated.sort((a, b) => a.date.localeCompare(b.date));
-    });
-
-    if (!options?.silent) {
-      showNotification('Planning enregistré');
-    }
-
-    const docRef = doc(db, 'groups', groupId, 'planning_assignments', resolvedId);
-    try {
-      if (existing) {
-        const { id: _id, groupId: _gid, createdAt: _ca, ...updateFields } = payload;
-        await updateDoc(docRef, {
-          ...updateFields,
-          updatedAt: serverTimestamp()
-        });
-      } else {
-        await setDoc(docRef, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-      }
-    } catch (e: any) {
-      if (e?.code === 'not-found') {
-        try {
-          await setDoc(docRef, {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-        } catch (err: any) {
-          if (err?.code === 'permission-denied') {
-            handleFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_assignments/${resolvedId}`);
-          }
-        }
-      } else if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.WRITE, `groups/${groupId}/planning_assignments/${resolvedId}`);
-      } else {
-        console.warn('Saved planning assignment locally:', e);
-      }
-    }
-
-    if (childSyncPatch && linkedChildren.length > 0) {
-      for (const child of linkedChildren) {
-        const childRef = doc(db, 'groups', groupId, 'planning_assignments', child.id);
-        updateDoc(childRef, {
-          ...childSyncPatch,
-          updatedBy: payload.updatedBy,
-          updatedByName: payload.updatedByName,
-          updatedAt: serverTimestamp()
-        }).catch((err: any) => {
-          if (err?.code === 'permission-denied') {
-            handleFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_assignments/${child.id}`);
-          } else {
-            console.warn('Synced linked rehearsal locally:', err);
-          }
-        });
-      }
-    }
-
-    return resolvedId;
-  }, [blockIfGuest, currentGroup?.id, currentUser?.uid, currentUser?.displayName, planningAssignments, showNotification]);
-
-  const deletePlanningAssignment = useCallback(async (id: string): Promise<void> => {
-    if (blockIfGuest()) return;
-    const targetDoc = planningAssignments.find(a => a.id === id);
-    const groupId = targetDoc?.groupId || currentGroup?.id;
-    const linkedChildren =
-      normalizePlanningEventType(targetDoc?.eventType) !== 'repetition'
-        ? findLinkedRehearsalAssignments(planningAssignments, [id, targetDoc?.setlistId])
-        : [];
-    const idsToDelete = new Set([id, ...linkedChildren.map(c => c.id)]);
-
-    setPlanningAssignments(prev => prev.filter(a => !idsToDelete.has(a.id)));
-    showNotification({ title: 'Planning supprimé', type: 'info' });
-    if (!groupId) return;
-
-    for (const delId of idsToDelete) {
-      try {
-        await deleteDoc(doc(db, 'groups', groupId, 'planning_assignments', delId));
-      } catch (e: any) {
-        if (e?.code === 'permission-denied') {
-          handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_assignments/${delId}`);
-        }
-        console.warn('Deleted planning assignment locally:', e);
-      }
-    }
-  }, [blockIfGuest, planningAssignments, currentGroup?.id, showNotification]);
-
-  const openPlanningForSetlist = useCallback((setlistId: string) => {
-    setSelectedPlanningTargetId(setlistId);
-    setActiveTab('planning');
-  }, [setActiveTab]);
-
-  const linkSetlistToAssignment = useCallback(async (setlistId: string, assignmentId: string): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const targetSetlist = setlistsRef.current.find(st => st.id === setlistId) || setlists.find(st => st.id === setlistId);
-    const targetAssignment = planningAssignments.find(a => a.id === assignmentId);
-    if (!targetSetlist || !targetAssignment) return false;
-
-    const existingDeroule = sanitizeDerouleSetlistMoments(targetAssignment.moments);
-    const updatedMoments = existingDeroule.some(m => m.setlistId === targetSetlist.id)
-      ? existingDeroule
-      : appendSetlistToDerouleMoments(existingDeroule, { id: targetSetlist.id, name: targetSetlist.name });
-    const primary = resolvePrimarySetlistFromDeroule(updatedMoments);
-
-    await savePlanningAssignment(
-      {
-        ...targetAssignment,
-        id: targetAssignment.id,
-        setlistId: primary.setlistId ?? targetSetlist.id,
-        setlistName: primary.setlistName ?? targetSetlist.name,
-        moments: updatedMoments
-      },
-      { silent: true }
-    );
-
-    if (!isValidIsoDate(targetSetlist.date) && isValidIsoDate(targetAssignment.date)) {
-      await updateSetlist(targetSetlist.id, { date: targetAssignment.date }, { silent: true });
-    }
-
-    showNotification(`Setlist « ${targetSetlist.name} » ajoutée au déroulé de « ${targetAssignment.title} »`, 'success');
-    return true;
-  }, [blockIfGuest, setlists, planningAssignments, savePlanningAssignment, updateSetlist, showNotification]);
-
-  const unlinkSetlistFromAssignment = useCallback(async (setlistId: string, assignmentId: string): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const targetAssignment = planningAssignments.find(a => a.id === assignmentId);
-    if (!targetAssignment) return false;
-
-    const updatedMoments = removeSetlistFromDerouleMoments(targetAssignment.moments, { setlistId });
-    const primary = resolvePrimarySetlistFromDeroule(updatedMoments);
-    await savePlanningAssignment(
-      {
-        ...targetAssignment,
-        id: targetAssignment.id,
-        setlistId: primary.setlistId,
-        setlistName: primary.setlistName,
-        moments: updatedMoments
-      },
-      { silent: true }
-    );
-
-    showNotification('Setlist retirée du déroulé', 'info');
-    return true;
-  }, [blockIfGuest, planningAssignments, savePlanningAssignment, showNotification]);
-
-  const createAvailabilityRequest = useCallback(async (data: {
-    title: string;
-    message?: string;
-    dates: string[];
-    targetScope: AvailabilityRequestScope;
-    targetTeamIds?: string[];
-    targetUids?: string[];
-    dueDate?: string | null;
-  }): Promise<string> => {
-    if (blockIfGuest()) return '';
-    const groupId = currentGroup?.id;
-    const uid = currentUser?.uid;
-    if (!groupId || !uid) return '';
-
-    const cleanDates = Array.from(
-      new Set((data.dates || []).map(d => d.trim().slice(0, 10)).filter(isValidIsoDate))
-    ).sort().slice(0, 62);
-    const cleanTitle = (data.title || '').trim().slice(0, 140);
-    if (!cleanTitle || cleanDates.length === 0) return '';
-
-    const reqId = 'availreq_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
-    const cleanMessage = typeof data.message === 'string' ? (data.message.trim().slice(0, 600) || null) : null;
-    const cleanTeamIds = data.targetScope === 'teams'
-      ? Array.from(new Set((data.targetTeamIds || []).filter(Boolean))).slice(0, 50)
-      : [];
-    const cleanUids = data.targetScope === 'members'
-      ? Array.from(new Set((data.targetUids || []).filter(Boolean))).slice(0, 200)
-      : [];
-    const cleanDueDate = data.dueDate && isValidIsoDate(data.dueDate) ? data.dueDate.trim().slice(0, 10) : null;
-    const creatorName = formatMemberDisplayName(currentUser, 'Responsable').slice(0, 120);
-
-    const payload: AvailabilityRequest = {
-      id: reqId,
-      groupId,
-      title: cleanTitle,
-      message: cleanMessage,
-      dates: cleanDates,
-      targetScope: data.targetScope,
-      targetTeamIds: cleanTeamIds,
-      targetUids: cleanUids,
-      dueDate: cleanDueDate,
-      createdBy: uid,
-      createdByName: creatorName,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    setAvailabilityRequests(prev => [payload, ...prev]);
-    showNotification('Demande de disponibilités envoyée');
-
-    try {
-      await setDoc(doc(db, 'groups', groupId, 'availability_requests', reqId), {
-        id: reqId,
-        groupId,
-        title: cleanTitle,
-        ...(cleanMessage ? { message: cleanMessage } : {}),
-        dates: cleanDates,
-        targetScope: data.targetScope,
-        ...(cleanTeamIds.length > 0 ? { targetTeamIds: cleanTeamIds } : {}),
-        ...(cleanUids.length > 0 ? { targetUids: cleanUids } : {}),
-        ...(cleanDueDate ? { dueDate: cleanDueDate } : {}),
-        createdBy: uid,
-        createdByName: creatorName,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.WRITE, `groups/${groupId}/availability_requests/${reqId}`);
-      }
-      console.warn('Create availability request notice:', e);
-    }
-
-    return reqId;
-  }, [blockIfGuest, currentGroup?.id, currentUser, showNotification]);
-
-  const deleteAvailabilityRequest = useCallback(async (id: string): Promise<void> => {
-    if (blockIfGuest()) return;
-    const groupId = availabilityRequests.find(r => r.id === id)?.groupId || currentGroup?.id;
-    setAvailabilityRequests(prev => prev.filter(r => r.id !== id));
-    showNotification({ title: 'Demande supprimée', type: 'info' });
-    if (!groupId) return;
-
-    try {
-      await deleteDoc(doc(db, 'groups', groupId, 'availability_requests', id));
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/availability_requests/${id}`);
-      }
-      console.warn('Delete availability request notice:', e);
-    }
-  }, [blockIfGuest, availabilityRequests, currentGroup?.id, showNotification]);
-
-  const respondToPlanningSlot = useCallback(async (
-    assignmentId: string,
-    slotId: string,
-    status: PlanningSlotStatus
-  ): Promise<void> => {
-    if (blockIfGuest()) return;
-    const uid = currentUser?.uid;
-    const target = planningAssignments.find(a => a.id === assignmentId);
-    const groupId = target?.groupId || currentGroup?.id;
-    if (!uid || !target || !groupId) return;
-
-    const mySlot = (target.slots || []).find(s => s.id === slotId && s.uid === uid);
-    if (!mySlot || mySlot.status === status) return;
-
-    const nextSlots = (target.slots || []).map(s =>
-      s.id === slotId && s.uid === uid ? { ...s, status } : s
-    );
-    const updatedByName = formatMemberDisplayName(currentUser, 'Membre').slice(0, 120);
-
-    setPlanningAssignments(prev =>
-      prev.map(a =>
-        a.id === assignmentId
-          ? { ...a, slots: nextSlots, updatedBy: uid, updatedByName, updatedAt: new Date().toISOString() }
-          : a
-      )
-    );
-    showNotification(status === 'confirmed' ? 'Présence confirmée' : status === 'declined' ? 'Indisponibilité signalée' : 'Statut réinitialisé');
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId, 'planning_assignments', assignmentId), {
-        slots: nextSlots,
-        updatedBy: uid,
-        updatedByName,
-        updatedAt: serverTimestamp()
-      });
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_assignments/${assignmentId}`);
-      }
-      console.warn('Respond to planning slot notice:', e);
-    }
-  }, [blockIfGuest, currentUser, currentGroup?.id, planningAssignments, showNotification]);
+  const {
+    createPlanningTeam,
+    updatePlanningTeam,
+    deletePlanningTeam,
+    createPlanningLocation,
+    updatePlanningLocation,
+    deletePlanningLocation,
+    setPlanningAvailability,
+    deletePlanningAvailability,
+    savePlanningAssignment,
+    deletePlanningAssignment,
+    linkSetlistToAssignment,
+    unlinkSetlistFromAssignment,
+    openPlanningForSetlist,
+    createAvailabilityRequest,
+    deleteAvailabilityRequest,
+    respondToPlanningSlot,
+  } = usePlanningActions({
+    allUsers,
+    availabilityRequests,
+    blockIfGuest,
+    currentGroup,
+    currentUser,
+    planningAssignments,
+    planningAvailabilities,
+    planningLocations,
+    planningTeams,
+    setActiveTab,
+    setAvailabilityRequests,
+    setPlanningAssignments,
+    setPlanningAvailabilities,
+    setPlanningLocations,
+    setPlanningTeams,
+    setSelectedPlanningTargetId,
+    setlists,
+    setlistsRef,
+    showNotification,
+    updateSetlist,
+  });
 
   const memberNotifications = useMemo(() => {
     if (isGuest || !currentUser?.uid) return [];
     return buildMemberNotifications({
       uid: currentUser.uid,
+      nowMs: notificationNowMs,
       assignments: planningAssignments,
       availabilities: planningAvailabilities,
       availabilityRequests,
@@ -4594,11 +2989,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setlists,
       songs,
       changelogEntries: dashboardChangelogEntries,
-      readIds: readNotificationIds
+      readIds: readNotificationIds,
+      preferences: notificationPreferences,
+      assignmentChanges,
+      roadmapItems: recentRoadmapItems
     });
   }, [
     isGuest,
     currentUser?.uid,
+    notificationNowMs,
     planningAssignments,
     planningAvailabilities,
     availabilityRequests,
@@ -4606,7 +3005,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     setlists,
     songs,
     dashboardChangelogEntries,
-    readNotificationIds
+    readNotificationIds,
+    notificationPreferences,
+    assignmentChanges,
+    recentRoadmapItems
   ]);
 
   const unreadNotificationsCount = useMemo(
@@ -4614,31 +3016,82 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     [memberNotifications]
   );
 
-  const persistReadNotificationIds = useCallback(async (nextIds: string[]) => {
+  // Dispatch native Service Worker notifications for new unread items without backlog spam
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (isGuest || !uid || memberNotifications.length === 0) return;
+    if (!hasSeededNativeIdsRef.current) {
+      hasSeededNativeIdsRef.current = true;
+      const seedIds = memberNotifications.map((n) => n.id).slice(0, 200);
+      deliveredNativeIdsRef.current = seedIds;
+      saveDeliveredNativeIds(uid, seedIds);
+      return;
+    }
+    if (nativeNotificationPermission !== 'granted' || !notificationPreferences.nativeEnabled) {
+      return;
+    }
+    const toDispatch = pickNativeNotificationsToDispatch({
+      items: memberNotifications,
+      deliveredIds: deliveredNativeIdsRef.current,
+      preferences: notificationPreferences,
+      maxBatch: 3,
+    });
+    if (toDispatch.length === 0) return;
+
+    const nextDelivered = [...toDispatch.map((n) => n.id), ...deliveredNativeIdsRef.current].slice(0, 200);
+    deliveredNativeIdsRef.current = nextDelivered;
+    saveDeliveredNativeIds(uid, nextDelivered);
+
+    for (const item of toDispatch) {
+      void showNativeNotification({
+        id: item.id,
+        title: item.title,
+        body: item.description,
+        targetTab: item.targetTab,
+        targetSetlistId: item.targetSetlistId,
+        targetSongId: item.targetSongId,
+        targetPlanningId: item.targetPlanningId,
+        targetRoadmapItemId: item.targetRoadmapItemId,
+      });
+    }
+  }, [currentUser?.uid, isGuest, memberNotifications, nativeNotificationPermission, notificationPreferences]);
+
+  const persistNotificationInboxState = useCallback(async (params: {
+    readIds?: string[];
+    preferences?: MemberNotificationPreferences;
+  }) => {
     const uid = currentUser?.uid;
     if (!uid || isGuest) return;
-    const cleanIds = Array.from(new Set(nextIds.filter(Boolean))).slice(0, 200);
-    setReadNotificationIds(cleanIds);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(`melobook_read_notifs_${uid}`, JSON.stringify(cleanIds));
-      } catch {}
+    const nextReadIds = Array.from(new Set((params.readIds ?? readNotificationIds).filter(Boolean))).slice(0, 200);
+    const nextPrefs = sanitizeNotificationPreferences(params.preferences ?? notificationPreferences);
+
+    if (params.readIds) {
+      setReadNotificationIds(nextReadIds);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(`melobook_read_notifs_${uid}`, JSON.stringify(nextReadIds));
+        } catch {}
+      }
+    }
+    if (params.preferences) {
+      setNotificationPreferences(nextPrefs);
+      saveLocalNotificationPrefs(uid, nextPrefs);
     }
 
     const stateRef = doc(db, 'users', uid, 'notification_state', 'inbox');
+    const payloadUpdate = {
+      readIds: nextReadIds,
+      preferences: nextPrefs,
+      lastSeenAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
     try {
       if (hasNotificationStateDoc) {
-        await updateDoc(stateRef, {
-          readIds: cleanIds,
-          lastSeenAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
+        await updateDoc(stateRef, payloadUpdate);
       } else {
         await setDoc(stateRef, {
           uid,
-          readIds: cleanIds,
-          lastSeenAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
+          ...payloadUpdate
         });
         setHasNotificationStateDoc(true);
       }
@@ -4647,9 +3100,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         try {
           await setDoc(stateRef, {
             uid,
-            readIds: cleanIds,
-            lastSeenAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
+            ...payloadUpdate
           });
           setHasNotificationStateDoc(true);
         } catch (err: any) {
@@ -4660,21 +3111,80 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       } else if (e?.code === 'permission-denied') {
         handleFirestoreError(e, OperationType.WRITE, `users/${uid}/notification_state/inbox`);
       } else {
-        console.warn('Notification read state sync notice:', e);
+        console.warn('Notification state sync notice:', e);
       }
     }
-  }, [currentUser?.uid, isGuest, hasNotificationStateDoc]);
+  }, [currentUser?.uid, isGuest, hasNotificationStateDoc, readNotificationIds, notificationPreferences]);
 
   const markNotificationRead = useCallback(async (notificationId: string) => {
     if (!notificationId || readNotificationIds.includes(notificationId)) return;
-    await persistReadNotificationIds([notificationId, ...readNotificationIds]);
-  }, [readNotificationIds, persistReadNotificationIds]);
+    await persistNotificationInboxState({ readIds: [notificationId, ...readNotificationIds] });
+  }, [readNotificationIds, persistNotificationInboxState]);
 
   const markAllNotificationsRead = useCallback(async () => {
     const unreadIds = memberNotifications.filter(n => n.unread).map(n => n.id);
     if (unreadIds.length === 0) return;
-    await persistReadNotificationIds([...unreadIds, ...readNotificationIds]);
-  }, [memberNotifications, readNotificationIds, persistReadNotificationIds]);
+    await persistNotificationInboxState({ readIds: [...unreadIds, ...readNotificationIds] });
+  }, [memberNotifications, readNotificationIds, persistNotificationInboxState]);
+
+  const updateNotificationPreferences = useCallback(async (patch: Partial<MemberNotificationPreferences>) => {
+    const merged = sanitizeNotificationPreferences({
+      ...notificationPreferences,
+      ...patch,
+      categories: {
+        ...notificationPreferences.categories,
+        ...(patch.categories || {}),
+      },
+    });
+    await persistNotificationInboxState({ preferences: merged });
+  }, [notificationPreferences, persistNotificationInboxState]);
+
+  const enableNativeNotifications = useCallback(async () => {
+    const perm = await requestNativeNotificationPermission();
+    setNativeNotificationPermission(perm);
+    if (perm === 'granted') {
+      await updateNotificationPreferences({ nativeEnabled: true });
+      showNotification('Notifications activées sur cet appareil', 'success');
+    } else if (perm === 'denied') {
+      showNotification('Notifications bloquées par le navigateur', 'warning');
+    } else if (perm === 'unsupported') {
+      showNotification('Notifications natives non prises en charge sur ce navigateur', 'info');
+    }
+    return perm;
+  }, [updateNotificationPreferences, showNotification]);
+
+  const sendTestNotification = useCallback(async () => {
+    const title = 'Notification de test · Melobook';
+    const body = 'Vos rappels et alertes sont bien configurés sur cet appareil.';
+    showNotification({ title, message: body, type: 'success' });
+
+    const perm = getNativeNotificationPermission();
+    setNativeNotificationPermission(perm);
+    if (perm === 'granted') {
+      const ok = await showNativeNotification({
+        id: `test-${Date.now()}`,
+        title,
+        body,
+        targetTab: 'settings',
+      });
+      if (!ok) {
+        showNotification('Notification in-app affichée (envoi système indisponible)', 'info');
+      }
+    } else if (perm === 'default') {
+      showNotification('Activez les notifications du navigateur pour recevoir les alertes système', 'info');
+    } else if (perm === 'denied') {
+      showNotification('Autorisez les notifications dans les réglages du navigateur pour le test système', 'warning');
+    }
+  }, [showNotification]);
+
+  const clearRequestedSettingsSection = useCallback(() => {
+    setRequestedSettingsSection(null);
+  }, []);
+
+  const openNotificationSettings = useCallback(() => {
+    setRequestedSettingsSection('notifications');
+    setActiveTab('settings');
+  }, [setActiveTab]);
 
   const openDashboardRehearsal = useCallback((setlistId: string, songIndex = 0) => {
     const target = setlists.find(s => s.id === setlistId);
@@ -4708,6 +3218,97 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     setActiveTab('stage');
   }, [songs, setlists, setActiveTab, showNotification]);
 
+  const handleMemberNotificationAction = useCallback(async (item: MemberNotificationItem) => {
+    await markNotificationRead(item.id);
+    if (item.targetSongId) {
+      const targetSong = songs.find((s) => s.id === item.targetSongId);
+      if (targetSong && (item.targetTab === 'stage' || item.targetSetlistId)) {
+        openDashboardSongInStage(item.targetSongId, item.targetSetlistId || null);
+        return;
+      }
+      if (targetSong && item.targetTab === 'repertoire') {
+        setSelectedSong(targetSong);
+        setActiveTab('stage');
+        return;
+      }
+    }
+    if (item.targetSetlistId && item.targetTab === 'stage') {
+      openDashboardRehearsal(item.targetSetlistId, 0);
+      return;
+    }
+    if (item.targetPlanningId && item.targetTab === 'planning') {
+      setSelectedPlanningTargetId(item.targetPlanningId);
+      setActiveTab('planning');
+      return;
+    }
+    if (item.targetTab === 'settings') {
+      openNotificationSettings();
+      return;
+    }
+    if (item.targetTab) {
+      setActiveTab(item.targetTab);
+    }
+  }, [markNotificationRead, songs, openDashboardSongInStage, openDashboardRehearsal, openNotificationSettings, setActiveTab]);
+
+  // Handle clicks from native Service Worker notifications (both URL params & postMessage)
+  useEffect(() => {
+    if (typeof window === 'undefined' || isGuest || !currentUser?.uid) return;
+    const handlePayload = (data: Record<string, any>) => {
+      if (!data) return;
+      if (typeof data.notificationId === 'string' && data.notificationId) {
+        void markNotificationRead(data.notificationId);
+      }
+      const tab = data.targetTab as MemberNotificationItem['targetTab'] | undefined;
+      if (data.targetSongId && (tab === 'stage' || tab === 'repertoire')) {
+        openDashboardSongInStage(String(data.targetSongId), data.targetSetlistId ? String(data.targetSetlistId) : null);
+        return;
+      }
+      if (data.targetSetlistId && tab === 'stage') {
+        openDashboardRehearsal(String(data.targetSetlistId), 0);
+        return;
+      }
+      if (data.targetPlanningId && tab === 'planning') {
+        setSelectedPlanningTargetId(String(data.targetPlanningId));
+        setActiveTab('planning');
+        return;
+      }
+      if (tab === 'settings') {
+        openNotificationSettings();
+        return;
+      }
+      if (tab && ['dashboard', 'planning', 'repertoire', 'roadmap', 'changelog'].includes(tab)) {
+        setActiveTab(tab);
+      }
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('notifTab') || params.has('notifId')) {
+      handlePayload({
+        notificationId: params.get('notifId'),
+        targetTab: params.get('notifTab'),
+        targetSetlistId: params.get('notifSetlist'),
+        targetSongId: params.get('notifSong'),
+        targetPlanningId: params.get('notifPlanning'),
+        targetRoadmapItemId: params.get('notifRoadmap'),
+      });
+      ['notifId', 'notifTab', 'notifSetlist', 'notifSong', 'notifPlanning', 'notifRoadmap'].forEach((k) =>
+        params.delete(k)
+      );
+      const nextSearch = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`);
+    }
+
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'NOTIFICATION_CLICK') {
+        handlePayload(event.data.data || {});
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
+    };
+  }, [currentUser?.uid, isGuest, markNotificationRead, openDashboardSongInStage, openDashboardRehearsal, openNotificationSettings, setActiveTab]);
+
   // Helper permission check pour la bibliothèque ciblée
   const isLibraryAdminForGroup = useCallback((group?: Group | null): boolean => {
     if (!group || !currentUser?.uid) return false;
@@ -4716,988 +3317,58 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [currentUser?.uid, isSuperAdmin]);
 
   // Group / Library Actions (chaque bibliothèque possède sa propre base isolée)
-  const createGroup = useCallback(async (name: string, description = '') => {
-    if (blockIfGuest()) return '';
-    const authUser = auth.currentUser;
-    if (!authUser || !currentUser) {
-      showNotification('Vous devez être connecté pour créer une bibliothèque', 'error');
-      return '';
-    }
-
-    const cleanName = name.trim();
-    if (!cleanName) return '';
-
-    const newId = 'lib_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 6);
-    const inviteCode = generateInviteCode();
-    const uid = authUser.uid;
-
-    const newGroup: Group = {
-      id: newId,
-      name: cleanName,
-      description: description.trim(),
-      ownerId: uid,
-      members: [uid],
-      memberRoles: { [uid]: 'admin' },
-      memberAccesses: { [uid]: [...ALL_ACCESSES] },
-      inviteCode,
-      createdAt: new Date().toISOString()
-    };
-
-    try {
-      await setDoc(doc(db, 'groups', newId), {
-        ...newGroup,
-        createdAt: serverTimestamp()
-      });
-      await setDoc(doc(db, 'library_invites', inviteCode), {
-        inviteCode,
-        groupId: newId,
-        name: cleanName,
-        ownerId: uid,
-        createdAt: serverTimestamp()
-      });
-      await setDoc(doc(db, 'groups', newId, 'members', uid), stripUndefined({
-        uid,
-        displayName: currentUser.displayName || authUser.displayName || 'Musicien',
-        role: 'admin' as UserRole,
-        accesses: [...ALL_ACCESSES],
-        joinedAt: serverTimestamp()
-      }));
-      await setDoc(doc(db, 'users', uid), {
-        currentGroupId: newId,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-    } catch (e) {
-      console.warn('Create library Firestore note:', e);
-    }
-
-    setSongs([]);
-    setSetlists([]);
-    setSetlistHistory([]);
-    setCustomPads([]);
-    setPlanningTeams([]);
-    setPlanningAvailabilities([]);
-    setPlanningAssignments([]);
-    setMemberGroups([]);
-    setSelectedPlanningTargetId(null);
-    setSelectedSong(null);
-    setSelectedSetlist(null);
-    setAllGroups(prev => [...prev.filter(g => g.id !== newId), newGroup]);
-    setCurrentGroup(newGroup);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('songbook_current_group_id', newId);
-    }
-    setCurrentUser(prev => prev ? { ...prev, currentGroupId: newId } : null);
-
-    showNotification({
-      title: 'Bibliothèque créée',
-      message: `La bibliothèque « ${cleanName} » est prête (Identifiant : ${inviteCode}).`,
-      type: 'success',
-      duration: 4000
-    });
-
-    return newId;
-  }, [currentUser, showNotification]);
-
-  const updateGroup = useCallback(async (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>>): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const targetGroup = allGroups.find(g => g.id === groupId);
-    if (!isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut la modifier", 'error');
-      return false;
-    }
-
-    const cleanedData: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>> = { ...data };
-    if (typeof cleanedData.inviteCode === 'string') {
-      cleanedData.inviteCode = cleanedData.inviteCode.trim().toUpperCase();
-    }
-
-    try {
-      const docRef = doc(db, 'groups', groupId);
-      await updateDoc(docRef, stripUndefined({ ...cleanedData, updatedAt: serverTimestamp() }));
-
-      if (cleanedData.inviteCode && targetGroup && cleanedData.inviteCode !== targetGroup.inviteCode) {
-        await setDoc(doc(db, 'library_invites', cleanedData.inviteCode), {
-          inviteCode: cleanedData.inviteCode,
-          groupId,
-          name: cleanedData.name || targetGroup.name,
-          ownerId: targetGroup.ownerId,
-          createdAt: serverTimestamp()
-        });
-        if (targetGroup.inviteCode) {
-          deleteDoc(doc(db, 'library_invites', targetGroup.inviteCode)).catch(() => {});
-        }
-      }
-    } catch (e) {
-      console.warn('Updated group locally:', e);
-    }
-
-    setAllGroups(prev => prev.map(g => g.id === groupId ? { ...g, ...cleanedData } : g));
-    if (currentGroup?.id === groupId) {
-      setCurrentGroup(prev => prev ? { ...prev, ...cleanedData } : prev);
-    }
-    showNotification('Informations de la bibliothèque mises à jour avec succès');
-    return true;
-  }, [allGroups, isLibraryAdminForGroup, currentGroup?.id, showNotification]);
-
-  const deleteGroup = useCallback(async (
-    groupId: string,
-    options?: { deleteAssociatedData?: boolean }
-  ): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const targetGroup = allGroups.find(g => g.id === groupId);
-    if (!targetGroup || (targetGroup.ownerId !== currentUser?.uid && !isSuperAdmin)) {
-      showNotification("Seul le propriétaire créateur ou l'Admin Suprême peut supprimer cette bibliothèque", 'error');
-      return false;
-    }
-
-    const targetName = targetGroup.name || 'cette bibliothèque';
-    const shouldDeleteData = options?.deleteAssociatedData !== false;
-
-    try {
-      if (shouldDeleteData) {
-        const subcols = ['songs', 'setlists', 'setlist_history', 'custom_pads', 'planning_teams', 'planning_locations', 'planning_availabilities', 'planning_assignments', 'availability_requests', 'member_groups', 'members'];
-        for (const sub of subcols) {
-          try {
-            const subSnap = await getDocs(collection(db, 'groups', groupId, sub));
-            await Promise.all(subSnap.docs.map(d => deleteDoc(d.ref)));
-          } catch (cleanupErr) {
-            console.warn(`Cleanup ${sub} note:`, cleanupErr);
-          }
-        }
-      } else {
-        try {
-          const membersSnap = await getDocs(collection(db, 'groups', groupId, 'members'));
-          await Promise.all(membersSnap.docs.map(d => deleteDoc(d.ref)));
-        } catch {}
-      }
-
-      if (targetGroup.inviteCode) {
-        await deleteDoc(doc(db, 'library_invites', targetGroup.inviteCode)).catch(() => {});
-      }
-
-      await deleteDoc(doc(db, 'groups', groupId));
-    } catch (e) {
-      console.warn('Delete group Firestore note:', e);
-    }
-
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(`songbook_cached_songs_${groupId}`);
-      localStorage.removeItem(`songbook_cached_setlists_${groupId}`);
-      localStorage.removeItem(`songbook_cached_setlist_history_${groupId}`);
-      localStorage.removeItem(`songbook_cached_custom_pads_${groupId}`);
-    }
-
-    const remaining = allGroups.filter(g => g.id !== groupId);
-    setAllGroups(remaining);
-
-    if (currentGroup?.id === groupId) {
-      const nextGroup = remaining[0] || null;
-      setCurrentGroup(nextGroup);
-      setSongs([]);
-      setSetlists([]);
-      setSetlistHistory([]);
-      setCustomPads([]);
-      setSelectedSong(null);
-      setSelectedSetlist(null);
-
-      if (nextGroup) {
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('songbook_current_group_id', nextGroup.id);
-        }
-        setCurrentUser(prev => prev ? { ...prev, currentGroupId: nextGroup.id } : null);
-        setDoc(doc(db, 'users', currentUser.uid), { currentGroupId: nextGroup.id, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
-      } else {
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('songbook_current_group_id');
-        }
-        setDoc(doc(db, 'users', currentUser.uid), { currentGroupId: null, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
-        setCurrentUser(null);
-        setNeedsLibraryOnboarding(true);
-      }
-    }
-
-    showNotification({
-      title: 'Bibliothèque supprimée',
-      message: `La bibliothèque « ${targetName} » et sa base ont été supprimées.`,
-      type: 'success'
-    });
-    return true;
-  }, [currentUser?.uid, isSuperAdmin, allGroups, currentGroup?.id, showNotification]);
-
-  const setGroupMembers = useCallback(async (groupId: string, memberUids: string[]): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const targetGroup = allGroups.find(g => g.id === groupId);
-    if (!isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut modifier les membres", 'error');
-      return false;
-    }
-
-    const withOwner = targetGroup?.ownerId ? [targetGroup.ownerId, ...memberUids] : memberUids;
-    const uniqueUids = Array.from(new Set(withOwner));
-    const removedUids = (targetGroup?.members || []).filter(id => !uniqueUids.includes(id));
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId), { members: uniqueUids, updatedAt: serverTimestamp() });
-      for (const uid of uniqueUids) {
-        if (!(targetGroup?.members || []).includes(uid)) {
-          const profile = allUsers.find(u => u.uid === uid);
-          const accessesInGroup = resolveMemberAccesses(targetGroup, uid, profile?.role, profile?.accesses);
-          const roleInGroup: UserRole = accessesToLegacyRole(accessesInGroup);
-          await setDoc(doc(db, 'groups', groupId, 'members', uid), stripUndefined({
-            uid,
-            displayName: (profile?.displayName || `Membre (${uid.slice(0, 6)})`).slice(0, 120),
-            role: roleInGroup,
-            accesses: accessesInGroup,
-            joinedAt: serverTimestamp()
-          }), { merge: true }).catch(() => {});
-        }
-      }
-      for (const rUid of removedUids) {
-        await deleteDoc(doc(db, 'groups', groupId, 'members', rUid)).catch(() => {});
-      }
-    } catch (e) {
-      console.warn('Set group members note:', e);
-    }
-
-    setAllGroups(prev => prev.map(g => g.id === groupId ? { ...g, members: uniqueUids } : g));
-    if (currentGroup?.id === groupId) {
-      setCurrentGroup(prev => prev ? { ...prev, members: uniqueUids } : prev);
-    }
-
-    showNotification('Membres de la bibliothèque synchronisés avec succès');
-    return true;
-  }, [allGroups, allUsers, isLibraryAdminForGroup, currentGroup?.id, showNotification]);
-
-  const assignMembersToGroup = useCallback(async (groupId: string, memberUids: string[]): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const targetGroup = allGroups.find(g => g.id === groupId);
-    if (!targetGroup || !isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut assigner des membres", 'error');
-      return false;
-    }
-
-    const existingMembers = targetGroup.members || [];
-    const mergedMembers = Array.from(new Set([...existingMembers, ...memberUids]));
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId), { members: mergedMembers, updatedAt: serverTimestamp() });
-      for (const uid of memberUids) {
-        if (!existingMembers.includes(uid)) {
-          const profile = allUsers.find(u => u.uid === uid);
-          const accessesInGroup = resolveMemberAccesses(targetGroup, uid, profile?.role, profile?.accesses);
-          const roleInGroup: UserRole = accessesToLegacyRole(accessesInGroup);
-          await setDoc(doc(db, 'groups', groupId, 'members', uid), stripUndefined({
-            uid,
-            displayName: (profile?.displayName || `Membre (${uid.slice(0, 6)})`).slice(0, 120),
-            role: roleInGroup,
-            accesses: accessesInGroup,
-            joinedAt: serverTimestamp()
-          }), { merge: true }).catch(() => {});
-        }
-      }
-    } catch (e) {
-      console.warn('Assign members note:', e);
-    }
-
-    setAllGroups(prev => prev.map(g => g.id === groupId ? { ...g, members: mergedMembers } : g));
-    if (currentGroup?.id === groupId) {
-      setCurrentGroup(prev => prev ? { ...prev, members: mergedMembers } : prev);
-    }
-
-    showNotification('Membres assignés avec succès à la bibliothèque');
-    return true;
-  }, [allGroups, allUsers, isLibraryAdminForGroup, currentGroup?.id, showNotification]);
-
-  const removeMemberFromGroup = useCallback(async (groupId: string, memberUid: string): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const targetGroup = allGroups.find(g => g.id === groupId);
-    if (!targetGroup || !isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut retirer des membres", 'error');
-      return false;
-    }
-    if (memberUid === targetGroup.ownerId) {
-      showNotification('Impossible de retirer le propriétaire créateur de la bibliothèque', 'warning');
-      return false;
-    }
-
-    const updatedMembers = (targetGroup.members || []).filter(id => id !== memberUid);
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId), { members: updatedMembers, updatedAt: serverTimestamp() });
-      await deleteDoc(doc(db, 'groups', groupId, 'members', memberUid)).catch(() => {});
-    } catch (e) {
-      console.warn('Remove member note:', e);
-    }
-
-    setAllGroups(prev => prev.map(g => g.id === groupId ? { ...g, members: updatedMembers } : g));
-    if (currentGroup?.id === groupId) {
-      setCurrentGroup(prev => prev ? { ...prev, members: updatedMembers } : prev);
-    }
-
-    showNotification('Membre retiré de la bibliothèque', 'info');
-    return true;
-  }, [allGroups, isLibraryAdminForGroup, currentGroup?.id, showNotification]);
-
-  const joinGroup = useCallback(async (inviteCode: string, requestedAccesses?: AccessPermission[]): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const authUser = auth.currentUser;
-    if (!authUser || !currentUser) return false;
-
-    const rawInput = inviteCode.trim();
-    const upperCode = rawInput.toUpperCase();
-    if (!rawInput) return false;
-
-    let matchedGroup: Group | null = null;
-
-    try {
-      if (/^[a-zA-Z0-9_\-]+$/.test(upperCode)) {
-        // 1. Recherche dans /library_invites/{code}
-        const inviteSnap = await getDoc(doc(db, 'library_invites', upperCode));
-        if (inviteSnap.exists()) {
-          const targetGroupId = inviteSnap.data()?.groupId;
-          if (targetGroupId) {
-            const groupSnap = await getDoc(doc(db, 'groups', targetGroupId));
-            if (groupSnap.exists()) {
-              matchedGroup = { id: groupSnap.id, ...groupSnap.data() } as Group;
-            }
-          }
-        }
-
-        // 2. Fallback : recherche directe par ID de bibliothèque /groups/{id}
-        if (!matchedGroup) {
-          const directSnap = await getDoc(doc(db, 'groups', rawInput));
-          if (directSnap.exists()) {
-            matchedGroup = { id: directSnap.id, ...directSnap.data() } as Group;
-          }
-        }
-      }
-
-      if (matchedGroup) {
-        const uid = authUser.uid;
-        const isAlreadyMember = matchedGroup.ownerId === uid || Boolean(matchedGroup.members?.includes(uid));
-        const safeRequestedAccesses = normalizeJoinableAccessList(requestedAccesses);
-        const accessesInLib = isAlreadyMember
-          ? resolveMemberAccesses(matchedGroup, uid, 'member', safeRequestedAccesses)
-          : safeRequestedAccesses;
-        const roleInLib: UserRole = accessesToLegacyRole(accessesInLib);
-
-        if (!isAlreadyMember) {
-          await updateDoc(doc(db, 'groups', matchedGroup.id), {
-            members: arrayUnion(uid),
-            [`memberAccesses.${uid}`]: safeRequestedAccesses,
-            [`memberRoles.${uid}`]: roleInLib
-          });
-          matchedGroup = {
-            ...matchedGroup,
-            members: [...(matchedGroup.members || []), uid],
-            memberAccesses: { ...(matchedGroup.memberAccesses || {}), [uid]: safeRequestedAccesses },
-            memberRoles: { ...(matchedGroup.memberRoles || {}), [uid]: roleInLib }
-          };
-        }
-
-        await setDoc(doc(db, 'groups', matchedGroup.id, 'members', uid), stripUndefined({
-          uid,
-          displayName: formatMemberDisplayName(currentUser, authUser.displayName || 'Musicien'),
-          firstName: currentUser.firstName,
-          lastName: currentUser.lastName,
-          role: roleInLib,
-          accesses: accessesInLib,
-          joinedAt: serverTimestamp()
-        }), { merge: true });
-
-        await setDoc(doc(db, 'users', uid), {
-          currentGroupId: matchedGroup.id,
-          updatedAt: serverTimestamp()
-        }, { merge: true }).catch(() => {});
-
-        const finalGroup = matchedGroup;
-        setSongs([]);
-        setSetlists([]);
-        setSetlistHistory([]);
-        setCustomPads([]);
-        setSelectedSong(null);
-        setSelectedSetlist(null);
-        setPendingJoinGroup(null);
-        setAllGroups(prev => {
-          if (prev.find(g => g.id === finalGroup.id)) {
-            return prev.map(g => g.id === finalGroup.id ? { ...g, ...finalGroup } : g);
-          }
-          return [...prev, finalGroup];
-        });
-
-        setCurrentGroup(finalGroup);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('songbook_current_group_id', finalGroup.id);
-        }
-        setCurrentUser(prev => prev ? { ...prev, currentGroupId: finalGroup.id } : null);
-
-        showNotification({
-          title: `Bibliothèque « ${finalGroup.name} » active`,
-          message: 'Bibliothèque rejointe avec succès.',
-          type: 'success'
-        });
-        return true;
-      }
-    } catch (e) {
-      console.warn('Group join failed:', e);
-    }
-
-    return false;
-  }, [currentUser, showNotification]);
-
-  const toggleLibraryGuestMode = useCallback(async (groupId: string, enabled: boolean): Promise<boolean> => {
-    if (blockIfGuest() || !auth.currentUser || !currentUser?.uid) return false;
-    const targetGroup = allGroups.find(g => g.id === groupId);
-    if (!targetGroup || (targetGroup.ownerId !== currentUser.uid && !isSuperAdmin)) {
-      showNotification("Seul le propriétaire créateur ou l'Admin Suprême peut activer ou désactiver l'accès visiteur", 'error');
-      return false;
-    }
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId), {
-        guestEnabled: enabled,
-        updatedAt: serverTimestamp()
-      });
-
-      const patch = { guestEnabled: enabled };
-      setAllGroups(prev => prev.map(g => g.id === groupId ? { ...g, ...patch } : g));
-      if (currentGroup?.id === groupId) {
-        setCurrentGroup(prev => prev ? { ...prev, ...patch } : prev);
-      }
-      showNotification(
-        enabled ? 'Accès visiteur sans compte activé (lecture seule)' : 'Accès visiteur sans compte désactivé',
-        'info'
-      );
-      return true;
-    } catch (e: any) {
-      console.error('Toggle visitor mode error:', e);
-      showNotification("Impossible de mettre à jour l'accès visiteur", 'error');
-      return false;
-    }
-  }, [blockIfGuest, currentUser?.uid, isSuperAdmin, allGroups, currentGroup?.id, showNotification]);
-
-  const switchGroup = useCallback((groupId: string) => {
-    if (blockIfGuest()) return;
-    const g = allGroups.find(item => item.id === groupId);
-    if (!g || (!isSuperAdmin && !isMemberOfLibrary(g, currentUser))) {
-      showNotification("Vous ne faites pas partie de cette bibliothèque", 'error');
-      return;
-    }
-    setSongs([]);
-    setSetlists([]);
-    setSetlistHistory([]);
-    setCustomPads([]);
-    setSelectedSong(null);
-    setSelectedSetlist(null);
-    setCurrentGroup(g);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('songbook_current_group_id', groupId);
-    }
-    if (currentUser) {
-      setCurrentUser(prev => prev ? { ...prev, currentGroupId: groupId } : null);
-      setDoc(doc(db, 'users', currentUser.uid), {
-        currentGroupId: groupId,
-        updatedAt: serverTimestamp()
-      }, { merge: true }).catch(() => {});
-    }
-    showNotification({
-      title: `Bibliothèque « ${g.name} » active`,
-      message: 'Base de données de la bibliothèque chargée.',
-      type: 'info'
-    });
-  }, [allGroups, currentUser, isSuperAdmin, isMemberOfLibrary, showNotification]);
-
-  const fetchLibraryMembersForSuperAdmin = useCallback(async (groupId: string): Promise<UserProfile[]> => {
-    if (!isSuperAdmin || !groupId) return [];
-    const targetGroup = allGroups.find(g => g.id === groupId);
-    if (!targetGroup) return [];
-    try {
-      const snap = await getDocs(collection(db, 'groups', groupId, 'members'));
-      const docs: UserProfile[] = [];
-      snap.forEach(d => {
-        const data = d.data() as Partial<UserProfile>;
-        const uid = data.uid || d.id;
-        const rawFirst = typeof data.firstName === 'string' ? data.firstName.trim().slice(0, 80) : undefined;
-        const rawLast = typeof data.lastName === 'string' ? data.lastName.trim().slice(0, 80) : undefined;
-        const rawVocalRoles = Array.isArray(data.vocalRoles)
-          ? data.vocalRoles.filter((x): x is string => typeof x === 'string')
-          : undefined;
-        const splitVocal = splitLegacyVocalRolesAndTessitura(rawVocalRoles, data.vocalProfile);
-        docs.push({
-          uid,
-          email: data.email || '',
-          firstName: rawFirst,
-          lastName: rawLast,
-          displayName: formatMemberDisplayName({
-            firstName: rawFirst,
-            lastName: rawLast,
-            displayName: data.displayName,
-            email: data.email
-          }, 'Musicien'),
-          currentGroupId: groupId,
-          role: (data.role as UserRole) || 'member',
-          accesses: Array.isArray(data.accesses) ? normalizeAccessList(data.accesses) : undefined,
-          instruments: Array.isArray(data.instruments) ? data.instruments.filter((x): x is string => typeof x === 'string') : undefined,
-          vocalRoles: rawVocalRoles !== undefined ? splitVocal.vocalRoles : undefined,
-          regieRoles: Array.isArray(data.regieRoles) ? data.regieRoles.filter((x): x is string => typeof x === 'string') : undefined,
-          vocalProfile: splitVocal.vocalProfile
-        });
-      });
-      const reconciled = reconcileLibraryMembers(docs, targetGroup, currentUser);
-      // Resolve missing emails/names directly from /users/{uid} (permitted for Supreme Admin)
-      const enriched = await Promise.all(
-        reconciled.map(async (member) => {
-          if (member.email && !member.displayName.startsWith('Membre (')) return member;
-          try {
-            const uSnap = await getDoc(doc(db, 'users', member.uid));
-            if (uSnap.exists()) {
-              const uData = uSnap.data() as Partial<UserProfile>;
-              const rawFirst = typeof uData.firstName === 'string' ? uData.firstName.trim().slice(0, 80) : member.firstName;
-              const rawLast = typeof uData.lastName === 'string' ? uData.lastName.trim().slice(0, 80) : member.lastName;
-              return {
-                ...member,
-                email: uData.email || member.email,
-                firstName: rawFirst,
-                lastName: rawLast,
-                displayName: formatMemberDisplayName({
-                  firstName: rawFirst,
-                  lastName: rawLast,
-                  displayName: uData.displayName || uData.email?.split('@')[0] || member.displayName,
-                  email: uData.email || member.email
-                }, member.displayName)
-              };
-            }
-          } catch {}
-          return member;
-        })
-      );
-      return enriched;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `groups/${groupId}/members`);
-    }
-  }, [isSuperAdmin, allGroups, currentUser, reconcileLibraryMembers]);
-
-  const updateGroupMemberAccessesForSuperAdmin = useCallback(async (
-    groupId: string,
-    userId: string,
-    newAccesses: AccessPermission[]
-  ): Promise<void> => {
-    if (blockIfGuest() || !isSuperAdmin) return;
-    const targetGroup = allGroups.find(g => g.id === groupId);
-    if (!targetGroup) return;
-
-    const isOwnerTarget = userId === targetGroup.ownerId;
-    let normalized = normalizeAccessList(newAccesses);
-    if (isOwnerTarget && !normalized.includes('admin')) {
-      showNotification('Le propriétaire créateur conserve l’accès Admin complet', 'warning');
-      normalized = [...ALL_ACCESSES];
-    }
-    const legacyRole = accessesToLegacyRole(normalized);
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId), {
-        [`memberAccesses.${userId}`]: normalized,
-        [`memberRoles.${userId}`]: legacyRole,
-        updatedAt: serverTimestamp()
-      });
-      await setDoc(doc(db, 'groups', groupId, 'members', userId), {
-        accesses: normalized,
-        role: legacyRole
-      }, { merge: true });
-
-      const updatedMemberAccesses = { ...(targetGroup.memberAccesses || {}), [userId]: normalized };
-      const updatedMemberRoles = { ...(targetGroup.memberRoles || {}), [userId]: legacyRole };
-      setAllGroups(prev => prev.map(g => g.id === groupId ? { ...g, memberAccesses: updatedMemberAccesses, memberRoles: updatedMemberRoles } : g));
-      if (currentGroup?.id === groupId) {
-        setCurrentGroup(prev => prev && prev.id === groupId ? { ...prev, memberAccesses: updatedMemberAccesses, memberRoles: updatedMemberRoles } : prev);
-        setAllUsers(prev => prev.map(u => u.uid === userId ? { ...u, accesses: normalized, role: legacyRole } : u));
-      }
-      showNotification(`Accès mis à jour : ${formatAccessSummary(normalized)}`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `groups/${groupId}`);
-    }
-  }, [blockIfGuest, isSuperAdmin, allGroups, currentGroup?.id, showNotification]);
-
-  const updateUserAccesses = useCallback(async (userId: string, newAccesses: AccessPermission[]) => {
-    if (blockIfGuest()) return;
-    const groupId = currentGroup?.id;
-    if (!groupId || !isLibraryAdminForGroup(currentGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut modifier les accès", 'error');
-      return;
-    }
-
-    const isOwnerTarget = userId === currentGroup.ownerId;
-    let normalized = normalizeAccessList(newAccesses);
-    if (isOwnerTarget && !normalized.includes('admin')) {
-      showNotification('Le propriétaire créateur conserve l’accès Admin complet', 'warning');
-      normalized = [...ALL_ACCESSES];
-    }
-    const legacyRole = accessesToLegacyRole(normalized);
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId), {
-        [`memberAccesses.${userId}`]: normalized,
-        [`memberRoles.${userId}`]: legacyRole,
-        updatedAt: serverTimestamp()
-      });
-      await setDoc(doc(db, 'groups', groupId, 'members', userId), {
-        accesses: normalized,
-        role: legacyRole
-      }, { merge: true });
-
-      const updatedMemberAccesses = { ...(currentGroup.memberAccesses || {}), [userId]: normalized };
-      const updatedMemberRoles = { ...(currentGroup.memberRoles || {}), [userId]: legacyRole };
-      setAllGroups(prev => prev.map(g => g.id === groupId ? { ...g, memberAccesses: updatedMemberAccesses, memberRoles: updatedMemberRoles } : g));
-      setCurrentGroup(prev => prev && prev.id === groupId ? { ...prev, memberAccesses: updatedMemberAccesses, memberRoles: updatedMemberRoles } : prev);
-      setAllUsers(prev => prev.map(u => u.uid === userId ? { ...u, accesses: normalized, role: legacyRole } : u));
-      if (currentUser && currentUser.uid === userId) {
-        setCurrentUser(prev => prev ? { ...prev, accesses: normalized, role: legacyRole } : null);
-      }
-
-      showNotification(`Accès mis à jour : ${formatAccessSummary(normalized)}`);
-    } catch (err) {
-      console.error('Error updating user accesses:', err);
-      showNotification('Erreur lors de la mise à jour des accès', 'error');
-    }
-  }, [currentGroup, currentUser, isLibraryAdminForGroup, showNotification]);
-
-  const bulkUpdateUserAccesses = useCallback(async (userIds: string[], newAccesses: AccessPermission[]): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const groupId = currentGroup?.id;
-    if (!groupId || !isLibraryAdminForGroup(currentGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut modifier les accès", 'error');
-      return false;
-    }
-    const normalized = normalizeAccessList(newAccesses);
-    const filteredIds = userIds.filter(uid => uid !== currentGroup.ownerId || normalized.includes('admin'));
-    if (filteredIds.length === 0) {
-      showNotification('Le propriétaire créateur conserve toujours l’accès Admin complet', 'warning');
-      return true;
-    }
-
-    const legacyRole = accessesToLegacyRole(normalized);
-
-    try {
-      const updatedMemberAccesses = { ...(currentGroup.memberAccesses || {}) };
-      const updatedMemberRoles = { ...(currentGroup.memberRoles || {}) };
-      const groupUpdates: Record<string, any> = { updatedAt: serverTimestamp() };
-      for (const uid of filteredIds) {
-        updatedMemberAccesses[uid] = normalized;
-        updatedMemberRoles[uid] = legacyRole;
-        groupUpdates[`memberAccesses.${uid}`] = normalized;
-        groupUpdates[`memberRoles.${uid}`] = legacyRole;
-        await setDoc(doc(db, 'groups', groupId, 'members', uid), { accesses: normalized, role: legacyRole }, { merge: true }).catch(() => {});
-      }
-      await updateDoc(doc(db, 'groups', groupId), groupUpdates);
-
-      setAllGroups(prev => prev.map(g => g.id === groupId ? { ...g, memberAccesses: updatedMemberAccesses, memberRoles: updatedMemberRoles } : g));
-      setCurrentGroup(prev => prev && prev.id === groupId ? { ...prev, memberAccesses: updatedMemberAccesses, memberRoles: updatedMemberRoles } : prev);
-      setAllUsers(prev => prev.map(u => filteredIds.includes(u.uid) ? { ...u, accesses: normalized, role: legacyRole } : u));
-
-      showNotification(`Accès appliqués (${formatAccessSummary(normalized)}) aux membres sélectionnés`);
-      return true;
-    } catch (err) {
-      console.error('Error bulk updating accesses:', err);
-      showNotification('Erreur lors de la modification des accès', 'error');
-      return false;
-    }
-  }, [currentGroup, isLibraryAdminForGroup, showNotification]);
-
-  const updateUserRole = useCallback(async (userId: string, newRole: UserRole) => {
-    await updateUserAccesses(userId, legacyRoleToAccesses(newRole));
-  }, [updateUserAccesses]);
-
-  const bulkUpdateUserRole = useCallback(async (userIds: string[], newRole: UserRole): Promise<boolean> => {
-    return await bulkUpdateUserAccesses(userIds, legacyRoleToAccesses(newRole));
-  }, [bulkUpdateUserAccesses]);
-
-  const bulkRemoveMembersFromGroup = useCallback(async (groupId: string, memberUids: string[]): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    const targetGroup = allGroups.find(g => g.id === groupId);
-    if (!targetGroup || !isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut retirer des membres", 'error');
-      return false;
-    }
-
-    const removable = memberUids.filter(id => id !== targetGroup.ownerId);
-    const updatedMembers = (targetGroup.members || []).filter(id => !removable.includes(id));
-
-    try {
-      await updateDoc(doc(db, 'groups', groupId), { members: updatedMembers, updatedAt: serverTimestamp() });
-      for (const uid of removable) {
-        await deleteDoc(doc(db, 'groups', groupId, 'members', uid)).catch(() => {});
-      }
-      if (currentGroup?.id === groupId && removable.length > 0) {
-        const removableSet = new Set(removable);
-        const affectedTeams = planningTeams.filter(team =>
-          (team.members || []).some(m => removableSet.has(m.uid))
-        );
-        for (const team of affectedTeams) {
-          const nextMembers = sanitizePlanningTeamMembers(
-            (team.members || []).filter(m => !removableSet.has(m.uid))
-          );
-          await updateDoc(doc(db, 'groups', groupId, 'planning_teams', team.id), {
-            members: nextMembers,
-            updatedAt: serverTimestamp()
-          }).catch(() => {});
-        }
-        if (affectedTeams.length > 0) {
-          setPlanningTeams(prev => prev.map(team =>
-            (team.members || []).some(m => removableSet.has(m.uid))
-              ? { ...team, members: sanitizePlanningTeamMembers((team.members || []).filter(m => !removableSet.has(m.uid))) }
-              : team
-          ));
-        }
-        const affectedLegacyGroups = memberGroups.filter(mg =>
-          (mg.memberIds || []).some(id => removableSet.has(id))
-        );
-        for (const mg of affectedLegacyGroups) {
-          const nextIds = Array.from(new Set((mg.memberIds || []).filter(id => !removableSet.has(id))));
-          await updateDoc(doc(db, 'groups', groupId, 'member_groups', mg.id), {
-            memberIds: nextIds,
-            updatedAt: serverTimestamp()
-          }).catch(() => {});
-        }
-        if (affectedLegacyGroups.length > 0) {
-          setMemberGroups(prev => prev.map(mg =>
-            (mg.memberIds || []).some(id => removableSet.has(id))
-              ? { ...mg, memberIds: Array.from(new Set((mg.memberIds || []).filter(id => !removableSet.has(id)))) }
-              : mg
-          ));
-        }
-      }
-    } catch (e) {
-      console.warn('Bulk remove members note:', e);
-    }
-
-    setAllGroups(prev => prev.map(g => g.id === groupId ? { ...g, members: updatedMembers } : g));
-    if (currentGroup?.id === groupId) {
-      setCurrentGroup(prev => prev ? { ...prev, members: updatedMembers } : prev);
-    }
-    showNotification('Membres retirés de la bibliothèque', 'info');
-    return true;
-  }, [allGroups, isLibraryAdminForGroup, currentGroup?.id, planningTeams, memberGroups, showNotification]);
-
-  const bulkDeleteUserAccounts = useCallback(async (userIds: string[]): Promise<boolean> => {
-    if (blockIfGuest()) return false;
-    if (!currentGroup?.id || !isLibraryAdminForGroup(currentGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut retirer des membres", 'error');
-      return false;
-    }
-    const targetUids = userIds.filter(id => id !== currentUser?.uid && id !== currentGroup.ownerId);
-    if (targetUids.length === 0) {
-      showNotification('Impossible de retirer votre propre compte ou le propriétaire', 'error');
-      return false;
-    }
-
-    return await bulkRemoveMembersFromGroup(currentGroup.id, targetUids);
-  }, [currentGroup, currentUser?.uid, isLibraryAdminForGroup, bulkRemoveMembersFromGroup, showNotification]);
-
-  const setAdminByEmail = useCallback(async (targetEmail: string, roleOrAccesses: UserRole | AccessPermission[] = 'admin') => {
-    if (blockIfGuest()) return;
-    if (!currentGroup || !isLibraryAdminForGroup(currentGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut attribuer des accès", 'error');
-      return;
-    }
-
-    const cleanEmail = targetEmail.trim().toLowerCase();
-    if (!cleanEmail) return;
-
-    const targetAccesses = Array.isArray(roleOrAccesses)
-      ? normalizeAccessList(roleOrAccesses)
-      : legacyRoleToAccesses(roleOrAccesses);
-
-    const existingMember = allUsers.find(u => u.email?.toLowerCase() === cleanEmail);
-    if (existingMember) {
-      await updateUserAccesses(existingMember.uid, targetAccesses);
-    } else {
-      showNotification({
-        title: 'Membre non présent',
-        message: `Partagez l'identifiant « ${currentGroup.inviteCode} » pour que ${cleanEmail} rejoigne d'abord cette bibliothèque.`,
-        type: 'info',
-        duration: 4500
-      });
-    }
-  }, [currentGroup, isLibraryAdminForGroup, allUsers, updateUserAccesses, showNotification]);
-
-  const updateMemberDirectoryInfo = useCallback(async (
-    memberUid: string,
-    data: {
-      instruments: string[];
-      vocalRoles: string[];
-      regieRoles?: string[];
-      vocalProfile?: VocalProfile | null;
-      firstName?: string;
-      lastName?: string;
-      phone?: string;
-    }
-  ): Promise<void> => {
-    if (blockIfGuest() || !currentGroup?.id || !currentUser?.uid) return;
-    const isSelf = memberUid === currentUser.uid;
-    const curAccesses = resolveMemberAccesses(currentGroup, currentUser.uid, currentUser.role, currentUser.accesses);
-    const isLibraryAdmin =
-      isSuperAdmin ||
-      currentGroup.ownerId === currentUser.uid ||
-      curAccesses.includes('admin');
-    const isRespOrAdmin = isLibraryAdmin || curAccesses.includes('membre');
-
-    if (!isSelf && !isRespOrAdmin) {
-      showNotification('Permission refusée pour modifier cette fiche.', 'error');
-      return;
-    }
-
-    const wantsIdentityUpdate = data.firstName !== undefined || data.lastName !== undefined;
-    const wantsPhoneUpdate = data.phone !== undefined;
-    if ((wantsIdentityUpdate || wantsPhoneUpdate) && !isSelf && !isLibraryAdmin) {
-      showNotification("Seuls le membre et les administrateurs peuvent modifier l'identité ou le téléphone.", 'error');
-      return;
-    }
-
-    const cleanFirst = wantsIdentityUpdate ? (data.firstName || '').trim().slice(0, 80) : undefined;
-    const cleanLast = wantsIdentityUpdate ? (data.lastName || '').trim().slice(0, 80) : undefined;
-    if (wantsIdentityUpdate && !cleanFirst && !cleanLast) {
-      showNotification('Veuillez saisir au moins un prénom ou un nom.', 'error');
-      return;
-    }
-
-    const cleanPhone = wantsPhoneUpdate ? sanitizePhoneInput(data.phone) : undefined;
-    if (wantsPhoneUpdate) {
-      const phoneError = validatePhoneInput(cleanPhone);
-      if (phoneError) {
-        showNotification(phoneError, 'error');
-        return;
-      }
-    }
-
-    const nextDisplayName = wantsIdentityUpdate
-      ? formatFirstLastDisplayName(cleanFirst, cleanLast)
-      : undefined;
-
-    const cleanInstruments = Array.from(new Set(data.instruments.map(s => s.trim().slice(0, 80)).filter(Boolean))).slice(0, 20);
-    const splitRoles = splitLegacyVocalRolesAndTessitura(data.vocalRoles, data.vocalProfile);
-    const cleanVocalRoles = splitRoles.vocalRoles;
-    const hasRegieRolesUpdate = data.regieRoles !== undefined;
-    const cleanRegieRoles = hasRegieRolesUpdate
-      ? sanitizeSkillList(data.regieRoles, [], MAX_MEMBER_REGIE_ROLES)
-      : undefined;
-    const hasVocalProfileUpdate = data.vocalProfile !== undefined || splitRoles.migrated;
-    const cleanVocalProfile =
-      data.vocalProfile === null && !splitRoles.migrated
-        ? null
-        : hasVocalProfileUpdate
-          ? splitRoles.vocalProfile
-          : undefined;
-
-    try {
-      const memberRef = doc(db, 'groups', currentGroup.id, 'members', memberUid);
-      const existingDoc = libraryMemberDocsRef.current.some(m => m.uid === memberUid);
-      if (existingDoc) {
-        await updateDoc(memberRef, {
-          instruments: cleanInstruments,
-          vocalRoles: cleanVocalRoles,
-          ...(hasRegieRolesUpdate ? { regieRoles: cleanRegieRoles } : {}),
-          ...(hasVocalProfileUpdate ? { vocalProfile: cleanVocalProfile } : {}),
-          ...(wantsIdentityUpdate && nextDisplayName
-            ? {
-                displayName: nextDisplayName,
-                firstName: cleanFirst || null,
-                lastName: cleanLast || null
-              }
-            : {}),
-          ...(wantsPhoneUpdate ? { phone: cleanPhone || null } : {}),
-          photoURL: deleteField(),
-          bio: deleteField(),
-          updatedAt: serverTimestamp()
-        });
-      } else {
-        const target = allUsers.find(u => u.uid === memberUid);
-        const displayName = (wantsIdentityUpdate && nextDisplayName)
-          ? nextDisplayName
-          : formatMemberDisplayName(target, 'Membre');
-        const accesses = resolveMemberAccesses(currentGroup, memberUid, target?.role, target?.accesses);
-        await setDoc(memberRef, stripUndefined({
-          uid: memberUid,
-          displayName,
-          firstName: wantsIdentityUpdate ? (cleanFirst || undefined) : target?.firstName,
-          lastName: wantsIdentityUpdate ? (cleanLast || undefined) : target?.lastName,
-          phone: wantsPhoneUpdate ? (cleanPhone || undefined) : target?.phone,
-          role: isLibraryAdmin ? accessesToLegacyRole(accesses) : 'member',
-          accesses: isLibraryAdmin ? accesses : undefined,
-          instruments: cleanInstruments,
-          vocalRoles: cleanVocalRoles,
-          ...(hasRegieRolesUpdate ? { regieRoles: cleanRegieRoles } : {}),
-          ...(hasVocalProfileUpdate && cleanVocalProfile !== undefined ? { vocalProfile: cleanVocalProfile } : {}),
-          joinedAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        }), { merge: true });
-      }
-
-      if ((wantsIdentityUpdate && nextDisplayName) || wantsPhoneUpdate) {
-        if (isSelf || isSuperAdmin) {
-          updateDoc(doc(db, 'users', memberUid), {
-            ...(wantsIdentityUpdate && nextDisplayName
-              ? {
-                  displayName: nextDisplayName,
-                  firstName: cleanFirst || null,
-                  lastName: cleanLast || null
-                }
-              : {}),
-            ...(wantsPhoneUpdate ? { phone: cleanPhone || null } : {}),
-            updatedAt: serverTimestamp()
-          }).catch(() => {});
-        }
-        if (isSelf && auth.currentUser && wantsIdentityUpdate && nextDisplayName) {
-          updateProfile(auth.currentUser, { displayName: nextDisplayName }).catch(() => {});
-        }
-        if (isSelf) {
-          setCurrentUser(prev =>
-            prev && prev.uid === memberUid
-              ? {
-                  ...prev,
-                  ...(wantsIdentityUpdate && nextDisplayName
-                    ? {
-                        displayName: nextDisplayName,
-                        firstName: cleanFirst || undefined,
-                        lastName: cleanLast || undefined
-                      }
-                    : {}),
-                  ...(wantsPhoneUpdate ? { phone: cleanPhone || undefined } : {})
-                }
-              : prev
-          );
-        }
-      }
-
-      setAllUsers(prev =>
-        prev.map(u =>
-          u.uid === memberUid
-            ? {
-                ...u,
-                instruments: cleanInstruments,
-                vocalRoles: cleanVocalRoles,
-                ...(hasRegieRolesUpdate ? { regieRoles: cleanRegieRoles } : {}),
-                ...(hasVocalProfileUpdate ? { vocalProfile: cleanVocalProfile } : {}),
-                ...(wantsIdentityUpdate && nextDisplayName
-                  ? {
-                      displayName: nextDisplayName,
-                      firstName: cleanFirst || undefined,
-                      lastName: cleanLast || undefined
-                    }
-                  : {}),
-                ...(wantsPhoneUpdate ? { phone: cleanPhone || undefined } : {})
-              }
-            : u
-        )
-      );
-      showNotification('Fiche membre enregistrée.', 'success');
-    } catch (e: any) {
-      if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${currentGroup.id}/members/${memberUid}`);
-      } else {
-        showNotification('Erreur lors de la sauvegarde de la fiche.', 'error');
-      }
-    }
-  }, [blockIfGuest, currentGroup, currentUser, isSuperAdmin, allUsers, showNotification]);
+  const {
+    createGroup,
+    updateGroup,
+    deleteGroup,
+    assignMembersToGroup,
+    joinGroup,
+    toggleLibraryGuestMode,
+    switchGroup,
+    fetchLibraryMembersForSuperAdmin,
+    updateGroupMemberAccessesForSuperAdmin,
+    updateUserAccesses,
+    bulkUpdateUserAccesses,
+    updateUserRole,
+    bulkUpdateUserRole,
+    bulkRemoveMembersFromGroup,
+    bulkDeleteUserAccounts,
+    updateMemberDirectoryInfo,
+    setAdminByEmail,
+    removeMemberFromGroup,
+    setGroupMembers,
+  } = useGroupAndMemberActions({
+    allGroups,
+    allUsers,
+    blockIfGuest,
+    currentGroup,
+    currentUser,
+    isLibraryAdminForGroup,
+    isMemberOfLibrary,
+    isSuperAdmin,
+    libraryMemberDocsRef,
+    memberGroups,
+    planningTeams,
+    reconcileLibraryMembers,
+    setAllGroups,
+    setAllUsers,
+    setCurrentGroup,
+    setCurrentUser,
+    setCustomPads,
+    setMemberGroups,
+    setNeedsLibraryOnboarding,
+    setPendingJoinGroup,
+    setPlanningAssignments,
+    setPlanningAvailabilities,
+    setPlanningTeams,
+    setSelectedPlanningTargetId,
+    setSelectedSetlist,
+    setSelectedSong,
+    setSetlistHistory,
+    setSetlists,
+    setSongs,
+    showNotification,
+  });
 
   const handleSignOut = useCallback(async () => {
     try {
@@ -6126,6 +3797,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       toggleLibraryGuestMode,
       needsLibraryOnboarding,
       setNeedsLibraryOnboarding,
+      needsMemberProfileOnboarding,
+      setNeedsMemberProfileOnboarding,
       setSignupInProgress,
       completeSignupCreateLibrary,
       completeSignupJoinLibrary,
@@ -6329,6 +4002,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       respondToPlanningSlot,
       memberNotifications,
       unreadNotificationsCount,
+      notificationPreferences,
+      updateNotificationPreferences,
+      nativeNotificationPermission,
+      enableNativeNotifications,
+      sendTestNotification,
+      handleMemberNotificationAction,
+      requestedSettingsSection,
+      clearRequestedSettingsSection,
+      openNotificationSettings,
       markNotificationRead,
       markAllNotificationsRead,
       openDashboardRehearsal,
@@ -6342,6 +4024,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       exitGuestMode,
       toggleLibraryGuestMode,
       needsLibraryOnboarding,
+      needsMemberProfileOnboarding,
       setSignupInProgress,
       completeSignupCreateLibrary,
       completeSignupJoinLibrary,
@@ -6516,6 +4199,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       respondToPlanningSlot,
       memberNotifications,
       unreadNotificationsCount,
+      notificationPreferences,
+      updateNotificationPreferences,
+      nativeNotificationPermission,
+      enableNativeNotifications,
+      sendTestNotification,
+      handleMemberNotificationAction,
+      requestedSettingsSection,
+      clearRequestedSettingsSection,
+      openNotificationSettings,
       markNotificationRead,
       markAllNotificationsRead,
       openDashboardRehearsal,

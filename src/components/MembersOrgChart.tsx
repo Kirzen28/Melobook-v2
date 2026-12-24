@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import QRCode from 'qrcode';
 import { AppSelect } from './AppSelect';
+import { useEscapeKey } from '../utils/useEscapeKey';
 import {
   Check,
   ChevronDown,
@@ -167,14 +168,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
     };
   }, [isAddModalOpen, addModalTab, shareUrl]);
 
-  useEffect(() => {
-    if (!isAddModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsAddModalOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isAddModalOpen]);
+  useEscapeKey(isAddModalOpen, () => setIsAddModalOpen(false));
 
   const toggleCollapseTeam = (teamId: string) => {
     setCollapsedTeamIds(prev => ({ ...prev, [teamId]: !prev[teamId] }));
@@ -546,7 +540,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                                             onClick={() =>
                                               openAddModal({ tab: 'assign', teamId: team.id, pole })
                                             }
-                                            className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                                            className="px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                                           >
                                             + Affecter à ce pôle
                                           </button>
@@ -782,6 +776,9 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
         {isAddModalOpen && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ajouter un membre à l'organigramme"
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setIsAddModalOpen(false)}
           >
@@ -859,7 +856,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                           onClick={() =>
                             setTargetTeamMode(m => (m === 'existing' ? 'new' : 'existing'))
                           }
-                          className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                          className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                         >
                           {targetTeamMode === 'existing'
                             ? '+ Créer une nouvelle équipe'

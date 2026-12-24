@@ -1,4 +1,4 @@
-import { AccessPermission, AppBrandingConfig, AppNotification, AvailabilityRequest, AvailabilityRequestScope, CustomPad, DisplaySettings, Group, MemberNotificationItem, MemberSkillsConfig, MemberSkillsMutation, NavigationMenuConfig, NotificationType, OpenGraphConfig, PianoNoteDisplayMode, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningEventTypesConfig, PlanningLocation, PlanningPole, PlanningSlotStatus, PlanningTeam, SectionBorders, SectionColors, Setlist, SetlistHistoryRecord, SetlistSongOverride, Song, SongCardMetadataSettings, SongCategoriesConfig, SongMetadataVisibility, SongTypographySettings, StageSettings, SyncStatus, UserProfile, UserRole, VocalProfile } from '../types';
+import { AccessPermission, AppBrandingConfig, AppNotification, AvailabilityRequest, AvailabilityRequestScope, CustomPad, DisplaySettings, Group, MemberNotificationItem, MemberNotificationPreferences, MemberSkillsConfig, MemberSkillsMutation, NavigationMenuConfig, NotificationType, OpenGraphConfig, PianoNoteDisplayMode, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningEventTypesConfig, PlanningLocation, PlanningPole, PlanningSlotStatus, PlanningTeam, SectionBorders, SectionColors, Setlist, SetlistHistoryRecord, SetlistSongOverride, Song, SongCardMetadataSettings, SongCategoriesConfig, SongMetadataVisibility, SongTypographySettings, StageSettings, SyncStatus, UserProfile, UserRole, VocalProfile } from '../types';
 import { AppBuildInfo } from '../utils/pwaCache';
 import { User as FirebaseUser } from 'firebase/auth';
 
@@ -77,16 +77,20 @@ export interface AppContextType {
   toggleLibraryGuestMode: (groupId: string, enabled: boolean) => Promise<boolean>;
   needsLibraryOnboarding: boolean;
   setNeedsLibraryOnboarding: (needs: boolean) => void;
+  needsMemberProfileOnboarding: boolean;
+  setNeedsMemberProfileOnboarding: (needs: boolean) => void;
   setSignupInProgress: (inProgress: boolean) => void;
   completeSignupCreateLibrary: (
     libraryName: string,
     libraryDescription?: string,
-    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string }
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string; phone?: string },
+    options?: { keepProfileOnboardingOpen?: boolean }
   ) => Promise<Group>;
   completeSignupJoinLibrary: (
     libraryIdentifier: string,
-    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string },
-    requestedAccesses?: AccessPermission[]
+    displayNameOverride?: string | { displayName?: string; firstName?: string; lastName?: string; phone?: string },
+    requestedAccesses?: AccessPermission[],
+    options?: { keepProfileOnboardingOpen?: boolean }
   ) => Promise<Group>;
   pendingJoinGroup: {
     groupId: string;
@@ -392,6 +396,15 @@ export interface AppContextType {
   respondToPlanningSlot: (assignmentId: string, slotId: string, status: PlanningSlotStatus) => Promise<void>;
   memberNotifications: MemberNotificationItem[];
   unreadNotificationsCount: number;
+  notificationPreferences: MemberNotificationPreferences;
+  updateNotificationPreferences: (patch: Partial<MemberNotificationPreferences>) => Promise<void>;
+  nativeNotificationPermission: NotificationPermission | 'unsupported';
+  enableNativeNotifications: () => Promise<NotificationPermission | 'unsupported'>;
+  sendTestNotification: () => Promise<void>;
+  handleMemberNotificationAction: (item: MemberNotificationItem) => Promise<void>;
+  requestedSettingsSection: string | null;
+  clearRequestedSettingsSection: () => void;
+  openNotificationSettings: () => void;
   markNotificationRead: (notificationId: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   openDashboardRehearsal: (setlistId: string, songIndex?: number) => void;

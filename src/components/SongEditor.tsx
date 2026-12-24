@@ -3,6 +3,8 @@ import { motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
 import { Song } from '../types';
 import { NAV_SPRING } from '../utils/motionPresets';
+import { useEscapeKey } from '../utils/useEscapeKey';
+import { bypassEditorLeaveGuard, setEditorLeaveGuard } from '../utils/editorLeaveGuard';
 import { DEFAULT_CATEGORY_SUGGESTIONS, normalizeCategoryKey } from '../utils/categoryUtils';
 import { 
   parseChordPro, 
@@ -168,7 +170,7 @@ export const SongEditor: React.FC = () => {
   const keyPickerRef = useRef<HTMLDivElement>(null);
   const [key, setKey] = useState(selectedSong?.key || 'C');
   const [isKeyPickerOpen, setIsKeyPickerOpen] = useState(false);
-  const [tempo, setTempo] = useState<number>(selectedSong?.bpm || selectedSong?.tempo || 100);
+  const [tempo, setTempo] = useState<number | ''>(selectedSong?.bpm || selectedSong?.tempo || '');
 
   // Parse current key into Root (C..B), Accidental (b, #, none), and Mode (Major, Minor)
   const parsedKey = useMemo(() => {
@@ -202,7 +204,7 @@ export const SongEditor: React.FC = () => {
   const handleSelectMode = (isMinor: boolean) => {
     handleKeyUpdate(parsedKey.root, parsedKey.accidental, isMinor);
   };
-  const [bpm, setBpm] = useState<number>(selectedSong?.bpm || selectedSong?.tempo || 100);
+  const [bpm, setBpm] = useState<number | ''>(selectedSong?.bpm || selectedSong?.tempo || '');
   const [timeSignature, setTimeSignature] = useState(selectedSong?.timeSignature || '4/4');
   const [durationMode, setDurationMode] = useState<'auto' | 'custom'>(
     selectedSong?.durationMode === 'custom' && selectedSong?.duration ? 'custom' : 'auto'
@@ -278,8 +280,8 @@ export const SongEditor: React.FC = () => {
     artist: artist.trim(),
     album: album.trim(),
     key,
-    tempo: Number(bpm || tempo) || 100,
-    bpm: Number(bpm || tempo) || 100,
+    tempo: typeof bpm === 'number' && bpm > 0 ? bpm : (typeof tempo === 'number' && tempo > 0 ? tempo : undefined),
+    bpm: typeof bpm === 'number' && bpm > 0 ? bpm : (typeof tempo === 'number' && tempo > 0 ? tempo : undefined),
     timeSignature,
     duration,
     capo: Number(capo) || 0,
@@ -384,6 +386,273 @@ export const SongEditor: React.FC = () => {
   // Saving states
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [showDiscardConfirmModal, setShowDiscardConfirmModal] = useState(false);
+
+  const buildEditorSnapshot = (overrideDuration?: string) =>
+    JSON.stringify({
+      title,
+      artist,
+      album,
+      key,
+      bpm,
+      timeSignature,
+      durationMode,
+      duration: overrideDuration !== undefined ? overrideDuration : duration,
+      capo,
+      language,
+      linkedSongIds,
+      categories,
+      ccli,
+      copyright,
+      youtubeUrl,
+      audioUrl,
+      spotifyUrl,
+      notes,
+      visualSections
+    });
+
+  const currentEditorSnapshot = useMemo(
+    () => buildEditorSnapshot(),
+    [
+      title,
+      artist,
+      album,
+      key,
+      bpm,
+      timeSignature,
+      durationMode,
+      duration,
+      capo,
+      language,
+      linkedSongIds,
+      categories,
+      ccli,
+      copyright,
+      youtubeUrl,
+      audioUrl,
+      spotifyUrl,
+      notes,
+      visualSections
+    ]
+  );
+
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() => currentEditorSnapshot);
+  const isDirty = canManageSongs && currentEditorSnapshot !== savedSnapshot;
+
+  const draftStorageKey = `melobook_editor_draft_${selectedSong?.id || 'new'}`;
+
+  type EditorDraftData = {
+    title: string;
+    artist: string;
+    album: string;
+    key: string;
+    bpm: number | '';
+    timeSignature: string;
+    durationMode: 'auto' | 'custom';
+    duration: string;
+    capo: number;
+    language: string;
+    linkedSongIds: string[];
+    categories: string[];
+    ccli: string;
+    copyright: string;
+    youtubeUrl: string;
+    audioUrl: string;
+    spotifyUrl: string;
+    notes: string;
+    visualSections: VisualSection[];
+  };
+
+  type EditorDraftPayload = {
+    savedAt: number;
+    snapshot: string;
+    data: EditorDraftData;
+  };
+
+  const clearEditorDraft = () => {
+    try {
+      localStorage.removeItem(draftStorageKey);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const [pendingDraft, setPendingDraft] = useState<EditorDraftPayload | null>(() => {
+    if (!canManageSongs) return null;
+    try {
+      const raw = localStorage.getItem(draftStorageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as EditorDraftPayload;
+      if (!parsed || typeof parsed.snapshot !== 'string' || !parsed.data || !Array.isArray(parsed.data.visualSections)) {
+        return null;
+      }
+      return parsed.snapshot !== currentEditorSnapshot ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleRestoreDraft = () => {
+    if (!pendingDraft) return;
+    const d = pendingDraft.data;
+    setTitle(d.title);
+    setArtist(d.artist);
+    setSelectedArtists(parseArtistsString(d.artist));
+    setAlbum(d.album);
+    setKey(d.key);
+    setBpm(d.bpm);
+    setTempo(d.bpm);
+    setTimeSignature(d.timeSignature);
+    setDurationMode(d.durationMode);
+    setDuration(d.duration);
+    setCapo(d.capo);
+    setLanguage(d.language);
+    setLinkedSongIds(d.linkedSongIds);
+    setCategories(d.categories);
+    setCcli(d.ccli);
+    setCopyright(d.copyright);
+    setYoutubeUrl(d.youtubeUrl);
+    setAudioUrl(d.audioUrl);
+    setSpotifyUrl(d.spotifyUrl);
+    setNotes(d.notes);
+    setVisualSections(d.visualSections);
+    const numBpm = Number(d.bpm);
+    setContentChordPro(
+      visualSectionsToChordPro(
+        d.visualSections,
+        buildChordProMetadata({
+          title: d.title,
+          artist: d.artist,
+          album: d.album,
+          key: d.key,
+          tempo: Number.isFinite(numBpm) && numBpm > 0 ? numBpm : undefined,
+          bpm: Number.isFinite(numBpm) && numBpm > 0 ? numBpm : undefined,
+          timeSignature: d.timeSignature,
+          duration: d.duration,
+          capo: d.capo,
+          ccli: d.ccli,
+          copyright: d.copyright,
+          youtubeUrl: d.youtubeUrl,
+          audioUrl: d.audioUrl,
+          spotifyUrl: d.spotifyUrl
+        })
+      )
+    );
+    setPendingDraft(null);
+    showNotification({ title: 'Brouillon restauré — pensez à enregistrer', type: 'info' });
+  };
+
+  const handleDiscardDraftBanner = () => {
+    clearEditorDraft();
+    setPendingDraft(null);
+  };
+
+  useEffect(() => {
+    if (!isDirty || pendingDraft) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const payload: EditorDraftPayload = {
+          savedAt: Date.now(),
+          snapshot: currentEditorSnapshot,
+          data: {
+            title,
+            artist,
+            album,
+            key,
+            bpm,
+            timeSignature,
+            durationMode,
+            duration,
+            capo,
+            language,
+            linkedSongIds,
+            categories,
+            ccli,
+            copyright,
+            youtubeUrl,
+            audioUrl,
+            spotifyUrl,
+            notes,
+            visualSections
+          }
+        };
+        localStorage.setItem(draftStorageKey, JSON.stringify(payload));
+      } catch {
+        // Ignore quota / privacy errors
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [
+    isDirty,
+    pendingDraft,
+    draftStorageKey,
+    currentEditorSnapshot,
+    title,
+    artist,
+    album,
+    key,
+    bpm,
+    timeSignature,
+    durationMode,
+    duration,
+    capo,
+    language,
+    linkedSongIds,
+    categories,
+    ccli,
+    copyright,
+    youtubeUrl,
+    audioUrl,
+    spotifyUrl,
+    notes,
+    visualSections
+  ]);
+
+  const pendingLeaveActionRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!isDirty) {
+      pendingLeaveActionRef.current = null;
+      return;
+    }
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    const clearGuard = setEditorLeaveGuard((onProceed) => {
+      pendingLeaveActionRef.current = onProceed;
+      setShowDiscardConfirmModal(true);
+      return true;
+    });
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      clearGuard();
+    };
+  }, [isDirty]);
+
+  const leaveEditor = () => {
+    const target = editorReturnTarget;
+    setEditorReturnTarget(null);
+    if (target === 'setlistLive' && selectedSetlist) {
+      setIsLiveSetlistOpen(true);
+      setActiveTab(liveSetlistOriginTab);
+    } else if (selectedSong) {
+      setActiveTab('stage');
+    } else {
+      setActiveTab('repertoire');
+    }
+  };
+
+  useEscapeKey(showCustomSectionModal, () => {
+    setShowCustomSectionModal(false);
+    setCustomSectionInput('');
+  });
+
+  useEscapeKey(showDiscardConfirmModal, () => {
+    pendingLeaveActionRef.current = null;
+    setShowDiscardConfirmModal(false);
+  });
 
   // Category multi-select popover
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
@@ -590,7 +859,7 @@ export const SongEditor: React.FC = () => {
       setArtist(selectedSong.artist || '');
       setSelectedArtists(parseArtistsString(selectedSong.artist));
       setKey(selectedSong.key || 'C');
-      const songBpm = selectedSong.bpm || selectedSong.tempo || 100;
+      const songBpm = selectedSong.bpm || selectedSong.tempo || '';
       setTempo(songBpm);
       setBpm(songBpm);
       setTimeSignature(selectedSong.timeSignature || '4/4');
@@ -1149,7 +1418,8 @@ export const SongEditor: React.FC = () => {
     }
 
     setIsSaving(true);
-    const resolvedBpm = Number(bpm || tempo) || 100;
+    const rawBpm = Number(bpm || tempo);
+    const resolvedBpm = Number.isFinite(rawBpm) && rawBpm > 0 ? rawBpm : undefined;
     const cleanYoutubeUrl = youtubeUrl.trim() ? normalizeYouTubeUrl(youtubeUrl) : '';
 
     const resolvedKey = key.trim().endsWith('m')
@@ -1208,8 +1478,8 @@ export const SongEditor: React.FC = () => {
       artist: artist.trim(),
       album: album.trim(),
       key: resolvedKey,
-      tempo: resolvedBpm,
-      bpm: resolvedBpm,
+      tempo: (resolvedBpm ?? null) as any,
+      bpm: (resolvedBpm ?? null) as any,
       timeSignature,
       duration: resolvedDuration || '',
       durationMode: resolvedDurationMode,
@@ -1232,6 +1502,9 @@ export const SongEditor: React.FC = () => {
       } else {
         await createSong(songData);
       }
+      clearEditorDraft();
+      setPendingDraft(null);
+      setSavedSnapshot(buildEditorSnapshot(resolvedDuration || (duration.trim() ? duration : '')));
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
     } catch (err) {
@@ -1241,6 +1514,25 @@ export const SongEditor: React.FC = () => {
       setIsSaving(false);
     }
   };
+
+  const handleSaveRef = useRef(handleSave);
+  handleSaveRef.current = handleSave;
+  const isSavingRef = useRef(isSaving);
+  isSavingRef.current = isSaving;
+
+  useEffect(() => {
+    if (!canManageSongs) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (!isSavingRef.current) {
+          void handleSaveRef.current();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canManageSongs]);
 
   if (!canManageSongs) {
     return (
@@ -1291,6 +1583,11 @@ export const SongEditor: React.FC = () => {
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold hidden xs:inline-block">
                 {selectedSong ? 'Modification' : 'Nouveau chant'}
               </span>
+              {isDirty && (
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold">
+                  Non enregistré
+                </span>
+              )}
             </div>
             {title && (
               <span className="text-[11px] text-slate-600 dark:text-gray-400 truncate max-w-[220px] sm:max-w-md mt-0.5 font-medium">
@@ -1304,18 +1601,7 @@ export const SongEditor: React.FC = () => {
         <div className="flex items-center gap-2 ml-auto">
           <button
             type="button"
-            onClick={() => {
-              const target = editorReturnTarget;
-              setEditorReturnTarget(null);
-              if (target === 'setlistLive' && selectedSetlist) {
-                setIsLiveSetlistOpen(true);
-                setActiveTab(liveSetlistOriginTab);
-              } else if (selectedSong) {
-                setActiveTab('stage');
-              } else {
-                setActiveTab('repertoire');
-              }
-            }}
+            onClick={leaveEditor}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EDF1F5] dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#282830] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/10 hover:border-slate-200 dark:hover:border-white/20 text-xs font-semibold shadow-xs transition-all active:scale-95 cursor-pointer"
             title={
               editorReturnTarget === 'setlistLive' && selectedSetlist
@@ -1330,6 +1616,31 @@ export const SongEditor: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Bandeau de restauration de brouillon local */}
+      {pendingDraft && (
+        <div className="mb-4 px-3.5 sm:px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="text-xs text-amber-800 dark:text-amber-200 font-medium">
+            Brouillon local non enregistré trouvé ({new Date(pendingDraft.savedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}).
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDiscardDraftBanner}
+              className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-[#333] bg-white dark:bg-[#1C1C22] hover:bg-slate-100 dark:hover:bg-[#262630] text-xs font-semibold text-slate-700 dark:text-gray-200 cursor-pointer"
+            >
+              Ignorer
+            </button>
+            <button
+              type="button"
+              onClick={handleRestoreDraft}
+              className="px-2.5 py-1 rounded-lg border border-amber-500/50 bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white cursor-pointer"
+            >
+              Restaurer
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Navigation entre les 2 parties du mode Éditeur */}
       <div className="mb-5 p-1.5 rounded-2xl bg-slate-50 dark:bg-[#141418] border border-slate-300 dark:border-[#26262E] grid grid-cols-2 gap-2 shadow-lg">
@@ -1764,13 +2075,21 @@ export const SongEditor: React.FC = () => {
                   max={260}
                   value={bpm}
                   onChange={(e) => {
-                    const val = parseInt(e.target.value, 10) || 100;
-                    setBpm(val);
-                    setTempo(val);
+                    const raw = e.target.value.trim();
+                    if (!raw) {
+                      setBpm('');
+                      setTempo('');
+                      return;
+                    }
+                    const val = parseInt(raw, 10);
+                    if (!isNaN(val) && val > 0) {
+                      setBpm(val);
+                      setTempo(val);
+                    }
                   }}
                   className="w-full h-10 bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#33333A] hover:border-emerald-500/50 focus:border-emerald-500 rounded-xl px-2 text-sm text-emerald-600 dark:text-emerald-400 focus:outline-none focus:ring-1 focus:ring-emerald-500/30 text-center font-mono font-bold transition-all shadow-2xs"
                   title="Battements par minute (BPM)"
-                  placeholder="100"
+                  placeholder="—"
                 />
               </div>
 
@@ -2121,7 +2440,7 @@ export const SongEditor: React.FC = () => {
                       href={`https://songselect.ccli.com/Songs/${ccli.trim().replace(/\D/g, '') || ccli.trim()}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-medium hover:underline flex items-center gap-0.5"
+                      className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors inline-flex items-center gap-0.5"
                       title="Consulter sur CCLI SongSelect"
                     >
                       <span>SongSelect ↗</span>
@@ -2177,7 +2496,7 @@ export const SongEditor: React.FC = () => {
                       href={youtubeUrl.trim()}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 font-medium hover:underline flex items-center gap-0.5"
+                      className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 transition-colors inline-flex items-center gap-0.5"
                       title="Tester le lien YouTube"
                     >
                       <span>Tester ↗</span>
@@ -2207,7 +2526,7 @@ export const SongEditor: React.FC = () => {
                       href={spotifyUrl.trim()}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 font-medium hover:underline flex items-center gap-0.5"
+                      className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 transition-colors inline-flex items-center gap-0.5"
                       title="Tester le lien Spotify"
                     >
                       <span>Tester ↗</span>
@@ -2235,7 +2554,7 @@ export const SongEditor: React.FC = () => {
                       href={audioUrl.trim()}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-medium hover:underline flex items-center gap-0.5"
+                      className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors inline-flex items-center gap-0.5"
                       title="Tester le lien audio"
                     >
                       <span>Tester ↗</span>
@@ -2776,7 +3095,12 @@ export const SongEditor: React.FC = () => {
 
       {/* Modal for creating custom section */}
       {showCustomSectionModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Section personnalisée"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+        >
           <div className="bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2B2B30] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#25252A]">
               <div className="flex items-center gap-2">
@@ -2862,6 +3186,76 @@ export const SongEditor: React.FC = () => {
         </div>
       )}
 
+      {/* Confirmation avant de quitter avec des modifications non enregistrées */}
+      {showDiscardConfirmModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Modifications non enregistrées"
+          onClick={() => setShowDiscardConfirmModal(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2B2B30] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Modifications non enregistrées
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-gray-400 mt-1 leading-relaxed">
+                  Vous avez des changements non sauvegardés sur ce chant. Voulez-vous quitter l&apos;éditeur sans enregistrer ?
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  pendingLeaveActionRef.current = null;
+                  setShowDiscardConfirmModal(false);
+                }}
+                aria-label="Fermer"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-[#2E2E36] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#25252A] transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#25252A]">
+              <button
+                type="button"
+                onClick={() => {
+                  pendingLeaveActionRef.current = null;
+                  setShowDiscardConfirmModal(false);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-[#333] bg-[#EDF1F5] dark:bg-[#222226] hover:bg-slate-200 dark:hover:bg-[#2A2A30] text-xs font-semibold text-slate-700 dark:text-gray-200 transition-colors cursor-pointer"
+              >
+                Continuer l&apos;édition
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingLeaveActionRef.current;
+                  pendingLeaveActionRef.current = null;
+                  setShowDiscardConfirmModal(false);
+                  clearEditorDraft();
+                  bypassEditorLeaveGuard(() => {
+                    if (action) {
+                      setEditorReturnTarget(null);
+                      action();
+                    } else {
+                      leaveEditor();
+                    }
+                  });
+                }}
+                className="px-3.5 py-2 rounded-xl border border-rose-500/40 bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition-colors cursor-pointer"
+              >
+                Quitter sans enregistrer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Boutons d'actions flottants (Annuler & Mettre à jour / Enregistrer - bas à droite, icônes uniquement) */}
       <div className="fixed bottom-[max(1.5rem,var(--safe-bottom))] right-[max(1.5rem,var(--safe-right))] sm:bottom-[max(2rem,var(--safe-bottom))] sm:right-[max(2rem,var(--safe-right))] z-40 flex items-center gap-2.5">
         {/* Bouton Annuler (icône uniquement) */}
@@ -2894,8 +3288,8 @@ export const SongEditor: React.FC = () => {
               ? 'bg-blue-600/80 text-slate-900 dark:text-white border-2 border-blue-300/40 ring-4 ring-blue-500/20 cursor-wait shadow-blue-950/50'
               : 'bg-blue-600 hover:bg-blue-500 text-white border-2 border-blue-400/50 hover:scale-110 shadow-blue-950/60 ring-4 ring-blue-500/20'
           } disabled:opacity-75`}
-          title={saveSuccess ? "Enregistré avec succès !" : selectedSong ? "Mettre à jour" : "Enregistrer le chant"}
-          aria-label={selectedSong ? "Mettre à jour le chant" : "Enregistrer le chant"}
+          title={saveSuccess ? "Enregistré avec succès !" : selectedSong ? "Mettre à jour (Ctrl+S)" : "Enregistrer le chant (Ctrl+S)"}
+          aria-label={selectedSong ? "Mettre à jour le chant (Ctrl+S)" : "Enregistrer le chant (Ctrl+S)"}
         >
           {saveSuccess ? (
             <Check className="w-6 h-6 stroke-[3]" />

@@ -3,6 +3,7 @@ import { Song } from '../../types';
 import { CategoryManagerModal } from '../CategoryManagerModal';
 import { SetlistPdfModal } from '../SetlistPdfModal';
 import { Check, ExternalLink, Loader2, Music, Play, Sparkles, Trash2, X } from 'lucide-react';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 
 export interface SongListMediaAndExportModalsProps {
   audioLinkAudioInput: string;
@@ -45,6 +46,7 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
   songToExportPdf,
   toggleCategoryFilter,
 }) => {
+  useEscapeKey(Boolean(audioLinkSong && !isSavingAudioLink), () => setAudioLinkSong(null));
   return (
     <>
       {/* Toast Notification for Export */}
@@ -74,7 +76,13 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
 
       {/* Modal d'édition des liens Audio et YouTube externes */}
       {audioLinkSong && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Liens Audio et Vidéo"
+          onClick={() => { if (!isSavingAudioLink) setAudioLinkSong(null); }}
+        >
           <div 
             className="w-full max-w-lg bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#2A2A32] rounded-2xl shadow-2xl overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
@@ -124,7 +132,7 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
                       href={audioLinkYoutubeInput.trim()}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 flex items-center gap-1 text-[11px] font-medium hover:underline"
+                      className="px-2 py-0.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 text-[11px] font-semibold transition-colors"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span>Tester</span>
@@ -154,7 +162,7 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
                       href={audioLinkSpotifyInput.trim()}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 flex items-center gap-1 text-[11px] font-medium hover:underline"
+                      className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1 text-[11px] font-semibold transition-colors"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span>Tester</span>
@@ -182,7 +190,7 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
                       href={audioLinkAudioInput.trim()}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 flex items-center gap-1 text-[11px] font-medium hover:underline"
+                      className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1 text-[11px] font-semibold transition-colors"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span>Tester</span>
@@ -206,7 +214,7 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
                   type="button"
                   onClick={handleClearAudioLinks}
                   disabled={isSavingAudioLink}
-                  className="text-xs text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 hover:underline flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 transition-colors inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Supprimer les liens</span>

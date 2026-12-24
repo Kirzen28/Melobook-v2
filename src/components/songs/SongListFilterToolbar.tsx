@@ -418,7 +418,7 @@ export const SongListFilterToolbar: React.FC<SongListFilterToolbarProps> = ({
                           <button
                             type="button"
                             onClick={() => handleCreateCategory()}
-                            className="block mx-auto mt-1 text-blue-600 dark:text-blue-400 font-semibold hover:underline"
+                            className="mx-auto mt-1.5 inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                           >
                             + Créer &quot;{categoryFilterSearch.trim()}&quot;
                           </button>

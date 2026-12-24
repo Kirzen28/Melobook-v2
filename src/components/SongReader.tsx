@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { NotationSystem, Song } from '../types';
-import { parseChordPro, transposeChord, metronome, updateSectionRepeatInChordPro, updateSectionMetaInChordPro, DEFAULT_SONG_DURATION, DEFAULT_SONG_DURATION_SECONDS, resolveSongDurationInfo, parseDurationToSeconds, formatDurationToMMSS, LATIN_NOTES, getSemitoneDifference, transposeChordProText, stripParentheses, parseTimeSignatureToBeats, getYouTubeEmbedUrl, normalizeYouTubeUrl, syncYoutubeDirectiveInChordPro, fetchYouTubeDuration, getSpotifyEmbedUrl, isChordGridToken, parseStrumToken } from '../utils/chordUtils';
+import { parseChordPro, transposeChord, metronome, updateSectionRepeatInChordPro, updateSectionMetaInChordPro, DEFAULT_SONG_DURATION_SECONDS, resolveSongDurationInfo, parseDurationToSeconds, formatDurationToMMSS, LATIN_NOTES, getSemitoneDifference, transposeChordProText, stripParentheses, parseTimeSignatureToBeats, getYouTubeEmbedUrl, normalizeYouTubeUrl, syncYoutubeDirectiveInChordPro, fetchYouTubeDuration, getSpotifyEmbedUrl, isChordGridToken, parseStrumToken } from '../utils/chordUtils';
 import { cacheSongInWorker } from '../utils/pwaCache';
 import { getSectionColor, getSectionBorderStyles, getReadableChordColor } from '../utils/displayDefaults';
 import { computeScrollMetrics } from '../utils/scrollProgress';
@@ -153,7 +153,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
     if (dockProgressBarRef.current) {
       dockProgressBarRef.current.style.transform = 'scaleX(0)';
     }
-    setRemainingTimeLabel(formatRemainingScrollTime(songDurationSecondsRef.current, scrollSpeedRef.current, 0));
+    setRemainingTimeLabel(
+      hasRealDurationRef.current
+        ? formatRemainingScrollTime(songDurationSecondsRef.current, scrollSpeedRef.current, 0)
+        : '—'
+    );
   }, [song?.id]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -167,10 +171,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const dockProgressBarRef = useRef<HTMLDivElement>(null);
   const scrollRatioRef = useRef<number>(0);
   const songDurationSecondsRef = useRef<number>(DEFAULT_SONG_DURATION_SECONDS);
+  const hasRealDurationRef = useRef<boolean>(false);
   const scrollSpeedRef = useRef<number>(1);
-  const [remainingTimeLabel, setRemainingTimeLabel] = useState<string>(() =>
-    formatRemainingScrollTime(DEFAULT_SONG_DURATION_SECONDS, 1, 0)
-  );
+  const [remainingTimeLabel, setRemainingTimeLabel] = useState<string>('—');
 
   const updateScrollProgressUI = useCallback((scrollTop: number, scrollHeight: number, clientHeight: number) => {
     const metrics = computeScrollMetrics(scrollTop, scrollHeight, clientHeight);
@@ -181,11 +184,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
     if (dockProgressBarRef.current) {
       dockProgressBarRef.current.style.transform = `scaleX(${metrics.ratio})`;
     }
-    const nextRemaining = formatRemainingScrollTime(
-      songDurationSecondsRef.current,
-      scrollSpeedRef.current,
-      metrics.ratio
-    );
+    const nextRemaining = hasRealDurationRef.current
+      ? formatRemainingScrollTime(
+          songDurationSecondsRef.current,
+          scrollSpeedRef.current,
+          metrics.ratio
+        )
+      : '—';
     setRemainingTimeLabel(prev => (prev === nextRemaining ? prev : nextRemaining));
     setShowBackToTop(prev => (prev === metrics.shouldShowBackToTop ? prev : metrics.shouldShowBackToTop));
   }, []);
@@ -204,7 +209,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
   // Minimalist Metadata Pop-up Modals States
   const [showKeyModal, setShowKeyModal] = useState(false);
   const [showTempoModal, setShowTempoModal] = useState(false);
-  const [tempoModalValue, setTempoModalValue] = useState<number>(song?.tempo || 100);
+  const [tempoModalValue, setTempoModalValue] = useState<number>(song?.bpm || song?.tempo || 0);
   const [showTimeSigModal, setShowTimeSigModal] = useState(false);
   const [showDurationModal, setShowDurationModal] = useState(false);
   const [durationModalMode, setDurationModalMode] = useState<'auto' | 'custom'>('auto');
@@ -590,7 +595,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const personalKey = capoStorageKey ? personalKeys[capoStorageKey] : undefined;
   const hasPersonalKey = Boolean(personalKey && personalKey !== defaultBaseKey);
   const effectiveBaseKey = personalKey || defaultBaseKey;
-  const effectiveTempo = setlistOverride?.bpm || setlistOverride?.tempo || song?.bpm || song?.tempo || parsedData?.tempo || 120;
+  const effectiveTempo: number | null = setlistOverride?.bpm || setlistOverride?.tempo || song?.bpm || song?.tempo || parsedData?.tempo || null;
   const durationInfo = useMemo(
     () => resolveSongDurationInfo(song, setlistOverride?.duration),
     [song, setlistOverride?.duration]
@@ -612,11 +617,15 @@ export const SongReader: React.FC<SongReaderProps> = ({
   }, [durationInfo.seconds]);
 
   useEffect(() => {
+    const hasReal = !durationInfo.isDefault && durationInfo.seconds > 0;
+    hasRealDurationRef.current = hasReal;
     songDurationSecondsRef.current = songDurationSeconds;
     scrollSpeedRef.current = scrollSpeedMultiplier;
-    const nextLabel = formatRemainingScrollTime(songDurationSeconds, scrollSpeedMultiplier, scrollRatioRef.current);
+    const nextLabel = hasReal
+      ? formatRemainingScrollTime(songDurationSeconds, scrollSpeedMultiplier, scrollRatioRef.current)
+      : '—';
     setRemainingTimeLabel(prev => (prev === nextLabel ? prev : nextLabel));
-  }, [songDurationSeconds, scrollSpeedMultiplier]);
+  }, [durationInfo.isDefault, durationInfo.seconds, songDurationSeconds, scrollSpeedMultiplier]);
 
   useEffect(() => {
     if (isSpeedMenuOpen || isDockFocusedOrHovered) {
@@ -754,8 +763,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
   }, [parsedData, visualChordTransposeSemitones, stageSettings.notation]);
 
   // Local inline duration, tempo, key & notes state
-  const [inlineDurationValue, setInlineDurationValue] = useState<string>(DEFAULT_SONG_DURATION);
-  const [inlineTempoValue, setInlineTempoValue] = useState<string>('120');
+  const [inlineDurationValue, setInlineDurationValue] = useState<string>('');
+  const [inlineTempoValue, setInlineTempoValue] = useState<string>('');
   const [showKeyMenu, setShowKeyMenu] = useState(false);
   const isSetlistDirector = Boolean(
     !isGuest &&
@@ -798,7 +807,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   // Édition directe du tempo dans le popover "Réglage du tempo"
   const [isEditingTempoPopover, setIsEditingTempoPopover] = useState(false);
-  const [tempoInputValue, setTempoInputValue] = useState(String(effectiveTempo));
+  const [tempoInputValue, setTempoInputValue] = useState(effectiveTempo ? String(effectiveTempo) : '');
   const tempoInputRef = useRef<HTMLInputElement>(null);
 
   // État du module Pad (replier / déplier - plié par défaut)
@@ -1051,30 +1060,31 @@ export const SongReader: React.FC<SongReaderProps> = ({
   }, [effectiveDuration]);
 
   useEffect(() => {
-    setInlineTempoValue(String(effectiveTempo));
+    setInlineTempoValue(effectiveTempo ? String(effectiveTempo) : '');
   }, [effectiveTempo]);
 
   const handleCommitTempo = async () => {
     const parsed = parseInt(inlineTempoValue, 10);
-    if (!isNaN(parsed)) {
+    if (!isNaN(parsed) && parsed > 0) {
       const clamped = Math.max(30, Math.min(260, parsed));
       setInlineTempoValue(String(clamped));
       await handleUpdateTempo(clamped);
     } else {
-      setInlineTempoValue(String(effectiveTempo));
+      setInlineTempoValue(effectiveTempo ? String(effectiveTempo) : '');
     }
   };
 
   const handleSetDurationCustom = async (newDuration: string) => {
     if (!song) return;
-    const formatted = formatDurationToMMSS(newDuration.trim() || DEFAULT_SONG_DURATION);
+    const raw = newDuration.trim();
+    const formatted = raw ? formatDurationToMMSS(raw) : '';
     setInlineDurationValue(formatted);
     if (isSetlistMode && currentSetlist) {
       await updateSetlistSongOverride(currentSetlist.id, song.id, { duration: formatted });
     } else {
-      await updateSong(song.id, { duration: formatted, durationMode: 'custom' });
+      await updateSong(song.id, { duration: formatted, durationMode: formatted ? 'custom' : 'auto' });
       if (selectedSong && selectedSong.id === song.id) {
-        setSelectedSong({ ...selectedSong, duration: formatted, durationMode: 'custom' });
+        setSelectedSong({ ...selectedSong, duration: formatted, durationMode: formatted ? 'custom' : 'auto' });
       }
     }
   };
@@ -1090,9 +1100,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
     if (!parsedData || !song) return;
     const ytDur = effectiveYoutubeUrl ? await fetchYouTubeDuration(effectiveYoutubeUrl) : null;
     const nextDuration = ytDur?.formatted || '';
-    setInlineDurationValue(nextDuration || DEFAULT_SONG_DURATION);
+    setInlineDurationValue(nextDuration);
     if (isSetlistMode && currentSetlist) {
-      await updateSetlistSongOverride(currentSetlist.id, song.id, { duration: nextDuration || DEFAULT_SONG_DURATION });
+      await updateSetlistSongOverride(currentSetlist.id, song.id, { duration: nextDuration });
     } else {
       await updateSong(song.id, { duration: nextDuration, durationMode: 'auto' });
     }
@@ -1410,6 +1420,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
       if (metronomeAudio.getState().isPlaying) {
         metronomeAudio.stop();
       }
+      if (!effectiveTempo) {
+        setShowTempoMenu(true);
+        setIsEditingTempoPopover(true);
+        setTempoInputValue('');
+        return;
+      }
       const validBpm = Math.max(30, Math.min(280, effectiveTempo));
       const sigInfo = parseTimeSignatureToBeats(song?.timeSignature || parsedData?.timeSignature || '4/4');
       metronome.start(validBpm, sigInfo.beatsPerMeasure, sigInfo.accents);
@@ -1440,7 +1456,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       setTempoInputValue(String(clamped));
       await handleUpdateTempo(clamped);
     } else {
-      setTempoInputValue(String(effectiveTempo));
+      setTempoInputValue(effectiveTempo ? String(effectiveTempo) : '');
     }
     setIsEditingTempoPopover(false);
   }, [tempoInputValue, effectiveTempo, handleUpdateTempo]);
@@ -1448,7 +1464,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
   // Synchronisation de la valeur affichée du tempo tant qu'on n'est pas en train d'écrire
   useEffect(() => {
     if (!isEditingTempoPopover) {
-      setTempoInputValue(String(effectiveTempo));
+      setTempoInputValue(effectiveTempo ? String(effectiveTempo) : '');
     }
   }, [effectiveTempo, isEditingTempoPopover]);
 
@@ -1594,7 +1610,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
           e.preventDefault();
           onPrev();
         }
-      } else if (e.key === 'm' || e.key === 'M') {
+      } else if ((e.key === 'm' || e.key === 'M') && !e.shiftKey) {
         e.preventDefault();
         const nextShow = !stageSettings.showChords;
         updateStageSettings({ showChords: nextShow });
@@ -2620,7 +2636,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
               )}
               <div className="flex items-center gap-1">
                 <span className="font-semibold text-neutral-500 uppercase text-[10px] tracking-wider">Tempo :</span>
-                <span className="font-mono font-bold text-black">{effectiveTempo} BPM</span>
+                <span className="font-mono font-bold text-black">{effectiveTempo ? `${effectiveTempo} BPM` : '—'}</span>
               </div>
               {(song.timeSignature || parsedData.timeSignature) && (
                 <div className="flex items-center gap-1">
@@ -2628,15 +2644,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
                   <span className="font-mono font-bold text-black">{song.timeSignature || parsedData.timeSignature}</span>
                 </div>
               )}
-              {!isDefaultDuration && effectiveDuration && (
-                <div
-                  className="flex items-center gap-1"
-                  title={`Durée : ${effectiveDuration}`}
-                >
-                  <span className="font-semibold text-neutral-500 uppercase text-[10px] tracking-wider">Durée :</span>
-                  <span className="font-mono tabular-nums font-bold text-black">{effectiveDuration}</span>
-                </div>
-              )}
+              <div
+                className="flex items-center gap-1"
+                title={isDefaultDuration ? 'Durée non renseignée' : `Durée : ${effectiveDuration}`}
+              >
+                <span className="font-semibold text-neutral-500 uppercase text-[10px] tracking-wider">Durée :</span>
+                <span className="font-mono tabular-nums font-bold text-black">{isDefaultDuration ? '—' : effectiveDuration}</span>
+              </div>
               {effectiveSongLeadName && (
                 <div className="flex items-center gap-1">
                   <span className="font-semibold text-neutral-500 uppercase text-[10px] tracking-wider">Lead :</span>

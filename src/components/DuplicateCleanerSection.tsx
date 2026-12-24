@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { Song } from '../types';
+import { useEscapeKey } from '../utils/useEscapeKey';
 import {
   DEFAULT_ARTIST_SUGGESTIONS,
   getCustomArtists,
@@ -134,6 +135,9 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
   const [isNameConfirmOpen, setIsNameConfirmOpen] = useState<boolean>(false);
   const [isMergingNames, setIsMergingNames] = useState<boolean>(false);
   const [nameMergeProgress, setNameMergeProgress] = useState<{ current: number; total: number } | null>(null);
+
+  useEscapeKey(isConfirmModalOpen && !isDeleting, () => setIsConfirmModalOpen(false));
+  useEscapeKey(isNameConfirmOpen && !isMergingNames, () => setIsNameConfirmOpen(false));
 
   // Détection des groupes de doublons selon le critère choisi
   const duplicateGroups = useMemo<DuplicateGroup[]>(() => {
@@ -682,7 +686,7 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
               <button
                 type="button"
                 onClick={() => handleToggleSelectAll(true)}
-                className="text-[11px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer"
+                className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
               >
                 Tout cocher
               </button>
@@ -690,7 +694,7 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
               <button
                 type="button"
                 onClick={() => handleToggleSelectAll(false)}
-                className="text-[11px] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 hover:underline cursor-pointer"
+                className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#27272F] border border-slate-300 dark:border-[#32323C] text-slate-700 dark:text-gray-300 transition-colors cursor-pointer"
               >
                 Tout décocher
               </button>
@@ -919,7 +923,7 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
                 <button
                   type="button"
                   onClick={() => handleToggleSelectAllVariants(true)}
-                  className="text-[11px] text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline cursor-pointer"
+                  className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                 >
                   Tout cocher
                 </button>
@@ -927,7 +931,7 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
                 <button
                   type="button"
                   onClick={() => handleToggleSelectAllVariants(false)}
-                  className="text-[11px] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 hover:underline cursor-pointer"
+                  className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#27272F] border border-slate-300 dark:border-[#32323C] text-slate-700 dark:text-gray-300 transition-colors cursor-pointer"
                 >
                   Tout décocher
                 </button>

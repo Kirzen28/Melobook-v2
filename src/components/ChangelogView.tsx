@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { authFetch } from '../utils/authFetch';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bug,
@@ -40,6 +41,7 @@ import {
 import { fetchLiveRoadmapItems } from '../services/roadmapService';
 import { formatRoadmapDate } from '../utils/roadmapUtils';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 type CategoryFilter = 'all' | ChangelogCategory;
 
@@ -122,14 +124,7 @@ export const ChangelogView: React.FC = () => {
     return () => unsubscribe();
   }, []);
 
-  useEffect(() => {
-    if (!isModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSaving && !isGenerating) setIsModalOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isModalOpen, isSaving, isGenerating]);
+  useEscapeKey(isModalOpen && !isSaving && !isGenerating, () => setIsModalOpen(false));
 
   const mergedEntries = useMemo(
     () => mergeChangelogEntries(remoteEntries, INITIAL_CHANGELOG_ENTRIES),
@@ -224,7 +219,7 @@ export const ChangelogView: React.FC = () => {
     setGeneratorError('');
     setIsGenerating(true);
     try {
-      const response = await fetch('/api/generate-changelog', {
+      const response = await authFetch('/api/generate-changelog', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -634,6 +629,9 @@ export const ChangelogView: React.FC = () => {
         {isModalOpen && canManageChangelog && (
           <motion.div
             {...MODAL_BACKDROP_MOTION}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Note de version"
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => !isSaving && !isGenerating && setIsModalOpen(false)}
           >
@@ -706,7 +704,7 @@ export const ChangelogView: React.FC = () => {
                                   : new Set(liveRoadmapItems.map((i) => i.id))
                               )
                             }
-                            className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-medium whitespace-nowrap"
+                            className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer whitespace-nowrap"
                           >
                             {selectedRoadmapIds.size === liveRoadmapItems.length
                               ? 'Tout décocher'

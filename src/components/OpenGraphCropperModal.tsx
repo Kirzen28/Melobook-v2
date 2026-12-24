@@ -19,6 +19,7 @@ import {
   readImageFileAsElement
 } from '../utils/openGraphUtils';
 import { normalizeHexColor } from '../utils/brandingUtils';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 interface OpenGraphCropperModalProps {
   isOpen: boolean;
@@ -39,6 +40,7 @@ export const OpenGraphCropperModal: React.FC<OpenGraphCropperModalProps> = ({
   onClose,
   onApply
 }) => {
+  useEscapeKey(isOpen, onClose);
   const [aspectRatio, setAspectRatio] = useState<OpenGraphAspectRatio>(initialAspectRatio);
   const [zoom, setZoom] = useState(1);
   const [offsetX, setOffsetX] = useState(0);
@@ -243,7 +245,12 @@ export const OpenGraphCropperModal: React.FC<OpenGraphCropperModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Éditeur de cadrage Open Graph"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+    >
       <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#24242A] rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-[#222226] flex items-center justify-between gap-3">

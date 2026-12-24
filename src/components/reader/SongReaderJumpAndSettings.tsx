@@ -799,7 +799,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                       href={`https://www.youtube.com/results?search_query=${encodeURIComponent([parsedData.title || song.title, parsedData.artist || song.artist].filter(Boolean).join(' '))}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-red-600 dark:text-red-400 hover:underline flex items-center gap-1"
+                      className="px-2 py-0.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold transition-colors inline-flex items-center gap-1"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span>Chercher sur YouTube pour copier le lien</span>
@@ -809,7 +809,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                         type="button"
                         disabled={isSavingYoutube}
                         onClick={() => handleSaveYoutubeUrl('')}
-                        className="text-rose-600 dark:text-rose-400 hover:text-rose-800 dark:hover:text-rose-300 hover:underline cursor-pointer disabled:opacity-50"
+                        className="px-2 py-0.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold transition-colors cursor-pointer disabled:opacity-50"
                       >
                         Retirer le lien
                       </button>
@@ -862,7 +862,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                       href={`https://open.spotify.com/search/${encodeURIComponent([parsedData.title || song.title, parsedData.artist || song.artist].filter(Boolean).join(' '))}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
+                      className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold transition-colors inline-flex items-center gap-1"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span>Chercher sur Spotify pour copier le lien</span>
@@ -871,7 +871,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                       <button
                         type="button"
                         onClick={() => handleSaveSpotifyUrl('')}
-                        className="text-rose-600 dark:text-rose-400 hover:text-rose-800 dark:hover:text-rose-300 hover:underline cursor-pointer"
+                        className="px-2 py-0.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold transition-colors cursor-pointer"
                       >
                         Retirer le lien
                       </button>

@@ -1,4 +1,5 @@
 import { OperationType, auth, collection, db, deleteField, doc, getDocs, handleFirestoreError, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from '../firebase';
+import { authFetch } from '../utils/authFetch';
 import { AppBrandingConfig, AppNotification, Group, MemberSkillsConfig, MemberSkillsMutation, NavigationMenuConfig, NotificationType, OpenGraphConfig, PlanningEventTypesConfig, SongCategoriesConfig, UserProfile } from '../types';
 import { resolveMemberAccesses } from '../utils/accessUtils';
 import { DEFAULT_APP_BRANDING, applyAppBrandingToDocument, readCachedBrandingConfig, sanitizeBrandingConfig } from '../utils/brandingUtils';
@@ -139,7 +140,7 @@ export function useAppConfigs({
         updatedBy: authUid,
         updatedAt: serverTimestamp()
       });
-      fetch('/api/open-graph/refresh', { method: 'POST' }).catch(() => {});
+      authFetch('/api/open-graph/refresh', { method: 'POST' }).catch(() => {});
       showNotification({
         title: 'Protocole Open Graph mis à jour',
         message: 'Les métadonnées et la vignette de partage social ont été enregistrées.',

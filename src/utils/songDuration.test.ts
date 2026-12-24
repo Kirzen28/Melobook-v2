@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_SONG_DURATION,
   DEFAULT_SONG_DURATION_SECONDS,
+  calculateSongAutoDuration,
   computeSetlistDurationSummary,
   fetchYouTubeDuration,
   getSongDuration,
@@ -24,26 +25,26 @@ const sampleSong = `
 {chorus: label="Refrain" repeat="2"}
 `;
 
-// 1. Missing duration defaults to 04:00 (240s) with isDefault=true (never auto-calculated)
+// 1. Missing duration returns empty string and 0s with isDefault=true (never auto-calculated or padded to 04:00)
 const undefinedSong = {
   contentChordPro: sampleSong,
   tempo: 120,
   timeSignature: '4/4'
 };
 assert.equal(isSongDurationAuto(undefinedSong), true);
-assert.equal(getSongDuration(undefinedSong), DEFAULT_SONG_DURATION);
+assert.equal(getSongDuration(undefinedSong), '');
 assert.equal(DEFAULT_SONG_DURATION, '04:00');
 assert.deepEqual(resolveSongDurationInfo(undefinedSong), {
-  duration: '04:00',
+  duration: '',
   isDefault: true,
-  seconds: DEFAULT_SONG_DURATION_SECONDS
+  seconds: 0
 });
 assert.equal(isSongDurationDefault(undefinedSong), true);
 
-// 2. Legacy durationMode='auto' without YouTube falls back to 04:00 default
+// 2. Legacy durationMode='auto' without YouTube returns empty/0s undefined duration
 assert.deepEqual(
   resolveSongDurationInfo({ ...undefinedSong, duration: '03:30', durationMode: 'auto' }),
-  { duration: '04:00', isDefault: true, seconds: 240 }
+  { duration: '', isDefault: true, seconds: 0 }
 );
 
 // 3. Auto mode preserves fetched YouTube duration when a valid YouTube link exists
@@ -76,12 +77,17 @@ assert.deepEqual(
   { duration: '05:00', isDefault: false, seconds: 300 }
 );
 
-// 6b. Setlist duration summary keeps 4-min fallback and marks approximate when any song is default
+// 6b. Setlist duration summary excludes undefined songs instead of adding fake 4-min defaults
 const definedSong = { ...undefinedSong, duration: '03:30', durationMode: 'custom' as const };
 assert.deepEqual(computeSetlistDurationSummary([]), {
   totalSeconds: 0,
   isApproximate: false,
   label: ''
+});
+assert.deepEqual(computeSetlistDurationSummary([{ song: undefinedSong }]), {
+  totalSeconds: 0,
+  isApproximate: true,
+  label: '—'
 });
 assert.deepEqual(computeSetlistDurationSummary([{ song: definedSong }]), {
   totalSeconds: 210,
@@ -90,7 +96,7 @@ assert.deepEqual(computeSetlistDurationSummary([{ song: definedSong }]), {
 });
 assert.deepEqual(
   computeSetlistDurationSummary([{ song: definedSong }, { song: undefinedSong }]),
-  { totalSeconds: 450, isApproximate: true, label: '~07:30' }
+  { totalSeconds: 210, isApproximate: true, label: '~03:30' }
 );
 assert.deepEqual(
   computeSetlistDurationSummary([{ song: definedSong }, { song: undefinedSong, overrideDuration: '05:00' }]),
@@ -194,6 +200,11 @@ async function testFetchYouTubeDuration() {
     (globalThis as any).document = origDocument;
   }
 }
+
+// 8. Auto duration estimation is disabled when no BPM is provided
+assert.equal(calculateSongAutoDuration('[C]Ligne un [G]ligne deux', undefined, '4/4'), null);
+assert.equal(calculateSongAutoDuration('[C]Ligne un [G]ligne deux', 0, '4/4'), null);
+assert.notEqual(calculateSongAutoDuration('[C]Ligne un [G]ligne deux', 120, '4/4'), null);
 
 await testFetchYouTubeDuration();
 console.log('songDuration tests passed');

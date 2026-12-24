@@ -45,6 +45,34 @@ export const STAGE_SHORTCUTS: ShortcutDefinition[] = [
     label: 'Aide-mémoire',
     description: 'Afficher ou fermer cette fenêtre de raccourcis',
   },
+  {
+    keys: ['Shift+M', 'Alt+M'],
+    label: 'Métronome',
+    description: 'Ouvrir ou fermer le métronome',
+  },
+  {
+    keys: ['Shift+P', 'Alt+P'],
+    label: 'Piano',
+    description: 'Ouvrir ou fermer le piano',
+  },
+  {
+    keys: ['Shift+T', 'Alt+T'],
+    label: 'Accordeur',
+    description: 'Ouvrir ou fermer l’accordeur',
+  },
+];
+
+export const EDITOR_SHORTCUTS: ShortcutDefinition[] = [
+  {
+    keys: ['Ctrl+S', 'Cmd+S'],
+    label: 'Enregistrer',
+    description: 'Enregistrer immédiatement le chant en cours',
+  },
+  {
+    keys: ['Ctrl+Z', 'Cmd+Z'],
+    label: 'Annuler',
+    description: 'Annuler la dernière modification de section',
+  },
 ];
 
 export const PRESENTATION_SHORTCUTS: ShortcutDefinition[] = [

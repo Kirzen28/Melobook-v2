@@ -1,6 +1,7 @@
 import React from 'react';
 import { PlanningRecurrenceFrequency, UserProfile } from '../../types';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../../utils/motionPresets';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { PlanningExportPeriodMode, PlanningExportScope } from '../../utils/planningExport';
 import { PlanningRecurrenceDurationPreset, RECURRENCE_FREQUENCY_LABELS, countSlotsByPole, formatPlanningDateFr, formatPlanningDateLongFr, isValidIsoDate } from '../../utils/planningUtils';
 import { AppSelect } from '../AppSelect';
@@ -128,6 +129,11 @@ export const PlanningSeriesAndExportModals: React.FC<PlanningSeriesAndExportModa
   setSelectedPlanningTargetId,
   targetsByDate,
 }) => {
+  useEscapeKey(isExportModalOpen, () => setIsExportModalOpen(false));
+  useEscapeKey(isMakeRecurringOpen && !isSavingRecurrence, () => setIsMakeRecurringOpen(false));
+  useEscapeKey(isSeriesEditScopeOpen && !isSavingRecurrence, () => setIsSeriesEditScopeOpen(false));
+  useEscapeKey(isSeriesDeleteModalOpen && !isSavingRecurrence, () => setIsSeriesDeleteModalOpen(false));
+  useEscapeKey(Boolean(eventPickerDate), () => setEventPickerDate(null));
   return (
     <>
       {/* Export Planning Modal (PDF / CSV) */}

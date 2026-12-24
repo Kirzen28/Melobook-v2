@@ -683,7 +683,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleCreateCategory()}
-                                className="block mx-auto mt-1 text-blue-600 dark:text-blue-400 font-semibold hover:underline"
+                                className="mx-auto mt-1.5 inline-flex items-center justify-center px-2.5 py-1 rounded-md text-[11px] font-semibold bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
                               >
                                 + Créer &quot;{categoryFilterSearch.trim()}&quot;
                               </button>
@@ -1393,23 +1393,28 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
                         )}
 
                         {/* Tempo Badge */}
-                        {song.tempo && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-200 dark:border-[#222224] text-slate-600 dark:text-gray-400 text-[9px] font-medium hidden sm:flex items-center gap-1">
-                            <Gauge className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400" />
-                            <span>{song.tempo}</span>
-                          </span>
-                        )}
+                        <span
+                          title={song.tempo ? `${song.tempo} BPM` : 'Tempo non renseigné'}
+                          className={`px-1.5 py-0.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-200 dark:border-[#222224] text-[9px] font-medium font-mono tabular-nums hidden sm:flex items-center gap-1 ${
+                            song.tempo ? 'text-slate-600 dark:text-gray-400' : 'text-slate-400 dark:text-gray-500'
+                          }`}
+                        >
+                          <Gauge className={`w-2.5 h-2.5 ${song.tempo ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-gray-500'}`} />
+                          <span>{song.tempo || '—'}</span>
+                        </span>
 
                         {/* Duration Badge */}
-                        {!songDurInfo.isDefault && songDurInfo.duration && (
-                          <span
-                            title={`Durée : ${songDurInfo.duration}`}
-                            className="px-1.5 py-0.5 rounded border text-[9px] font-medium font-mono tabular-nums hidden sm:flex items-center gap-1 shadow-xs bg-cyan-50 dark:bg-cyan-950/50 border-cyan-500/30 text-cyan-700 dark:text-cyan-300"
-                          >
-                            <Clock className="w-2.5 h-2.5 text-cyan-700 dark:text-cyan-400" />
-                            <span>{songDurInfo.duration}</span>
-                          </span>
-                        )}
+                        <span
+                          title={songDurInfo.isDefault ? 'Durée non renseignée' : `Durée : ${songDurInfo.duration}`}
+                          className={`px-1.5 py-0.5 rounded border text-[9px] font-medium font-mono tabular-nums hidden sm:flex items-center gap-1 shadow-xs ${
+                            songDurInfo.isDefault
+                              ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] border-slate-200 dark:border-[#222224] text-slate-400 dark:text-gray-500'
+                              : 'bg-cyan-50 dark:bg-cyan-950/50 border-cyan-500/30 text-cyan-700 dark:text-cyan-300'
+                          }`}
+                        >
+                          <Clock className={`w-2.5 h-2.5 ${songDurInfo.isDefault ? 'text-slate-400 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                          <span>{songDurInfo.isDefault ? '—' : songDurInfo.duration}</span>
+                        </span>
                       </div>
 
                     </div>

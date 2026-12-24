@@ -640,7 +640,21 @@ export type MemberNotificationCategory =
   | 'availability'
   | 'setlist'
   | 'rehearsal'
+  | 'songs'
+  | 'roadmap'
   | 'changelog';
+
+export type EventLeadDaysOption = 0 | 1 | 2 | 3 | 7;
+export type EventLeadHoursOption = 0 | 0.5 | 1 | 2 | 4;
+export type AvailabilityReminderDaysOption = 0 | 1 | 3 | 7;
+
+export interface MemberNotificationPreferences {
+  nativeEnabled: boolean;
+  categories: Record<MemberNotificationCategory, boolean>;
+  eventLeadDays: EventLeadDaysOption;
+  eventLeadHours: EventLeadHoursOption;
+  availabilityReminderDays: AvailabilityReminderDaysOption;
+}
 
 export interface MemberNotificationItem {
   id: string;
@@ -652,8 +666,9 @@ export interface MemberNotificationItem {
   unread: boolean;
   priority: 'high' | 'normal';
   actionLabel?: string;
-  targetTab?: 'dashboard' | 'planning' | 'stage' | 'members' | 'changelog';
+  targetTab?: 'dashboard' | 'planning' | 'stage' | 'repertoire' | 'members' | 'roadmap' | 'changelog' | 'settings';
   targetSetlistId?: string;
   targetSongId?: string;
   targetPlanningId?: string;
+  targetRoadmapItemId?: string;
 }

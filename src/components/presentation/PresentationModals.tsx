@@ -1,5 +1,6 @@
 import React from 'react';
 import { NotificationType, Song } from '../../types';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { getLanguageMeta } from '../../utils/languageUtils';
 import { includesIgnoreAccents } from '../../utils/songSearchUtils';
 import { AiTranslationModal } from '../AiTranslationModal';
@@ -90,6 +91,8 @@ export const PresentationModals: React.FC<PresentationModalsProps> = ({
   songModalSearch,
   songs,
 }) => {
+  useEscapeKey(showBilingualModal, () => setShowBilingualModal(false));
+  useEscapeKey(isAddSongModalOpen, () => setIsAddSongModalOpen(false));
   return (
     <>
       {/* Modal de sélection d'arrière-plan et filtre sombre */}
@@ -106,6 +109,9 @@ export const PresentationModals: React.FC<PresentationModalsProps> = ({
       {showBilingualModal && currentSong && (
         <div 
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sélectionner un chant traduit"
           onClick={() => setShowBilingualModal(false)}
         >
           <div 
@@ -251,19 +257,31 @@ export const PresentationModals: React.FC<PresentationModalsProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
+                            let linkFailed = false;
                             if (linkSongs) {
                               try {
                                 await linkSongs(currentSong.id, songItem.id);
-                              } catch {}
+                              } catch (err) {
+                                linkFailed = true;
+                                console.error('Failed to link translation song:', err);
+                              }
                             }
                             setSelectedSecondarySongId(songItem.id);
                             setIsBilingualMode(true);
                             setShowBilingualModal(false);
-                            showNotification?.({
-                              title: 'Traduction liée et projetée',
-                              message: `${songItem.title} affiché en mode bilingue`,
-                              type: 'info'
-                            });
+                            showNotification?.(
+                              linkFailed
+                                ? {
+                                    title: 'Projeté sans liaison permanente',
+                                    message: `Impossible de lier « ${songItem.title} », mais il est affiché en mode bilingue.`,
+                                    type: 'warning'
+                                  }
+                                : {
+                                    title: 'Traduction liée et projetée',
+                                    message: `${songItem.title} affiché en mode bilingue`,
+                                    type: 'info'
+                                  }
+                            );
                           }}
                           className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition-colors shrink-0 shadow-xs cursor-pointer"
                         >
@@ -282,6 +300,9 @@ export const PresentationModals: React.FC<PresentationModalsProps> = ({
       {isAddSongModalOpen && (
         <div 
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ajouter un chant hors setlist"
           onClick={() => setIsAddSongModalOpen(false)}
         >
           <div 

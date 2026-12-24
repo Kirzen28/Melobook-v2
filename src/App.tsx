@@ -11,6 +11,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { MelobookLogo } from './components/MelobookLogo';
 import { UpdateBanner } from './components/UpdateBanner';
 import { IOSInstallGuideModal } from './components/IOSInstallGuideModal';
+import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { PendingJoinGroupModal } from './components/PendingJoinGroupModal';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { loadFontsForTypography } from './utils/googleFonts';
@@ -64,8 +65,12 @@ const AppContent: React.FC = () => {
     isSuperAdmin,
     isAuthModalOpen,
     isPianoOpen,
+    setIsPianoOpen,
     isMetronomeOpen,
+    setIsMetronomeOpen,
     isTunerOpen,
+    setIsTunerOpen,
+    selectedSong,
     displaySettings
   } = useApp();
 
@@ -105,6 +110,39 @@ const AppContent: React.FC = () => {
     });
   }, [isAuthModalOpen, isPianoOpen, isMetronomeOpen, isTunerOpen]);
 
+  useEffect(() => {
+    if (!canAccessTools) return;
+    const handleToolShortcut = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+      if (!e.altKey && !e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName.toUpperCase();
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      }
+      if (document.querySelector('[data-app-select-portal="true"]')) return;
+      const key = e.key.toLowerCase();
+      if (key === 'm') {
+        e.preventDefault();
+        setIsPianoOpen(false);
+        setIsTunerOpen(false);
+        setIsMetronomeOpen(prev => !prev);
+      } else if (key === 'p') {
+        e.preventDefault();
+        setIsMetronomeOpen(false);
+        setIsTunerOpen(false);
+        setIsPianoOpen(prev => !prev);
+      } else if (key === 't') {
+        e.preventDefault();
+        setIsMetronomeOpen(false);
+        setIsPianoOpen(false);
+        setIsTunerOpen(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleToolShortcut);
+    return () => window.removeEventListener('keydown', handleToolShortcut);
+  }, [canAccessTools, setIsMetronomeOpen, setIsPianoOpen, setIsTunerOpen]);
+
   const renderMainView = () => {
     if (activeTab === 'roadmap') return <RoadmapView />;
     if (activeTab === 'changelog') return <ChangelogView />;
@@ -122,7 +160,7 @@ const AppContent: React.FC = () => {
     if (activeTab === 'members' && canAccessMembers) return <MembersDirectory />;
     if (activeTab === 'stage' && canAccessStage) return <SongReader />;
     if (activeTab === 'presentation' && canAccessProjection) return <PresentationManager />;
-    if (!isGuest && activeTab === 'editor' && canManageSongs) return <SongEditor />;
+    if (!isGuest && activeTab === 'editor' && canManageSongs) return <SongEditor key={selectedSong?.id || 'new-song'} />;
     if (!isGuest && activeTab === 'groups' && canAccessGroupsView) return <GroupManager />;
     if (!isGuest && activeTab === 'settings' && canAccessSettings) return <SettingsView />;
     if (!isGuest && isSuperAdmin) return <MemberDashboard />;
@@ -206,6 +244,7 @@ const AppContent: React.FC = () => {
         <SnackbarNotification />
         <OfflineIndicator />
         <IOSInstallGuideModal />
+        <PWAInstallBanner />
         <PendingJoinGroupModal />
       </div>
     </div>
@@ -214,7 +253,7 @@ const AppContent: React.FC = () => {
 };
 
 const AppRoot: React.FC = () => {
-  const { currentUser, authLoading, needsLibraryOnboarding, isGuest } = useApp();
+  const { currentUser, authLoading, needsLibraryOnboarding, needsMemberProfileOnboarding, isGuest } = useApp();
 
   if (authLoading) {
     return (
@@ -227,7 +266,7 @@ const AppRoot: React.FC = () => {
     );
   }
 
-  if (!isGuest && (!currentUser || needsLibraryOnboarding)) {
+  if (!isGuest && (!currentUser || needsLibraryOnboarding || needsMemberProfileOnboarding)) {
     return (
       <motion.div
         initial={{ opacity: 0 }}

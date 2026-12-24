@@ -11,6 +11,7 @@ import { createRoadmapItem, updateRoadmapItemContent } from '../services/roadmap
 import { useApp } from '../context/AppContext';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { AppSelect } from './AppSelect';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 interface RoadmapFormModalProps {
   isOpen: boolean;
@@ -63,14 +64,7 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
     setIsSubmitting(false);
   }, [isOpen, editingItem]);
 
-  useEffect(() => {
-    if (!isOpen || disableEscapeClose) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, disableEscapeClose, isSubmitting, onClose]);
+  useEscapeKey(isOpen && !disableEscapeClose && !isSubmitting, onClose);
 
   if (!isOpen) return null;
 

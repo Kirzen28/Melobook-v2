@@ -212,7 +212,7 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
                   stageSettings.isAutoScrolling
                     ? `Mettre en pause (${scrollSpeedMultiplier}x)`
                     : isDefaultDuration
-                      ? `Activer le défilement automatique (~${effectiveDuration}, durée estimée)`
+                      ? 'Activer le défilement automatique (durée non renseignée)'
                       : `Activer le défilement automatique (${effectiveDuration})`
                 }
                 className={`h-11 w-11 sm:h-9 sm:w-9 rounded-xl border font-bold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shadow-xs shrink-0 flex items-center justify-center ${
@@ -268,8 +268,8 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
                   wakeDock();
                 }}
                 aria-pressed={isMetronomePlaying}
-                aria-label={isMetronomePlaying ? `Arrêter le métronome (${effectiveTempo} BPM)` : `Lancer le métronome (${effectiveTempo} BPM)`}
-                title={isMetronomePlaying ? `Arrêter le métronome (${effectiveTempo} BPM)` : `Lancer le métronome (${effectiveTempo} BPM)`}
+                aria-label={isMetronomePlaying ? `Arrêter le métronome (${effectiveTempo ?? '—'} BPM)` : effectiveTempo ? `Lancer le métronome (${effectiveTempo} BPM)` : 'Définir le tempo pour lancer le métronome'}
+                title={isMetronomePlaying ? `Arrêter le métronome (${effectiveTempo ?? '—'} BPM)` : effectiveTempo ? `Lancer le métronome (${effectiveTempo} BPM)` : 'Définir le tempo pour lancer le métronome'}
                 className={`h-11 px-2.5 sm:h-9 sm:px-2.5 rounded-xl border text-xs font-mono tabular-nums font-bold flex items-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 cursor-pointer whitespace-nowrap shrink-0 ${
                   isMetronomePlaying
                     ? isMetronomeBeatPulse && !stageSettings.reduceMotion
@@ -279,7 +279,7 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
                 }`}
               >
                 <Music2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{effectiveTempo}</span>
+                <span>{effectiveTempo ?? '—'}</span>
                 <span className="hidden sm:inline text-[10px] font-sans font-semibold opacity-80">BPM</span>
               </button>
 

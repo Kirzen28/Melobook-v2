@@ -254,7 +254,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                           title="Tempo / BPM (cliquer pour modifier)"
                         >
                           <Gauge className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                          <span>{effectiveTempo}</span>
+                          <span>{effectiveTempo ?? '—'}</span>
                         </button>
                         {renderTempoMenuSheet()}
                       </div>
@@ -502,15 +502,15 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                 })()}
 
                   {/* Durée : icône + valeur (sans libellé texte) */}
-                  {metaVis.duration && !isDefaultDuration && (
+                  {metaVis.duration && (
                     <div
                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border shadow-xs shrink-0 bg-slate-50 dark:bg-[#18181C] border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300"
                       style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
-                      title={`Durée : ${effectiveDuration}`}
+                      title={isDefaultDuration ? 'Durée non renseignée' : `Durée : ${effectiveDuration}`}
                     >
-                      <Clock className="w-3 h-3 shrink-0 text-cyan-700 dark:text-cyan-400" />
-                      <span className="font-bold font-mono tabular-nums text-[11px] leading-none text-cyan-700 dark:text-cyan-300">
-                        {effectiveDuration}
+                      <Clock className={`w-3 h-3 shrink-0 ${isDefaultDuration ? 'text-slate-400 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                      <span className={`font-bold font-mono tabular-nums text-[11px] leading-none ${isDefaultDuration ? 'text-slate-500 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-300'}`}>
+                        {isDefaultDuration ? '—' : effectiveDuration}
                       </span>
                     </div>
                   )}
@@ -702,11 +702,11 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                         : 'bg-slate-50 dark:bg-[#141416] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1E] border-slate-300 dark:border-[#2C2C34] hover:border-emerald-500/40 text-slate-700 dark:text-gray-300'
                   }`}
                   style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
-                  title={`Tempo : ${effectiveTempo} BPM — Cliquer pour régler`}
-                  aria-label={`Tempo ${effectiveTempo} BPM`}
+                  title={effectiveTempo ? `Tempo : ${effectiveTempo} BPM — Cliquer pour régler` : 'Tempo non renseigné — Cliquer pour définir'}
+                  aria-label={effectiveTempo ? `Tempo ${effectiveTempo} BPM` : 'Tempo non renseigné'}
                 >
                   <Gauge className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 ${isMetronomePlaying ? 'animate-pulse' : ''}`} style={{ width: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px`, height: `${Math.max(12, Math.round(displaySettings.typography.metadataSize * 0.9))}px` }} />
-                  <span className="text-emerald-600 dark:text-emerald-400 font-bold font-mono tabular-nums" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>{effectiveTempo}</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-bold font-mono tabular-nums" style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}>{effectiveTempo ?? '—'}</span>
                   {isMetronomePlaying && (
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping inline-block shrink-0" />
                   )}

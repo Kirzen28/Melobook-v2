@@ -345,7 +345,7 @@ export const AppMultiSelect: React.FC<AppMultiSelectProps> = ({
               bottom: coords.bottom,
               maxHeight: coords.maxHeight
             }}
-            className={`z-[9999] flex flex-col bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2D] rounded-lg shadow-2xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 ${
+            className={`z-[9999] flex flex-col bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2A2A2D] rounded-xl shadow-2xl p-1.5 text-xs animate-in fade-in zoom-in-95 duration-100 ${
               coords.placement === 'top' ? 'origin-bottom' : 'origin-top'
             }`}
           >

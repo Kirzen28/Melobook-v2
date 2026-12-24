@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { authFetch } from '../utils/authFetch';
 import { 
   X, 
   Search, 
@@ -91,7 +92,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
   const [manualTitle, setManualTitle] = useState('');
   const [manualArtist, setManualArtist] = useState('');
   const [manualKey, setManualKey] = useState('C');
-  const [manualTempo, setManualTempo] = useState(100);
+  const [manualTempo, setManualTempo] = useState<number | ''>('');
   const [manualText, setManualText] = useState('');
   const [importedFileCount, setImportedFileCount] = useState(0);
   const [importProgress, setImportProgress] = useState<{
@@ -239,7 +240,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
     try {
       const pageTitle = (songItem as any).pageTitle || songItem.title;
       const tabUrl = (songItem as any).tabUrl || (songItem as any).url;
-      const response = await fetch('/api/external-song-detail', {
+      const response = await authFetch('/api/external-song-detail', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -296,7 +297,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
     setSearchError(null);
 
     try {
-      const response = await fetch('/api/external-search', {
+      const response = await authFetch('/api/external-search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -345,7 +346,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
         artist: fullSong.artist,
         album: (fullSong as any).album || parsed.album || undefined,
         key: fullSong.key || parsed.key || 'C',
-        tempo: fullSong.tempo || parsed.tempo || 100,
+        tempo: fullSong.tempo || parsed.tempo || undefined,
         timeSignature: fullSong.timeSignature || parsed.timeSignature || '4/4',
         tags: filterExcludedCategoryTags(fullSong.tags || [], excludedTags),
         ccli: fullSong.ccli || parsed.ccli,
@@ -376,7 +377,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
           artist: fullSong.artist,
           album: (fullSong as any).album || parsed.album || undefined,
           key: fullSong.key || parsed.key || 'C',
-          tempo: fullSong.tempo || parsed.tempo || 100,
+          tempo: fullSong.tempo || parsed.tempo || undefined,
           timeSignature: fullSong.timeSignature || parsed.timeSignature || '4/4',
           tags: filterExcludedCategoryTags(fullSong.tags || [], excludedTags),
           ccli: fullSong.ccli || parsed.ccli,
@@ -423,7 +424,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
         let artist = '';
         let album: string | undefined = undefined;
         let key = 'C';
-        let tempo = 100;
+        let tempo: number | undefined = undefined;
         let duration: string | undefined = undefined;
         let ccli: string | undefined = undefined;
         let copyright: string | undefined = undefined;
@@ -444,7 +445,10 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
             if (tag === 'artist' || tag === 'a' || tag === 'subtitle' || tag === 'st') artist = val;
             if (tag === 'album' || tag === 'al') album = val;
             if (tag === 'key' || tag === 'k') key = val;
-            if (tag === 'tempo' || tag === 'bpm') tempo = parseInt(val, 10) || 100;
+            if (tag === 'tempo' || tag === 'bpm') {
+              const parsedTempo = parseInt(val, 10);
+              if (!isNaN(parsedTempo) && parsedTempo > 0) tempo = parsedTempo;
+            }
             if (tag === 'duration' || tag === 'd' || tag === 'dur') duration = val;
             if (tag === 'ccli' || tag === 'cclisongno' || tag === 'ccli_no') ccli = val;
             if (tag === 'copyright' || tag === 'copy') copyright = val;
@@ -502,7 +506,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
     let detectedArtist = manualArtist.trim() || '';
     let detectedAlbum: string | undefined = undefined;
     let detectedKey = manualKey || 'C';
-    let detectedTempo = manualTempo || 100;
+    let detectedTempo: number | undefined = typeof manualTempo === 'number' && manualTempo > 0 ? manualTempo : undefined;
     let detectedDuration: string | undefined = undefined;
     let detectedCcli: string | undefined = undefined;
     let detectedCopyright: string | undefined = undefined;
@@ -522,7 +526,10 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
         if ((tag === 'artist' || tag === 'a' || tag === 'subtitle' || tag === 'st') && !manualArtist.trim()) detectedArtist = val;
         if (tag === 'album' || tag === 'al') detectedAlbum = val;
         if ((tag === 'key' || tag === 'k') && !manualKey) detectedKey = val;
-        if ((tag === 'tempo' || tag === 'bpm') && !manualTempo) detectedTempo = parseInt(val, 10) || 100;
+        if ((tag === 'tempo' || tag === 'bpm') && !manualTempo) {
+          const parsedTempo = parseInt(val, 10);
+          if (!isNaN(parsedTempo) && parsedTempo > 0) detectedTempo = parsedTempo;
+        }
         if (tag === 'duration' || tag === 'd' || tag === 'dur') detectedDuration = val;
         if (tag === 'ccli' || tag === 'cclisongno' || tag === 'ccli_no') detectedCcli = val;
         if (tag === 'copyright' || tag === 'copy') detectedCopyright = val;
@@ -1118,8 +1125,17 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                       min={40}
                       max={240}
                       value={manualTempo}
-                      onChange={(e) => setManualTempo(parseInt(e.target.value, 10) || 100)}
-                      className="w-full bg-slate-50 dark:bg-[#18181A] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                      placeholder="—"
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        if (!raw) {
+                          setManualTempo('');
+                          return;
+                        }
+                        const parsed = parseInt(raw, 10);
+                        if (!isNaN(parsed) && parsed > 0) setManualTempo(parsed);
+                      }}
+                      className="w-full bg-slate-50 dark:bg-[#18181A] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 font-mono"
                     />
                   </div>
                 </div>
@@ -1200,7 +1216,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                   {previewSong.source}
                 </span>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1">{previewSong.title}</h3>
-                <p className="text-xs text-slate-600 dark:text-gray-400">{previewSong.artist} • Tonalité : <strong className="text-blue-600 dark:text-blue-400">{previewSong.key}</strong> • {previewSong.tempo} BPM</p>
+                <p className="text-xs text-slate-600 dark:text-gray-400">{previewSong.artist} • Tonalité : <strong className="text-blue-600 dark:text-blue-400">{previewSong.key}</strong> • <span className="font-mono tabular-nums">{previewSong.tempo ? `${previewSong.tempo} BPM` : '— BPM'}</span></p>
               </div>
               <button
                 onClick={() => setPreviewSong(null)}

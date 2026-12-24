@@ -136,24 +136,18 @@ export const SongListCard: React.FC<SongListCardProps> = React.memo(({
 
           <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate flex items-center gap-1.5 flex-wrap">
             <span>Tonalité : <strong className="text-blue-600 dark:text-blue-400">{song.key || '—'}</strong></span>
-            {(song.tempo || song.bpm) ? (
-              <>
-                <span className="text-slate-500 dark:text-gray-600">•</span>
-                <span>{song.tempo || song.bpm} BPM</span>
-              </>
-            ) : null}
-            {!durInfo.isDefault && (
-              <>
-                <span className="text-slate-500 dark:text-gray-600">•</span>
-                <span
-                  title={`Durée : ${durInfo.duration}`}
-                  className="inline-flex items-center gap-1 font-mono tabular-nums font-medium text-cyan-700 dark:text-cyan-400"
-                >
-                  <Clock className="w-2.5 h-2.5 text-cyan-700 dark:text-cyan-400" />
-                  {durInfo.duration}
-                </span>
-              </>
-            )}
+            <span className="text-slate-500 dark:text-gray-600">•</span>
+            <span className="font-mono tabular-nums">{(song.tempo || song.bpm) ? `${song.tempo || song.bpm} BPM` : '— BPM'}</span>
+            <span className="text-slate-500 dark:text-gray-600">•</span>
+            <span
+              title={durInfo.isDefault ? 'Durée non renseignée' : `Durée : ${durInfo.duration}`}
+              className={`inline-flex items-center gap-1 font-mono tabular-nums font-medium ${
+                durInfo.isDefault ? 'text-slate-500 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-400'
+              }`}
+            >
+              <Clock className={`w-2.5 h-2.5 ${durInfo.isDefault ? 'text-slate-400 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-400'}`} />
+              {durInfo.isDefault ? '—' : durInfo.duration}
+            </span>
             {showAlbum && song.album ? (
               <>
                 <span className="text-slate-500 dark:text-gray-600">•</span>

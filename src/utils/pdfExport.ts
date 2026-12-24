@@ -248,7 +248,7 @@ export async function generateSetlistPdf(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(colors.text[0], colors.text[1], colors.text[2]);
-      const tempoStr = song.tempo ? `${song.tempo} BPM` : '-';
+      const tempoStr = song.tempo ? `${song.tempo} BPM` : '—';
       doc.text(tempoStr, marginX + 157, currentY + 6.5);
 
       // Duration
@@ -256,7 +256,7 @@ export async function generateSetlistPdf(
       doc.setFontSize(8.5);
       doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
       const songDurInfo = resolveSongDurationInfo(song, setlist.songOverrides?.[song.id]?.duration);
-      doc.text(!songDurInfo.isDefault ? songDurInfo.duration : '-', marginX + contentWidth - 3, currentY + 6.5, { align: 'right' });
+      doc.text(!songDurInfo.isDefault ? songDurInfo.duration : '—', marginX + contentWidth - 3, currentY + 6.5, { align: 'right' });
 
       currentY += rowHeight;
     });
@@ -339,7 +339,7 @@ export async function generateSetlistPdf(
 
     // Single-line Metadata Row (Tonalité • Tempo • Mesure • Durée • Capo)
     const metaRowY = currentY + headerHeight - 3.2;
-    const tempoVal = song.tempo || parsedData.tempo || 120;
+    const tempoVal = song.tempo || song.bpm || parsedData.tempo;
     const timeSigVal = song.timeSignature || parsedData.timeSignature || '4/4';
     const songDurInfo = resolveSongDurationInfo(song, setlist.songOverrides?.[song.id]?.duration);
     const durationVal = songDurInfo.isDefault ? '' : songDurInfo.duration;
@@ -347,7 +347,7 @@ export async function generateSetlistPdf(
 
     const metaItems: Array<{ label: string; value: string; highlight?: boolean }> = [
       { label: 'Tonalité : ', value: effectiveKey, highlight: true },
-      { label: 'Tempo : ', value: `${tempoVal} BPM` },
+      { label: 'Tempo : ', value: tempoVal ? `${tempoVal} BPM` : '—' },
       { label: 'Mesure : ', value: timeSigVal }
     ];
     if (durationVal) {

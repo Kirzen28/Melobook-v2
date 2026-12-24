@@ -164,6 +164,7 @@ export interface MediaPresentationState {
 }
 
 export interface PresentationState {
+  groupId?: string;
   songTitle: string;
   sectionTitle: string;
   lines: string[];
@@ -1421,24 +1422,29 @@ export function broadcastPresentationState(state: PresentationState): void {
 }
 
 /**
- * Envoi au serveur Express
+ * Envoi au serveur Express (isolé par groupId et authentifié)
  */
-export async function pushPresentationStateToServer(state: PresentationState): Promise<void> {
+export async function pushPresentationStateToServer(state: PresentationState, groupIdOverride?: string): Promise<void> {
+  const groupId = groupIdOverride || state.groupId;
+  if (!groupId) return;
   try {
-    await fetch('/api/presentation-state', {
+    const { authFetch } = await import('./authFetch');
+    await authFetch('/api/presentation-state', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ state })
+      body: JSON.stringify({ groupId, state: { ...state, groupId } })
     });
   } catch {}
 }
 
 /**
- * Récupération depuis le serveur Express
+ * Récupération depuis le serveur Express (isolé par groupId et authentifié)
  */
-export async function fetchPresentationStateFromServer(): Promise<PresentationState | null> {
+export async function fetchPresentationStateFromServer(groupId?: string): Promise<PresentationState | null> {
+  if (!groupId) return null;
   try {
-    const res = await fetch('/api/presentation-state');
+    const { authFetch } = await import('./authFetch');
+    const res = await authFetch(`/api/presentation-state?groupId=${encodeURIComponent(groupId)}`);
     if (!res.ok) return null;
     const data = await res.json();
     return data.state || null;

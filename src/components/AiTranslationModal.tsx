@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { authFetch } from '../utils/authFetch';
 import { Song } from '../types';
 import {
   AiSongTranslation,
@@ -124,7 +125,7 @@ export const AiTranslationModal: React.FC<AiTranslationModalProps> = ({
     setErrorMsg(null);
 
     try {
-      const response = await fetch('/api/translate-lyrics', {
+      const response = await authFetch('/api/translate-lyrics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

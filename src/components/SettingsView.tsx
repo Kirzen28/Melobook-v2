@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { MODAL_BACKDROP_MOTION, NAV_SPRING, STAGE_EASE } from '../utils/motionPresets';
 import { useApp } from '../context/AppContext';
 import { AppSelect } from './AppSelect';
+import { NotificationSettingsSection } from './NotificationSettingsSection';
 import { 
   ArrowLeft, 
   RotateCcw, 
@@ -577,7 +578,9 @@ export const SettingsView: React.FC = () => {
     isApplyingUpdate,
     appBuildInfo,
     checkForManualUpdate,
-    applyAppUpdate
+    applyAppUpdate,
+    requestedSettingsSection,
+    clearRequestedSettingsSection
   } = useApp();
 
   const { 
@@ -591,16 +594,32 @@ export const SettingsView: React.FC = () => {
   const [selectedPreviewElement, setSelectedPreviewElement] = useState<PointNClickSelection | null>(null);
 
   // État des catégories pliables / dépliables sur tous les appareils
-  type SettingsCategory = 
+  type SettingsCategory =
     | 'display'
     | 'midi'
+    | 'notifications'
     | 'offline';
 
   const [openCategories, setOpenCategories] = useState<Record<SettingsCategory, boolean>>({
     display: false,      // Plié par défaut sur tous les appareils
     midi: false,
+    notifications: false,
     offline: false,
   });
+
+  useEffect(() => {
+    if (requestedSettingsSection === 'notifications') {
+      setOpenCategories((prev) => ({ ...prev, notifications: true }));
+      const timer = window.setTimeout(() => {
+        document.getElementById('settings-section-notifications')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 120);
+      clearRequestedSettingsSection();
+      return () => window.clearTimeout(timer);
+    }
+  }, [requestedSettingsSection, clearRequestedSettingsSection]);
 
   const toggleCategory = (cat: SettingsCategory) => {
     setOpenCategories(prev => ({
@@ -615,6 +634,7 @@ export const SettingsView: React.FC = () => {
     setOpenCategories({
       display: nextState,
       midi: nextState,
+      notifications: nextState,
       offline: nextState,
     });
   };
@@ -2063,6 +2083,12 @@ export const SettingsView: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* NOTIFICATIONS & RAPPELS */}
+          <NotificationSettingsSection
+            isOpen={openCategories.notifications}
+            onToggle={() => toggleCategory('notifications')}
+          />
 
           {/* 8. STOCKAGE HORS-LIGNE & INDEXEDDB */}
           <div className="bg-white dark:bg-[#121214] border border-slate-200 dark:border-[#242428] rounded-xl overflow-hidden shadow-sm">

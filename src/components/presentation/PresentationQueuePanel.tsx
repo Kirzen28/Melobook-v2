@@ -1,7 +1,7 @@
 import React from 'react';
 import { BiblePassageData, Setlist, Song } from '../../types';
-import { PresentationQueueItem } from '../../utils/presentationUtils';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronUp, GripVertical, ListMusic, Lock, Music, Plus, Trash2 } from 'lucide-react';
+import { MediaPresentationState, PresentationQueueItem } from '../../utils/presentationUtils';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronUp, Film, GripVertical, Image as ImageIcon, ListMusic, Lock, Music, Plus, Trash2, Volume2 } from 'lucide-react';
 
 export interface PresentationQueuePanelProps {
   activeSongIndex: number;
@@ -19,6 +19,7 @@ export interface PresentationQueuePanelProps {
   isQueueCollapsed: boolean;
   isSetlistDropdownOpen: boolean;
   liveDirectBible: BiblePassageData | null;
+  liveDirectMedia: MediaPresentationState | null;
   queueItems: PresentationQueueItem[];
   queuedSetlistIds: any;
   setActivePupitreTab: React.Dispatch<React.SetStateAction<'songs' | 'bible' | 'media'>>;
@@ -31,6 +32,7 @@ export interface PresentationQueuePanelProps {
   setIsSetlistDropdownOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsTextHidden: React.Dispatch<React.SetStateAction<boolean>>;
   setLiveDirectBible: React.Dispatch<React.SetStateAction<BiblePassageData | null>>;
+  setLiveDirectMedia: React.Dispatch<React.SetStateAction<MediaPresentationState | null>>;
   setQueueItems: React.Dispatch<React.SetStateAction<PresentationQueueItem[]>>;
   setSongModalSearch: React.Dispatch<React.SetStateAction<string>>;
   setlistDropdownRef: React.RefObject<HTMLDivElement>;
@@ -56,6 +58,7 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
   isQueueCollapsed,
   isSetlistDropdownOpen,
   liveDirectBible,
+  liveDirectMedia,
   queueItems,
   queuedSetlistIds,
   setActivePupitreTab,
@@ -68,6 +71,7 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
   setIsSetlistDropdownOpen,
   setIsTextHidden,
   setLiveDirectBible,
+  setLiveDirectMedia,
   setQueueItems,
   setSongModalSearch,
   setlistDropdownRef,
@@ -270,24 +274,28 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                       const visibleEntries = queueItems
                         .map((item, rawIdx) => {
                           const isBible = item.type === 'bible' && Boolean(item.bibleData);
-                          const song = !isBible && item.songId ? songsById.get(item.songId) || null : null;
-                          if (!isBible && !song) return null;
-                          return { item, idx: rawIdx, isBible, song };
+                          const isMedia = item.type === 'media' && Boolean(item.mediaData);
+                          const song = !isBible && !isMedia && item.songId ? songsById.get(item.songId) || null : null;
+                          if (!isBible && !isMedia && !song) return null;
+                          return { item, idx: rawIdx, isBible, isMedia, song };
                         })
-                        .filter((e): e is { item: PresentationQueueItem; idx: number; isBible: boolean; song: Song | null } => e !== null);
+                        .filter((e): e is { item: PresentationQueueItem; idx: number; isBible: boolean; isMedia: boolean; song: Song | null } => e !== null);
 
-                      return visibleEntries.map(({ item, idx, isBible, song }, visibleIdx) => {
-                      const isSetlistSong = !isBible && Boolean(item.setlistId);
-                      const isIndividualItem = isBible || !item.setlistId;
+                      return visibleEntries.map(({ item, idx, isBible, isMedia, song }, visibleIdx) => {
+                      const isSetlistSong = !isBible && !isMedia && Boolean(item.setlistId);
+                      const isIndividualItem = isBible || isMedia || !item.setlistId;
                       const prevEntry = visibleIdx > 0 ? visibleEntries[visibleIdx - 1] : null;
                       const prevItem = prevEntry ? prevEntry.item : null;
                       const isFirstOfSetlist = isSetlistSong && (
                         !prevItem || 
                         prevItem.type === 'bible' || 
+                        prevItem.type === 'media' ||
                         prevItem.setlistId !== item.setlistId
                       );
 
-                      const isActive = idx === activeSongIndex && !liveDirectBible;
+                      const isActive = isMedia
+                        ? Boolean(liveDirectMedia?.isActive && liveDirectMedia.url === item.mediaData!.url && idx === activeSongIndex)
+                        : (idx === activeSongIndex && !liveDirectBible && !liveDirectMedia?.isActive);
                       const isBeingDragged = draggedIndex === idx;
                       const isDraggedOver = dragOverIndex === idx;
 
@@ -381,12 +389,26 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                               setDragOverIndex(null);
                             }}
                             onClick={() => {
-                              setLiveDirectBible(null);
-                              setActiveSongIndex(idx);
-                              setActiveSlideIndex(0);
-                              setIsBlackout(false);
-                              setIsTextHidden(false);
-                              setActivePupitreTab('songs');
+                              if (isMedia && item.mediaData) {
+                                const activeMedia: MediaPresentationState = { ...item.mediaData, isActive: true };
+                                setLiveDirectBible(null);
+                                setLiveDirectMedia(activeMedia);
+                                try { localStorage.setItem('presentation_media_active', JSON.stringify(activeMedia)); } catch {}
+                                setActiveSongIndex(idx);
+                                setActiveSlideIndex(0);
+                                setIsBlackout(false);
+                                setIsTextHidden(false);
+                                setActivePupitreTab('media');
+                              } else {
+                                setLiveDirectBible(null);
+                                setLiveDirectMedia(null);
+                                try { localStorage.removeItem('presentation_media_active'); } catch {}
+                                setActiveSongIndex(idx);
+                                setActiveSlideIndex(0);
+                                setIsBlackout(false);
+                                setIsTextHidden(false);
+                                setActivePupitreTab('songs');
+                              }
                             }}
                             className={`flex items-center justify-between p-2.5 rounded-xl border transition-all cursor-pointer group select-none ${
                               isBeingDragged ? 'opacity-40 border-dashed border-gray-500' : ''
@@ -396,9 +418,13 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                               isActive
                                 ? isBible
                                   ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500/70 text-slate-900 dark:text-white shadow-md'
+                                  : isMedia
+                                  ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-500/70 text-slate-900 dark:text-white shadow-md'
                                   : 'bg-blue-50 dark:bg-blue-950/40 border-blue-500/70 text-slate-900 dark:text-white shadow-md'
                                 : isBible
                                 ? 'bg-[#EDF1F5] dark:bg-[#181824] hover:bg-slate-200/70 dark:hover:bg-[#202030] border-amber-500/30 hover:border-amber-500/60 text-slate-800 dark:text-gray-200'
+                                : isMedia
+                                ? 'bg-[#EDF1F5] dark:bg-[#181824] hover:bg-slate-200/70 dark:hover:bg-[#202030] border-purple-500/30 hover:border-purple-500/60 text-slate-800 dark:text-gray-200'
                                 : isIndividualItem
                                 ? 'bg-[#EDF1F5] dark:bg-[#181822] hover:bg-slate-200/70 dark:hover:bg-[#1E1E2C] border-emerald-500/25 hover:border-emerald-500/40 text-slate-800 dark:text-gray-200'
                                 : 'bg-slate-50 dark:bg-[#18181D] hover:bg-slate-200/70 dark:hover:bg-[#202026] border-slate-300 dark:border-[#26262E] text-slate-700 dark:text-gray-300'
@@ -406,6 +432,8 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                             title={
                               isBible 
                                 ? "Verset individuel - Glisser pour déplacer dans la file" 
+                                : isMedia
+                                ? "Média individuel - Cliquer pour projeter ou glisser pour déplacer"
                                 : isIndividualItem
                                 ? "Chant séparé - Glisser ou utiliser les flèches pour déplacer"
                                 : `Chant de "${item.setlistName}" - Ordre fixé par le responsable de louange`
@@ -424,8 +452,8 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
 
                               <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold font-mono shrink-0 ${
                                 isActive 
-                                  ? isBible ? 'bg-amber-500 text-black font-extrabold' : 'bg-blue-600 text-white' 
-                                  : isBible ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30' : isIndividualItem ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' : 'bg-[#EDF1F5] dark:bg-[#25252D] text-slate-600 dark:text-gray-400'
+                                  ? isBible ? 'bg-amber-500 text-black font-extrabold' : isMedia ? 'bg-purple-600 text-white font-extrabold' : 'bg-blue-600 text-white' 
+                                  : isBible ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30' : isMedia ? 'bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/30' : isIndividualItem ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30' : 'bg-[#EDF1F5] dark:bg-[#25252D] text-slate-600 dark:text-gray-400'
                               }`}>
                                 {visibleIdx + 1}
                               </span>
@@ -446,6 +474,27 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                                     </div>
                                     <p className="text-[10px] text-slate-600 dark:text-gray-400 truncate italic mt-0.5">
                                       {item.bibleData!.verses[0]?.text || item.bibleData!.text}
+                                    </p>
+                                  </>
+                                ) : isMedia ? (
+                                  <>
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="text-[9px] font-bold font-mono uppercase px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/30 shrink-0">
+                                        Média
+                                      </span>
+                                      <p className="font-bold text-xs truncate leading-snug text-purple-700 dark:text-purple-200 flex items-center gap-1 min-w-0">
+                                        {item.mediaData!.type === 'image' ? (
+                                          <ImageIcon className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                                        ) : item.mediaData!.type === 'audio' ? (
+                                          <Volume2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                                        ) : (
+                                          <Film className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                                        )}
+                                        <span className="truncate">{item.mediaData!.title}</span>
+                                      </p>
+                                    </div>
+                                    <p className="text-[10px] text-slate-600 dark:text-gray-400 truncate mt-0.5 uppercase font-mono">
+                                      {item.mediaData!.source} • {item.mediaData!.type}
                                     </p>
                                   </>
                                 ) : (
@@ -499,7 +548,7 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                                       handleRemoveSong(idx);
                                     }}
                                     className="p-1 rounded text-slate-600 dark:text-gray-400 hover:text-red-800 dark:hover:text-red-400 cursor-pointer transition-colors"
-                                    title={isBible ? "Retirer ce verset de la file" : "Retirer ce chant de la file"}
+                                    title={isBible ? "Retirer ce verset de la file" : isMedia ? "Retirer ce média de la file" : "Retirer ce chant de la file"}
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>

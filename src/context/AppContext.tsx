@@ -5,6 +5,7 @@ import { fetchRecentRoadmapItems } from '../services/roadmapService';
 import { buildMemberNotifications } from '../utils/dashboardUtils';
 import { getTodayIsoDate } from '../utils/planningUtils';
 import { requestLeaveEditor } from '../utils/editorLeaveGuard';
+import { pushTabHistory, resolvePreviousTab } from '../utils/edgeSwipeUtils';
 import {
   AssignmentChangeNotice,
   DEFAULT_NOTIFICATION_PREFERENCES,
@@ -94,52 +95,65 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
 
-  const setActiveTab = useCallback((tab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => {
+  type TabId = AppContextType['activeTab'];
+  const [tabHistory, setTabHistory] = useState<TabId[]>(() => [activeTab]);
+  const tabHistoryRef = useRef<TabId[]>(tabHistory);
+  tabHistoryRef.current = tabHistory;
+  const pendingHistoryPopRef = useRef<{ tab: TabId; nextHistory: TabId[] } | null>(null);
+
+  useEffect(() => {
+    const pendingPop = pendingHistoryPopRef.current;
+    if (pendingPop && pendingPop.tab === activeTab) {
+      pendingHistoryPopRef.current = null;
+      setTabHistory(pendingPop.nextHistory);
+      return;
+    }
+    setTabHistory((prev) => pushTabHistory(prev, activeTab));
+  }, [activeTab]);
+
+  const resolveAccessibleTab = useCallback((tab: TabId): TabId => {
     const p = permissionsRef.current;
-    const defaultHome = p.isSuperAdmin
+    const defaultHome: TabId = p.isSuperAdmin
       ? 'dashboard'
       : p.isRegieOnly
         ? 'presentation'
         : (p.canAccessRepertoire ? 'repertoire' : (p.canAccessPlanning ? 'planning' : 'presentation'));
 
-    let resolvedTab = tab;
-    if (tab === 'superadmin') {
-      resolvedTab = p.isSuperAdmin ? 'superadmin' : defaultHome;
-    } else if (tab === 'dashboard') {
-      resolvedTab = !isGuest ? 'dashboard' : defaultHome;
-    } else if (tab === 'roadmap') {
-      resolvedTab = 'roadmap';
-    } else if (tab === 'changelog') {
-      resolvedTab = 'changelog';
-    } else if (isGuest) {
+    if (tab === 'superadmin') return p.isSuperAdmin ? 'superadmin' : defaultHome;
+    if (tab === 'dashboard') return !isGuest ? 'dashboard' : defaultHome;
+    if (tab === 'roadmap') return 'roadmap';
+    if (tab === 'changelog') return 'changelog';
+    if (isGuest) {
       if (tab === 'editor' || tab === 'groups' || tab === 'settings' || tab === 'members') {
-        resolvedTab = 'repertoire';
+        return 'repertoire';
       }
-    } else if (p.isRegieOnly) {
-      resolvedTab =
-        tab === 'planning'
-          ? 'planning'
-          : tab === 'members'
-            ? 'members'
-            : 'presentation';
-    } else {
-      const fallback = defaultHome;
-      if (tab === 'repertoire' && !p.canAccessRepertoire) resolvedTab = fallback;
-      else if (tab === 'setlists' && !p.canAccessRepertoire) resolvedTab = fallback;
-      else if (tab === 'planning' && !p.canAccessPlanning) resolvedTab = fallback;
-      else if (tab === 'members' && !p.canAccessMembers) resolvedTab = fallback;
-      else if (tab === 'stage' && !p.canAccessStage) resolvedTab = fallback;
-      else if (tab === 'editor' && !p.canManageSongs) resolvedTab = fallback;
-      else if (tab === 'groups' && !p.canAccessGroupsView) resolvedTab = fallback;
-      else if (tab === 'settings' && !p.canAccessSettings) resolvedTab = fallback;
-      else if (tab === 'presentation' && !p.canAccessProjection) resolvedTab = fallback;
+      return tab;
     }
+    if (p.isRegieOnly) {
+      return tab === 'planning' ? 'planning' : (tab === 'members' ? 'members' : 'presentation');
+    }
+    if (tab === 'repertoire' && !p.canAccessRepertoire) return defaultHome;
+    if (tab === 'setlists' && !p.canAccessRepertoire) return defaultHome;
+    if (tab === 'planning' && !p.canAccessPlanning) return defaultHome;
+    if (tab === 'members' && !p.canAccessMembers) return defaultHome;
+    if (tab === 'stage' && !p.canAccessStage) return defaultHome;
+    if (tab === 'editor' && !p.canManageSongs) return defaultHome;
+    if (tab === 'groups' && !p.canAccessGroupsView) return defaultHome;
+    if (tab === 'settings' && !p.canAccessSettings) return defaultHome;
+    if (tab === 'presentation' && !p.canAccessProjection) return defaultHome;
+    return tab;
+  }, [isGuest]);
 
+  const applyResolvedTab = useCallback((resolvedTab: TabId, nextHistory?: TabId[]) => {
     const applyTab = () => {
       if (resolvedTab !== 'planning' && resolvedTab !== 'setlists' && resolvedTab !== 'editor') {
         setIsLiveSetlistOpen(false);
         setIsLiveAddSongModalOpen(false);
         setEditorReturnTarget(null);
+      }
+      // Stage pop only once editor leave guard (if active) has confirmed navigation.
+      if (nextHistory) {
+        pendingHistoryPopRef.current = { tab: resolvedTab, nextHistory };
       }
       setActiveTabState(resolvedTab);
       if (!isGuest && typeof window !== 'undefined') {
@@ -153,6 +167,21 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     }
     applyTab();
   }, [isGuest]);
+
+  const setActiveTab = useCallback((tab: TabId) => {
+    applyResolvedTab(resolveAccessibleTab(tab));
+  }, [applyResolvedTab, resolveAccessibleTab]);
+
+  const goBackTab = useCallback((): boolean => {
+    const target = resolvePreviousTab(
+      tabHistoryRef.current,
+      activeTabRef.current,
+      (candidate) => resolveAccessibleTab(candidate) === candidate
+    );
+    if (!target) return false;
+    applyResolvedTab(target.tab, target.nextHistory);
+    return true;
+  }, [applyResolvedTab, resolveAccessibleTab]);
 
   useEffect(() => {
     if (isGuest && (activeTab === 'dashboard' || activeTab === 'editor' || activeTab === 'groups' || activeTab === 'settings' || activeTab === 'superadmin')) {
@@ -3787,6 +3816,30 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const effectiveIsInstallable = isInstallable && !pwaEnv.isInstalled;
   const effectiveCanInstallPWA = !pwaEnv.isInstalled && (isInstallable || pwaEnv.isIOS);
 
+  const canGoBackTab = useMemo(() => {
+    return Boolean(
+      resolvePreviousTab(
+        tabHistory,
+        activeTab,
+        (candidate) => resolveAccessibleTab(candidate) === candidate
+      )
+    );
+  }, [
+    tabHistory,
+    activeTab,
+    resolveAccessibleTab,
+    isSuperAdmin,
+    isRegieOnly,
+    canAccessRepertoire,
+    canAccessPlanning,
+    canAccessMembers,
+    canAccessStage,
+    canAccessProjection,
+    canAccessGroupsView,
+    canManageSongs,
+    canAccessSettings
+  ]);
+
   const contextValue = useMemo<AppContextType>(() => ({
       currentUser: effectiveUser,
       firebaseUser,
@@ -3870,6 +3923,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setlists,
       activeTab,
       setActiveTab,
+      canGoBackTab,
+      goBackTab,
       editorSubTab,
       setEditorSubTab,
       selectedSong,
@@ -4094,6 +4149,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setlists,
       activeTab,
       setActiveTab,
+      canGoBackTab,
+      goBackTab,
       editorSubTab,
       selectedSong,
       selectedSetlist,

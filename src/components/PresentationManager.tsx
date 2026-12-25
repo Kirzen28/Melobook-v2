@@ -284,6 +284,7 @@ export const PresentationManager: React.FC = () => {
   const bibleModuleRef = useRef<BibleProjectionHandle | null>(null);
   const mediaModuleRef = useRef<MediaProjectionHandle | null>(null);
   const [canProjectMedia, setCanProjectMedia] = useState<boolean>(false);
+  const [canAddBibleToQueue, setCanAddBibleToQueue] = useState<boolean>(false);
   const [bibleBilingualState, setBibleBilingualState] = useState<{ enabled: boolean; format: 'stacked' | 'columns' }>({
     enabled: false,
     format: 'stacked'
@@ -656,14 +657,18 @@ export const PresentationManager: React.FC = () => {
   // Éléments visibles (résolus) dans la file de projection
   const visibleQueueCount = useMemo(() => {
     return queueItems.filter(item =>
-      item.type === 'bible' ? Boolean(item.bibleData) : Boolean(item.songId && songsById.has(item.songId))
+      item.type === 'bible'
+        ? Boolean(item.bibleData)
+        : item.type === 'media'
+        ? Boolean(item.mediaData)
+        : Boolean(item.songId && songsById.has(item.songId))
     ).length;
   }, [queueItems, songsById]);
 
   // Chants résolus dans la file
   const queueSongs: Song[] = useMemo(() => {
     return queueItems
-      .filter(item => item.type !== 'bible' && Boolean(item.songId))
+      .filter(item => item.type !== 'bible' && item.type !== 'media' && Boolean(item.songId))
       .map(item => songsById.get(item.songId!))
       .filter((s): s is Song => Boolean(s));
   }, [queueItems, songsById]);
@@ -677,7 +682,7 @@ export const PresentationManager: React.FC = () => {
 
   // Chant actuellement sélectionné (si l'élément est un chant)
   const currentSong: Song | null = useMemo(() => {
-    if (!currentQueueItem || currentQueueItem.type === 'bible' || !currentQueueItem.songId) return null;
+    if (!currentQueueItem || currentQueueItem.type === 'bible' || currentQueueItem.type === 'media' || !currentQueueItem.songId) return null;
     return songs.find(s => s.id === currentQueueItem.songId) || null;
   }, [currentQueueItem, songs]);
 
@@ -963,6 +968,7 @@ export const PresentationManager: React.FC = () => {
   // Slides calculées pour l'élément actif de la file
   const queueItemSlides: PresentationSlide[] = useMemo(() => {
     if (!currentQueueItem) return [];
+    if (currentQueueItem.type === 'media') return [];
     if (currentQueueItem.type === 'bible' && currentQueueItem.bibleData) {
       if (currentQueueItem.secondaryBibleData) {
         return buildBilingualBiblePresentationSlides(
@@ -1075,6 +1081,14 @@ export const PresentationManager: React.FC = () => {
           title: `${nextItem.bibleData.referenceText} · ${first.sectionTitle}`,
           lines: first.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).slice(0, 2),
           secondaryLine: first.secondaryLines?.[0] ? cleanBibleVerseText(first.secondaryLines[0]) : undefined,
+          isNextQueueItem: true,
+        };
+      }
+      if (nextItem.type === 'media' && nextItem.mediaData) {
+        return {
+          label: 'Média suivant',
+          title: nextItem.mediaData.title,
+          lines: [`${nextItem.mediaData.source.toUpperCase()} • ${nextItem.mediaData.type.toUpperCase()}`],
           isNextQueueItem: true,
         };
       }
@@ -1236,6 +1250,12 @@ export const PresentationManager: React.FC = () => {
     }
 
     // Onglets Bible / Média sans diffusion directe active : laisser l'écran live intact jusqu'au clic sur Projeter
+    if (targetItem?.type === 'media') {
+      return;
+    }
+    if (!liveBible && pupitreTab === 'bible' && targetItem?.type === 'bible') {
+      return;
+    }
 
     // Priorité 2 : Élément de file de type Bible
     if (targetItem?.type === 'bible' && targetItem.bibleData) {
@@ -1653,7 +1673,17 @@ export const PresentationManager: React.FC = () => {
       setIsTextHidden(false);
     } else if (activeSongIndex < queueItems.length - 1) {
       // Passer au chant / élément suivant
-      setActiveSongIndex(i => i + 1);
+      const nextIdx = activeSongIndex + 1;
+      const nextItem = queueItems[nextIdx];
+      if (nextItem.type === 'media' && nextItem.mediaData) {
+        const activeMedia: MediaPresentationState = { ...nextItem.mediaData, isActive: true };
+        setLiveDirectMedia(activeMedia);
+        try { localStorage.setItem('presentation_media_active', JSON.stringify(activeMedia)); } catch {}
+      } else if (liveDirectMedia) {
+        setLiveDirectMedia(null);
+        try { localStorage.removeItem('presentation_media_active'); } catch {}
+      }
+      setActiveSongIndex(nextIdx);
       setActiveSlideIndex(0);
       setIsTextHidden(false);
     }
@@ -1674,26 +1704,36 @@ export const PresentationManager: React.FC = () => {
       const prevIdx = activeSongIndex - 1;
       const prevItem = queueItems[prevIdx];
       let prevSlidesCount = 1;
-      if (prevItem.type === 'bible' && prevItem.bibleData) {
-        prevSlidesCount = prevItem.secondaryBibleData
-          ? buildBilingualBiblePresentationSlides(
-              prevItem.bibleData,
-              prevItem.secondaryBibleData,
-              prevItem.bilingualBibleFormat || 'stacked'
-            ).length
-          : buildBiblePresentationSlides(prevItem.bibleData).length;
-      } else if (prevItem.songId) {
-        const prevSong = songs.find(s => s.id === prevItem.songId);
-        if (prevSong) {
-          const prevRepeatsOverride = prevItem.setlistId
-            ? setlistsById.get(prevItem.setlistId)?.songOverrides?.[prevSong.id]?.sectionRepeats
-            : undefined;
-          prevSlidesCount = buildPresentationSlides(
-            prevSong.contentChordPro || prevSong.content || '',
-            prevSong.title,
-            undefined,
-            { autoLayout, sectionRepeatsOverride: prevRepeatsOverride }
-          ).length;
+      if (prevItem.type === 'media' && prevItem.mediaData) {
+        const activeMedia: MediaPresentationState = { ...prevItem.mediaData, isActive: true };
+        setLiveDirectMedia(activeMedia);
+        try { localStorage.setItem('presentation_media_active', JSON.stringify(activeMedia)); } catch {}
+      } else {
+        if (liveDirectMedia) {
+          setLiveDirectMedia(null);
+          try { localStorage.removeItem('presentation_media_active'); } catch {}
+        }
+        if (prevItem.type === 'bible' && prevItem.bibleData) {
+          prevSlidesCount = prevItem.secondaryBibleData
+            ? buildBilingualBiblePresentationSlides(
+                prevItem.bibleData,
+                prevItem.secondaryBibleData,
+                prevItem.bilingualBibleFormat || 'stacked'
+              ).length
+            : buildBiblePresentationSlides(prevItem.bibleData).length;
+        } else if (prevItem.songId) {
+          const prevSong = songs.find(s => s.id === prevItem.songId);
+          if (prevSong) {
+            const prevRepeatsOverride = prevItem.setlistId
+              ? setlistsById.get(prevItem.setlistId)?.songOverrides?.[prevSong.id]?.sectionRepeats
+              : undefined;
+            prevSlidesCount = buildPresentationSlides(
+              prevSong.contentChordPro || prevSong.content || '',
+              prevSong.title,
+              undefined,
+              { autoLayout, sectionRepeatsOverride: prevRepeatsOverride }
+            ).length;
+          }
         }
       }
       setActiveSongIndex(prevIdx);
@@ -1895,6 +1935,21 @@ export const PresentationManager: React.FC = () => {
   }, [queueItems.length, showNotification]);
 
   // Actions Média pour le Module Média
+  const handleAddMediaToQueue = useCallback((media: MediaPresentationState) => {
+    const newItem: QueueItem = {
+      uid: `media_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      type: 'media',
+      mediaData: { ...media, isActive: false },
+      setlistName: 'Médias'
+    };
+    setQueueItems(prev => [...prev, newItem]);
+    showNotification?.({
+      title: 'Média ajouté à la file',
+      message: `${media.title} (${media.type.toUpperCase()}) ajouté sans interrompre le direct.`,
+      type: 'success'
+    });
+  }, [showNotification]);
+
   const handleProjectMedia = useCallback((media: MediaPresentationState) => {
     setLiveDirectMedia(media);
     setIsBlackout(false);
@@ -2282,6 +2337,7 @@ export const PresentationManager: React.FC = () => {
           bibleModuleRef={bibleModuleRef}
           bilingualFormat={bilingualFormat}
           broadcastCurrentState={broadcastCurrentState}
+          canAddBibleToQueue={canAddBibleToQueue}
           canProjectMedia={canProjectMedia}
           clampedSlideIndex={clampedSlideIndex}
           countdownActive={countdownActive}
@@ -2293,6 +2349,7 @@ export const PresentationManager: React.FC = () => {
           currentSong={currentSong}
           fontScale={fontScale}
           handleAddBibleToQueue={handleAddBibleToQueue}
+          handleAddMediaToQueue={handleAddMediaToQueue}
           handleAlignLinkedLyrics={handleAlignLinkedLyrics}
           handleBibleBilingualStateChange={handleBibleBilingualStateChange}
           handleNextLiveVerse={handleNextLiveVerse}
@@ -2326,6 +2383,7 @@ export const PresentationManager: React.FC = () => {
           setActivePupitreTab={setActivePupitreTab}
           setActiveSlideIndex={setActiveSlideIndex}
           setAiTranslateInitialEdit={setAiTranslateInitialEdit}
+          setCanAddBibleToQueue={setCanAddBibleToQueue}
           setCanProjectMedia={setCanProjectMedia}
           setIsAiTranslateModalOpen={setIsAiTranslateModalOpen}
           setIsBlackout={setIsBlackout}
@@ -2420,6 +2478,7 @@ export const PresentationManager: React.FC = () => {
             isQueueCollapsed={isQueueCollapsed}
             isSetlistDropdownOpen={isSetlistDropdownOpen}
             liveDirectBible={liveDirectBible}
+            liveDirectMedia={liveDirectMedia}
             queueItems={queueItems}
             queuedSetlistIds={queuedSetlistIds}
             setActivePupitreTab={setActivePupitreTab}
@@ -2432,6 +2491,7 @@ export const PresentationManager: React.FC = () => {
             setIsSetlistDropdownOpen={setIsSetlistDropdownOpen}
             setIsTextHidden={setIsTextHidden}
             setLiveDirectBible={setLiveDirectBible}
+            setLiveDirectMedia={setLiveDirectMedia}
             setQueueItems={setQueueItems}
             setSongModalSearch={setSongModalSearch}
             setlistDropdownRef={setlistDropdownRef}

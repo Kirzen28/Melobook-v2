@@ -9,6 +9,7 @@ export interface SongAlphabetRailProps {
   hasAlphabetGroups: boolean;
   onScrollToLetter: (letter: string, behavior?: ScrollBehavior) => void;
   onOpenAlphabetGrid: (activeLetter: string) => void;
+  emptyLetterLabel?: (letter: string) => string;
 }
 
 export const SongAlphabetRail: React.FC<SongAlphabetRailProps> = React.memo(({
@@ -18,7 +19,8 @@ export const SongAlphabetRail: React.FC<SongAlphabetRailProps> = React.memo(({
   isAlphabeticalMode,
   hasAlphabetGroups,
   onScrollToLetter,
-  onOpenAlphabetGrid
+  onOpenAlphabetGrid,
+  emptyLetterLabel
 }) => {
   const [activeLetter, setActiveLetter] = useState<string>('A');
   const [scrubbingInfo, setScrubbingInfo] = useState<{ letter: string; topPercent: number } | null>(null);
@@ -196,7 +198,7 @@ export const SongAlphabetRail: React.FC<SongAlphabetRailProps> = React.memo(({
                       ? 'text-slate-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 cursor-pointer'
                       : 'text-slate-400/45 dark:text-gray-600/45 cursor-default'
                 }`}
-                title={hasSongs ? `${letter} (${letterSongCounts.get(letter) ?? 0})` : `Aucun chant en ${letter}`}
+                title={hasSongs ? `${letter} (${letterSongCounts.get(letter) ?? 0})` : (emptyLetterLabel ? emptyLetterLabel(letter) : `Aucun chant en ${letter}`)}
               >
                 {letter}
               </button>

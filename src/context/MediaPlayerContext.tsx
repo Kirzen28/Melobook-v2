@@ -24,6 +24,7 @@ import {
   getSpotifyEmbedUrl,
   getYouTubeEmbedUrl,
   getYouTubeVideoId,
+  normalizeSpotifyUrl,
   normalizeYouTubeUrl,
   stripParentheses,
   syncYoutubeDirectiveInChordPro
@@ -119,8 +120,8 @@ export function validateSpotifyLinkInput(raw: string): {
     };
   }
   const embedUrl = getSpotifyEmbedUrl(trimmed);
-  const safeHttp = sanitizeExternalHttpUrl(trimmed, false);
-  if (!embedUrl && !(safeHttp && /(^|\.)spotify\.com$/i.test(new URL(safeHttp).hostname))) {
+  const normalizedUrl = normalizeSpotifyUrl(trimmed);
+  if (!normalizedUrl) {
     return {
       valid: false,
       normalized: trimmed,
@@ -130,7 +131,7 @@ export function validateSpotifyLinkInput(raw: string): {
   }
   return {
     valid: true,
-    normalized: safeHttp || trimmed,
+    normalized: normalizedUrl,
     embedUrl,
     error: null
   };
@@ -216,6 +217,7 @@ export const MediaPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, [isSaving]);
 
   const launchPlayer = useCallback((song: Song, source: MediaSource) => {
+    if (source === 'spotify') return;
     setPlayerSongId(song.id);
     setPlayerSnapshot(song);
     setPlayerSource(source);
@@ -372,19 +374,19 @@ export const MediaPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const selectorTitle = selectorSong ? stripParentheses(selectorSong.title) || selectorSong.title : '';
   const selectorYoutubeHref = sanitizeExternalHttpUrl(selectorSong?.youtubeUrl, true);
-  const selectorSpotifyHref = sanitizeExternalHttpUrl(selectorSong?.spotifyUrl, false);
+  const selectorSpotifyHref = normalizeSpotifyUrl(selectorSong?.spotifyUrl);
   const hasSelectorYoutube = Boolean(selectorSong?.youtubeUrl?.trim());
   const hasSelectorSpotify = Boolean(selectorSong?.spotifyUrl?.trim());
 
   const playerTitle = playerSong ? stripParentheses(playerSong.title) || playerSong.title : '';
   const playerHasYoutube = Boolean(playerSong?.youtubeUrl?.trim());
-  const playerHasSpotify = Boolean(playerSong?.spotifyUrl?.trim());
+  const playerSpotifyHref = normalizeSpotifyUrl(playerSong?.spotifyUrl);
+  const playerHasSpotify = Boolean(playerSpotifyHref);
   const playerYoutubeEmbed = playerSong?.youtubeUrl ? getYouTubeEmbedUrl(playerSong.youtubeUrl) : null;
-  const playerSpotifyEmbed = playerSong?.spotifyUrl ? getSpotifyEmbedUrl(playerSong.spotifyUrl) : null;
   const playerExternalUrl =
     playerSource === 'youtube'
       ? sanitizeExternalHttpUrl(playerSong?.youtubeUrl, true)
-      : sanitizeExternalHttpUrl(playerSong?.spotifyUrl, false);
+      : playerSpotifyHref;
 
   return (
     <MediaPlayerContext.Provider value={contextValue}>
@@ -476,45 +478,58 @@ export const MediaPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                   </div>
                 </button>
 
-                <button
-                  type="button"
-                  disabled={!hasSelectorSpotify && !canManageSongs}
-                  onClick={() => {
-                    if (hasSelectorSpotify) {
-                      launchPlayer(selectorSong, 'spotify');
-                    } else if (canManageSongs) {
-                      setSaveError(null);
-                      setActiveEditSource(activeEditSource === 'spotify' ? null : 'spotify');
-                    }
-                  }}
-                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-colors ${
-                    hasSelectorSpotify
-                      ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-emerald-500/10 border-emerald-500/45 hover:border-emerald-500 text-slate-900 dark:text-white cursor-pointer'
-                      : canManageSongs
+                {hasSelectorSpotify && selectorSpotifyHref ? (
+                  <a
+                    href={selectorSpotifyHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={closeSelector}
+                    title="Ouvrir sur Spotify"
+                    aria-label="Ouvrir sur Spotify"
+                    className="flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-colors bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-emerald-500/10 border-emerald-500/45 hover:border-emerald-500 text-slate-900 dark:text-white cursor-pointer"
+                  >
+                    <div className="w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400">
+                      <SpotifyGlyph className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold truncate">Spotify</div>
+                      <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
+                        Ouvrir l&apos;app
+                      </div>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-emerald-600/80 dark:text-emerald-400/80 shrink-0" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!canManageSongs}
+                    onClick={() => {
+                      if (canManageSongs) {
+                        setSaveError(null);
+                        setActiveEditSource(activeEditSource === 'spotify' ? null : 'spotify');
+                      }
+                    }}
+                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-colors ${
+                      canManageSongs
                         ? `bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#26262E] text-slate-700 dark:text-gray-200 cursor-pointer ${
                             activeEditSource === 'spotify'
                               ? 'border-emerald-500/60'
                               : 'border-slate-300 dark:border-[#333]'
                           }`
                         : 'bg-slate-100/70 dark:bg-[#141417] border-slate-200 dark:border-[#24242C] text-slate-400 dark:text-gray-500 cursor-not-allowed'
-                  }`}
-                >
-                  <div
-                    className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
-                      hasSelectorSpotify
-                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-white dark:bg-[#141417] border-slate-300 dark:border-[#333] text-slate-400 dark:text-gray-500'
                     }`}
                   >
-                    <SpotifyGlyph className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold truncate">Spotify</div>
-                    <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
-                      {hasSelectorSpotify ? 'Écouter' : canManageSongs ? 'Ajouter un lien' : 'Aucun lien'}
+                    <div className="w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 bg-white dark:bg-[#141417] border-slate-300 dark:border-[#333] text-slate-400 dark:text-gray-500">
+                      <SpotifyGlyph className="w-4 h-4" />
                     </div>
-                  </div>
-                </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold truncate">Spotify</div>
+                      <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate">
+                        {canManageSongs ? 'Ajouter un lien' : 'Aucun lien'}
+                      </div>
+                    </div>
+                  </button>
+                )}
               </div>
 
               {/* Quick edit & external links row when links exist */}
@@ -853,7 +868,7 @@ export const MediaPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
               </div>
             </div>
 
-            {playerHasYoutube && playerHasSpotify && (
+            {playerHasYoutube && playerHasSpotify && playerSpotifyHref && (
               <div className="flex items-center gap-1 mb-2 p-1 bg-[#EDF1F5] dark:bg-[#101014] rounded-lg border border-slate-200 dark:border-[#25252E]">
                 <button
                   type="button"
@@ -867,51 +882,38 @@ export const MediaPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
                   <YouTubeGlyph className="w-3 h-3" />
                   <span>YouTube</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setPlayerSource('spotify')}
-                  className={`flex-1 py-1 px-2 rounded-md border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                    playerSource === 'spotify'
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
-                      : 'border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
+                <a
+                  href={playerSpotifyHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Ouvrir sur Spotify"
+                  aria-label="Ouvrir sur Spotify"
+                  className="flex-1 py-1 px-2 rounded-md border border-transparent text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 transition-colors"
                 >
                   <SpotifyGlyph className="w-3 h-3" />
                   <span>Spotify</span>
-                </button>
+                  <ExternalLink className="w-2.5 h-2.5 opacity-80" />
+                </a>
               </div>
             )}
 
             {playerSource === 'spotify' ? (
-              playerSpotifyEmbed ? (
-                <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-[#2A2A32] bg-white dark:bg-[#121212]">
-                  <iframe
-                    key={playerSpotifyEmbed}
-                    src={playerSpotifyEmbed}
-                    title={`Spotify : ${playerTitle}`}
-                    className="w-full h-[152px] border-0"
-                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                    loading="lazy"
-                  />
-                </div>
-              ) : (
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#111114] border border-slate-200 dark:border-[#262630] text-center space-y-2.5">
-                  <p className="text-xs text-slate-600 dark:text-gray-400">
-                    Ce lien Spotify ne peut pas être lu dans le lecteur intégré.
-                  </p>
-                  {playerExternalUrl && (
-                    <a
-                      href={playerExternalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Ouvrir sur Spotify</span>
-                    </a>
-                  )}
-                </div>
-              )
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#111114] border border-slate-200 dark:border-[#262630] text-center space-y-2.5">
+                <p className="text-xs text-slate-600 dark:text-gray-400">
+                  La lecture complète s&apos;ouvre directement dans l&apos;application Spotify.
+                </p>
+                {playerSpotifyHref && (
+                  <a
+                    href={playerSpotifyHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Ouvrir sur Spotify</span>
+                  </a>
+                )}
+              </div>
             ) : playerYoutubeEmbed ? (
               <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-[#2A2A32] bg-black aspect-video">
                 <iframe

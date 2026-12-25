@@ -7,6 +7,7 @@ import {
 } from './planningUtils';
 
 export type SetlistListFilter = 'assigned' | 'all_admin';
+export type SetlistTimeScope = 'upcoming' | 'past';
 
 export interface SetlistEventSummary {
   setlist: Setlist;
@@ -20,6 +21,48 @@ export interface SetlistEventSummary {
   isDurationApproximate: boolean;
   formattedDuration: string;
   effectiveDate: string;
+}
+
+export function isSetlistPast(effectiveDate: string | null | undefined, todayIso: string): boolean {
+  const clean = (effectiveDate || '').trim();
+  return Boolean(clean && isValidIsoDate(clean) && clean < todayIso);
+}
+
+export function isSetlistInTimeScope(
+  summary: Pick<SetlistEventSummary, 'effectiveDate'>,
+  scope: SetlistTimeScope,
+  todayIso: string
+): boolean {
+  const past = isSetlistPast(summary.effectiveDate, todayIso);
+  return scope === 'past' ? past : !past;
+}
+
+export function compareSetlistSummariesByDate(
+  a: Pick<SetlistEventSummary, 'effectiveDate' | 'setlist'>,
+  b: Pick<SetlistEventSummary, 'effectiveDate' | 'setlist'>,
+  scope: SetlistTimeScope
+): number {
+  const aDate = isValidIsoDate(a.effectiveDate) ? a.effectiveDate : '';
+  const bDate = isValidIsoDate(b.effectiveDate) ? b.effectiveDate : '';
+  if (aDate && bDate) {
+    if (aDate !== bDate) {
+      return scope === 'past' ? bDate.localeCompare(aDate) : aDate.localeCompare(bDate);
+    }
+  } else if (aDate) {
+    return -1;
+  } else if (bDate) {
+    return 1;
+  }
+  const aCreated = String(
+    a.setlist.createdAt?.toDate ? a.setlist.createdAt.toDate().toISOString() : a.setlist.createdAt || ''
+  );
+  const bCreated = String(
+    b.setlist.createdAt?.toDate ? b.setlist.createdAt.toDate().toISOString() : b.setlist.createdAt || ''
+  );
+  if (aCreated && bCreated && aCreated !== bCreated) {
+    return bCreated.localeCompare(aCreated);
+  }
+  return a.setlist.name.localeCompare(b.setlist.name, 'fr');
 }
 
 export function getSetlistLinkedAssignments(

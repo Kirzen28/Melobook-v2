@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AppSelect } from './AppSelect';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 export interface TunerErrorInfo {
   type: 'not_allowed' | 'not_found' | 'not_readable' | 'security' | 'unsupported' | 'generic';
@@ -620,15 +621,7 @@ export const Tuner: React.FC = () => {
     }
   }, [isTunerOpen]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isTunerOpen && !e.defaultPrevented && !document.querySelector('[data-app-select-portal="true"]')) {
-        setIsTunerOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isTunerOpen, setIsTunerOpen]);
+  useModalEscape(isTunerOpen, () => setIsTunerOpen(false));
 
   return (
     <AnimatePresence>

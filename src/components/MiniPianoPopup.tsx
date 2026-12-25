@@ -18,6 +18,7 @@ import {
 import { useApp } from '../context/AppContext';
 import type { PianoNoteDisplayMode } from '../types';
 import { AppSelect } from './AppSelect';
+import { useModalEscape } from '../hooks/useModalEscape';
 import { 
   pianoAudio, 
   TimbreType, 
@@ -244,6 +245,12 @@ export const MiniPianoPopup: React.FC = () => {
     };
   }, [isSustainOn, pressedMidis]);
 
+  useModalEscape(isPianoOpen, () => {
+    if (showKeyMenu) { setShowKeyMenu(false); return; }
+    if (isSettingsOpen) { setIsSettingsOpen(false); return; }
+    setIsPianoOpen(false);
+  });
+
   // Computer keyboard support when modal is open and not typing into an input
   useEffect(() => {
     if (!isPianoOpen) return;
@@ -264,11 +271,6 @@ export const MiniPianoPopup: React.FC = () => {
         const baseMidi = (baseOctave + 1) * 12;
         const midi = baseMidi + keyToMidiOffset[k];
         handleNoteStart(midi);
-      } else if (k === 'escape') {
-        if (e.defaultPrevented || document.querySelector('[data-app-select-portal="true"]')) return;
-        if (showKeyMenu) { setShowKeyMenu(false); return; }
-        if (isSettingsOpen) { setIsSettingsOpen(false); return; }
-        setIsPianoOpen(false);
       }
     };
 
@@ -288,7 +290,7 @@ export const MiniPianoPopup: React.FC = () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [isPianoOpen, baseOctave, isSustainOn, showKeyMenu, isSettingsOpen, setIsPianoOpen]);
+  }, [isPianoOpen, baseOctave, isSustainOn]);
 
   // Calculate notes for current scale / tonality highlighting
   const tonalityNotes = useMemo(() => {
@@ -834,7 +836,10 @@ export const MiniPianoPopup: React.FC = () => {
       </div>
 
       {/* 4. Fullscreen Piano Keyboard Viewport */}
-      <div className="flex-1 w-full h-full min-h-0 relative flex flex-col items-stretch justify-stretch p-1 sm:p-2 bg-[#F4F6F9] dark:bg-[#09090B] overflow-hidden rounded-b-2xl">
+      <div
+        data-edge-swipe-ignore="true"
+        className="flex-1 w-full h-full min-h-0 relative flex flex-col items-stretch justify-stretch p-1 sm:p-2 bg-[#F4F6F9] dark:bg-[#09090B] overflow-hidden rounded-b-2xl"
+      >
         <div className="relative w-full h-full select-none flex items-stretch">
           {/* White Keys Row (fills 100% of height) */}
           <div className="w-full h-full flex items-stretch">

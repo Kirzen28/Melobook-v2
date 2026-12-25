@@ -34,9 +34,14 @@ export function createModalStack() {
     return true;
   };
 
+  const canCloseTop = (): boolean => {
+    if (stack.length === 0) return false;
+    return stack[stack.length - 1].canClose();
+  };
+
   const size = (): number => stack.length;
 
-  return { push, remove, isTop, handleEscape, size };
+  return { push, remove, isTop, handleEscape, canCloseTop, size };
 }
 
 export const globalModalStack = createModalStack();

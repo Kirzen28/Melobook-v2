@@ -40,6 +40,7 @@ import {
 
 export interface BibleProjectionHandle {
   projectCurrent: () => void;
+  addCurrentToQueue: () => void;
   setBilingualFormat: (format: 'stacked' | 'columns') => void;
 }
 
@@ -54,6 +55,7 @@ interface BibleProjectionModuleProps {
   onNextLiveVerse?: () => void;
   onPrevLiveVerse?: () => void;
   onBilingualStateChange?: (enabled: boolean, format: 'stacked' | 'columns') => void;
+  onCanAddToQueueChange?: (canAdd: boolean) => void;
   className?: string;
 }
 
@@ -153,6 +155,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
   onNextLiveVerse,
   onPrevLiveVerse,
   onBilingualStateChange,
+  onCanAddToQueueChange,
   className
 }, ref) => {
   // Traduction courante (LSG par défaut)
@@ -840,6 +843,17 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     }
   }, [isCurrentlyLive, autoProject, activeLiveBibleRef, currentSelectedPassage, isBilingual, currentSecondaryPassage, bilingualFormat, addToRecentHistory, onProjectLive, onStopLive]);
 
+  // Ajouter à la file de projection la sélection courante
+  const handleAddToQueueCurrent = useCallback(() => {
+    if (!currentSelectedPassage) return;
+    addToRecentHistory(currentSelectedPassage);
+    onAddToQueue(currentSelectedPassage, isBilingual ? currentSecondaryPassage : null, bilingualFormat);
+  }, [currentSelectedPassage, isBilingual, currentSecondaryPassage, bilingualFormat, addToRecentHistory, onAddToQueue]);
+
+  useEffect(() => {
+    onCanAddToQueueChange?.(Boolean(currentSelectedPassage));
+  }, [currentSelectedPassage, onCanAddToQueueChange]);
+
   useImperativeHandle(ref, () => ({
     projectCurrent: () => {
       if (currentSelectedPassage) {
@@ -853,15 +867,9 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
         handleToggleProject();
       }
     },
+    addCurrentToQueue: handleAddToQueueCurrent,
     setBilingualFormat: handleSelectBilingualFormat
   }));
-
-  // Ajouter à la file de projection la sélection courante
-  const handleAddToQueueCurrent = useCallback(() => {
-    if (!currentSelectedPassage) return;
-    addToRecentHistory(currentSelectedPassage);
-    onAddToQueue(currentSelectedPassage, isBilingual ? currentSecondaryPassage : null, bilingualFormat);
-  }, [currentSelectedPassage, isBilingual, currentSecondaryPassage, bilingualFormat, addToRecentHistory, onAddToQueue]);
 
   // Valider et projeter la référence tapée dans la recherche rapide
   const handleExecuteQuickRef = useCallback(async (projectLive: boolean = true) => {
@@ -1476,10 +1484,10 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
 
       {/* 4. Navigateur Visuel : 3 Colonnes (Livres -> Chapitres -> Versets avec preview texte) */}
       <div className="flex flex-col gap-3 pt-1 border-t border-slate-200 dark:border-[#22222C]">
-        <div className="flex flex-col md:flex-row gap-3 md:h-[480px]">
+        <div className="grid grid-cols-[minmax(0,1fr)_4.5rem] md:flex md:flex-row gap-2.5 md:gap-3 md:h-[480px]">
           
           {/* Colonne 1 : Sélecteur de Livres */}
-          <div className="w-full md:w-52 shrink-0 flex flex-col gap-1.5 h-44 md:h-full">
+          <div className="w-full min-w-0 md:w-52 shrink-0 flex flex-col gap-1.5 h-48 md:h-full">
             <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-gray-400 px-0.5 shrink-0 py-0.5">
               <span className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                 <Book className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
@@ -1518,7 +1526,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
           </div>
 
           {/* Colonne 2 : Chapitres (liste verticale défilable de numéros) */}
-          <div className="w-full md:w-16 shrink-0 flex flex-col gap-1.5 h-32 md:h-full">
+          <div className="w-full min-w-0 md:w-16 shrink-0 flex flex-col gap-1.5 h-48 md:h-full">
             <div className="flex items-center justify-center text-[11px] text-slate-600 dark:text-gray-400 px-0.5 shrink-0 py-0.5">
               <span className="font-semibold text-slate-700 dark:text-gray-300">Chap.</span>
             </div>
@@ -1547,7 +1555,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
           </div>
 
           {/* Colonne 3 : Versets avec preview du texte (prend le plus de place) */}
-          <div className="w-full md:flex-1 min-w-0 flex flex-col gap-1.5 h-80 md:h-full">
+          <div className="col-span-2 w-full md:flex-1 min-w-0 flex flex-col gap-1.5 h-80 md:h-full">
             <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-gray-400 px-1 shrink-0 py-0.5">
               <span className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5 truncate">
                 <BookOpen className="w-3.5 h-3.5 text-pink-500 shrink-0" />

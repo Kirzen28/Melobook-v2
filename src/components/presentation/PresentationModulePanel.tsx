@@ -5,7 +5,7 @@ import { CountdownThemeId, MediaPresentationState, PresentationQueueItem, Presen
 import { AppSelect } from '../AppSelect';
 import { BibleProjectionHandle, BibleProjectionModule } from '../BibleProjectionModule';
 import { MediaProjectionHandle, MediaProjectionModule } from '../MediaProjectionModule';
-import { BookOpen, ChevronDown, Columns, Edit3, Film, Globe, Languages, LayoutGrid, Loader2, Music, Play, Repeat, RotateCcw, Sparkles } from 'lucide-react';
+import { BookOpen, ChevronDown, Columns, Edit3, Film, Globe, Languages, LayoutGrid, ListPlus, Loader2, Music, Play, Repeat, RotateCcw, Sparkles } from 'lucide-react';
 
 export interface PresentationModulePanelProps {
   activeAiTranslation: any;
@@ -20,6 +20,7 @@ export interface PresentationModulePanelProps {
   bibleModuleRef: React.RefObject<BibleProjectionHandle | null>;
   bilingualFormat: 'stacked' | 'columns';
   broadcastCurrentState: any;
+  canAddBibleToQueue: boolean;
   canProjectMedia: boolean;
   clampedSlideIndex: number;
   countdownActive: boolean;
@@ -31,6 +32,7 @@ export interface PresentationModulePanelProps {
   currentSong: Song;
   fontScale: number;
   handleAddBibleToQueue: any;
+  handleAddMediaToQueue: (media: MediaPresentationState) => void;
   handleAlignLinkedLyrics: any;
   handleBibleBilingualStateChange: any;
   handleNextLiveVerse: any;
@@ -64,6 +66,7 @@ export interface PresentationModulePanelProps {
   setActivePupitreTab: React.Dispatch<React.SetStateAction<'songs' | 'bible' | 'media'>>;
   setActiveSlideIndex: React.Dispatch<React.SetStateAction<number>>;
   setAiTranslateInitialEdit: React.Dispatch<React.SetStateAction<boolean>>;
+  setCanAddBibleToQueue: React.Dispatch<React.SetStateAction<boolean>>;
   setCanProjectMedia: React.Dispatch<React.SetStateAction<boolean>>;
   setIsAiTranslateModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsBlackout: React.Dispatch<React.SetStateAction<boolean>>;
@@ -91,6 +94,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
   bibleModuleRef,
   bilingualFormat,
   broadcastCurrentState,
+  canAddBibleToQueue,
   canProjectMedia,
   clampedSlideIndex,
   countdownActive,
@@ -102,6 +106,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
   currentSong,
   fontScale,
   handleAddBibleToQueue,
+  handleAddMediaToQueue,
   handleAlignLinkedLyrics,
   handleBibleBilingualStateChange,
   handleNextLiveVerse,
@@ -135,6 +140,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
   setActivePupitreTab,
   setActiveSlideIndex,
   setAiTranslateInitialEdit,
+  setCanAddBibleToQueue,
   setCanProjectMedia,
   setIsAiTranslateModalOpen,
   setIsBlackout,
@@ -527,6 +533,35 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                   </div>
                 )}
 
+                {(activePupitreTab === 'bible' || activePupitreTab === 'media') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activePupitreTab === 'media') {
+                        mediaModuleRef.current?.addCurrentToQueue();
+                      } else {
+                        bibleModuleRef.current?.addCurrentToQueue();
+                      }
+                    }}
+                    disabled={
+                      activePupitreTab === 'media' ? !canProjectMedia : !canAddBibleToQueue
+                    }
+                    className={`px-3 py-1.5 rounded-xl disabled:opacity-35 disabled:pointer-events-none text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 border ${
+                      activePupitreTab === 'bible'
+                        ? 'bg-amber-600/15 hover:bg-amber-600/25 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                        : 'bg-purple-600/15 hover:bg-purple-600/25 border-purple-500/40 text-purple-700 dark:text-purple-300'
+                    }`}
+                    title={
+                      activePupitreTab === 'bible'
+                        ? 'Ajouter ce passage à la file de projection sans le lancer en direct'
+                        : 'Ajouter ce média à la file de projection sans le lancer en direct'
+                    }
+                  >
+                    <ListPlus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ajouter à la file</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
@@ -601,6 +636,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                 onNextLiveVerse={handleNextLiveVerse}
                 onPrevLiveVerse={handlePrevLiveVerse}
                 onBilingualStateChange={handleBibleBilingualStateChange}
+                onCanAddToQueueChange={setCanAddBibleToQueue}
                 className="bg-transparent border-0 p-0 shadow-none"
               />
             ) : activePupitreTab === 'media' ? (
@@ -608,6 +644,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                 ref={mediaModuleRef}
                 activeMedia={liveDirectMedia}
                 onProjectMedia={handleProjectMedia}
+                onAddToQueue={handleAddMediaToQueue}
                 onStopMedia={handleStopMedia}
                 onCanProjectChange={setCanProjectMedia}
                 className="bg-transparent border-0 p-0 shadow-none"

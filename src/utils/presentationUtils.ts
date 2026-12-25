@@ -27,11 +27,12 @@ export interface PresentationSlide {
 
 export interface PresentationQueueItem {
   uid: string;
-  type?: 'song' | 'bible';
+  type?: 'song' | 'bible' | 'media';
   songId?: string;
   bibleData?: BiblePassageData;
   secondaryBibleData?: BiblePassageData | null;
   bilingualBibleFormat?: 'stacked' | 'columns';
+  mediaData?: MediaPresentationState;
   setlistName: string;
   setlistId?: string;
 }

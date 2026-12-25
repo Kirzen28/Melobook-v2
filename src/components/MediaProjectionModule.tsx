@@ -54,11 +54,13 @@ import {
 
 export interface MediaProjectionHandle {
   projectCurrent: () => Promise<void>;
+  addCurrentToQueue: () => Promise<void>;
 }
 
 interface MediaProjectionModuleProps {
   activeMedia: MediaPresentationState | null;
   onProjectMedia: (media: MediaPresentationState) => void;
+  onAddToQueue?: (media: MediaPresentationState) => void;
   onStopMedia: () => void;
   onCanProjectChange?: (canProject: boolean) => void;
   className?: string;
@@ -157,6 +159,7 @@ const DriveThumbnail: React.FC<{ item: DriveMediaItem; accessToken: string | nul
 export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, MediaProjectionModuleProps>(({
   activeMedia,
   onProjectMedia,
+  onAddToQueue,
   onStopMedia,
   onCanProjectChange,
   className
@@ -714,14 +717,14 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
     return Boolean(localFileMedia);
   }, [selectedSource, youtubeVideoId, urlInput, driveSelectedMedia, localFileMedia]);
 
-  const handleProjectCurrent = async () => {
+  const buildCurrentMediaState = async (isActive: boolean): Promise<MediaPresentationState | null> => {
     if (selectedSource === 'youtube') {
-      if (!youtubeVideoId) return;
+      if (!youtubeVideoId) return null;
       const embedUrl = getYouTubeEmbedUrl(youtubeInput, true, isLoop, isMuted);
-      if (!embedUrl) return;
+      if (!embedUrl) return null;
       const resolvedTitle = await resolveYouTubeTitle(youtubeVideoId);
-      onProjectMedia({
-        isActive: true,
+      return {
+        isActive,
         type: youtubeMode,
         source: 'youtube',
         url: embedUrl,
@@ -729,38 +732,35 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
         thumbnail: `https://img.youtube.com/vi/${youtubeVideoId}/hqdefault.jpg`,
         isLoop,
         isMuted: youtubeMode === 'video' ? isMuted : false
-      });
-      return;
+      };
     }
 
     if (selectedSource === 'url') {
       const trimmedUrl = urlInput.trim();
-      if (!trimmedUrl) return;
+      if (!trimmedUrl) return null;
       const fallbackName = trimmedUrl.split(/[?#]/)[0].split('/').pop() || 'Média en ligne';
-      onProjectMedia({
-        isActive: true,
+      return {
+        isActive,
         type: effectiveMediaType,
         source: 'url',
         url: trimmedUrl,
         title: fallbackName,
         isLoop,
         isMuted: effectiveMediaType === 'video' ? isMuted : false
-      });
-      return;
+      };
     }
 
     if (selectedSource === 'drive' && driveSelectedMedia) {
       const mediaType: MediaType = driveSelectedMedia.item.kind === 'video' ? 'video' : 'image';
-      onProjectMedia({
-        isActive: true,
+      return {
+        isActive,
         type: mediaType,
         source: 'drive',
         url: driveSelectedMedia.cachedUrl,
         title: driveSelectedMedia.item.name.replace(/\.[^/.]+$/, '') || driveSelectedMedia.item.name,
         isLoop,
         isMuted: mediaType === 'video' ? isMuted : false
-      });
-      return;
+      };
     }
 
     if (selectedSource === 'local' && localFileMedia) {
@@ -768,16 +768,29 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
       if (!projectionUrl && localUploadPromiseRef.current) {
         projectionUrl = await localUploadPromiseRef.current;
       }
-      onProjectMedia({
-        isActive: true,
+      return {
+        isActive,
         type: localFileMedia.type,
         source: 'local',
         url: projectionUrl || localFileMedia.url,
         title: localFileMedia.name.replace(/\.[^/.]+$/, '') || localFileMedia.name,
         isLoop,
         isMuted: localFileMedia.type === 'video' ? isMuted : false
-      });
+      };
     }
+
+    return null;
+  };
+
+  const handleProjectCurrent = async () => {
+    const mediaState = await buildCurrentMediaState(true);
+    if (mediaState) onProjectMedia(mediaState);
+  };
+
+  const handleAddCurrentToQueue = async () => {
+    if (!onAddToQueue) return;
+    const mediaState = await buildCurrentMediaState(false);
+    if (mediaState) onAddToQueue(mediaState);
   };
 
   useEffect(() => {
@@ -785,7 +798,8 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
   }, [canProject, onCanProjectChange]);
 
   useImperativeHandle(ref, () => ({
-    projectCurrent: handleProjectCurrent
+    projectCurrent: handleProjectCurrent,
+    addCurrentToQueue: handleAddCurrentToQueue
   }));
 
   const canSaveFavorite =

@@ -3,7 +3,10 @@ import { PlanningAssignment, Setlist, Song } from '../types';
 import {
   buildSetlistEventSummary,
   buildSetlistRowMetadataSegments,
+  compareSetlistSummariesByDate,
   getSetlistLinkedAssignments,
+  isSetlistInTimeScope,
+  isSetlistPast,
   isSetlistVisibleInTab,
   unbindSetlistFromMoments
 } from './setlistUtils';
@@ -257,6 +260,40 @@ assert.deepEqual(
     validSongCount: 2
   }),
   ['2 chants']
+);
+
+// 8. Time scope classification (past vs upcoming, today & undated stay active)
+assert.equal(isSetlistPast('2026-12-24', '2026-12-25'), true);
+assert.equal(isSetlistPast('2026-12-25', '2026-12-25'), false);
+assert.equal(isSetlistPast('2026-12-26', '2026-12-25'), false);
+assert.equal(isSetlistPast('', '2026-12-25'), false);
+assert.equal(isSetlistPast('invalid', '2026-12-25'), false);
+
+assert.equal(isSetlistInTimeScope({ effectiveDate: '2026-12-20' }, 'past', '2026-12-25'), true);
+assert.equal(isSetlistInTimeScope({ effectiveDate: '2026-12-20' }, 'upcoming', '2026-12-25'), false);
+assert.equal(isSetlistInTimeScope({ effectiveDate: '2026-12-25' }, 'upcoming', '2026-12-25'), true);
+assert.equal(isSetlistInTimeScope({ effectiveDate: '' }, 'upcoming', '2026-12-25'), true);
+assert.equal(isSetlistInTimeScope({ effectiveDate: '' }, 'past', '2026-12-25'), false);
+
+// 9. Contextual sorting: upcoming ascending (undated last), past descending
+const sortItems = [
+  { effectiveDate: '', setlist: { ...freeEmptySetlist, name: 'Libre B' } },
+  { effectiveDate: '2027-01-10', setlist: { ...freeEmptySetlist, name: 'Janvier' } },
+  { effectiveDate: '2026-12-25', setlist: { ...freeEmptySetlist, name: 'Noel' } }
+];
+assert.deepEqual(
+  [...sortItems].sort((a, b) => compareSetlistSummariesByDate(a, b, 'upcoming')).map(i => i.setlist.name),
+  ['Noel', 'Janvier', 'Libre B']
+);
+
+const pastSortItems = [
+  { effectiveDate: '2026-12-01', setlist: { ...freeEmptySetlist, name: 'Ancienne' } },
+  { effectiveDate: '2026-12-20', setlist: { ...freeEmptySetlist, name: 'Recente' } },
+  { effectiveDate: '2026-12-10', setlist: { ...freeEmptySetlist, name: 'Milieu' } }
+];
+assert.deepEqual(
+  [...pastSortItems].sort((a, b) => compareSetlistSummariesByDate(a, b, 'past')).map(i => i.setlist.name),
+  ['Recente', 'Milieu', 'Ancienne']
 );
 
 console.log('setlistUtils tests passed!');

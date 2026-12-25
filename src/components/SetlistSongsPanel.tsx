@@ -3,13 +3,17 @@ import { Reorder, useDragControls } from 'motion/react';
 import {
   ArrowUpDown,
   Check,
-  ChevronDown,
   GripVertical,
   ListMusic,
+  MoreVertical,
+  Music2,
   Play,
   Plus,
   RotateCcw,
   Search,
+  StickyNote,
+  Trash2,
+  UserRound,
   X
 } from 'lucide-react';
 import { NotationSystem, Setlist, Song } from '../types';
@@ -46,6 +50,23 @@ export interface SetlistEntry {
   entryKey: string;
   song: Song;
 }
+
+export const SetlistNotesCallout: React.FC<{ notes: string; className?: string }> = ({
+  notes,
+  className = ''
+}) => (
+  <div
+    className={`rounded-lg border border-amber-200/90 dark:border-amber-500/25 bg-amber-50/90 dark:bg-amber-950/25 px-3 py-2.5 space-y-1 ${className}`}
+  >
+    <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-amber-900 dark:text-amber-300">
+      <StickyNote className="w-3.5 h-3.5 text-amber-700 dark:text-amber-300 shrink-0" aria-hidden="true" />
+      <span>Notes</span>
+    </div>
+    <p className="text-xs text-amber-950/90 dark:text-amber-100/90 leading-relaxed whitespace-pre-line break-words">
+      {notes}
+    </p>
+  </div>
+);
 
 export function buildSetlistEntries(songs: Song[]): SetlistEntry[] {
   const counts = new Map<string, number>();
@@ -115,15 +136,26 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   } | null>(null);
   const [keyPopoverStyle, setKeyPopoverStyle] = useState<React.CSSProperties>({});
 
-  const computeFixedKeyPopoverPos = (btn: HTMLButtonElement) => {
+  const [actionMenuTarget, setActionMenuTarget] = useState<{
+    entryKey: string;
+    songId: string;
+    idx: number;
+    anchorEl: HTMLButtonElement;
+  } | null>(null);
+  const [actionMenuStyle, setActionMenuStyle] = useState<React.CSSProperties>({});
+  const [isDesktopActionMenu, setIsDesktopActionMenu] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 640
+  );
+  const [confirmRemoveSongId, setConfirmRemoveSongId] = useState<string | null>(null);
+
+  const computeFixedPopoverPos = (btn: HTMLButtonElement, maxWidth: number, estimatedHeight: number) => {
     const rect = btn.getBoundingClientRect();
-    const width = Math.min(325, window.innerWidth - 24);
-    let left = rect.left;
+    const width = Math.min(maxWidth, window.innerWidth - 24);
+    let left = rect.right - width;
     if (left + width > window.innerWidth - 12) {
       left = window.innerWidth - 12 - width;
     }
     if (left < 12) left = 12;
-    const estimatedHeight = 255;
     const spaceBelow = window.innerHeight - rect.bottom - 12;
     const top =
       spaceBelow >= estimatedHeight || rect.top < estimatedHeight
@@ -138,7 +170,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
 
   useEffect(() => {
     if (!editingKeyTarget) return;
-    const update = () => setKeyPopoverStyle(computeFixedKeyPopoverPos(editingKeyTarget.anchorEl));
+    const update = () => setKeyPopoverStyle(computeFixedPopoverPos(editingKeyTarget.anchorEl, 325, 255));
     update();
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) {
@@ -155,6 +187,30 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
       window.removeEventListener('keydown', handleEsc);
     };
   }, [editingKeyTarget]);
+
+  useEffect(() => {
+    if (!actionMenuTarget) return;
+    const update = () => {
+      setIsDesktopActionMenu(window.innerWidth >= 640);
+      setActionMenuStyle(computeFixedPopoverPos(actionMenuTarget.anchorEl, 288, 320));
+    };
+    update();
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        setActionMenuTarget(null);
+        setConfirmRemoveSongId(null);
+      }
+    };
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [actionMenuTarget]);
 
   const [songQuery, setSongQuery] = useState('');
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
@@ -175,6 +231,8 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
     setSongQuery('');
     setDraggingKey(null);
     setEditingKeyTarget(null);
+    setActionMenuTarget(null);
+    setConfirmRemoveSongId(null);
     setInternalMobileReorderMode(false);
     isDraggingRef.current = false;
   }, [setlist.id]);
@@ -305,13 +363,11 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
         <div
           className={
             isDeroule
-              ? 'px-3.5 sm:px-4 py-2 bg-slate-50/50 dark:bg-[#141419]/60 border-b border-slate-200/70 dark:border-[#22222B]'
+              ? 'px-3.5 sm:px-4 py-2.5 bg-white dark:bg-[#101014] border-b border-slate-200/70 dark:border-[#22222B]'
               : 'px-3.5 sm:px-4 py-2.5'
           }
         >
-          <p className="text-xs text-slate-600 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
-            {trimmedNotes}
-          </p>
+          <SetlistNotesCallout notes={trimmedNotes} />
         </div>
       )}
 
@@ -427,6 +483,28 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
             </div>
           )}
 
+          {/* Subtle desktop column header for fast vertical scanning */}
+          {filteredEntries.length > 0 && (
+            <div
+              aria-hidden="true"
+              className={`hidden sm:flex items-center gap-2 text-[11px] font-medium text-slate-400 dark:text-gray-500 border-b border-slate-100 dark:border-[#1E1E24] pb-1.5 pt-1 ${
+                hideHeaderMeta
+                  ? '-mx-2.5 sm:-mx-3 px-3'
+                  : isDeroule
+                    ? 'bg-white dark:bg-[#101014] pl-5 pr-3 pt-2'
+                    : 'bg-white dark:bg-[#16161B] px-3 pt-2'
+              }`}
+            >
+              {allowReorderAndRemove && !isFiltering && <span className="w-6 shrink-0" />}
+              <span className={`${isDeroule ? 'w-5' : 'w-6'} shrink-0 text-right`}>#</span>
+              <span className="flex-1 min-w-0">Chant</span>
+              <span className="w-16 shrink-0 text-center">Ton.</span>
+              <span className="w-12 shrink-0 text-right">BPM</span>
+              <span className="w-14 shrink-0 text-right">Durée</span>
+              <span className="w-16 shrink-0" />
+            </div>
+          )}
+
           {/* Songs Container */}
           {filteredEntries.length === 0 ? (
             <div className="rounded-b-xl bg-white dark:bg-[#16161B] py-6 px-4 text-center space-y-2">
@@ -468,30 +546,27 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                   notation={stageSettings.notation}
                   personalKeys={personalKeys}
                   allowReorderAndRemove={allowReorderAndRemove}
-                  allowSelectLeads={allowSelectLeads}
                   allowManageSetlistKeys={allowManageSetlistKeys}
                   isFiltering={isFiltering}
                   isDragging={draggingKey === entry.entryKey}
                   isMobileReorderActive={isMobileReorderActive}
-                  canAccessStage={canAccessStage}
-                  hasDirector={hasDirector}
-                  allUsers={allUsers}
-                  availabilitiesForDate={availabilitiesForDate}
+                  isActionMenuOpen={actionMenuTarget?.entryKey === entry.entryKey}
                   variant={variant}
                   onLaunchLive={onLaunchLive}
-                  onRemoveSong={handleRemoveSong}
-                  onOpenKeyEditor={(eKey, sId, anchorEl) =>
+                  onOpenKeyEditor={(eKey, sId, anchorEl) => {
+                    setActionMenuTarget(null);
+                    setConfirmRemoveSongId(null);
                     setEditingKeyTarget((prev) =>
                       prev?.entryKey === eKey ? null : { entryKey: eKey, songId: sId, anchorEl }
-                    )
-                  }
-                  onUpdateLead={(songId, next) =>
-                    void updateSetlistSongOverride(
-                      setlist.id,
-                      songId,
-                      buildSongLeadOverridePatch(setlist, next)
-                    )
-                  }
+                    );
+                  }}
+                  onOpenActionMenu={(eKey, sId, rowIdx, anchorEl) => {
+                    setEditingKeyTarget(null);
+                    setConfirmRemoveSongId(null);
+                    setActionMenuTarget((prev) =>
+                      prev?.entryKey === eKey ? null : { entryKey: eKey, songId: sId, idx: rowIdx, anchorEl }
+                    );
+                  }}
                   onDragStart={() => handleDragStart(entry.entryKey)}
                   onDragEnd={() => void handleDragEnd()}
                 />
@@ -521,34 +596,214 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                     notation={stageSettings.notation}
                     personalKeys={personalKeys}
                     allowReorderAndRemove={allowReorderAndRemove}
-                    allowSelectLeads={allowSelectLeads}
                     allowManageSetlistKeys={allowManageSetlistKeys}
                     isFiltering={isFiltering}
                     isMobileReorderActive={isMobileReorderActive}
-                    canAccessStage={canAccessStage}
-                    hasDirector={hasDirector}
-                    allUsers={allUsers}
-                    availabilitiesForDate={availabilitiesForDate}
+                    isActionMenuOpen={actionMenuTarget?.entryKey === entryKey}
                     variant={variant}
                     onLaunchLive={onLaunchLive}
-                    onRemoveSong={handleRemoveSong}
-                    onOpenKeyEditor={(eKey, sId, anchorEl) =>
+                    onOpenKeyEditor={(eKey, sId, anchorEl) => {
+                      setActionMenuTarget(null);
+                      setConfirmRemoveSongId(null);
                       setEditingKeyTarget((prev) =>
                         prev?.entryKey === eKey ? null : { entryKey: eKey, songId: sId, anchorEl }
-                      )
-                    }
-                    onUpdateLead={(songId, next) =>
-                      void updateSetlistSongOverride(
-                        setlist.id,
-                        songId,
-                        buildSongLeadOverridePatch(setlist, next)
-                      )
-                    }
+                      );
+                    }}
+                    onOpenActionMenu={(eKey, sId, rowIdx, anchorEl) => {
+                      setEditingKeyTarget(null);
+                      setConfirmRemoveSongId(null);
+                      setActionMenuTarget((prev) =>
+                        prev?.entryKey === eKey ? null : { entryKey: eKey, songId: sId, idx: rowIdx, anchorEl }
+                      );
+                    }}
                   />
                 </div>
               ))}
             </div>
           )}
+
+          {/* Contextual Song Action Menu (Bottom-sheet on mobile, popover on desktop) */}
+          {actionMenuTarget && (() => {
+            const targetSong = songsById.get(actionMenuTarget.songId);
+            if (!targetSong) return null;
+            const cleanTitle = stripParentheses(targetSong.title) || targetSong.title;
+            const targetOverride = setlist.songOverrides?.[targetSong.id];
+            const keyState = getSetlistRowKeyState({
+              setlist,
+              song: targetSong,
+              personalKeys,
+              notation: stageSettings.notation
+            });
+            const effectiveTempo = targetOverride?.tempo ?? targetSong.bpm ?? targetSong.tempo;
+            const durationInfo = resolveSongDurationInfo(targetSong, targetOverride?.duration);
+            const resolvedLead = resolveSetlistSongLead(setlist, targetSong.id);
+            const leadEmptyLabel = setlist.directorName?.trim()
+              ? `Identique au directeur (${setlist.directorName.trim()})`
+              : 'Aucun lead';
+            const metaSummary = [
+              keyState.isPersonalKeyOverridden
+                ? `${keyState.personalKeyDisplay} (perso)`
+                : keyState.setlistKeyDisplay || null,
+              effectiveTempo ? `${effectiveTempo} BPM` : null,
+              !durationInfo.isDefault ? durationInfo.duration : null
+            ].filter(Boolean);
+            const closeMenu = () => {
+              setActionMenuTarget(null);
+              setConfirmRemoveSongId(null);
+            };
+            const hasManageSection = allowManageSetlistKeys || allowSelectLeads;
+            const isConfirmingRemove = confirmRemoveSongId === targetSong.id;
+
+            return (
+              <>
+                <div
+                  className="fixed inset-0 z-40 bg-black/40 sm:bg-transparent backdrop-blur-[1px] sm:backdrop-blur-none"
+                  onClick={closeMenu}
+                />
+                <div
+                  role="dialog"
+                  aria-label={`Actions pour ${cleanTitle}`}
+                  style={isDesktopActionMenu ? actionMenuStyle : undefined}
+                  onClick={(e) => e.stopPropagation()}
+                  className="fixed z-50 inset-x-0 bottom-0 sm:inset-auto rounded-t-3xl sm:rounded-xl bg-white dark:bg-[#141418] border-t sm:border border-slate-200 dark:border-[#2A2A32] shadow-2xl pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-1.5 overflow-hidden animate-in fade-in duration-150"
+                >
+                  {/* Mobile drag handle */}
+                  <div className="sm:hidden w-10 h-1 rounded-full bg-slate-300 dark:bg-[#3A3A44] mx-auto mt-2.5 mb-1" />
+
+                  {/* Song header */}
+                  <div className="px-4 sm:px-3 py-2.5 sm:py-2 border-b border-slate-100 dark:border-[#22222A] flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm sm:text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                        {cleanTitle}
+                      </p>
+                      {(targetSong.artist || metaSummary.length > 0) && (
+                        <p className="text-xs sm:text-[11px] text-slate-500 dark:text-gray-400 mt-0.5 tabular-nums truncate">
+                          {[targetSong.artist, ...metaSummary].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={closeMenu}
+                      aria-label="Fermer"
+                      className="sm:hidden w-8 h-8 rounded-full bg-slate-100 dark:bg-[#22222C] text-slate-600 dark:text-gray-300 inline-flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Quick playback actions */}
+                  <div className="p-2 sm:p-1.5 space-y-0.5">
+                    {canAccessStage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeMenu();
+                          onLaunchLive(setlist, actionMenuTarget.idx);
+                        }}
+                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg text-left text-sm sm:text-xs font-medium text-slate-800 dark:text-gray-100 hover:bg-slate-100 dark:hover:bg-[#1F1F28] flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <Play className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600 dark:text-emerald-400 fill-current shrink-0" />
+                        <span>Lancer en mode Live</span>
+                      </button>
+                    )}
+
+                    <MediaPlayerActionButton
+                      song={targetSong}
+                      variant="menu"
+                      onAction={closeMenu}
+                      className="min-h-[44px] sm:min-h-0 rounded-lg text-sm sm:text-xs"
+                    />
+                  </div>
+
+                  {/* Musical overrides (Key & Lead) */}
+                  {hasManageSection && (
+                    <div className="p-2 sm:p-1.5 border-t border-slate-100 dark:border-[#22222A] space-y-1.5">
+                      {allowManageSetlistKeys && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const { entryKey, songId, anchorEl } = actionMenuTarget;
+                            closeMenu();
+                            setEditingKeyTarget({ entryKey, songId, anchorEl });
+                          }}
+                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg text-left text-sm sm:text-xs font-medium text-slate-800 dark:text-gray-100 hover:bg-slate-100 dark:hover:bg-[#1F1F28] flex items-center justify-between gap-2.5 transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <Music2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                            <span>Tonalité de la setlist</span>
+                          </span>
+                          <span className="font-mono font-semibold text-xs text-slate-600 dark:text-gray-300 shrink-0">
+                            {keyState.setlistKeyDisplay || 'Définir'}
+                          </span>
+                        </button>
+                      )}
+
+                      {allowSelectLeads && (
+                        <div className="px-3 py-1.5 space-y-1">
+                          <label className="flex items-center gap-2 text-xs sm:text-[11px] font-medium text-slate-500 dark:text-gray-400">
+                            <UserRound className="w-3.5 h-3.5 shrink-0" />
+                            <span>Lead du chant</span>
+                          </label>
+                          <PlanningLeadMemberSelect
+                            valueUid={resolvedLead.isInherited ? null : resolvedLead.uid}
+                            valueName={resolvedLead.isInherited ? null : resolvedLead.name}
+                            users={allUsers}
+                            availabilitiesForDate={availabilitiesForDate}
+                            emptyLabel={leadEmptyLabel}
+                            allowEmpty={true}
+                            ariaLabel={`Lead pour ${cleanTitle}`}
+                            onChange={(next) =>
+                              void updateSetlistSongOverride(
+                                setlist.id,
+                                targetSong.id,
+                                buildSongLeadOverridePatch(setlist, next)
+                              )
+                            }
+                            className="w-full min-h-[42px] sm:min-h-0 sm:h-8 rounded-lg px-2.5 border border-slate-200 dark:border-[#2E2E38] bg-slate-50 dark:bg-[#191921] text-xs font-medium text-slate-800 dark:text-gray-100 cursor-pointer"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Destructive action separated clearly at bottom with 2-tap confirmation */}
+                  {allowReorderAndRemove && (
+                    <div className="p-2 sm:p-1.5 border-t border-slate-100 dark:border-[#22222A]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isConfirmingRemove) {
+                            closeMenu();
+                            void handleRemoveSong(targetSong.id);
+                          } else {
+                            setConfirmRemoveSongId(targetSong.id);
+                          }
+                        }}
+                        className={`w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg text-left text-sm sm:text-xs font-medium flex items-center gap-2.5 transition-colors cursor-pointer ${
+                          isConfirmingRemove
+                            ? 'bg-rose-600 text-white font-semibold'
+                            : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
+                        }`}
+                      >
+                        {isConfirmingRemove ? (
+                          <>
+                            <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span>Confirmer le retrait</span>
+                          </>
+                        ) : (
+                          <>
+                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                            <span>Retirer de la setlist</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            );
+          })()}
 
           {allowManageSetlistKeys && editingKeyTarget && (() => {
             const targetSong = songsById.get(editingKeyTarget.songId);
@@ -620,19 +875,14 @@ interface SetlistRowSharedProps {
   notation: NotationSystem;
   personalKeys: Record<string, string>;
   allowReorderAndRemove: boolean;
-  allowSelectLeads: boolean;
   allowManageSetlistKeys: boolean;
   isFiltering: boolean;
   isMobileReorderActive: boolean;
-  canAccessStage: boolean;
-  hasDirector: boolean;
-  allUsers: ReturnType<typeof useApp>['allUsers'];
-  availabilitiesForDate: ReturnType<typeof useApp>['planningAvailabilities'];
+  isActionMenuOpen: boolean;
   variant?: 'default' | 'deroule';
   onLaunchLive: (setlist: Setlist, startIndex?: number) => void;
-  onRemoveSong: (songId: string) => void;
   onOpenKeyEditor: (entryKey: string, songId: string, anchorEl: HTMLButtonElement) => void;
-  onUpdateLead: (songId: string, next: { uid: string | null; name: string | null }) => void;
+  onOpenActionMenu: (entryKey: string, songId: string, idx: number, anchorEl: HTMLButtonElement) => void;
 }
 
 interface SortableSetlistRowProps extends SetlistRowSharedProps {
@@ -698,19 +948,14 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
   notation,
   personalKeys,
   allowReorderAndRemove,
-  allowSelectLeads,
   allowManageSetlistKeys,
   isFiltering,
   isMobileReorderActive,
-  canAccessStage,
-  hasDirector,
-  allUsers,
-  availabilitiesForDate,
+  isActionMenuOpen,
   variant = 'default',
   onLaunchLive,
-  onRemoveSong,
   onOpenKeyEditor,
-  onUpdateLead,
+  onOpenActionMenu,
   dragHandlePointerDown
 }) => {
   const isDeroule = variant === 'deroule';
@@ -720,147 +965,46 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
   const durationInfo = resolveSongDurationInfo(song, override?.duration);
   const cleanTitle = stripParentheses(song.title) || song.title;
   const resolvedLead = resolveSetlistSongLead(setlist, song.id);
-  const hasExplicitLead = !resolvedLead.isInherited && Boolean(resolvedLead.name);
+  const showDistinctLead = !resolvedLead.isInherited && Boolean(resolvedLead.name);
   const canDrag = Boolean(dragHandlePointerDown) && !isFiltering && totalCount > 1;
+  const hasDuration = !durationInfo.isDefault;
+  const hasTempo = Boolean(effectiveTempo);
+  const hasMediaLink = Boolean(song.youtubeUrl?.trim() || song.spotifyUrl?.trim());
 
-  const leftMetaParts: React.ReactNode[] = [];
-  if (keyState.isPersonalKeyOverridden) {
-    const badgeContent = (
-      <>
-        <span className="font-mono font-bold">{keyState.personalKeyDisplay}</span>
-        <span className="text-[10px] font-sans font-medium opacity-90">
-          {keyState.setlistKeyDisplay ? (
-            <>
-              · Setlist : <span className="font-mono font-semibold">{keyState.setlistKeyDisplay}</span>
-            </>
-          ) : (
-            '· Perso'
-          )}
-        </span>
-      </>
-    );
-    if (allowManageSetlistKeys) {
-      leftMetaParts.push(
-        <button
-          key="key"
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenKeyEditor(entryKey, song.id, e.currentTarget);
-          }}
-          title={`Votre tonalité : ${keyState.personalKeyDisplay}${keyState.setlistKeyDisplay ? ` (Setlist : ${keyState.setlistKeyDisplay})` : ''} · Cliquer pour définir la tonalité de la setlist`}
-          className="inline-flex items-center gap-1 h-9 sm:h-auto px-2 sm:px-1.5 py-0 sm:py-0.5 rounded-lg sm:rounded-md bg-amber-500/15 dark:bg-amber-500/20 border border-amber-500/60 text-amber-800 dark:text-amber-200 font-semibold whitespace-nowrap cursor-pointer hover:bg-amber-500/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 transition-all"
-        >
-          {badgeContent}
-          <ChevronDown className="w-3 h-3 opacity-80 shrink-0" />
-        </button>
-      );
-    } else {
-      leftMetaParts.push(
-        <span
-          key="key"
-          title={`Votre tonalité : ${keyState.personalKeyDisplay}${keyState.setlistKeyDisplay ? ` (Setlist : ${keyState.setlistKeyDisplay})` : ''}`}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 dark:bg-amber-500/20 border border-amber-500/60 text-amber-800 dark:text-amber-200 font-semibold whitespace-nowrap"
-        >
-          {badgeContent}
-        </span>
-      );
-    }
-  } else if (allowManageSetlistKeys) {
-    leftMetaParts.push(
-      <button
-        key="key"
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpenKeyEditor(entryKey, song.id, e.currentTarget);
-        }}
-        title={`Définir la tonalité pour « ${cleanTitle} » dans cette setlist`}
-        aria-label={`Tonalité de la setlist pour ${cleanTitle} : ${keyState.setlistKeyDisplay || 'non définie'}`}
-        className={`inline-flex items-center gap-0.5 h-9 sm:h-auto rounded-lg sm:rounded-md px-2 sm:px-1.5 py-0 sm:py-0.5 border border-slate-300 dark:border-[#2E2E38] bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer whitespace-nowrap ${
-          keyState.hasSetlistOverride
-            ? 'text-blue-700 dark:text-blue-300 font-semibold border-blue-500/45 dark:border-blue-400/40'
-            : keyState.setlistKeyDisplay
-              ? 'text-slate-700 dark:text-gray-200 font-semibold'
-              : 'text-slate-600 dark:text-gray-400'
-        }`}
-      >
-        <span className="font-mono">{keyState.setlistKeyDisplay || 'Ton.'}</span>
-        <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
-      </button>
-    );
-  } else if (keyState.setlistKeyDisplay) {
-    leftMetaParts.push(
-      <span key="key" className="font-mono font-semibold text-slate-700 dark:text-gray-200">
-        {keyState.setlistKeyDisplay}
-      </span>
-    );
-  }
-  leftMetaParts.push(
-    <span key="tempo" className="font-mono tabular-nums">
-      {effectiveTempo ? `${effectiveTempo} BPM` : '— BPM'}
-    </span>
-  );
-  leftMetaParts.push(
-    <span
-      key="duration"
-      title={durationInfo.isDefault ? 'Durée non renseignée' : `Durée : ${durationInfo.duration}`}
-      className={`font-mono tabular-nums ${durationInfo.isDefault ? 'text-slate-500 dark:text-gray-500' : ''}`}
-    >
-      {durationInfo.isDefault ? '—' : durationInfo.duration}
-    </span>
-  );
+  const displayedKey = keyState.isPersonalKeyOverridden
+    ? keyState.personalKeyDisplay
+    : keyState.setlistKeyDisplay;
 
-  let leadMetaPart: React.ReactNode = null;
-  if (allowSelectLeads) {
-    leadMetaPart = (
-      <span
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-        className="inline-flex items-center justify-end sm:justify-start gap-1 min-w-0 max-w-full"
-      >
-        <span className="text-slate-500 dark:text-gray-400 shrink-0">Lead</span>
-        <PlanningLeadMemberSelect
-          valueUid={resolvedLead.uid}
-          valueName={resolvedLead.name}
-          users={allUsers}
-          availabilitiesForDate={availabilitiesForDate}
-          emptyLabel="Aucun"
-          allowEmpty={!hasDirector}
-          ariaLabel={`Lead pour ${cleanTitle}`}
-          onChange={(next) => onUpdateLead(song.id, next)}
-          className={`h-9 sm:h-[22px] max-w-full min-w-0 rounded-lg sm:rounded-md px-2 sm:px-1.5 py-0 border text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer whitespace-nowrap ${
-            hasExplicitLead
-              ? 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-blue-500/45 dark:border-blue-400/40 text-blue-700 dark:text-blue-300'
-              : resolvedLead.name
-                ? 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200'
-                : 'bg-slate-100/80 dark:bg-[#191921] hover:bg-slate-200/70 dark:hover:bg-[#23232C] border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-400'
-          }`}
-        />
+  const keyToneClass = keyState.isPersonalKeyOverridden
+    ? 'text-amber-700 dark:text-amber-300'
+    : keyState.hasSetlistOverride
+      ? 'text-blue-700 dark:text-blue-300'
+      : displayedKey
+        ? 'text-slate-800 dark:text-gray-100'
+        : 'text-slate-300 dark:text-gray-600';
+
+  const keyLabelNode = (
+    <>
+      <span className={`font-mono text-[13px] font-bold leading-none ${keyToneClass}`}>
+        {displayedKey || '—'}
       </span>
-    );
-  } else if (resolvedLead.name) {
-    leadMetaPart = (
-      <span
-        className={`truncate ${
-          hasExplicitLead
-            ? 'text-blue-600 dark:text-blue-400 font-medium'
-            : 'text-slate-600 dark:text-gray-300'
-        }`}
-      >
-        Lead : {resolvedLead.name}
-      </span>
-    );
-  }
+      {keyState.isPersonalKeyOverridden && (
+        <span className="text-[10px] font-sans font-medium leading-none text-amber-700/90 dark:text-amber-300/90 mt-0.5">
+          Perso
+        </span>
+      )}
+    </>
+  );
 
   return (
     <div
-      className={
+      className={`flex items-center gap-2 transition-colors group ${
         isDeroule
-          ? 'flex items-center gap-2 sm:gap-1.5 pl-3.5 sm:pl-5 pr-2.5 sm:pr-3 py-2.5 sm:py-2 hover:bg-slate-50/90 dark:hover:bg-[#17171D] group transition-colors'
-          : 'flex items-center gap-2 sm:gap-1.5 px-2.5 sm:px-3 py-2.5 hover:bg-slate-50/80 dark:hover:bg-[#1B1B22] group'
-      }
+          ? 'pl-3 sm:pl-5 pr-2 sm:pr-3 py-2.5 sm:py-2 hover:bg-slate-50/90 dark:hover:bg-[#17171D]'
+          : 'px-2.5 sm:px-3 py-2.5 sm:py-2 hover:bg-slate-50/80 dark:hover:bg-[#1A1A22]'
+      }`}
     >
+      {/* Drag handle: visible on mobile only during Reorder mode; subtle on desktop */}
       {allowReorderAndRemove && (
         <button
           type="button"
@@ -877,151 +1021,169 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
           }
           className={`${
             isMobileReorderActive ? 'inline-flex' : 'hidden sm:inline-flex'
-          } items-center justify-center w-9 h-9 sm:w-auto sm:h-auto sm:min-w-0 sm:min-h-0 sm:p-1 rounded-lg sm:rounded-md border shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+          } items-center justify-center w-9 h-9 sm:w-6 sm:h-7 rounded-lg sm:rounded-md shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
             canDrag
-              ? 'border-slate-300 dark:border-[#2E2E38] bg-white dark:bg-[#141418] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#23232C] cursor-grab active:cursor-grabbing touch-none'
-              : 'border-slate-200 dark:border-[#24242C] bg-slate-50 dark:bg-[#141418] text-slate-400 dark:text-gray-600 cursor-not-allowed'
+              ? 'border border-slate-300 dark:border-[#2E2E38] sm:border-transparent bg-white dark:bg-[#141418] sm:bg-transparent text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#23232C] sm:opacity-40 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 cursor-grab active:cursor-grabbing touch-none'
+              : 'text-slate-300 dark:text-gray-700 cursor-not-allowed sm:opacity-30'
           }`}
         >
           <GripVertical className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
         </button>
       )}
 
-      {/* Main song column: full-width mobile layout; tap title opens Live */}
-      <div className="flex-1 min-w-0 space-y-1.5 sm:space-y-0.5">
-        <div className="flex items-center gap-1.5 min-w-0">
+      {/* Track index */}
+      <span
+        aria-hidden="true"
+        className={`shrink-0 font-mono tabular-nums text-[11px] font-medium text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors ${
+          isDeroule ? 'w-5 text-right' : 'w-5 sm:w-6 text-right'
+        }`}
+      >
+        {isDeroule ? `${idx + 1}.` : String(idx + 1).padStart(2, '0')}
+      </span>
+
+      {/* Title + Artist + Distinct Lead (tap opens Live) */}
+      <button
+        type="button"
+        onClick={() => onLaunchLive(setlist, idx)}
+        title={`Ouvrir « ${cleanTitle} » en mode Live`}
+        className="flex-1 min-w-0 min-h-[44px] sm:min-h-[36px] flex flex-col justify-center text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 py-0.5"
+      >
+        <span
+          className={
+            isDeroule
+              ? 'text-[13.5px] sm:text-[13px] font-medium text-slate-900 dark:text-gray-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 leading-snug break-words sm:truncate transition-colors'
+              : 'text-[14px] sm:text-[13.5px] font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 leading-snug break-words sm:truncate transition-colors'
+          }
+        >
+          {cleanTitle}
+        </span>
+
+        {(song.artist || showDistinctLead) && (
+          <span className="mt-0.5 flex flex-wrap sm:flex-nowrap items-center gap-x-1.5 gap-y-0 text-[12px] sm:text-[11.5px] leading-snug text-slate-500 dark:text-gray-400 min-w-0">
+            {song.artist && (
+              <span className="truncate max-w-full">{song.artist}</span>
+            )}
+            {song.artist && showDistinctLead && (
+              <span aria-hidden="true" className="text-slate-300 dark:text-gray-600 shrink-0">
+                ·
+              </span>
+            )}
+            {showDistinctLead && (
+              <span className="text-blue-600 dark:text-blue-400 font-medium truncate shrink-0">
+                Lead : {resolvedLead.name}
+              </span>
+            )}
+          </span>
+        )}
+      </button>
+
+      {/* Key column (aligned across rows; clickable for editors) */}
+      <div className={`${isMobileReorderActive ? 'w-11' : 'w-12 sm:w-16'} shrink-0 flex items-center justify-center`}>
+        {allowManageSetlistKeys && !isMobileReorderActive ? (
           <button
             type="button"
-            onClick={() => onLaunchLive(setlist, idx)}
-            className="flex-1 min-w-0 min-h-[36px] sm:min-h-0 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 rounded-lg sm:rounded-md py-1 sm:py-0.5"
-            title={`Ouvrir « ${cleanTitle} » en mode Live`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenKeyEditor(entryKey, song.id, e.currentTarget);
+            }}
+            title={
+              keyState.isPersonalKeyOverridden
+                ? `Votre tonalité : ${keyState.personalKeyDisplay}${keyState.setlistKeyDisplay ? ` (Setlist : ${keyState.setlistKeyDisplay})` : ''} · Cliquer pour modifier la tonalité de la setlist`
+                : `Modifier la tonalité de « ${cleanTitle} » pour cette setlist`
+            }
+            aria-label={`Tonalité de la setlist pour ${cleanTitle} : ${keyState.setlistKeyDisplay || 'non définie'}`}
+            className="min-w-[44px] min-h-[44px] sm:min-w-[48px] sm:min-h-[32px] px-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#23232D] flex flex-col items-center justify-center transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
           >
-            {isDeroule ? (
-              <span className="shrink-0 w-5 text-right text-[11px] font-mono tabular-nums font-semibold text-slate-500 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                {idx + 1}.
-              </span>
-            ) : (
-              <span className="shrink-0 sm:w-6 sm:text-right text-[11px] font-mono tabular-nums font-semibold text-slate-500 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                {String(idx + 1).padStart(2, '0')}
-              </span>
-            )}
-
-            <span className="min-w-0 flex-1 flex items-baseline gap-1.5">
-              <span
-                className={
-                  isDeroule
-                    ? 'text-[13px] sm:text-[12.5px] font-medium text-slate-800 dark:text-gray-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate transition-colors'
-                    : 'text-[13px] font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate transition-colors'
-                }
-              >
-                {cleanTitle}
-              </span>
-              {song.artist && (
-                <>
-                  <span aria-hidden="true" className="text-slate-500 dark:text-gray-400 text-[11px] shrink-0">
-                    ·
-                  </span>
-                  <span className="text-[11px] font-normal text-slate-500 dark:text-gray-400 truncate shrink-[3]">
-                    {song.artist}
-                  </span>
-                </>
-              )}
-            </span>
+            {keyLabelNode}
           </button>
-
-          {!isMobileReorderActive && (
-            <div className="sm:hidden shrink-0">
-              <MediaPlayerActionButton song={song} />
-            </div>
-          )}
-
-          {!isMobileReorderActive && allowReorderAndRemove && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onRemoveSong(song.id);
-              }}
-              aria-label={`Retirer « ${cleanTitle} » de la setlist`}
-              title="Retirer de la setlist"
-              className="sm:hidden w-9 h-9 rounded-lg border bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 hover:border-rose-400 dark:hover:border-rose-700 inline-flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 active:scale-95 cursor-pointer transition-all"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {(leftMetaParts.length > 0 || leadMetaPart) && (
+        ) : (
           <div
-            className={`${
-              isDeroule ? 'pl-0 sm:pl-7' : 'pl-0 sm:pl-[34px]'
-            } text-[11px] text-slate-500 dark:text-gray-400 flex items-center justify-between sm:justify-start gap-2 sm:gap-1.5 flex-nowrap sm:flex-wrap tabular-nums`}
+            title={
+              keyState.isPersonalKeyOverridden
+                ? `Votre tonalité : ${keyState.personalKeyDisplay}${keyState.setlistKeyDisplay ? ` (Setlist : ${keyState.setlistKeyDisplay})` : ''}`
+                : undefined
+            }
+            className="flex flex-col items-center justify-center"
           >
-            {leftMetaParts.length > 0 && (
-              <div className="flex items-center gap-1.5 shrink-0 sm:flex-wrap min-w-0">
-                {leftMetaParts.map((part, pIdx) => (
-                  <React.Fragment key={pIdx}>
-                    {pIdx > 0 && <span aria-hidden="true">·</span>}
-                    {part}
-                  </React.Fragment>
-                ))}
-              </div>
-            )}
-
-            {leadMetaPart && (
-              <>
-                {leftMetaParts.length > 0 && (
-                  <span aria-hidden="true" className="hidden sm:inline">
-                    ·
-                  </span>
-                )}
-                <div className="min-w-0 flex-1 sm:flex-none flex justify-end sm:justify-start max-w-full">
-                  {leadMetaPart}
-                </div>
-              </>
-            )}
+            {keyLabelNode}
           </div>
         )}
       </div>
 
-      {/* Right quick affordances: YouTube button always visible when available, desktop hover/focus actions, or mobile Remove in Reorder mode */}
-      <div
-        className={`${
-          isMobileReorderActive ? 'flex' : 'hidden sm:flex'
-        } items-center gap-1 shrink-0`}
+      {/* Mobile stacked BPM / Duration column (hidden during reorder mode) */}
+      {!isMobileReorderActive && (
+        <div className="sm:hidden w-[54px] shrink-0 flex flex-col items-end justify-center font-mono tabular-nums leading-tight">
+          {hasDuration || hasTempo ? (
+            <>
+              {hasDuration && (
+                <span className="text-[12px] font-medium text-slate-700 dark:text-gray-200">
+                  {durationInfo.duration}
+                </span>
+              )}
+              {hasTempo && (
+                <span
+                  className={
+                    hasDuration
+                      ? 'text-[10.5px] text-slate-400 dark:text-gray-500 mt-0.5'
+                      : 'text-[11px] text-slate-500 dark:text-gray-400'
+                  }
+                >
+                  {effectiveTempo} <span className="text-[9.5px] font-sans">BPM</span>
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="text-xs text-slate-300 dark:text-gray-700">—</span>
+          )}
+        </div>
+      )}
+
+      {/* Desktop separate aligned BPM & Duration columns */}
+      <span
+        className={`hidden sm:block w-12 shrink-0 text-right font-mono tabular-nums text-[12px] ${
+          hasTempo ? 'text-slate-600 dark:text-gray-300' : 'text-slate-300 dark:text-gray-700'
+        }`}
       >
-        {!isMobileReorderActive && (
-          <MediaPlayerActionButton song={song} className="hidden sm:inline-flex" />
-        )}
+        {hasTempo ? effectiveTempo : '—'}
+      </span>
+      <span
+        title={hasDuration ? `Durée : ${durationInfo.duration}` : 'Durée non renseignée'}
+        className={`hidden sm:block w-14 shrink-0 text-right font-mono tabular-nums text-[12px] ${
+          hasDuration ? 'text-slate-600 dark:text-gray-300' : 'text-slate-300 dark:text-gray-700'
+        }`}
+      >
+        {hasDuration ? durationInfo.duration : '—'}
+      </span>
 
-        {canAccessStage && (
+      {/* Actions: quiet headphones icon on desktop when linked + discreet ⋯ menu */}
+      {!isMobileReorderActive && (
+        <div className="sm:w-16 shrink-0 flex items-center justify-end gap-0.5">
+          {hasMediaLink && (
+            <MediaPlayerActionButton
+              song={song}
+              className="hidden sm:inline-flex !w-7 !h-7 !p-0 !bg-transparent !border-transparent hover:!bg-slate-200/70 dark:hover:!bg-[#24242E]"
+            />
+          )}
           <button
             type="button"
-            onClick={() => onLaunchLive(setlist, idx)}
-            aria-label={`Lancer ${cleanTitle}`}
-            title="Lancer ce chant"
-            className="hidden sm:inline-flex p-1.5 rounded-lg border border-emerald-500/35 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 hover:border-emerald-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 active:scale-95 transition-all cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenActionMenu(entryKey, song.id, idx, e.currentTarget);
+            }}
+            aria-expanded={isActionMenuOpen}
+            aria-haspopup="dialog"
+            aria-label={`Actions pour « ${cleanTitle} »`}
+            title="Plus d'actions"
+            className={`w-10 h-11 sm:w-7 sm:h-7 -mr-1.5 sm:mr-0 rounded-lg inline-flex items-center justify-center transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
+              isActionMenuOpen
+                ? 'bg-slate-100 dark:bg-[#24242E] text-slate-900 dark:text-white'
+                : 'text-slate-400 dark:text-gray-500 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#24242E]'
+            }`}
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
+            <MoreVertical className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>
-        )}
-
-        {allowReorderAndRemove && (
-          <button
-            type="button"
-            onClick={() => onRemoveSong(song.id)}
-            aria-label={`Retirer « ${cleanTitle} » de la setlist`}
-            title="Retirer de la setlist"
-            className={`${
-              isMobileReorderActive
-                ? 'inline-flex w-9 h-9 items-center justify-center rounded-lg opacity-100'
-                : 'p-1.5 rounded-lg opacity-75 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
-            } sm:p-1.5 sm:min-w-0 sm:min-h-0 sm:rounded-lg border bg-rose-50 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 hover:border-rose-400 dark:hover:border-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 active:scale-95 transition-all cursor-pointer`}
-          >
-            <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-          </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

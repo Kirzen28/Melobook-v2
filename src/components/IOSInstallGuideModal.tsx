@@ -1,22 +1,14 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Share, PlusSquare, X, Smartphone } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { STAGE_EASE } from '../utils/motionPresets';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 export const IOSInstallGuideModal: React.FC = () => {
   const { isIOSInstallGuideOpen, setIsIOSInstallGuideOpen } = useApp();
 
-  useEffect(() => {
-    if (!isIOSInstallGuideOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsIOSInstallGuideOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isIOSInstallGuideOpen, setIsIOSInstallGuideOpen]);
+  useModalEscape(isIOSInstallGuideOpen, () => setIsIOSInstallGuideOpen(false));
 
   return (
     <AnimatePresence>

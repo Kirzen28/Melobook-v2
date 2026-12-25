@@ -1,9 +1,12 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { MelobookLogo } from './MelobookLogo';
 import { formatFirstLastDisplayName, formatMemberDisplayName } from '../utils/memberNameUtils';
 import {
   auth,
+  db,
+  doc,
+  getDoc,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -104,11 +107,54 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
 
   // Library choice fields (signup & onboarding)
+  const [activeInviteCode, setActiveInviteCode] = useState(initialInviteCode);
+  const [invitedLibrary, setInvitedLibrary] = useState<{
+    code: string;
+    name: string | null;
+    loading: boolean;
+    notFound: boolean;
+  }>(() => ({
+    code: initialInviteCode,
+    name: null,
+    loading: Boolean(initialInviteCode),
+    notFound: false
+  }));
   const [libraryChoice, setLibraryChoice] = useState<LibraryChoiceMode>(initialInviteCode ? 'join' : 'create');
   const [libraryName, setLibraryName] = useState('');
   const [libraryDescription, setLibraryDescription] = useState('');
   const [libraryIdentifier, setLibraryIdentifier] = useState(initialInviteCode);
   const [selectedJoinAccesses, setSelectedJoinAccesses] = useState<AccessPermission[]>(['membre']);
+
+  useEffect(() => {
+    const code = activeInviteCode.trim().toUpperCase();
+    if (!code || !/^[a-zA-Z0-9_-]{3,32}$/.test(code)) {
+      setInvitedLibrary({ code: '', name: null, loading: false, notFound: false });
+      return;
+    }
+    let cancelled = false;
+    setInvitedLibrary({ code, name: null, loading: true, notFound: false });
+    getDoc(doc(db, 'library_invites', code))
+      .then((snap) => {
+        if (cancelled) return;
+        if (snap.exists()) {
+          const data = snap.data() as { name?: string };
+          const resolvedName = (data?.name || '').trim() || null;
+          setInvitedLibrary({ code, name: resolvedName, loading: false, notFound: false });
+        } else {
+          setInvitedLibrary({ code, name: null, loading: false, notFound: true });
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setInvitedLibrary({ code, name: null, loading: false, notFound: false });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeInviteCode]);
+
+  const isLockedToInvite = Boolean(activeInviteCode) && !invitedLibrary.notFound;
+  const invitedLibraryName = invitedLibrary.code === activeInviteCode ? invitedLibrary.name : null;
 
   const toggleJoinAccess = (acc: AccessPermission) => {
     setErrorMsg('');
@@ -356,18 +402,66 @@ export const LoginPage: React.FC = () => {
   };
 
   const handleScannedMemberInviteCode = (scannedCode: string) => {
+    const cleanCode = scannedCode.trim().toUpperCase();
     setQrScannerMode(null);
     setIsGuestEntry(false);
     setIsResetPassword(false);
     setTab('signup');
     setSignupStep(1);
     setLibraryChoice('join');
-    setLibraryIdentifier(scannedCode);
+    setActiveInviteCode(cleanCode);
+    setLibraryIdentifier(cleanCode);
     setErrorMsg('');
-    setSuccessMsg(`Code bibliothèque « ${scannedCode} » détecté. Complétez votre compte pour rejoindre la bibliothèque.`);
+    setSuccessMsg(`Code bibliothèque « ${cleanCode} » détecté. Complétez votre compte pour rejoindre la bibliothèque.`);
   };
 
-  const renderLibraryChoiceFields = () => (
+  const renderLibraryChoiceFields = () => {
+    if (isLockedToInvite) {
+      return (
+        <div className="space-y-3 pt-1">
+          <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-blue-600/15 border border-blue-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                  <Library className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">
+                    Vous allez rejoindre
+                  </p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {invitedLibrary.loading
+                      ? 'Chargement…'
+                      : invitedLibraryName || `Bibliothèque (${activeInviteCode})`}
+                  </p>
+                  <p className="text-[10px] text-slate-600 dark:text-gray-400 mt-0.5">
+                    Code : <span className="font-mono font-bold text-blue-700 dark:text-blue-300">{activeInviteCode}</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveInviteCode('');
+                  setLibraryIdentifier('');
+                  setErrorMsg('');
+                }}
+                className="text-[10px] font-medium text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white underline underline-offset-2 shrink-0 cursor-pointer"
+              >
+                Autre code
+              </button>
+            </div>
+
+            <JoinAccessSelector
+              selectedAccesses={selectedJoinAccesses}
+              onToggle={toggleJoinAccess}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    return (
     <div className="space-y-3 pt-1">
       <div className="flex items-center justify-between">
         <label className="block text-xs font-semibold text-slate-900 dark:text-white">
@@ -499,7 +593,8 @@ export const LoginPage: React.FC = () => {
         </div>
       )}
     </div>
-  );
+    );
+  };
 
   return (
     <div className="min-h-dvh w-full bg-[#F4F6F9] dark:bg-[#09090B] text-slate-900 dark:text-[#E0E0E0] flex flex-col justify-center items-center pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] relative overflow-hidden font-sans selection:bg-blue-600/30 selection:text-blue-200">
@@ -561,7 +656,9 @@ export const LoginPage: React.FC = () => {
               </div>
 
               <p className="text-xs text-slate-700 dark:text-gray-300 leading-relaxed">
-                Choisissez si vous souhaitez créer votre propre bibliothèque ou rejoindre une bibliothèque existante avec son identifiant :
+                {isLockedToInvite
+                  ? `Vous allez rejoindre ${invitedLibraryName ? `« ${invitedLibraryName} »` : 'cette bibliothèque'}. Choisissez simplement vos accès ci-dessous :`
+                  : 'Choisissez si vous souhaitez créer votre propre bibliothèque ou rejoindre une bibliothèque existante avec son identifiant :'}
               </p>
 
               {errorMsg && (
@@ -676,15 +773,41 @@ export const LoginPage: React.FC = () => {
           ) : (
             /* ÉCRAN CONNEXION / CRÉATION DE COMPTE */
             <>
-              {!isResetPassword && initialInviteCode && (
-                <div className="mb-4 p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-800 dark:text-blue-200 text-xs flex items-start gap-2.5">
-                  <KeyRound className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" />
-                  <div className="leading-relaxed">
-                    {initialSetlistOrSong === 'setlist'
-                      ? 'Connectez-vous ou créez un compte pour ouvrir cette setlist partagée.'
-                      : initialSetlistOrSong === 'song'
-                        ? 'Connectez-vous ou créez un compte pour ouvrir ce chant partagé.'
-                        : 'Connectez-vous ou créez un compte pour rejoindre ce groupe.'}
+              {!isResetPassword && activeInviteCode && (
+                <div
+                  className={`mb-4 p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
+                    invitedLibrary.notFound
+                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200'
+                      : 'bg-blue-500/10 border-blue-500/30 text-blue-800 dark:text-blue-200'
+                  }`}
+                >
+                  {invitedLibrary.notFound ? (
+                    <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                  ) : (
+                    <KeyRound className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" />
+                  )}
+                  <div className="leading-relaxed min-w-0">
+                    {invitedLibrary.notFound ? (
+                      <>
+                        Code d&apos;invitation <span className="font-mono font-bold">{activeInviteCode}</span> introuvable ou expiré.
+                      </>
+                    ) : invitedLibrary.loading ? (
+                      <span>Vérification de l&apos;invitation…</span>
+                    ) : (
+                      <>
+                        <span>
+                          Vous êtes invité à rejoindre{' '}
+                          <strong className="font-bold">
+                            {invitedLibraryName ? `« ${invitedLibraryName} »` : `cette bibliothèque (${activeInviteCode})`}
+                          </strong>
+                          {initialSetlistOrSong === 'setlist'
+                            ? ' pour ouvrir cette setlist partagée.'
+                            : initialSetlistOrSong === 'song'
+                              ? ' pour ouvrir ce chant partagé.'
+                              : '.'}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
               )}

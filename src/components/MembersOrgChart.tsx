@@ -367,7 +367,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                 />
                 <div className="space-y-4">
                   {teamOrgData.teamNodes.map(node => {
-                    const { team, poles, activeCount } = node;
+                    const { team, poles } = node;
                     const isCollapsed = Boolean(collapsedTeamIds[team.id]);
                     const colorMeta = MEMBER_GROUP_COLORS[normalizeMemberGroupColor(team.color)];
                     const teamDefaultAddr = resolvePlanningLocationAddress(
@@ -409,9 +409,6 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                                 <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
                                   {team.name}
                                 </h3>
-                                <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                                  {activeCount} membre{activeCount > 1 ? 's' : ''} · {poles.musique.length}M · {poles.chant.length}C · {poles.regie.length}R
-                                </span>
                               </div>
                               {(team.description || team.defaultLocation) && (
                                 <div className="text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-2 flex-wrap mt-0.5">

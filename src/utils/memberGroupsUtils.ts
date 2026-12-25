@@ -107,6 +107,117 @@ export function inferPrimaryMemberRoleForTeam(
   return { pole: 'musique', roleLabel: 'Autre' };
 }
 
+function formatPoleRoleLabel(items: string[], maxLen = 80): string {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const raw of items) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(clean);
+  }
+  if (unique.length === 0) return 'Membre';
+  const joined = unique.join(', ');
+  if (joined.length <= maxLen) return joined;
+  let acc = '';
+  for (const item of unique) {
+    const next = acc ? `${acc}, ${item}` : item;
+    if (next.length > maxLen) break;
+    acc = next;
+  }
+  return acc || unique[0].slice(0, maxLen);
+}
+
+export function inferMemberRolesByPole(params: {
+  instruments?: string[];
+  vocalRoles?: string[];
+  voiceType?: string | null;
+  regieRoles?: string[];
+  accesses?: AccessPermission[];
+  currentGroup?: Group | null;
+  emptyFallbackLabel?: string;
+}): Array<{ pole: PlanningPole; roleLabel: string }> {
+  const {
+    instruments = [],
+    vocalRoles = [],
+    voiceType,
+    regieRoles = [],
+    accesses = [],
+    currentGroup,
+    emptyFallbackLabel = 'Membre'
+  } = params;
+  const result: Array<{ pole: PlanningPole; roleLabel: string }> = [];
+
+  const cleanInst = instruments.filter(s => s.trim().length > 0);
+  if (cleanInst.length > 0) {
+    result.push({ pole: 'musique', roleLabel: formatPoleRoleLabel(cleanInst) });
+  }
+
+  const cleanVocal = [...vocalRoles, ...(voiceType?.trim() ? [voiceType] : [])].filter(
+    s => s.trim().length > 0
+  );
+  if (cleanVocal.length > 0) {
+    result.push({ pole: 'chant', roleLabel: formatPoleRoleLabel(cleanVocal) });
+  }
+
+  const cleanRegie = regieRoles.filter(s => s.trim().length > 0);
+  if (cleanRegie.length > 0) {
+    result.push({ pole: 'regie', roleLabel: formatPoleRoleLabel(cleanRegie) });
+  }
+
+  if (result.length > 0) return result;
+
+  if (accesses.includes('regie') && !accesses.includes('admin')) {
+    const defaultRegie = currentGroup?.regieRoles?.[0]?.trim() || 'Projection';
+    return [{ pole: 'regie', roleLabel: defaultRegie.slice(0, 80) }];
+  }
+  return [{ pole: 'musique', roleLabel: emptyFallbackLabel.slice(0, 80) || 'Membre' }];
+}
+
+export function replaceMemberTeamEntriesByPoles(params: {
+  existingMembers: PlanningTeamMember[];
+  uid: string;
+  displayName: string;
+  rolesByPole: Array<{ pole: PlanningPole; roleLabel: string }>;
+  maxMembers?: number;
+}): PlanningTeamMember[] {
+  const { existingMembers, uid, displayName, rolesByPole, maxMembers = 100 } = params;
+  const others = existingMembers.filter(m => m.uid !== uid);
+  const safeName = displayName.trim().slice(0, 120) || 'Membre';
+  const next = [...others];
+  const seenPoles = new Set<PlanningPole>();
+  for (const role of rolesByPole) {
+    if (seenPoles.has(role.pole) || next.length >= maxMembers) continue;
+    seenPoles.add(role.pole);
+    next.push({
+      uid,
+      displayName: safeName,
+      pole: role.pole,
+      roleLabel: role.roleLabel.trim().slice(0, 80) || 'Membre'
+    });
+  }
+  return next;
+}
+
+export function sameMemberPoleEntries(
+  existingMembers: PlanningTeamMember[],
+  uid: string,
+  displayName: string,
+  rolesByPole: Array<{ pole: PlanningPole; roleLabel: string }>
+): boolean {
+  const existingForUid = existingMembers.filter(m => m.uid === uid);
+  if (existingForUid.length !== rolesByPole.length) return false;
+  const safeName = displayName.trim().slice(0, 120) || 'Membre';
+  return rolesByPole.every(expected => {
+    const expectedLabel = expected.roleLabel.trim().slice(0, 80) || 'Membre';
+    return existingForUid.some(
+      e => e.pole === expected.pole && e.displayName === safeName && (e.roleLabel || '') === expectedLabel
+    );
+  });
+}
+
 export function buildPlanningTeamsByUid(
   planningTeams: PlanningTeam[]
 ): Map<string, PlanningTeam[]> {

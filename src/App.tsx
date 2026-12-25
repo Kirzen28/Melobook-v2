@@ -13,6 +13,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { IOSInstallGuideModal } from './components/IOSInstallGuideModal';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { PendingJoinGroupModal } from './components/PendingJoinGroupModal';
+import { EdgeSwipeBack } from './components/EdgeSwipeBack';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { loadFontsForTypography } from './utils/googleFonts';
 import { MediaPlayerProvider } from './context/MediaPlayerContext';
@@ -246,6 +247,7 @@ const AppContent: React.FC = () => {
         <IOSInstallGuideModal />
         <PWAInstallBanner />
         <PendingJoinGroupModal />
+        <EdgeSwipeBack />
       </div>
     </div>
     </MediaPlayerProvider>

@@ -509,9 +509,19 @@ service cloud.firestore {
       return newData.diff(oldData).affectedKeys().hasOnly(['members', 'updatedAt'])
         && newData.members is list
         && oldData.members is list
-        && newData.members.size() == oldData.members.size() + 1
+        && newData.members.size() <= 100
         && newData.members.hasAll(oldData.members)
-        && isValidPlanningTeamMemberEntry(newData.members[oldData.members.size()], uid);
+        && (
+          (newData.members.size() == oldData.members.size() + 1
+            && isValidPlanningTeamMemberEntry(newData.members[oldData.members.size()], uid))
+          || (newData.members.size() == oldData.members.size() + 2
+            && isValidPlanningTeamMemberEntry(newData.members[oldData.members.size()], uid)
+            && isValidPlanningTeamMemberEntry(newData.members[oldData.members.size() + 1], uid))
+          || (newData.members.size() == oldData.members.size() + 3
+            && isValidPlanningTeamMemberEntry(newData.members[oldData.members.size()], uid)
+            && isValidPlanningTeamMemberEntry(newData.members[oldData.members.size() + 1], uid)
+            && isValidPlanningTeamMemberEntry(newData.members[oldData.members.size() + 2], uid))
+        );
     }
 
     function isValidPlanningLocation(data, groupId) {
@@ -857,14 +867,8 @@ service cloud.firestore {
 
     // Direct lookup table for joining a library or read-only visitor access by single inviteCode (get only, no list)
     match /library_invites/{inviteCode} {
-      allow get: if isValidId(inviteCode) && (
-        isSignedIn() ||
-        (
-          resource != null &&
-          exists(groupPath(existing().groupId)) &&
-          groupData(existing().groupId).guestEnabled == true
-        )
-      );
+      // Exact-code lookup only (list disabled) so invite links display the library name before sign-in even when guest mode is off.
+      allow get: if isValidId(inviteCode);
       allow list: if false;
       allow create: if isSignedIn()
         && isValidId(inviteCode)

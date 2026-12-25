@@ -65,7 +65,7 @@ export const SongListCard: React.FC<SongListCardProps> = React.memo(({
       onMouseUp={onCancelLongPress}
       onMouseLeave={onCancelLongPress}
       onClick={(e) => onCardClick(song, e)}
-      className={`group/card relative border rounded-lg p-2.5 sm:p-3 transition-all duration-150 flex items-center cursor-pointer shadow-xs hover:shadow-md select-none w-full ${
+      className={`group/card relative border rounded-lg p-3 sm:p-3.5 transition-all duration-150 flex items-center cursor-pointer shadow-xs hover:shadow-md select-none w-full ${
         isMobileActionsOpen ? 'z-30' : 'hover:-translate-y-0.5'
       } ${
         isSelected
@@ -100,20 +100,14 @@ export const SongListCard: React.FC<SongListCardProps> = React.memo(({
       {/* Div unique alignant le titre, l'artiste, les badges et les boutons */}
       <div className="flex items-center justify-between gap-2.5 sm:gap-3 min-w-0 flex-1">
         {/* Title, Artist & Metadata */}
-        <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+        <div className="min-w-0 flex-1 flex flex-col gap-0.5 sm:gap-1">
           <div className="min-w-0 flex items-center gap-1.5">
             <h3
-              className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-800 dark:group-hover:text-blue-400 transition-colors truncate leading-snug"
+              className="text-[17px] sm:text-lg font-bold text-slate-900 dark:text-white group-hover:text-blue-800 dark:group-hover:text-blue-400 transition-colors truncate leading-tight"
               title={displayTitle}
             >
               {displayTitle}
             </h3>
-            <span
-              className="text-[11px] sm:text-xs font-normal text-slate-600 dark:text-gray-400 truncate"
-              title={song.artist || 'Auteur inconnu'}
-            >
-              — {song.artist || 'Auteur inconnu'}
-            </span>
             {linkedVersionCount > 0 && (
               <button
                 type="button"
@@ -134,14 +128,21 @@ export const SongListCard: React.FC<SongListCardProps> = React.memo(({
             )}
           </div>
 
-          <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate flex items-center gap-1.5 flex-wrap">
-            <span>Tonalité : <strong className="text-blue-600 dark:text-blue-400">{song.key || '—'}</strong></span>
-            <span className="text-slate-500 dark:text-gray-600">•</span>
-            <span className="font-mono tabular-nums">{(song.tempo || song.bpm) ? `${song.tempo || song.bpm} BPM` : '— BPM'}</span>
-            <span className="text-slate-500 dark:text-gray-600">•</span>
+          <span
+            className="text-xs sm:text-[13px] font-medium text-slate-600 dark:text-gray-400 truncate leading-snug"
+            title={song.artist || 'Auteur inconnu'}
+          >
+            {song.artist || 'Auteur inconnu'}
+          </span>
+
+          <p className="text-[11px] sm:text-xs text-slate-600 dark:text-gray-400 flex items-center gap-1.5 flex-nowrap whitespace-nowrap overflow-hidden min-w-0">
+            <span className="shrink-0">Tonalité : <strong className="text-blue-600 dark:text-blue-400">{song.key || '—'}</strong></span>
+            <span className="text-slate-500 dark:text-gray-600 shrink-0">•</span>
+            <span className="font-mono tabular-nums shrink-0">{(song.tempo || song.bpm) ? `${song.tempo || song.bpm} BPM` : '— BPM'}</span>
+            <span className="text-slate-500 dark:text-gray-600 shrink-0">•</span>
             <span
               title={durInfo.isDefault ? 'Durée non renseignée' : `Durée : ${durInfo.duration}`}
-              className={`inline-flex items-center gap-1 font-mono tabular-nums font-medium ${
+              className={`inline-flex items-center gap-1 font-mono tabular-nums font-medium shrink-0 ${
                 durInfo.isDefault ? 'text-slate-500 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-400'
               }`}
             >
@@ -150,8 +151,8 @@ export const SongListCard: React.FC<SongListCardProps> = React.memo(({
             </span>
             {showAlbum && song.album ? (
               <>
-                <span className="text-slate-500 dark:text-gray-600">•</span>
-                <span className="truncate" title={`Album : ${song.album}`}>
+                <span className="text-slate-500 dark:text-gray-600 shrink-0">•</span>
+                <span className="min-w-0 truncate" title={`Album : ${song.album}`}>
                   {song.album}
                 </span>
               </>

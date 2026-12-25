@@ -17,6 +17,7 @@ import {
 import { AppSelect, AppSelectOption } from './AppSelect';
 import { MetronomeIcon } from './MetronomeIcon';
 import { useApp } from '../context/AppContext';
+import { useModalEscape } from '../hooks/useModalEscape';
 import { 
   metronomeAudio, 
   MetronomeSound, 
@@ -277,6 +278,8 @@ export const MetronomePopup: React.FC = () => {
     }, 2000);
   }, [handleBpmChange]);
 
+  useModalEscape(isMetronomeOpen, () => setIsMetronomeOpen(false));
+
   // Keyboard shortcut listener
   useEffect(() => {
     if (!isMetronomeOpen) return;
@@ -300,15 +303,12 @@ export const MetronomePopup: React.FC = () => {
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
         e.preventDefault();
         handleBpmStep(e.shiftKey ? -5 : -1);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        setIsMetronomeOpen(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMetronomeOpen, togglePlay, handleBpmStep, setIsMetronomeOpen]);
+  }, [isMetronomeOpen, togglePlay, handleBpmStep]);
 
   const signatureSelectOptions: AppSelectOption[] = SIGNATURE_OPTIONS.map((sig) => ({
     value: String(sig.beats),

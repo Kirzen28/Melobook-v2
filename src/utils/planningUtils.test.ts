@@ -638,6 +638,32 @@ assert.deepEqual(
   resolveSetlistSongLead({ directorUid: null, directorName: null }, 's1'),
   { uid: null, name: null, isInherited: true }
 );
+assert.deepEqual(
+  resolveSetlistSongLead(
+    {
+      directorUid: 'u1',
+      directorName: 'Karlo RIVERA',
+      songOverrides: {
+        s1: { leadUid: 'u1', leadName: 'Karlo RIVERA' }
+      }
+    },
+    's1'
+  ),
+  { uid: 'u1', name: 'Karlo RIVERA', isInherited: true }
+);
+assert.deepEqual(
+  resolveSetlistSongLead(
+    {
+      directorUid: null,
+      directorName: 'Karlo RIVERA',
+      songOverrides: {
+        s1: { leadUid: null, leadName: 'karlo rivera' }
+      }
+    },
+    's1'
+  ),
+  { uid: null, name: 'karlo rivera', isInherited: true }
+);
 assert.equal(
   formatMemberLeadOptionLabel({ displayName: 'Sarah Martin', email: 's@test.com' }, { status: 'available' }),
   'Martin SARAH (Disponible)'

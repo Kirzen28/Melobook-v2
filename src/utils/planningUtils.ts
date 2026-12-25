@@ -1196,6 +1196,21 @@ export interface ResolvedSetlistSongLead {
   isInherited: boolean;
 }
 
+function isLeadSameAsDirector(
+  setlist: Pick<Setlist, 'directorUid' | 'directorName'> | null | undefined,
+  lead: { uid?: string | null; name?: string | null }
+): boolean {
+  const leadUid = lead.uid?.trim() || null;
+  const leadName = lead.name?.trim() || null;
+  const dirUid = setlist?.directorUid?.trim() || null;
+  const dirName = setlist?.directorName?.trim() || null;
+  const sameByUid = Boolean(dirUid && leadUid && dirUid === leadUid);
+  const sameByName = Boolean(
+    dirName && leadName && dirName.toLowerCase() === leadName.toLowerCase() && (!dirUid || !leadUid)
+  );
+  return sameByUid || sameByName;
+}
+
 export function resolveSetlistSongLead(
   setlist?: Pick<Setlist, 'directorUid' | 'directorName' | 'songOverrides'> | null,
   songId?: string | null
@@ -1203,10 +1218,12 @@ export function resolveSetlistSongLead(
   const override = songId ? setlist?.songOverrides?.[songId] : undefined;
   const overrideName = typeof override?.leadName === 'string' ? override.leadName.trim() : '';
   if (overrideName) {
+    const overrideUid = override?.leadUid || null;
+    const isInherited = isLeadSameAsDirector(setlist, { uid: overrideUid, name: overrideName });
     return {
-      uid: override?.leadUid || null,
+      uid: overrideUid,
       name: overrideName,
-      isInherited: false
+      isInherited
     };
   }
   const directorName = typeof setlist?.directorName === 'string' ? setlist.directorName.trim() : '';
@@ -1229,13 +1246,7 @@ export function buildSongLeadOverridePatch(
   if (!nextUid && !nextName) {
     return { leadUid: null, leadName: null };
   }
-  const dirUid = setlist?.directorUid?.trim() || null;
-  const dirName = setlist?.directorName?.trim() || null;
-  const sameByUid = Boolean(dirUid && nextUid && dirUid === nextUid);
-  const sameByName = Boolean(
-    dirName && nextName && dirName.toLowerCase() === nextName.toLowerCase() && (!dirUid || !nextUid)
-  );
-  if (sameByUid || sameByName) {
+  if (isLeadSameAsDirector(setlist, { uid: nextUid, name: nextName })) {
     return { leadUid: null, leadName: null };
   }
   return { leadUid: nextUid, leadName: nextName };

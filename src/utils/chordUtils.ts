@@ -1698,6 +1698,41 @@ export function getSpotifyEmbedUrl(url?: string): string | null {
   return null;
 }
 
+export function normalizeSpotifyUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const clean = url.trim();
+  if (!clean) return null;
+
+  const uriMatch = clean.match(/^spotify:(track|album|playlist|artist|episode|show):([a-zA-Z0-9]+)$/i);
+  if (uriMatch) {
+    return `https://open.spotify.com/${uriMatch[1].toLowerCase()}/${uriMatch[2]}`;
+  }
+
+  const candidate = /^https?:\/\//i.test(clean)
+    ? clean
+    : /^(?:www\.|open\.)?spotify\.com\//i.test(clean)
+      ? `https://${clean}`
+      : '';
+  if (!candidate) return null;
+
+  try {
+    const parsed = new URL(candidate);
+    if (
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      !/(^|\.)spotify\.com$/i.test(parsed.hostname)
+    ) {
+      return null;
+    }
+    const embedMatch = parsed.pathname.match(/^\/embed\/(track|album|playlist|artist|episode|show)\/([a-zA-Z0-9]+)/i);
+    if (embedMatch) {
+      return `https://open.spotify.com/${embedMatch[1].toLowerCase()}/${embedMatch[2]}`;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 // ==========================================
 // DURATION HELPERS
 // ==========================================

@@ -11,6 +11,7 @@ const parentId = Symbol('parent');
 const childId = Symbol('child');
 
 // Empty stack ignores Escape
+assert.equal(stack.canCloseTop(), false);
 assert.equal(stack.handleEscape(), false);
 assert.equal(stack.size(), 0);
 
@@ -23,6 +24,7 @@ stack.push({
   },
 });
 assert.equal(stack.isTop(parentId), true);
+assert.equal(stack.canCloseTop(), true);
 assert.equal(stack.handleEscape(), true);
 assert.equal(closedParent, 1);
 
@@ -40,12 +42,14 @@ assert.equal(stack.isTop(childId), true);
 
 // Busy child blocks Escape and prevents fallthrough to parent
 childCanClose = false;
+assert.equal(stack.canCloseTop(), false);
 assert.equal(stack.handleEscape(), false);
 assert.equal(closedParent, 1);
 assert.equal(closedChild, 0);
 
 // Unblocked child closes alone, then parent becomes top again
 childCanClose = true;
+assert.equal(stack.canCloseTop(), true);
 assert.equal(stack.handleEscape(), true);
 assert.equal(closedChild, 1);
 assert.equal(closedParent, 1);
@@ -56,5 +60,6 @@ assert.equal(stack.isTop(parentId), true);
 
 stack.remove(parentId);
 assert.equal(stack.size(), 0);
+assert.equal(stack.canCloseTop(), false);
 
 console.log('modalStack.test.ts: all assertions passed');

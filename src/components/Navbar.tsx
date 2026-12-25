@@ -4,6 +4,7 @@ import { NAV_SPRING, POPOVER_MOTION } from '../utils/motionPresets';
 import { useApp } from '../context/AppContext';
 import { AppSelect } from './AppSelect';
 import { NotificationsBellPanel } from './NotificationsBellPanel';
+import { useModalEscape } from '../hooks/useModalEscape';
 import { 
   Music2, 
   ListMusic, 
@@ -107,6 +108,8 @@ export const Navbar: React.FC = () => {
     });
   }, []);
 
+  useModalEscape(isMobileMenuOpen, () => setIsMobileMenuOpen(false));
+
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if ((event.target as Element | null)?.closest?.('[data-app-select-portal="true"]')) return;
@@ -114,19 +117,11 @@ export const Navbar: React.FC = () => {
         setIsMobileMenuOpen(false);
       }
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        event.preventDefault();
-        setIsMobileMenuOpen(false);
-      }
-    };
     if (isMobileMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
-      window.addEventListener('keydown', handleKeyDown);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isMobileMenuOpen]);
 

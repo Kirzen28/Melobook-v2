@@ -5,10 +5,13 @@ import {
   computeLegacyGroupToTeamMigrations,
   computePlanningTeamMembershipUpdates,
   countActiveMembersInTeam,
+  inferMemberRolesByPole,
   matchesAnyAccessFilter,
   matchesAnySkillFilter,
   matchesAnyTeamFilter,
   normalizeMemberGroupColor,
+  replaceMemberTeamEntriesByPoles,
+  sameMemberPoleEntries,
   toggleMultiFilterValue
 } from './memberGroupsUtils';
 import type { Group, MemberGroup, PlanningTeam, UserProfile } from '../types';
@@ -158,5 +161,66 @@ assert.equal(matchesAnyTeamFilter(['t1'], ['t2', 't1']), true);
 assert.equal(matchesAnyTeamFilter(['t3'], ['t2', 't1']), false);
 assert.equal(matchesAnyAccessFilter(['membre'], ['admin', 'membre']), true);
 assert.equal(matchesAnyAccessFilter(['regie'], ['admin', 'membre']), false);
+
+// 8. Automatic multi-pole assignment helpers
+assert.deepEqual(
+  inferMemberRolesByPole({
+    instruments: ['Guitare', 'Piano', 'guitare'],
+    vocalRoles: ['Chœur'],
+    voiceType: 'Ténor',
+    regieRoles: ['Projection']
+  }),
+  [
+    { pole: 'musique', roleLabel: 'Guitare, Piano' },
+    { pole: 'chant', roleLabel: 'Chœur, Ténor' },
+    { pole: 'regie', roleLabel: 'Projection' }
+  ]
+);
+assert.deepEqual(
+  inferMemberRolesByPole({ accesses: ['regie'], currentGroup: group }),
+  [{ pole: 'regie', roleLabel: 'Projection' }]
+);
+assert.deepEqual(
+  inferMemberRolesByPole({}),
+  [{ pole: 'musique', roleLabel: 'Membre' }]
+);
+const longRoles = inferMemberRolesByPole({
+  instruments: [
+    'Guitare acoustique',
+    'Guitare électrique',
+    'Piano numérique',
+    'Synthétiseur analogique',
+    'Basse électrique'
+  ]
+});
+assert.equal(longRoles.length, 1);
+assert.equal(longRoles[0].pole, 'musique');
+assert.equal(longRoles[0].roleLabel.length <= 80, true);
+
+const replacedEntries = replaceMemberTeamEntriesByPoles({
+  existingMembers: [
+    { uid: 'u1', displayName: 'Alice', pole: 'musique', roleLabel: 'Piano' },
+    { uid: 'u2', displayName: 'Bob', pole: 'musique', roleLabel: 'Batterie' }
+  ],
+  uid: 'u1',
+  displayName: 'Alice',
+  rolesByPole: [
+    { pole: 'musique', roleLabel: 'Guitare, Piano' },
+    { pole: 'chant', roleLabel: 'Lead' }
+  ]
+});
+assert.equal(replacedEntries.length, 3);
+assert.deepEqual(replacedEntries[0], { uid: 'u2', displayName: 'Bob', pole: 'musique', roleLabel: 'Batterie' });
+assert.equal(
+  sameMemberPoleEntries(replacedEntries, 'u1', 'Alice', [
+    { pole: 'musique', roleLabel: 'Guitare, Piano' },
+    { pole: 'chant', roleLabel: 'Lead' }
+  ]),
+  true
+);
+assert.equal(
+  sameMemberPoleEntries(replacedEntries, 'u1', 'Alice', [{ pole: 'musique', roleLabel: 'Piano' }]),
+  false
+);
 
 console.log('memberGroupsUtils tests passed');

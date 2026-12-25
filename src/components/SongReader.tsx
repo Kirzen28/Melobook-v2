@@ -13,6 +13,7 @@ import {
 import { useMidi } from '../context/MidiContext';
 import { VocalArrangementSelector } from './editor/VocalArrangementSelector';
 import { AppSelect } from './AppSelect';
+import { useModalEscape } from '../hooks/useModalEscape';
 import { metronomeAudio } from '../utils/metronomeAudio';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
 import { resolveSetlistSongLead } from '../utils/planningUtils';
@@ -162,6 +163,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSettingsDrawer, setShowSettingsDrawer] = useState(false);
+  useModalEscape(showSettingsDrawer, () => setShowSettingsDrawer(false));
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showPdfModal, setShowPdfModal] = useState(false);
   const [showLanguageModal, setShowLanguageModal] = useState(false);

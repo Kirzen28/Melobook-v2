@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUpDown,
   Calendar,
   Check,
+  ChevronDown,
   Copy,
   Edit3,
   GitBranch,
@@ -36,6 +37,7 @@ import {
 } from '../types';
 import { useApp } from '../context/AppContext';
 import { MembersOrgChart } from './MembersOrgChart';
+import { SongAlphabetRail } from './SongAlphabetRail';
 import { VocalTessituraModal } from './VocalTessituraModal';
 import { MemberSkillsModal, MemberSkillsModalTab } from './MemberSkillsModal';
 import { SuperAdminEditBadgeButton } from './SuperAdminEditBadgeButton';
@@ -78,7 +80,7 @@ import {
   resolvePlanningLocationAddress
 } from '../utils/planningUtils';
 import { PlanningLocationSelector } from './PlanningLogisticsControls';
-import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../utils/motionPresets';
+import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION, POPOVER_MOTION } from '../utils/motionPresets';
 import { UserAvatar } from '../utils/avatarPresets';
 import { includesAllTokensIgnoreAccents } from '../utils/songSearchUtils';
 import {
@@ -87,14 +89,15 @@ import {
   buildPlanningTeamMembersFromUids,
   buildPlanningTeamsByUid,
   countActiveMembersInTeam,
-  inferPrimaryMemberRoleForTeam,
+  inferMemberRolesByPole,
   matchesAnyAccessFilter,
   matchesAnySkillFilter,
   matchesAnyTeamFilter,
   normalizeMemberGroupColor,
+  replaceMemberTeamEntriesByPoles,
+  sameMemberPoleEntries,
   toggleMultiFilterValue
 } from '../utils/memberGroupsUtils';
-import { updateMemberTeamRoleEntry } from '../utils/orgChartUtils';
 import {
   compareMembersByFirstName,
   formatMemberDisplayName,
@@ -152,6 +155,21 @@ export const MembersDirectory: React.FC = () => {
   const [accessFilters, setAccessFilters] = useState<AccessPermission[]>([]);
   const [skillFilters, setSkillFilters] = useState<string[]>([]);
   const [teamFilters, setTeamFilters] = useState<string[]>([]);
+  const [expandedMemberUids, setExpandedMemberUids] = useState<Set<string>>(() => new Set());
+  const toggleExpandMember = (uid: string) => {
+    setExpandedMemberUids((prev) => {
+      const next = new Set(prev);
+      if (next.has(uid)) next.delete(uid);
+      else next.add(uid);
+      return next;
+    });
+  };
+  const [gridActiveLetter, setGridActiveLetter] = useState<string>('A');
+  const [isAlphabetGridOpen, setIsAlphabetGridOpen] = useState(false);
+  const ALL_LETTERS = useMemo(() => [
+    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
+    'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '#'
+  ], []);
 
   // Detail & Edit modal state
   const [inspectingMember, setInspectingMember] = useState<UserProfile | null>(null);
@@ -166,9 +184,6 @@ export const MembersDirectory: React.FC = () => {
   const [isTessituraModalOpen, setIsTessituraModalOpen] = useState(false);
   const [skillsModalTab, setSkillsModalTab] = useState<MemberSkillsModalTab | null>(null);
   const [draftTeamIds, setDraftTeamIds] = useState<string[]>([]);
-  const [draftTeamRoles, setDraftTeamRoles] = useState<
-    Record<string, { pole: PlanningPole; roleLabel: string }>
-  >({});
   const [draftAccesses, setDraftAccesses] = useState<AccessPermission[]>([]);
   const [customInstrumentInput, setCustomInstrumentInput] = useState('');
   const [customVocalInput, setCustomVocalInput] = useState('');
@@ -370,6 +385,51 @@ export const MembersDirectory: React.FC = () => {
     tableSort
   ]);
 
+  const alphabeticalMemberGroups = useMemo(() => {
+    const groups = new Map<string, UserProfile[]>();
+    for (const member of filteredMembers) {
+      const rawName = formatMemberDisplayName(member, 'Membre').trim();
+      const firstChar = rawName
+        .charAt(0)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase();
+      const letter = /^[A-Z]$/.test(firstChar) ? firstChar : '#';
+      const bucket = groups.get(letter);
+      if (bucket) bucket.push(member);
+      else groups.set(letter, [member]);
+    }
+    return ALL_LETTERS
+      .filter((letter) => groups.has(letter))
+      .map((letter) => ({
+        letter,
+        members: [...(groups.get(letter) || [])].sort(compareMembersByFirstName)
+      }));
+  }, [filteredMembers, ALL_LETTERS]);
+
+  const availableMemberLettersSet = useMemo(
+    () => new Set(alphabeticalMemberGroups.map((g) => g.letter)),
+    [alphabeticalMemberGroups]
+  );
+
+  const letterMemberCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    alphabeticalMemberGroups.forEach((g) => counts.set(g.letter, g.members.length));
+    return counts;
+  }, [alphabeticalMemberGroups]);
+
+  const scrollToMemberLetter = useCallback((letter: string, behavior: ScrollBehavior = 'smooth') => {
+    const elem = document.getElementById(`member-section-letter-${letter}`);
+    if (elem) {
+      elem.scrollIntoView({ behavior, block: 'start' });
+    }
+  }, []);
+
+  const handleOpenMemberAlphabetGrid = useCallback((letter: string) => {
+    setGridActiveLetter(letter);
+    setIsAlphabetGridOpen(true);
+  }, []);
+
   const hasActiveFilter = Boolean(
     accessFilters.length > 0 ||
       skillFilters.length > 0 ||
@@ -457,28 +517,35 @@ export const MembersDirectory: React.FC = () => {
 
   // Escape key closes topmost overlay
   useEffect(() => {
-    if (!editingMember && !inspectingMember && !isTeamsModalOpen && !isTessituraModalOpen) return;
+    if (!editingMember && !inspectingMember && !isTeamsModalOpen && !isTessituraModalOpen && !isAlphabetGridOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (isTessituraModalOpen) setIsTessituraModalOpen(false);
+      if (isAlphabetGridOpen) setIsAlphabetGridOpen(false);
+      else if (isTessituraModalOpen) setIsTessituraModalOpen(false);
       else if (isTeamsModalOpen) setIsTeamsModalOpen(false);
       else if (editingMember) setEditingMember(null);
       else if (inspectingMember) setInspectingMember(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editingMember, inspectingMember, isTeamsModalOpen, isTessituraModalOpen]);
+  }, [editingMember, inspectingMember, isTeamsModalOpen, isTessituraModalOpen, isAlphabetGridOpen]);
+
+  const draftInferredPoleEntries = useMemo(
+    () =>
+      inferMemberRolesByPole({
+        instruments: draftInstruments,
+        vocalRoles: draftVocalRoles,
+        voiceType: draftVocalProfile?.voiceType,
+        regieRoles: draftRegieRoles,
+        accesses: draftAccesses,
+        currentGroup,
+        emptyFallbackLabel: 'Membre'
+      }),
+    [draftInstruments, draftVocalRoles, draftVocalProfile?.voiceType, draftRegieRoles, draftAccesses, currentGroup]
+  );
 
   const openEditModal = (member: UserProfile) => {
     const parts = splitMemberNameParts(member);
-    const fallbackRole = inferPrimaryMemberRoleForTeam(member, currentGroup);
-    const initialRoles: Record<string, { pole: PlanningPole; roleLabel: string }> = {};
-    for (const team of planningTeams) {
-      const existingEntry = (team.members || []).find(m => m.uid === member.uid);
-      initialRoles[team.id] = existingEntry
-        ? { pole: existingEntry.pole, roleLabel: existingEntry.roleLabel || fallbackRole.roleLabel }
-        : { pole: fallbackRole.pole, roleLabel: fallbackRole.roleLabel };
-    }
     setEditingMember(member);
     setDraftFirstName(parts.firstName);
     setDraftLastName(parts.lastName);
@@ -491,7 +558,6 @@ export const MembersDirectory: React.FC = () => {
     setDraftVocalProfile(member.vocalProfile ?? null);
     setIsTessituraModalOpen(false);
     setDraftTeamIds((planningTeamsByUid.get(member.uid) || []).map(t => t.id));
-    setDraftTeamRoles(initialRoles);
     setDraftAccesses(
       resolveMemberAccesses(currentGroup, member.uid, member.role, member.accesses)
     );
@@ -730,49 +796,39 @@ export const MembersDirectory: React.FC = () => {
           : {})
       });
       if (canManageTeams && planningTeams.length > 0) {
-        const resolvedName = canEditEditingMemberIdentity
-          ? [draftFirstName.trim(), draftLastName.trim()].filter(Boolean).join(' ')
-          : formatMemberDisplayName(editingMember, 'Membre');
+        const resolvedName = (
+          canEditEditingMemberIdentity
+            ? [draftFirstName.trim(), draftLastName.trim()].filter(Boolean).join(' ')
+            : formatMemberDisplayName(editingMember, 'Membre')
+        ) || formatMemberDisplayName(editingMember, 'Membre');
         const wantedSet = new Set(draftTeamIds);
-        const fallbackRole = inferPrimaryMemberRoleForTeam(
-          {
-            ...editingMember,
-            instruments: draftInstruments,
-            vocalRoles: draftVocalRoles,
-            regieRoles: draftRegieRoles,
-            vocalProfile: draftVocalProfile
-          },
-          currentGroup
-        );
         const teamUpdates: Promise<void>[] = [];
         for (const team of planningTeams) {
           const currentMembers = team.members || [];
-          const existingEntry = currentMembers.find(m => m.uid === editingMember.uid);
+          const hasMember = currentMembers.some(m => m.uid === editingMember.uid);
           const shouldBeInTeam = wantedSet.has(team.id);
 
-          if (existingEntry && !shouldBeInTeam) {
+          if (hasMember && !shouldBeInTeam) {
             teamUpdates.push(
               updatePlanningTeam(team.id, {
                 members: currentMembers.filter(m => m.uid !== editingMember.uid)
               })
             );
           } else if (shouldBeInTeam) {
-            const roleDraft = draftTeamRoles[team.id] || fallbackRole;
-            const cleanRole = roleDraft.roleLabel.trim().slice(0, 80) || fallbackRole.roleLabel;
-            const changed =
-              !existingEntry ||
-              existingEntry.pole !== roleDraft.pole ||
-              (existingEntry.roleLabel || '') !== cleanRole ||
-              existingEntry.displayName !== resolvedName;
+            const changed = !sameMemberPoleEntries(
+              currentMembers,
+              editingMember.uid,
+              resolvedName,
+              draftInferredPoleEntries
+            );
             if (changed) {
               teamUpdates.push(
                 updatePlanningTeam(team.id, {
-                  members: updateMemberTeamRoleEntry({
+                  members: replaceMemberTeamEntriesByPoles({
                     existingMembers: currentMembers,
                     uid: editingMember.uid,
-                    displayName: resolvedName || formatMemberDisplayName(editingMember, 'Membre'),
-                    nextPole: roleDraft.pole,
-                    nextRoleLabel: cleanRole
+                    displayName: resolvedName,
+                    rolesByPole: draftInferredPoleEntries
                   })
                 })
               );
@@ -810,7 +866,7 @@ export const MembersDirectory: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 text-slate-900 dark:text-[#E0E0E0]">
+    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 space-y-3 sm:space-y-4 text-slate-900 dark:text-[#E0E0E0]">
       {/* Compact Sub-tabs, Counter & Actions */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -913,12 +969,12 @@ export const MembersDirectory: React.FC = () => {
       {membersSubTab === 'directory' ? (
         <>
 
-      {/* Search, Styled Filters & View Toggle Toolbar */}
-      <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-3 sm:p-4 space-y-2.5">
-        <div className="flex flex-col xl:flex-row xl:items-center gap-2.5">
+      {/* Compact Search & Filter Bar — aligned with SongList */}
+      <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-lg p-2.5 space-y-2">
+        <div className="flex flex-col md:flex-row md:items-center gap-2">
           {/* Fast Search Input */}
-          <div className="relative xl:flex-1 min-w-0">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -931,23 +987,23 @@ export const MembersDirectory: React.FC = () => {
               }}
               aria-label="Rechercher un membre, un instrument, une voix ou un numéro"
               placeholder="Rechercher un membre, un instrument, un téléphone..."
-              className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-lg pl-9 pr-9 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
+              className="w-full h-[34px] bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-9 pr-8 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md bg-white dark:bg-[#141418] border border-slate-300 dark:border-[#2E2E38] text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                 aria-label="Effacer la recherche"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] xl:flex xl:items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 gap-2 w-full md:flex md:items-center md:gap-1.5 md:w-auto shrink-0">
             <AppMultiSelect
-              className="xl:w-48"
+              className="md:w-auto md:max-w-[148px] min-w-0"
               selectedValues={skillFilters}
               onToggleValue={(val) =>
                 setSkillFilters(prev =>
@@ -956,7 +1012,7 @@ export const MembersDirectory: React.FC = () => {
               }
               onClearAll={() => setSkillFilters([])}
               groups={skillFilterGroups}
-              allLabel="Toutes compétences"
+              allLabel="Compétences"
               multipleLabel="Compétences"
               ariaLabel="Filtrer par instruments, voix ou régie"
               menuLabel="Instruments, voix et régie"
@@ -966,7 +1022,7 @@ export const MembersDirectory: React.FC = () => {
 
             {(planningTeams.length > 0 || canManageTeams) && (
               <AppMultiSelect
-                className="xl:w-48"
+                className="md:w-auto md:max-w-[148px] min-w-0"
                 selectedValues={teamFilters}
                 onToggleValue={(val) =>
                   setTeamFilters(prev => toggleMultiFilterValue(prev, val))
@@ -986,7 +1042,7 @@ export const MembersDirectory: React.FC = () => {
                       }
                     : undefined
                 }))}
-                allLabel="Toutes les équipes"
+                allLabel="Équipes"
                 multipleLabel="Équipes"
                 triggerLabel={
                   singleSelectedTeam ? (
@@ -1043,7 +1099,7 @@ export const MembersDirectory: React.FC = () => {
             )}
 
             <AppMultiSelect
-              className="xl:w-44"
+              className="md:w-auto md:max-w-[132px] min-w-0"
               selectedValues={accessFilters}
               onToggleValue={(val) =>
                 setAccessFilters(prev => toggleMultiFilterValue(prev, val as AccessPermission))
@@ -1054,7 +1110,7 @@ export const MembersDirectory: React.FC = () => {
                 label: ACCESS_DEFINITIONS[acc].shortLabel,
                 count: accessCounts[acc]
               }))}
-              allLabel="Tous les accès"
+              allLabel="Accès"
               allCount={accessCounts.all}
               multipleLabel="Accès"
               ariaLabel="Filtrer par accès"
@@ -1067,35 +1123,37 @@ export const MembersDirectory: React.FC = () => {
             <div
               role="group"
               aria-label="Mode d’affichage"
-              className="inline-flex items-center gap-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] p-1 rounded-lg border border-slate-300 dark:border-[#333] shrink-0"
+              className="inline-flex items-center gap-0.5 bg-[#EDF1F5] dark:bg-[#1C1C1E] p-0.5 rounded-md border border-slate-300 dark:border-[#333] h-[34px] shrink-0"
             >
               <button
                 type="button"
                 onClick={() => handleSetViewMode('cards')}
                 aria-pressed={viewMode === 'cards'}
                 title="Vue cartes"
-                className={`flex-1 sm:flex-initial px-2.5 py-1 rounded-md border text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                aria-label="Vue cartes"
+                className={`flex-1 md:flex-initial h-full px-2.5 rounded-[5px] border text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
                   viewMode === 'cards'
                     ? 'bg-white dark:bg-[#111112] text-slate-900 dark:text-white border-slate-300 dark:border-[#3A3A44] shadow-xs'
                     : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Cartes</span>
+                <span className="md:hidden">Cartes</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSetViewMode('table')}
                 aria-pressed={viewMode === 'table'}
                 title="Vue tableau compact"
-                className={`flex-1 sm:flex-initial px-2.5 py-1 rounded-md border text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                aria-label="Vue tableau compact"
+                className={`flex-1 md:flex-initial h-full px-2.5 rounded-[5px] border text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
                   viewMode === 'table'
                     ? 'bg-white dark:bg-[#111112] text-slate-900 dark:text-white border-slate-300 dark:border-[#3A3A44] shadow-xs'
                     : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <List className="w-3.5 h-3.5" />
-                <span>Tableau</span>
+                <span className="md:hidden">Tableau</span>
               </button>
             </div>
           </div>
@@ -1312,195 +1370,437 @@ export const MembersDirectory: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredMembers.map((member, index) => {
-            const accesses = resolveMemberAccesses(
-              currentGroup,
-              member.uid,
-              member.role,
-              member.accesses
-            );
-            const isOwner = Boolean(currentGroup?.ownerId && currentGroup.ownerId === member.uid);
-            const isSelf = currentUser?.uid === member.uid;
-            const instruments = member.instruments || [];
-            const vocalRoles = member.vocalRoles || [];
-            const regieRoles = member.regieRoles || [];
-            const memberTeamsList = planningTeamsByUid.get(member.uid) || [];
-            const upcoming = upcomingServicesByUid.get(member.uid) || [];
-            const editable = canEditMember(member);
-            const telHref = buildTelHref(member.phone);
-            const waHref = buildWhatsAppHref(member.phone);
+        <div className="relative">
+          {!searchQuery.trim() && (
+            <SongAlphabetRail
+              letters={ALL_LETTERS}
+              availableLettersSet={availableMemberLettersSet}
+              letterSongCounts={letterMemberCounts}
+              isAlphabeticalMode={!searchQuery.trim()}
+              hasAlphabetGroups={alphabeticalMemberGroups.length > 0}
+              onScrollToLetter={scrollToMemberLetter}
+              onOpenAlphabetGrid={handleOpenMemberAlphabetGrid}
+              emptyLetterLabel={(letter) => `Aucun membre en ${letter}`}
+            />
+          )}
 
-            return (
-              <div
-                key={`${member.uid}-${index}`}
-                onClick={() => setInspectingMember(member)}
-                className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] hover:border-blue-500/40 rounded-xl p-4 flex flex-col justify-between gap-3.5 transition-colors cursor-pointer group"
-              >
-                <div className="space-y-3">
-                  {/* Trombinoscope Top: Portrait + Name + Unboxed Access Line */}
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-center gap-3 min-w-0">
+          {(() => {
+            const renderMemberRow = (member: UserProfile, index: number) => {
+              const accesses = resolveMemberAccesses(
+                currentGroup,
+                member.uid,
+                member.role,
+                member.accesses
+              );
+              const isOwner = Boolean(currentGroup?.ownerId && currentGroup.ownerId === member.uid);
+              const isSelf = currentUser?.uid === member.uid;
+              const instruments = member.instruments || [];
+              const vocalRoles = member.vocalRoles || [];
+              const regieRoles = member.regieRoles || [];
+              const memberTeamsList = planningTeamsByUid.get(member.uid) || [];
+              const upcoming = upcomingServicesByUid.get(member.uid) || [];
+              const editable = canEditMember(member);
+              const telHref = buildTelHref(member.phone);
+              const waHref = buildWhatsAppHref(member.phone);
+              const isExpanded = expandedMemberUids.has(member.uid);
+              const displayName = formatMemberDisplayName(member, 'Membre');
+              const teamSummary = memberTeamsList.length > 0
+                ? memberTeamsList.map(t => t.name).join(' · ')
+                : 'Sans équipe';
+
+              return (
+                <div
+                  key={`${member.uid}-${index}`}
+                  className={`bg-white dark:bg-[#111112] border rounded-xl overflow-hidden transition-colors ${
+                    isExpanded
+                      ? 'border-blue-500/40'
+                      : 'border-slate-200 dark:border-[#222224] hover:border-blue-500/35'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleExpandMember(member.uid)}
+                    className="w-full px-3.5 sm:px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-slate-50 dark:hover:bg-[#16161B] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500/40"
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       <UserAvatar
-                        displayName={formatMemberDisplayName(member, 'Membre')}
-                        sizeClass="w-12 h-12 text-base"
-                        iconClass="w-5 h-5"
+                        displayName={displayName}
+                        sizeClass="w-9 h-9 text-xs"
+                        iconClass="w-4 h-4"
                         fallbackClassName="bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-200 border border-slate-300 dark:border-[#32323A]"
                       />
-                      <div className="min-w-0">
-                        <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                          {formatMemberDisplayName(member, 'Membre')}
+                      <div className="min-w-0 flex-1">
+                        <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate leading-snug">
+                          {displayName}
                           {isSelf && (
                             <span className="ml-1.5 text-xs font-medium text-blue-600 dark:text-blue-400">
                               (Moi)
                             </span>
                           )}
                         </h2>
-                        <div className="text-[11px] text-slate-500 dark:text-gray-400 truncate mt-0.5">
-                          {isOwner
-                            ? 'Propriétaire · Admin'
-                            : accesses.map(a => ACCESS_DEFINITIONS[a].shortLabel).join(' · ')}
-                        </div>
                       </div>
                     </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-400 dark:text-gray-500 shrink-0 transition-transform duration-150 ${
+                        isExpanded ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
+                      }`}
+                    />
+                  </button>
 
-                    {editable && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openEditModal(member);
-                        }}
-                        className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
-                        title="Modifier la fiche"
-                        aria-label={`Modifier la fiche de ${formatMemberDisplayName(member, 'Membre')}`}
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
+                  {isExpanded && (
+                    <div className="border-t border-slate-200/80 dark:border-[#222226] px-3.5 sm:px-4 py-3.5 space-y-3.5 bg-slate-50/50 dark:bg-[#141417] text-xs">
+                      {/* 1. Contact: Phone & Email (hide empty rows) */}
+                      {(member.phone || member.email || (!member.phone && (isSelf || canManageGroups))) && (
+                        <div className="space-y-2 pb-3 border-b border-slate-200/70 dark:border-[#22222A]">
+                          {member.phone ? (
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-2 min-w-0 font-mono tabular-nums text-slate-700 dark:text-gray-200">
+                                <Phone className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                                <span className="truncate">{member.phone}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {telHref && (
+                                  <a
+                                    href={telHref}
+                                    aria-label={`Appeler ${displayName}`}
+                                    className="px-2.5 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-300 dark:border-[#333] hover:border-blue-400 dark:hover:border-blue-500/60 text-slate-800 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                                  >
+                                    <Phone className="w-3 h-3 shrink-0" />
+                                    <span>Appeler</span>
+                                  </a>
+                                )}
+                                {waHref && (
+                                  <a
+                                    href={waHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={`Écrire sur WhatsApp à ${displayName}`}
+                                    className="px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                                  >
+                                    <MessageCircle className="w-3 h-3 shrink-0" />
+                                    <span>WhatsApp</span>
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyContact(member.phone!, 'Numéro')}
+                                  title="Copier le numéro"
+                                  aria-label={`Copier le numéro de ${displayName}`}
+                                  className="px-2 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-slate-100 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <Copy className="w-3 h-3 shrink-0" />
+                                  <span>Copier</span>
+                                </button>
+                              </div>
+                            </div>
+                          ) : (isSelf || canManageGroups) ? (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(member)}
+                              className="px-2.5 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-slate-100 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Plus className="w-3 h-3 shrink-0" />
+                              <span>{isSelf ? 'Ajouter mon numéro' : 'Ajouter un numéro'}</span>
+                            </button>
+                          ) : null}
 
-                  {/* Instruments & Voices */}
-                  <div className="space-y-1.5 text-xs">
-                    <div className="flex items-start gap-2">
-                      <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                      <div className="min-w-0 text-slate-700 dark:text-gray-300">
-                        {instruments.length > 0 ? (
-                          instruments.join(' · ')
-                        ) : (
-                          <span className="text-slate-400 dark:text-gray-500">
-                            Aucun instrument renseigné
-                          </span>
+                          {member.email && (
+                            <div className={`flex items-center justify-between gap-2 flex-wrap ${member.phone || (!member.phone && (isSelf || canManageGroups)) ? 'pt-2 border-t border-slate-200/60 dark:border-[#23232A]' : ''}`}>
+                              <div className="flex items-center gap-2 min-w-0 font-mono text-slate-600 dark:text-gray-300">
+                                <Mail className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                                <span className="truncate">{member.email}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <a
+                                  href={`mailto:${member.email}`}
+                                  aria-label={`Écrire un email à ${displayName}`}
+                                  className="px-2.5 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-300 dark:border-[#333] hover:border-blue-400 dark:hover:border-blue-500/60 text-slate-700 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                                >
+                                  <Mail className="w-3 h-3 shrink-0" />
+                                  <span>Écrire</span>
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyContact(member.email, 'Email')}
+                                  title="Copier l'email"
+                                  aria-label={`Copier l'email de ${displayName}`}
+                                  className="px-2 py-1 rounded-md bg-white dark:bg-[#1C1C22] hover:bg-slate-100 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <Copy className="w-3 h-3 shrink-0" />
+                                  <span>Copier</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 2. Skills & Teams (only non-empty sections) */}
+                      {(instruments.length > 0 || vocalRoles.length > 0 || member.vocalProfile || regieRoles.length > 0 || memberTeamsList.length > 0) && (
+                        <div className="space-y-2">
+                          {instruments.length > 0 && (
+                            <div className="flex items-start gap-2">
+                              <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                              <div className="min-w-0 text-slate-700 dark:text-gray-300">
+                                <span className="text-slate-500 dark:text-gray-400">Instruments : </span>
+                                {instruments.join(' · ')}
+                              </div>
+                            </div>
+                          )}
+
+                          {(vocalRoles.length > 0 || member.vocalProfile) && (
+                            <div className="flex items-start gap-2">
+                              <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
+                              <div className="min-w-0 text-slate-700 dark:text-gray-300 space-y-0.5">
+                                {vocalRoles.length > 0 && (
+                                  <div>
+                                    <span className="text-slate-500 dark:text-gray-400">Rôles vocaux : </span>
+                                    {vocalRoles.join(' · ')}
+                                  </div>
+                                )}
+                                {member.vocalProfile && (
+                                  <div className="text-[11px] text-slate-600 dark:text-gray-400 font-mono tabular-nums">
+                                    <span className="font-sans text-slate-500 dark:text-gray-400">Tessiture : </span>
+                                    {formatVocalProfileSummary(member.vocalProfile)}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {regieRoles.length > 0 && (
+                            <div className="flex items-start gap-2">
+                              <Monitor className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
+                              <div className="min-w-0 text-slate-700 dark:text-gray-300">
+                                <span className="text-slate-500 dark:text-gray-400">Régie : </span>
+                                {regieRoles.join(' · ')}
+                              </div>
+                            </div>
+                          )}
+
+                          {memberTeamsList.length > 0 && (
+                            <div className="flex items-start gap-2">
+                              <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                              <div className="min-w-0 text-slate-700 dark:text-gray-300">
+                                <span className="text-slate-500 dark:text-gray-400">Équipes : </span>
+                                {teamSummary}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 3. Library Access (summary + admin direct toggles) */}
+                      <div className="pt-2.5 border-t border-slate-200/70 dark:border-[#22222A] space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
+                            <Shield className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                            <span>Accès bibliothèque</span>
+                          </div>
+                          {!canManageGroups && (
+                            <span className="text-[11px] text-slate-600 dark:text-gray-400">
+                              {isOwner ? 'Propriétaire · Admin' : formatAccessSummary(accesses)}
+                            </span>
+                          )}
+                        </div>
+
+                        {canManageGroups && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {ACCESS_ORDER.map(acc => {
+                              const active = accesses.includes(acc);
+                              return (
+                                <button
+                                  key={acc}
+                                  type="button"
+                                  disabled={isOwner}
+                                  onClick={() =>
+                                    updateUserAccesses(
+                                      member.uid,
+                                      toggleAccessInList(accesses, acc, isOwner)
+                                    )
+                                  }
+                                  className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                                    active
+                                      ? 'bg-blue-600 text-white border-blue-500'
+                                      : 'bg-white dark:bg-[#17171C] border-slate-200 dark:border-[#2A2A32] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                                  }`}
+                                >
+                                  {ACCESS_DEFINITIONS[acc].shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
                         )}
                       </div>
-                    </div>
 
-                    {(vocalRoles.length > 0 || member.vocalProfile) && (
-                      <div className="flex items-start gap-2">
-                        <Mic2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 text-slate-700 dark:text-gray-300 space-y-0.5">
-                          {vocalRoles.length > 0 && (
-                            <div className="truncate">
-                              <span className="text-slate-500 dark:text-gray-400">Rôles : </span>
-                              {vocalRoles.join(' · ')}
-                            </div>
-                          )}
-                          {member.vocalProfile && (
-                            <div className="text-[11px] text-slate-600 dark:text-gray-400 font-mono tabular-nums truncate">
-                              <span className="font-sans text-slate-500 dark:text-gray-400">Tessiture : </span>
-                              {formatVocalProfileSummary(member.vocalProfile)}
-                            </div>
-                          )}
+                      {/* 4. Upcoming Services (hide if empty) */}
+                      {upcoming.length > 0 && (
+                        <div className="pt-2.5 border-t border-slate-200/70 dark:border-[#22222A] space-y-2">
+                          <div className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span>Prochains services</span>
+                          </div>
+                          <div className="divide-y divide-slate-200 dark:divide-[#202026] border border-slate-200 dark:border-[#242429] rounded-lg bg-white dark:bg-[#111113] overflow-hidden">
+                            {upcoming.slice(0, 6).map((item, idx) => (
+                              <button
+                                key={`${item.targetId}-${idx}`}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedPlanningTargetId(item.targetId);
+                                  setActiveTab('planning');
+                                }}
+                                className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 dark:hover:bg-[#18181D] cursor-pointer transition-colors"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                    {item.title}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-gray-400">
+                                    {item.roleLabel}
+                                  </div>
+                                </div>
+                                <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400 tabular-nums shrink-0">
+                                  {formatPlanningDateFr(item.date)}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
-
-                    {regieRoles.length > 0 && (
-                      <div className="flex items-start gap-2">
-                        <Monitor className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 text-slate-700 dark:text-gray-300 truncate">
-                          <span className="text-slate-500 dark:text-gray-400">Régie : </span>
-                          {regieRoles.join(' · ')}
-                        </div>
-                      </div>
-                    )}
-
-                    {memberTeamsList.length > 0 && (
-                      <div className="flex items-start gap-2">
-                        <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                        <div className="min-w-0 text-slate-600 dark:text-gray-400 font-medium">
-                          {memberTeamsList.map(t => t.name).join(' · ')}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Footer: Contact (Phone/WhatsApp/Email) + Next Service */}
-                <div className="pt-2.5 border-t border-slate-200 dark:border-[#202026] space-y-2 text-[11px] text-slate-500 dark:text-gray-400">
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <span className="truncate font-mono tabular-nums">
-                      {member.phone || member.email || '—'}
-                    </span>
-                    {upcoming.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedPlanningTargetId(upcoming[0].targetId);
-                          setActiveTab('planning');
-                        }}
-                        className="shrink-0 px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800/60 font-semibold text-blue-700 dark:text-blue-300 tabular-nums cursor-pointer transition-colors"
-                      >
-                        {formatPlanningDateFr(upcoming[0].date)}
-                      </button>
-                    )}
-                  </div>
-
-                  {(telHref || waHref) && (
-                    <div
-                      className="flex items-center gap-1.5"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {telHref && (
-                        <a
-                          href={telHref}
-                          aria-label={`Appeler ${formatMemberDisplayName(member, 'Membre')}`}
-                          className="flex-1 px-2 py-1 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-300 dark:border-[#333] hover:border-blue-400 dark:hover:border-blue-500/60 text-slate-700 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
-                        >
-                          <Phone className="w-3 h-3 shrink-0" />
-                          <span>Appeler</span>
-                        </a>
                       )}
-                      {waHref && (
-                        <a
-                          href={waHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Écrire sur WhatsApp à ${formatMemberDisplayName(member, 'Membre')}`}
-                          className="flex-1 px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-700/60 text-emerald-700 dark:text-emerald-300 font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
-                        >
-                          <MessageCircle className="w-3 h-3 shrink-0" />
-                          <span>WhatsApp</span>
-                        </a>
-                      )}
-                      {member.phone && (
-                        <button
-                          type="button"
-                          onClick={() => handleCopyContact(member.phone!, 'Numéro')}
-                          title="Copier le numéro"
-                          aria-label={`Copier le numéro de ${formatMemberDisplayName(member, 'Membre')}`}
-                          className="w-7 h-7 rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                        >
-                          <Copy className="w-3 h-3" />
-                        </button>
+
+                      {/* 5. Edit action (no "Voir la fiche" button) */}
+                      {editable && (
+                        <div className="pt-2 border-t border-slate-200/70 dark:border-[#22222A] flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(member)}
+                            className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#25252B] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-200 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                            aria-label={`Modifier la fiche de ${displayName}`}
+                          >
+                            <Edit3 className="w-3 h-3 shrink-0" />
+                            <span>Modifier</span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   )}
                 </div>
+              );
+            };
+
+            return (
+              <div className={`space-y-4 w-full ${!searchQuery.trim() ? 'pr-7 sm:pr-10 lg:pr-0' : ''}`}>
+                {!searchQuery.trim() ? (
+                  alphabeticalMemberGroups.map((group) => (
+                    <div
+                      key={group.letter}
+                      id={`member-section-letter-${group.letter}`}
+                      data-letter-section={group.letter}
+                      className="scroll-mt-24 [content-visibility:auto] [contain-intrinsic-size:auto_180px]"
+                    >
+                      <div className="sticky top-[var(--app-header-offset)] z-20 py-1.5 px-3 bg-[#F4F6F9]/95 dark:bg-[#0A0A0B]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#222224] flex items-center justify-between mb-2 rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenMemberAlphabetGrid(group.letter)}
+                          className="w-7 h-7 rounded-md bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-black text-sm flex items-center justify-center shadow-xs transition-all cursor-pointer"
+                          title="Ouvrir la grille A–Z"
+                          aria-label={`Lettre ${group.letter} — ouvrir la grille alphabétique`}
+                        >
+                          {group.letter}
+                        </button>
+                      </div>
+                      <div className="flex flex-col gap-2 w-full">
+                        {group.members.map((member, index) => renderMemberRow(member, index))}
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="flex flex-col gap-2 w-full">
+                    {filteredMembers.map((member, index) => renderMemberRow(member, index))}
+                  </div>
+                )}
               </div>
             );
-          })}
+          })()}
+
+          {/* Modal: Grille alphabétique A-Z rapide */}
+          <AnimatePresence>
+            {isAlphabetGridOpen && (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="member-alphabet-grid-title"
+                onClick={() => setIsAlphabetGridOpen(false)}
+                className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+              >
+                <motion.div
+                  {...POPOVER_MOTION}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-sm bg-white dark:bg-[#141416] border border-slate-200 dark:border-[#2A2A2D] rounded-2xl shadow-2xl p-4 sm:p-5"
+                >
+                  <div className="flex items-center justify-between gap-3 mb-3">
+                    <div>
+                      <h3
+                        id="member-alphabet-grid-title"
+                        className="text-sm font-bold text-slate-900 dark:text-white tracking-tight"
+                      >
+                        Index alphabétique
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-gray-400 tabular-nums mt-0.5">
+                        {filteredMembers.length} membre{filteredMembers.length > 1 ? 's' : ''} · {alphabeticalMemberGroups.length} lettre{alphabeticalMemberGroups.length > 1 ? 's' : ''} active{alphabeticalMemberGroups.length > 1 ? 's' : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsAlphabetGridOpen(false)}
+                      className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#222226] flex items-center justify-center transition-colors cursor-pointer"
+                      aria-label="Fermer l'index alphabétique"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                    {ALL_LETTERS.map((letter) => {
+                      const count = letterMemberCounts.get(letter) ?? 0;
+                      const hasMembers = count > 0;
+                      const isActive = gridActiveLetter === letter;
+                      return (
+                        <button
+                          key={letter}
+                          type="button"
+                          disabled={!hasMembers}
+                          onClick={() => {
+                            if (!hasMembers) return;
+                            setIsAlphabetGridOpen(false);
+                            scrollToMemberLetter(letter, 'smooth');
+                          }}
+                          className={`min-h-[44px] rounded-xl flex flex-col items-center justify-center transition-all duration-150 ${
+                            isActive
+                              ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-500/30 cursor-pointer'
+                              : hasMembers
+                                ? 'bg-slate-100 dark:bg-[#1E1E22] text-slate-900 dark:text-white hover:bg-blue-600 hover:text-white cursor-pointer active:scale-95'
+                                : 'text-slate-400/40 dark:text-gray-600/40 cursor-not-allowed'
+                          }`}
+                          title={hasMembers ? `${letter} : ${count} membre${count > 1 ? 's' : ''}` : `Aucun membre en ${letter}`}
+                        >
+                          <span className="text-sm font-bold leading-none">{letter}</span>
+                          {hasMembers && (
+                            <span className={`text-[9px] font-mono tabular-nums mt-1 leading-none ${
+                              isActive ? 'text-blue-100' : 'opacity-60'
+                            }`}>
+                              {count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
         </div>
       )}
         </>
@@ -2332,64 +2632,30 @@ export const MembersDirectory: React.FC = () => {
                     </div>
 
                     {draftTeamIds.length > 0 && (
-                      <div className="space-y-1.5 pt-1">
-                        {planningTeams
-                          .filter(team => draftTeamIds.includes(team.id))
-                          .map(team => {
-                            const entry = draftTeamRoles[team.id] || {
-                              pole: 'musique' as PlanningPole,
-                              roleLabel: ''
-                            };
+                      <div className="p-2.5 rounded-lg bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] space-y-1.5">
+                        <div className="text-[10px] font-medium text-slate-600 dark:text-gray-400">
+                          Pôles assignés automatiquement selon les compétences choisies :
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {draftInferredPoleEntries.map(entry => {
+                            const badgeTone =
+                              entry.pole === 'musique'
+                                ? 'bg-blue-500/15 border-blue-500/30 text-blue-700 dark:text-blue-300'
+                                : entry.pole === 'chant'
+                                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-cyan-500/15 border-cyan-500/30 text-cyan-700 dark:text-cyan-300';
                             return (
-                              <div
-                                key={`role-${team.id}`}
-                                className="p-2 rounded-lg bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] flex flex-col sm:flex-row sm:items-center gap-2"
+                              <span
+                                key={entry.pole}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badgeTone}`}
                               >
-                                <span className="font-semibold text-slate-800 dark:text-gray-200 truncate sm:w-28 shrink-0">
-                                  {team.name}
-                                </span>
-                                <AppSelect
-                                  value={entry.pole}
-                                  ariaLabel={`Pôle dans ${team.name}`}
-                                  size="xs"
-                                  className="w-full sm:w-32 shrink-0"
-                                  menuMinWidth={150}
-                                  onChange={(val) => {
-                                    const nextPole = val as PlanningPole;
-                                    setDraftTeamRoles(prev => ({
-                                      ...prev,
-                                      [team.id]: {
-                                        ...entry,
-                                        pole: nextPole
-                                      }
-                                    }));
-                                  }}
-                                  options={PLANNING_POLE_ORDER.map(p => ({
-                                    value: p,
-                                    label: poleMetaMap[p].shortLabel
-                                  }))}
-                                  triggerClassName="w-full bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] rounded-md px-2 py-1 text-xs text-slate-900 dark:text-white"
-                                />
-                                <input
-                                  type="text"
-                                  value={entry.roleLabel}
-                                  aria-label={`Rôle dans ${team.name}`}
-                                  onChange={(e) =>
-                                    setDraftTeamRoles(prev => ({
-                                      ...prev,
-                                      [team.id]: {
-                                        ...entry,
-                                        roleLabel: e.target.value
-                                      }
-                                    }))
-                                  }
-                                  placeholder="Poste / rôle dans l'équipe..."
-                                  maxLength={80}
-                                  className="flex-1 min-w-0 bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                                />
-                              </div>
+                                <span>{poleMetaMap[entry.pole].shortLabel}</span>
+                                <span className="opacity-60">·</span>
+                                <span className="font-medium truncate max-w-[220px]">{entry.roleLabel}</span>
+                              </span>
                             );
                           })}
+                        </div>
                       </div>
                     )}
                   </div>

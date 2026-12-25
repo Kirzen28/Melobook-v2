@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PlanningAssignment, PlanningSlot, PlanningTeam, Setlist, Song } from '../types';
-import { SetlistSongsPanel } from './SetlistSongsPanel';
+import { SetlistNotesCallout, SetlistSongsPanel } from './SetlistSongsPanel';
 import { SetlistAddSongsModal } from './SetlistAddSongsModal';
 import { SetlistPdfModal } from './SetlistPdfModal';
 import { LiveSetlistPlayer } from './LiveSetlistPlayer';
@@ -47,8 +47,12 @@ import {
 import {
   SetlistEventSummary,
   SetlistListFilter,
+  SetlistTimeScope,
   buildSetlistEventSummary,
   buildSetlistRowMetadataSegments,
+  compareSetlistSummariesByDate,
+  isSetlistInTimeScope,
+  isSetlistPast,
   isSetlistVisibleInTab
 } from '../utils/setlistUtils';
 import { getDateBadgePartsFr } from '../utils/dashboardUtils';
@@ -139,7 +143,7 @@ const SetlistRowMetaLine: React.FC<SetlistRowMetaLineProps> = ({
             ref={dirRef}
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 min-w-0 max-w-full"
+            className="inline-flex items-center gap-0.5 min-w-0 max-w-full"
           >
             <span className="text-slate-500 dark:text-gray-400 shrink-0">Dir.</span>
             <PlanningLeadMemberSelect
@@ -150,7 +154,7 @@ const SetlistRowMetaLine: React.FC<SetlistRowMetaLineProps> = ({
               emptyLabel="Aucune"
               ariaLabel="Direction de la setlist"
               onChange={onDirectorChange}
-              className="h-9 sm:h-[22px] max-w-full bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-200 dark:border-[#2A2A32] rounded-lg sm:rounded px-2 sm:px-1.5 py-0 text-xs sm:text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus:border-blue-500 cursor-pointer truncate"
+              className="h-7 sm:h-[22px] max-w-full bg-transparent hover:bg-slate-100/80 dark:hover:bg-[#1E1E26] border border-transparent hover:border-slate-200 dark:hover:border-[#2E2E38] rounded-md px-1.5 py-0 text-[11.5px] sm:text-xs font-medium text-slate-800 dark:text-gray-200 focus:outline-none focus-visible:border-blue-500 cursor-pointer truncate transition-colors"
             />
           </span>
         </>
@@ -199,6 +203,7 @@ export const SetlistsView: React.FC = () => {
 
   const defaultFilterMode: SetlistListFilter = canManageSetlists ? 'all_admin' : 'assigned';
   const [searchQuery, setSearchQuery] = useState('');
+  const [timeScope, setTimeScope] = useState<SetlistTimeScope>('upcoming');
   const [filterMode, setFilterMode] = useState<SetlistListFilter>(() =>
     resolveSetlistFilterPref(readScopedStoragePref('melobook_setlists_filter', uid), canManageSetlists)
   );
@@ -279,13 +284,6 @@ export const SetlistsView: React.FC = () => {
   }, [canManageSetlists, filterMode]);
 
   useEffect(() => {
-    if (selectedSetlist && selectedPlanningTargetId === selectedSetlist.id) {
-      setExpandedSetlistId(selectedSetlist.id);
-      setSelectedPlanningTargetId(null);
-    }
-  }, [selectedSetlist, selectedPlanningTargetId, setSelectedPlanningTargetId]);
-
-  useEffect(() => {
     if (!openMoreMenuSetlistId) return;
     const handlePointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -338,23 +336,51 @@ export const SetlistsView: React.FC = () => {
     );
   }, [setlists, planningAssignments, songsById, uid, todayIso]);
 
+  useEffect(() => {
+    if (selectedSetlist && selectedPlanningTargetId === selectedSetlist.id) {
+      const targetSummary = summaries.find((s) => s.setlist.id === selectedSetlist.id);
+      const targetDate = targetSummary?.effectiveDate ?? selectedSetlist.date;
+      setTimeScope(isSetlistPast(targetDate, todayIso) ? 'past' : 'upcoming');
+      setExpandedSetlistId(selectedSetlist.id);
+      setSelectedPlanningTargetId(null);
+    }
+  }, [selectedSetlist, selectedPlanningTargetId, setSelectedPlanningTargetId, summaries, todayIso]);
+
   const counts = useMemo(() => {
+    let upcoming = 0;
+    let past = 0;
     let assigned = 0;
+    let all = 0;
     for (const summary of summaries) {
-      if (isSetlistVisibleInTab(summary, { filter: 'assigned', canManageSetlists })) {
-        assigned += 1;
+      const inCurrentRole = isSetlistVisibleInTab(summary, { filter: filterMode, canManageSetlists });
+      const summaryIsPast = isSetlistPast(summary.effectiveDate, todayIso);
+      if (inCurrentRole) {
+        if (summaryIsPast) past += 1;
+        else upcoming += 1;
+      }
+      const inCurrentScope = timeScope === 'past' ? summaryIsPast : !summaryIsPast;
+      if (inCurrentScope) {
+        all += 1;
+        if (isSetlistVisibleInTab(summary, { filter: 'assigned', canManageSetlists })) {
+          assigned += 1;
+        }
       }
     }
     return {
+      upcoming,
+      past,
       assigned,
-      all: summaries.length
+      all
     };
-  }, [summaries, canManageSetlists]);
+  }, [summaries, filterMode, canManageSetlists, timeScope, todayIso]);
 
   const filteredSummaries = useMemo(() => {
     const query = searchQuery.trim();
     const list = summaries.filter((summary) => {
       if (!isSetlistVisibleInTab(summary, { filter: filterMode, canManageSetlists })) {
+        return false;
+      }
+      if (!isSetlistInTimeScope(summary, timeScope, todayIso)) {
         return false;
       }
       if (!query) return true;
@@ -378,20 +404,10 @@ export const SetlistsView: React.FC = () => {
         return a.setlist.name.localeCompare(b.setlist.name, 'fr');
       });
     } else {
-      sorted.sort((a, b) => {
-        const aDate = a.effectiveDate;
-        const bDate = b.effectiveDate;
-        if (aDate && bDate) return bDate.localeCompare(aDate);
-        if (aDate) return -1;
-        if (bDate) return 1;
-        const aCreated = String(a.setlist.createdAt?.toDate ? a.setlist.createdAt.toDate().toISOString() : a.setlist.createdAt || '');
-        const bCreated = String(b.setlist.createdAt?.toDate ? b.setlist.createdAt.toDate().toISOString() : b.setlist.createdAt || '');
-        if (aCreated && bCreated) return bCreated.localeCompare(aCreated);
-        return a.setlist.name.localeCompare(b.setlist.name, 'fr');
-      });
+      sorted.sort((a, b) => compareSetlistSummariesByDate(a, b, timeScope));
     }
     return sorted;
-  }, [summaries, filterMode, canManageSetlists, searchQuery, songsById, sortMode]);
+  }, [summaries, filterMode, canManageSetlists, timeScope, todayIso, searchQuery, songsById, sortMode]);
 
   useEffect(() => {
     if (expandedSetlistId && !summaries.some((s) => s.setlist.id === expandedSetlistId)) {
@@ -690,44 +706,40 @@ export const SetlistsView: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0]">
-      {/* Page Header — desktop title + action; mobile shows filters & compact create only for managers */}
-      <div
-        className={`${
-          canManageSetlists ? 'flex' : 'hidden md:flex'
-        } items-center justify-between gap-2 mb-2.5 sm:mb-4`}
-      >
-        <div className="hidden md:flex items-center gap-2 min-w-0">
-          <span className="text-xs text-slate-500 dark:text-gray-400 tabular-nums whitespace-nowrap">
-            {filteredSummaries.length} {filteredSummaries.length > 1 ? 'setlists' : 'setlist'}
-          </span>
+      {/* Page Header — universal À venir / Passées tabs + manager create button */}
+      <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3">
+        <div
+          role="tablist"
+          aria-label="Période des setlists"
+          className="inline-flex items-center gap-1 p-1 rounded-xl sm:rounded-lg bg-slate-200/70 dark:bg-[#18181C] border border-slate-200/80 dark:border-[#24242C]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={timeScope === 'upcoming'}
+            onClick={() => setTimeScope('upcoming')}
+            className={`h-9 sm:h-7 px-3 sm:px-2.5 rounded-lg sm:rounded-md text-xs whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
+              timeScope === 'upcoming'
+                ? 'bg-white dark:bg-[#0F0F12] text-blue-700 dark:text-blue-300 font-semibold shadow-xs'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white font-medium'
+            }`}
+          >
+            À venir ({counts.upcoming})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={timeScope === 'past'}
+            onClick={() => setTimeScope('past')}
+            className={`h-9 sm:h-7 px-3 sm:px-2.5 rounded-lg sm:rounded-md text-xs whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
+              timeScope === 'past'
+                ? 'bg-white dark:bg-[#0F0F12] text-slate-900 dark:text-white font-semibold shadow-xs'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white font-medium'
+            }`}
+          >
+            Passées ({counts.past})
+          </button>
         </div>
-
-        {canManageSetlists && (
-          <div className="flex md:hidden items-center gap-1.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setFilterMode('all_admin')}
-              className={`h-11 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-md text-xs border whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
-                filterMode === 'all_admin'
-                  ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#22222C] font-medium'
-              }`}
-            >
-              Toutes ({counts.all})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterMode('assigned')}
-              className={`h-11 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-md text-xs border whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
-                filterMode === 'assigned'
-                  ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                  : 'bg-white dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#22222C] font-medium'
-              }`}
-            >
-              Assigné ({counts.assigned})
-            </button>
-          </div>
-        )}
 
         {canManageSetlists && (
           <button
@@ -742,6 +754,34 @@ export const SetlistsView: React.FC = () => {
           </button>
         )}
       </div>
+
+      {/* Mobile role filter switcher for managers */}
+      {canManageSetlists && (
+        <div className="flex md:hidden items-center gap-1.5 mb-2.5">
+          <button
+            type="button"
+            onClick={() => setFilterMode('all_admin')}
+            className={`h-9 px-3 rounded-lg text-xs border whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
+              filterMode === 'all_admin'
+                ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
+                : 'bg-white dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#22222C] font-medium'
+            }`}
+          >
+            Toutes ({counts.all})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterMode('assigned')}
+            className={`h-9 px-3 rounded-lg text-xs border whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
+              filterMode === 'assigned'
+                ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
+                : 'bg-white dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#22222C] font-medium'
+            }`}
+          >
+            Assigné ({counts.assigned})
+          </button>
+        </div>
+      )}
 
       {/* Single-Row Search, Desktop Filter Switcher & Compact Sort Bar */}
       <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-lg p-2 mb-2.5 sm:mb-3">
@@ -826,7 +866,10 @@ export const SetlistsView: React.FC = () => {
               >
                 {(
                   [
-                    { id: 'recent', label: 'Date / Récentes' },
+                    {
+                      id: 'recent',
+                      label: timeScope === 'past' ? 'Date (plus récentes)' : 'Date (plus proches)'
+                    },
                     { id: 'name', label: 'Nom A–Z' },
                     { id: 'songs', label: 'Nombre de chants' }
                   ] as Array<{ id: SetlistSortMode; label: string }>
@@ -864,12 +907,18 @@ export const SetlistsView: React.FC = () => {
         <div className="text-center py-14 bg-white dark:bg-[#111112] rounded-lg border border-slate-200 dark:border-[#222224] p-6 space-y-2">
           <ListMusic className="w-9 h-9 text-slate-400 dark:text-gray-600 mx-auto" />
           <h2 className="text-sm font-bold text-slate-800 dark:text-gray-200">
-            {searchQuery ? 'Aucune setlist trouvée' : 'Aucune setlist disponible'}
+            {searchQuery
+              ? 'Aucune setlist trouvée'
+              : timeScope === 'past'
+                ? 'Aucune setlist passée'
+                : 'Aucune setlist à venir'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-gray-400 max-w-sm mx-auto leading-relaxed">
             {searchQuery
               ? 'Essayez un autre mot-clé ou réinitialisez vos filtres.'
-              : 'Les setlists libres et celles des événements où vous êtes assigné (avec au moins 1 chant) apparaissent ici.'}
+              : timeScope === 'past'
+                ? 'Les setlists liées à une date antérieure apparaîtront automatiquement ici.'
+                : 'Les prochains événements, les setlists libres sans date et celles où vous êtes assigné apparaissent ici.'}
           </p>
           {(searchQuery || filterMode !== defaultFilterMode) && (
             <div className="pt-2">
@@ -903,6 +952,7 @@ export const SetlistsView: React.FC = () => {
               ? normalizePlanningEventType(primaryAssignment.eventType) === 'repetition'
               : false;
             const hasDate = Boolean(effectiveDate && isValidIsoDate(effectiveDate));
+            const isPast = isSetlistPast(effectiveDate, todayIso);
             const dateBadge = hasDate ? getDateBadgePartsFr(effectiveDate) : null;
             const availabilitiesForDate =
               canManageSetlists && effectiveDate
@@ -1119,9 +1169,11 @@ export const SetlistsView: React.FC = () => {
                     {dateBadge ? (
                       <div
                         className={`w-10 h-10 rounded-lg border flex flex-col items-center justify-center shrink-0 leading-none tabular-nums ${
-                          isEventLinked
-                            ? 'bg-blue-500/10 border-blue-500/25 text-blue-700 dark:text-blue-300'
-                            : 'bg-[#F8FAFC] dark:bg-[#18181D] border-slate-200 dark:border-[#2E2E32] text-slate-900 dark:text-white'
+                          isPast
+                            ? 'bg-slate-100 dark:bg-[#17171B] border-slate-200 dark:border-[#2A2A32] text-slate-600 dark:text-gray-400'
+                            : isEventLinked
+                              ? 'bg-blue-500/10 border-blue-500/25 text-blue-700 dark:text-blue-300'
+                              : 'bg-[#F8FAFC] dark:bg-[#18181D] border-slate-200 dark:border-[#2E2E32] text-slate-900 dark:text-white'
                         }`}
                       >
                         <span className="text-sm font-bold">{dateBadge.day}</span>
@@ -1264,9 +1316,7 @@ export const SetlistsView: React.FC = () => {
 
                       {/* Optional Notes */}
                       {trimmedNotes && (
-                        <p className="text-xs text-slate-500 dark:text-gray-400 whitespace-pre-line leading-relaxed">
-                          {trimmedNotes}
-                        </p>
+                        <SetlistNotesCallout notes={trimmedNotes} />
                       )}
 
                       {/* Optional Secondary Linked Events (only when >1 event, never duplicating primaryAssignment) */}
@@ -1396,12 +1446,16 @@ export const SetlistsView: React.FC = () => {
                 </button>
               </div>
 
-              <form onSubmit={handleSubmitQuickCreate} className="p-5 space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
-                    Nom de la setlist *
+              <form onSubmit={handleSubmitQuickCreate} className="p-5 sm:p-6 space-y-5">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="quick-setlist-name"
+                    className="block text-xs font-semibold text-slate-800 dark:text-gray-200"
+                  >
+                    Nom de la setlist <span className="text-blue-600 dark:text-blue-400">*</span>
                   </label>
                   <input
+                    id="quick-setlist-name"
                     type="text"
                     required
                     autoFocus
@@ -1409,20 +1463,20 @@ export const SetlistsView: React.FC = () => {
                     value={quickName}
                     onChange={(e) => setQuickName(e.target.value)}
                     placeholder="Ex : Louange Douce, Soirée de prière..."
-                    className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[42px] sm:min-h-[40px] bg-slate-50 dark:bg-[#17171B] border border-slate-300/90 dark:border-[#2C2C34] hover:border-slate-400 dark:hover:border-[#3A3A44] rounded-xl px-3.5 py-2.5 text-sm sm:text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 transition-colors focus:outline-none focus:bg-white dark:focus:bg-[#191920] focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
                   />
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-medium text-slate-700 dark:text-gray-300">
-                      Date indicative (optionnelle)
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-slate-800 dark:text-gray-200">
+                      Date indicative
                     </label>
                     {quickDate && (
                       <button
                         type="button"
                         onClick={() => setQuickDate('')}
-                        className="text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                        className="px-2 py-0.5 rounded-md text-[11px] font-medium text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222A] transition-colors cursor-pointer"
                       >
                         Effacer
                       </button>
@@ -1431,48 +1485,86 @@ export const SetlistsView: React.FC = () => {
                   <DarkDateInput
                     value={quickDate}
                     onChange={setQuickDate}
-                    placeholder="Aucune date (setlist libre)"
+                    placeholder="Aucune date"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
-                    Notes (optionnelles)
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="quick-setlist-notes"
+                    className="block text-xs font-semibold text-slate-800 dark:text-gray-200"
+                  >
+                    Notes
                   </label>
                   <textarea
-                    rows={2}
+                    id="quick-setlist-notes"
+                    rows={3}
                     maxLength={5000}
                     value={quickNotes}
                     onChange={(e) => setQuickNotes(e.target.value)}
                     placeholder="Thème, enchaînements, remarques..."
-                    className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 resize-none"
+                    className="w-full bg-slate-50 dark:bg-[#17171B] border border-slate-300/90 dark:border-[#2C2C34] hover:border-slate-400 dark:hover:border-[#3A3A44] rounded-xl px-3.5 py-2.5 text-sm sm:text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 leading-relaxed transition-colors focus:outline-none focus:bg-white dark:focus:bg-[#191920] focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 resize-none"
                   />
                 </div>
 
-                <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-gray-300 cursor-pointer select-none">
+                <label
+                  htmlFor="quick-setlist-open-songs"
+                  className={`flex items-center justify-between gap-3 p-3 rounded-xl border transition-all cursor-pointer select-none focus-within:ring-2 focus-within:ring-blue-500/30 ${
+                    quickOpenSongsAfter
+                      ? 'bg-blue-50/70 dark:bg-blue-950/25 border-blue-500/40 text-slate-900 dark:text-white'
+                      : 'bg-slate-50 dark:bg-[#17171B] border-slate-200/90 dark:border-[#2A2A32] hover:border-slate-300 dark:hover:border-[#383842] text-slate-700 dark:text-gray-300'
+                  }`}
+                >
                   <input
+                    id="quick-setlist-open-songs"
                     type="checkbox"
                     checked={quickOpenSongsAfter}
                     onChange={(e) => setQuickOpenSongsAfter(e.target.checked)}
-                    className="rounded border-slate-300 dark:border-[#444] text-blue-600 focus:ring-blue-500"
+                    className="sr-only"
                   />
-                  <span>Ouvrir la sélection des chants juste après</span>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                        quickOpenSongsAfter
+                          ? 'bg-blue-600/15 text-blue-600 dark:text-blue-400'
+                          : 'bg-slate-200/70 dark:bg-[#23232B] text-slate-500 dark:text-gray-400'
+                      }`}
+                    >
+                      <ListMusic className="w-4 h-4" />
+                    </span>
+                    <span className="text-xs font-medium leading-snug">
+                      Ouvrir la sélection des chants juste après
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`relative w-9 h-5 rounded-full shrink-0 transition-colors duration-150 ${
+                      quickOpenSongsAfter ? 'bg-blue-600' : 'bg-slate-300 dark:bg-[#34343E]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                        quickOpenSongsAfter ? 'translate-x-4' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
                 </label>
 
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/80 dark:border-[#222226]">
+                <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200/80 dark:border-[#222226]">
                   <button
                     type="button"
                     onClick={() => setIsQuickCreateOpen(false)}
-                    className="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-700 dark:text-gray-300 cursor-pointer"
+                    className="min-h-[42px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-[#1C1C20] hover:bg-slate-200/80 dark:hover:bg-[#25252B] border border-slate-200 dark:border-[#2E2E36] text-xs font-semibold text-slate-700 dark:text-gray-300 transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 cursor-pointer shrink-0"
                   >
                     Annuler
                   </button>
                   <button
                     type="submit"
                     disabled={!quickName.trim() || isCreatingSetlist}
-                    className="min-h-[38px] px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                    className="min-h-[42px] sm:min-h-[38px] flex-1 sm:flex-initial px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:hover:bg-blue-600 text-white text-xs font-semibold shadow-sm shadow-blue-600/20 inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   >
-                    {isCreatingSetlist ? 'Création...' : 'Créer la setlist'}
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isCreatingSetlist ? 'Création...' : 'Créer la setlist'}</span>
                   </button>
                 </div>
               </form>
@@ -1529,7 +1621,7 @@ export const SetlistsView: React.FC = () => {
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-xs font-medium text-slate-700 dark:text-gray-300">
-                      Date (optionnelle)
+                      Date
                     </label>
                     {editDate && (
                       <button

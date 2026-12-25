@@ -13,6 +13,8 @@ import {
 import { useApp } from '../context/AppContext';
 import { collection, db, doc, getDocs, serverTimestamp, updateDoc } from '../firebase';
 import { PlanningPole, PlanningTeam, PlanningTeamMember, VocalProfile } from '../types';
+import { resolveMemberAccesses } from '../utils/accessUtils';
+import { inferMemberRolesByPole } from '../utils/memberGroupsUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { sanitizePhoneInput, validatePhoneInput } from '../utils/memberPhoneUtils';
 import { resolveEffectiveRegieRoles } from '../utils/memberSkillsUtils';
@@ -39,8 +41,7 @@ export const SignupMemberProfileStep: React.FC<SignupMemberProfileStepProps> = (
 
   const [teams, setTeams] = useState<PlanningTeam[]>(planningTeams);
   const [loadingTeams, setLoadingTeams] = useState(false);
-  const [selectedTeams, setSelectedTeams] = useState<Record<string, { pole: PlanningPole; roleLabel: string }>>({});
-  const [customRoleTeams, setCustomRoleTeams] = useState<Record<string, boolean>>({});
+  const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
 
   const [instruments, setInstruments] = useState<string[]>([]);
   const [customInstrument, setCustomInstrument] = useState('');
@@ -108,74 +109,35 @@ export const SignupMemberProfileStep: React.FC<SignupMemberProfileStepProps> = (
     clearInput();
   };
 
-  const getRoleOptionsForPole = (pole: PlanningPole): string[] => {
-    const memberOptions =
-      pole === 'musique'
-        ? instruments
-        : pole === 'chant'
-          ? [...vocalRoles, ...(voiceType ? [voiceType] : [])]
-          : regieRoles;
-    const baseOptions =
-      pole === 'regie'
-        ? [...effectiveRegieOptions, ...PLANNING_POLE_META.regie.suggestedRoles]
-        : PLANNING_POLE_META[pole].suggestedRoles;
-    const seen = new Set<string>();
-    const merged: string[] = [];
-    for (const raw of [...memberOptions, ...baseOptions]) {
-      const clean = raw.trim().slice(0, 80);
-      if (!clean) continue;
-      const key = clean.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      merged.push(clean);
-    }
-    return merged.length > 0 ? merged : ['Membre'];
-  };
+  const inferredPoleEntries = useMemo(() => {
+    const accesses = currentUser
+      ? resolveMemberAccesses(currentGroup, currentUser.uid, currentUser.role, currentUser.accesses)
+      : [];
+    return inferMemberRolesByPole({
+      instruments,
+      vocalRoles,
+      voiceType,
+      regieRoles,
+      accesses,
+      currentGroup,
+      emptyFallbackLabel: 'Membre'
+    });
+  }, [instruments, vocalRoles, voiceType, regieRoles, currentUser, currentGroup]);
 
-  const inferTeamRole = (): { pole: PlanningPole; roleLabel: string } => {
-    if (instruments.length > 0) return { pole: 'musique', roleLabel: instruments[0] };
-    if (vocalRoles.length > 0) return { pole: 'chant', roleLabel: vocalRoles[0] };
-    if (voiceType) return { pole: 'chant', roleLabel: voiceType };
-    if (regieRoles.length > 0) return { pole: 'regie', roleLabel: regieRoles[0] };
-    return { pole: 'musique', roleLabel: 'Membre' };
+  const poleBadgeClass = (pole: PlanningPole) => {
+    if (pole === 'musique') {
+      return 'bg-blue-500/15 border-blue-500/30 text-blue-700 dark:text-blue-300';
+    }
+    if (pole === 'chant') {
+      return 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300';
+    }
+    return 'bg-cyan-500/15 border-cyan-500/30 text-cyan-700 dark:text-cyan-300';
   };
 
   const toggleTeam = (teamId: string) => {
-    setSelectedTeams(prev => {
-      if (prev[teamId]) {
-        const next = { ...prev };
-        delete next[teamId];
-        return next;
-      }
-      return { ...prev, [teamId]: inferTeamRole() };
-    });
-    setCustomRoleTeams(prev => {
-      if (!prev[teamId]) return prev;
-      const next = { ...prev };
-      delete next[teamId];
-      return next;
-    });
-  };
-
-  const updateTeamPole = (teamId: string, nextPole: PlanningPole) => {
-    const options = getRoleOptionsForPole(nextPole);
-    setSelectedTeams(prev => ({
-      ...prev,
-      [teamId]: { pole: nextPole, roleLabel: options[0] || 'Membre' }
-    }));
-    setCustomRoleTeams(prev => ({ ...prev, [teamId]: false }));
-  };
-
-  const updateTeamRole = (teamId: string, nextRole: string) => {
-    if (nextRole === '__custom__') {
-      setCustomRoleTeams(prev => ({ ...prev, [teamId]: true }));
-      return;
-    }
-    setCustomRoleTeams(prev => ({ ...prev, [teamId]: false }));
-    setSelectedTeams(prev => {
-      const current = prev[teamId] || inferTeamRole();
-      return { ...prev, [teamId]: { ...current, roleLabel: nextRole.slice(0, 80) } };
-    });
+    setSelectedTeamIds(prev =>
+      prev.includes(teamId) ? prev.filter(id => id !== teamId) : [...prev, teamId]
+    );
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -215,29 +177,28 @@ export const SignupMemberProfileStep: React.FC<SignupMemberProfileStepProps> = (
         phone: cleanPhone || ''
       });
 
-      const selectedTeamEntries = Object.entries(selectedTeams) as Array<
-        [string, { pole: PlanningPole; roleLabel: string }]
-      >;
-      if (selectedTeamEntries.length > 0) {
+      if (selectedTeamIds.length > 0) {
         const displayName = formatMemberDisplayName(currentUser, 'Musicien').slice(0, 120) || 'Musicien';
 
-        for (const [teamId, choice] of selectedTeamEntries) {
+        for (const teamId of selectedTeamIds) {
           const team = teams.find(t => t.id === teamId);
           if (!team) continue;
           const existingMembers = Array.isArray(team.members) ? team.members : [];
-          if (existingMembers.length >= 100) continue;
           const alreadyInTeam = existingMembers.some(m => m.uid === currentUser.uid);
           if (alreadyInTeam) continue;
 
-          const cleanRole = (choice.roleLabel || '').trim().slice(0, 80) || 'Membre';
-          const newMember: PlanningTeamMember = {
-            uid: currentUser.uid,
-            displayName,
-            pole: choice.pole,
-            roleLabel: cleanRole
-          };
-          // Append strictly one entry so Firestore self-join rule validates size+1 and hasAll(existing).
-          const nextMembers = [...existingMembers, newMember];
+          const newEntries: PlanningTeamMember[] = inferredPoleEntries
+            .slice(0, Math.max(0, 100 - existingMembers.length))
+            .map(entry => ({
+              uid: currentUser.uid,
+              displayName,
+              pole: entry.pole,
+              roleLabel: (entry.roleLabel || '').trim().slice(0, 80) || 'Membre'
+            }));
+          if (newEntries.length === 0) continue;
+
+          // Append strictly 1–3 entries (one per active pole) so Firestore self-join rule validates size and hasAll(existing).
+          const nextMembers = [...existingMembers, ...newEntries];
           try {
             await updateDoc(doc(db, 'groups', currentGroup.id, 'planning_teams', teamId), {
               members: nextMembers,
@@ -298,15 +259,7 @@ export const SignupMemberProfileStep: React.FC<SignupMemberProfileStepProps> = (
         ) : (
           <div className="space-y-2">
             {teams.map(team => {
-              const choice = selectedTeams[team.id];
-              const selected = Boolean(choice);
-              const isCustomRole = Boolean(customRoleTeams[team.id]);
-              const roleOptions = choice ? getRoleOptionsForPole(choice.pole) : [];
-              const selectRoleValue = isCustomRole
-                ? '__custom__'
-                : choice && roleOptions.includes(choice.roleLabel)
-                  ? choice.roleLabel
-                  : roleOptions[0] || '';
+              const selected = selectedTeamIds.includes(team.id);
               return (
                 <div
                   key={team.id}
@@ -338,61 +291,28 @@ export const SignupMemberProfileStep: React.FC<SignupMemberProfileStepProps> = (
                     </span>
                   </button>
 
-                  {selected && choice && (
-                    <div className="px-2.5 pb-2.5 pt-1 border-t border-blue-500/20 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <span className="block text-[10px] font-semibold text-slate-600 dark:text-gray-400">
-                          Pôle
+                  {selected && (
+                    <div className="px-2.5 pb-2.5 pt-1.5 border-t border-blue-500/20 flex flex-wrap items-center gap-1.5">
+                      {inferredPoleEntries.map(entry => (
+                        <span
+                          key={entry.pole}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${poleBadgeClass(entry.pole)}`}
+                        >
+                          <span>{PLANNING_POLE_META[entry.pole].shortLabel}</span>
+                          <span className="opacity-60">·</span>
+                          <span className="font-medium truncate max-w-[180px]">{entry.roleLabel}</span>
                         </span>
-                        <AppSelect
-                          size="xs"
-                          value={choice.pole}
-                          onChange={(val) => updateTeamPole(team.id, val as PlanningPole)}
-                          ariaLabel={`Pôle pour ${team.name}`}
-                          options={(['musique', 'chant', 'regie'] as PlanningPole[]).map(pole => ({
-                            value: pole,
-                            label: PLANNING_POLE_META[pole].shortLabel
-                          }))}
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <span className="block text-[10px] font-semibold text-slate-600 dark:text-gray-400">
-                          Rôle
-                        </span>
-                        <AppSelect
-                          size="xs"
-                          value={selectRoleValue}
-                          onChange={(val) => updateTeamRole(team.id, val)}
-                          ariaLabel={`Rôle pour ${team.name}`}
-                          options={[
-                            ...roleOptions.map(role => ({ value: role, label: role })),
-                            { value: '__custom__', label: 'Autre rôle...' }
-                          ]}
-                        />
-                      </div>
-
-                      {isCustomRole && (
-                        <input
-                          type="text"
-                          value={choice.roleLabel}
-                          onChange={(e) => {
-                            const val = e.target.value.slice(0, 80);
-                            setSelectedTeams(prev => ({
-                              ...prev,
-                              [team.id]: { ...choice, roleLabel: val }
-                            }));
-                          }}
-                          placeholder="Précisez votre rôle..."
-                          maxLength={80}
-                          className="sm:col-span-2 w-full bg-white dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] focus:border-blue-500 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none"
-                        />
-                      )}
+                      ))}
                     </div>
                   )}
                 </div>
               );
             })}
+            {selectedTeamIds.length > 0 && (
+              <p className="text-[10px] text-slate-500 dark:text-gray-400">
+                Les pôles sont assignés automatiquement selon vos instruments, voix et rôles régie ci-dessous.
+              </p>
+            )}
           </div>
         )}
       </div>

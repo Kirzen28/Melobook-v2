@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 export interface AppSelectOption {
   value: string;
@@ -214,15 +215,6 @@ export const AppSelect: React.FC<AppSelectProps> = ({
       setIsOpen(false);
     };
 
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setIsOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-
     let rafId = 0;
     const handleReposition = () => {
       cancelAnimationFrame(rafId);
@@ -230,18 +222,21 @@ export const AppSelect: React.FC<AppSelectProps> = ({
     };
 
     document.addEventListener('mousedown', handleOutside, true);
-    window.addEventListener('keydown', handleKey, true);
     window.addEventListener('resize', handleReposition);
     window.addEventListener('scroll', handleReposition, true);
 
     return () => {
       cancelAnimationFrame(rafId);
       document.removeEventListener('mousedown', handleOutside, true);
-      window.removeEventListener('keydown', handleKey, true);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
     };
   }, [isOpen, computePosition]);
+
+  useModalEscape(isOpen, () => {
+    setIsOpen(false);
+    triggerRef.current?.focus();
+  });
 
   useEffect(() => {
     if (!isOpen || highlightedIdx < 0) return;

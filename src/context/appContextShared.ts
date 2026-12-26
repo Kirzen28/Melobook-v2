@@ -44,11 +44,11 @@ export const generateInviteCode = (): string => {
 
 export const DEFAULT_GROUP: Group = {
   id: 'default-group',
-  name: 'Bibliothèque Principale',
+  name: 'Espace Principal',
   ownerId: 'admin-kriveravelasquez',
   members: [],
   inviteCode: 'LOUAN7',
-  description: 'Bibliothèque de louange et chants partagés.'
+  description: 'Espace de louange et chants partagés.'
 };
 
 export const DEFAULT_STAGE_SETTINGS: StageSettings = {

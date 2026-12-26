@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
-import { WifiOff, Database, ChevronDown } from 'lucide-react';
+import { useLocalSync } from '../context/LocalSyncContext';
+import { WifiOff, Database, ChevronDown, Radio } from 'lucide-react';
 import { STAGE_EASE } from '../utils/motionPresets';
 
 export const OfflineIndicator: React.FC = React.memo(() => {
   const { isOnline, songs } = useApp();
+  const { openSyncPanel, peers } = useLocalSync();
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   return (
@@ -42,6 +44,14 @@ export const OfflineIndicator: React.FC = React.memo(() => {
                 <Database className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span className="tabular-nums">{songs.length} chants en cache</span>
               </div>
+              <button
+                type="button"
+                onClick={() => openSyncPanel('live')}
+                className="min-h-[36px] px-2.5 rounded-lg border border-amber-500/50 bg-white/80 dark:bg-amber-900/50 hover:bg-white dark:hover:bg-amber-900/80 text-[11px] font-semibold text-amber-900 dark:text-amber-100 flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Radio className="w-3 h-3 shrink-0" />
+                <span>{peers.length > 0 ? `Local (${peers.length})` : 'Sync locale'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setIsCollapsed(true)}

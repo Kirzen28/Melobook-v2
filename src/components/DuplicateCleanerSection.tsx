@@ -320,7 +320,7 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
         await new Promise(resolve => setTimeout(resolve, 50));
       }
 
-      setLastCleanResult(`${idsToDelete.length} doublons supprimés avec succès de la bibliothèque.`);
+      setLastCleanResult(`${idsToDelete.length} doublons supprimés avec succès de l’espace.`);
       setTimeout(() => setLastCleanResult(null), 5000);
     } catch (err) {
       console.error('Erreur lors de la suppression des doublons:', err);
@@ -482,53 +482,65 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
   };
 
   return (
-    <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl overflow-hidden shadow-sm transition-colors hover:border-slate-400 dark:hover:border-[#303036]">
+    <section
+      aria-label="Nettoyage des doublons"
+      className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-2xl overflow-hidden transition-colors"
+    >
       {/* En-tête de section */}
-      <div 
+      <button
+        type="button"
         onClick={onToggle}
-        className={`w-full text-left p-3.5 sm:p-4.5 flex items-center justify-between gap-3 ${
-          onToggle ? 'cursor-pointer hover:bg-slate-100/50 dark:hover:bg-[#151518]/50' : ''
-        } transition-colors select-none`}
+        disabled={!onToggle}
+        aria-expanded={onToggle ? isOpen : undefined}
+        className={`w-full text-left p-4 sm:p-5 flex items-center justify-between gap-3 ${
+          onToggle ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-[#151518]' : 'cursor-default'
+        } transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500/40`}
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
             <Copy className="w-4 h-4" />
           </div>
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-            Nettoyage des Doublons
-          </h2>
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+              Nettoyage des doublons
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-gray-400 truncate">
+              Détectez et fusionnez les chants, artistes ou catégories en double.
+            </p>
+          </div>
         </div>
 
         {onToggle && (
           <div className="flex items-center gap-2 shrink-0">
-            <div className={`p-1.5 rounded-lg bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2B2B30] text-slate-600 dark:text-gray-400 transition-transform duration-200 ${isOpen ? 'rotate-180 text-rose-600 dark:text-rose-400 border-rose-500/30' : ''}`}>
-              <ChevronDown className="w-4 h-4" />
-            </div>
+            <span className={`px-2.5 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-700 dark:text-gray-300 inline-flex items-center gap-1.5 transition-colors`}>
+              <span className="hidden sm:inline">{isOpen ? 'Masquer' : 'Afficher'}</span>
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-150 ${isOpen ? 'rotate-180 text-rose-600 dark:text-rose-400' : ''}`} />
+            </span>
           </div>
         )}
-      </div>
+      </button>
 
       {/* Contenu de la section (pliable sur tous les appareils) */}
       <div className={`p-4 sm:p-5 pt-0 sm:pt-0 ${isOpen ? 'block' : 'hidden'}`}>
         <div className="border-t border-slate-200 dark:border-[#222224] mb-4" />
 
         {/* Sélecteur de cible : Chants / Artistes / Catégories */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 mb-4 border-b border-slate-200 dark:border-[#1E1E22]">
-          <div className="flex items-center bg-slate-50 dark:bg-[#18181A] border border-slate-300 dark:border-[#2B2B30] rounded-lg p-0.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-4 border-b border-slate-200 dark:border-[#222226]">
+          <div className="inline-flex items-center bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setActiveTab('songs')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'songs'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#23232A] text-slate-900 dark:text-white border border-slate-200 dark:border-[#34343E]'
+                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
               }`}
             >
               <Music className="w-3.5 h-3.5" />
               <span>Chants</span>
               {duplicateGroups.length > 0 && (
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                  activeTab === 'songs' ? 'bg-black/25 text-slate-900 dark:text-white' : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                <span className={`font-mono tabular-nums text-[11px] font-bold ${
+                  activeTab === 'songs' ? 'text-rose-600 dark:text-rose-400' : 'text-rose-600/80 dark:text-rose-400/80'
                 }`}>
                   {duplicateGroups.length}
                 </span>
@@ -537,18 +549,16 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
             <button
               type="button"
               onClick={() => setActiveTab('artists')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'artists'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#23232A] text-slate-900 dark:text-white border border-slate-200 dark:border-[#34343E]'
+                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
               <span>Artistes</span>
               {artistDuplicateGroups.length > 0 && (
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                  activeTab === 'artists' ? 'bg-black/25 text-slate-900 dark:text-white' : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                }`}>
+                <span className="font-mono tabular-nums text-[11px] font-bold text-amber-600 dark:text-amber-400">
                   {artistDuplicateGroups.length}
                 </span>
               )}
@@ -556,18 +566,16 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
             <button
               type="button"
               onClick={() => setActiveTab('categories')}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'categories'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#23232A] text-slate-900 dark:text-white border border-slate-200 dark:border-[#34343E]'
+                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
               }`}
             >
               <Tag className="w-3.5 h-3.5" />
               <span>Catégories</span>
               {categoryDuplicateGroups.length > 0 && (
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                  activeTab === 'categories' ? 'bg-black/25 text-slate-900 dark:text-white' : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                }`}>
+                <span className="font-mono tabular-nums text-[11px] font-bold text-amber-600 dark:text-amber-400">
                   {categoryDuplicateGroups.length}
                 </span>
               )}
@@ -576,15 +584,15 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
 
           {/* Critère de détection selon l'onglet */}
           {activeTab === 'songs' ? (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] text-slate-600 dark:text-gray-400 font-medium">Critère :</span>
-              <div className="flex items-center bg-slate-50 dark:bg-[#18181A] border border-slate-300 dark:border-[#2B2B30] rounded-lg p-0.5 text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] text-slate-500 dark:text-gray-400 font-medium">Critère :</span>
+              <div className="inline-flex items-center bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setCriteria('title_only')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     criteria === 'title_only'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-blue-600 text-white'
                       : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                   title="Compare les titres uniquement sans tenir compte de la casse ni des accents"
@@ -594,9 +602,9 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
                 <button
                   type="button"
                   onClick={() => setCriteria('title_and_artist')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     criteria === 'title_and_artist'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-blue-600 text-white'
                       : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                   title="Compare le titre et l'artiste"
@@ -606,9 +614,9 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
                 <button
                   type="button"
                   onClick={() => setCriteria('similar_content')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     criteria === 'similar_content'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-blue-600 text-white'
                       : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                   title="Compare le début des paroles pour détecter les copies identiques"
@@ -618,15 +626,15 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] text-slate-600 dark:text-gray-400 font-medium">Détection :</span>
-              <div className="flex items-center bg-slate-50 dark:bg-[#18181A] border border-slate-300 dark:border-[#2B2B30] rounded-lg p-0.5 text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] text-slate-500 dark:text-gray-400 font-medium">Détection :</span>
+              <div className="inline-flex items-center bg-[#F4F6F9] dark:bg-[#17171C] border border-slate-200 dark:border-[#2A2A32] rounded-lg p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setNameMatchMode('exact_norm')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     nameMatchMode === 'exact_norm'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-blue-600 text-white'
                       : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                   title="Détecte les différences de majuscules, accents, espaces ou tirets"
@@ -636,9 +644,9 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
                 <button
                   type="button"
                   onClick={() => setNameMatchMode('similar')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     nameMatchMode === 'similar'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-blue-600 text-white'
                       : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                   title="Inclut les pluriels et légères fautes de frappe"
@@ -669,7 +677,7 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
             Aucun doublon détecté
           </h3>
           <p className="text-xs text-slate-600 dark:text-gray-400 max-w-md">
-            L'analyse des {songs.length} chants de votre bibliothèque n'a révélé aucun titre en double avec le filtre actif.
+            L'analyse des {songs.length} chants de votre espace n'a révélé aucun titre en double avec le filtre actif.
           </p>
         </div>
       ) : (
@@ -1242,6 +1250,6 @@ export const DuplicateCleanerSection: React.FC<DuplicateCleanerSectionProps> = (
       )}
 
       </div>
-    </div>
+    </section>
   );
 };

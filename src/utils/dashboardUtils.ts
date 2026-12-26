@@ -474,7 +474,7 @@ export function buildMemberNotifications(params: {
         id,
         category: 'songs',
         title: `Nouveau chant · ${song.title}`,
-        description: song.artist ? `Ajouté au répertoire · ${song.artist}` : 'Ajouté au répertoire de la bibliothèque.',
+        description: song.artist ? `Ajouté au répertoire · ${song.artist}` : 'Ajouté au répertoire de l’espace.',
         timestampMs: ts,
         unread: !readSet.has(id),
         priority: 'normal',

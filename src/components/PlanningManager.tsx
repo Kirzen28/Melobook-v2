@@ -3105,6 +3105,33 @@ export const PlanningManager: React.FC = () => {
     });
   };
 
+  const handleSetMatrixMemberAvailability = async (
+    user: UserProfile,
+    date: string,
+    status: PlanningAvailabilityStatus | null,
+    existing?: PlanningAvailability
+  ) => {
+    if (!date || !isValidIsoDate(date)) return;
+    const canEditThisMember = canManagePlanning || Boolean(currentUser?.uid && user.uid === currentUser.uid);
+    if (!canEditThisMember) return;
+
+    if (status === null) {
+      if (existing) {
+        await deletePlanningAvailability(existing.id);
+      }
+      return;
+    }
+
+    await setPlanningAvailability({
+      date,
+      status,
+      preferredPoles: existing?.preferredPoles,
+      note: existing?.note,
+      targetUid: user.uid,
+      targetDisplayName: formatMemberDisplayName(user, user.email || 'Membre')
+    });
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 text-slate-900 dark:text-[#E0E0E0]">
       {/* Concise Sub-tabs & Availability Request Controls */}
@@ -3474,6 +3501,7 @@ export const PlanningManager: React.FC = () => {
         allUsers={allUsers}
         availabilitiesByDateUid={availabilitiesByDateUid}
         canManagePlanning={canManagePlanning}
+        currentUserUid={currentUser?.uid}
         filteredMatrixUsers={filteredMatrixUsers}
         hasActiveMatrixFilter={hasActiveMatrixFilter}
         matrixAccessCounts={matrixAccessCounts}
@@ -3485,6 +3513,7 @@ export const PlanningManager: React.FC = () => {
         matrixTeamFilters={matrixTeamFilters}
         matrixTeamOptions={matrixTeamOptions}
         matrixTeamSections={matrixTeamSections}
+        onSetMemberAvailability={handleSetMatrixMemberAvailability}
         planningTeams={planningTeams}
         resetAllMatrixFilters={resetAllMatrixFilters}
         setMatrixAccessFilters={setMatrixAccessFilters}

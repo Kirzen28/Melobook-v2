@@ -16,7 +16,7 @@ export const DEFAULT_ROADMAP_FEATURES: ReadonlyArray<{
   name: string;
   order: number;
 }> = [
-  { id: 'feat_repertoire', name: 'Répertoire & Chants', order: 0 },
+  { id: 'feat_repertoire', name: 'Répertoire', order: 0 },
   { id: 'feat_planning', name: 'Planning & Répétitions', order: 1 },
   { id: 'feat_setlists', name: 'Setlists & Mode Live', order: 2 },
   { id: 'feat_reader', name: 'Lecteur & Accords', order: 3 },

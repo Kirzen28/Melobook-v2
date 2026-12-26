@@ -171,7 +171,7 @@ export const GroupAnalyticsDashboard: React.FC = () => {
   return (
     <section
       aria-label="Analytique des équipes par pôle d'activité"
-      className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-2xl p-4 sm:p-6 mb-8 space-y-5"
+      className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-2xl p-4 sm:p-6 mb-6 space-y-5"
     >
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-[#222224]">
@@ -212,7 +212,7 @@ export const GroupAnalyticsDashboard: React.FC = () => {
                     : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                Toute la bibliothèque
+                Tout l’espace
               </button>
             </div>
           )}
@@ -334,7 +334,7 @@ export const GroupAnalyticsDashboard: React.FC = () => {
             <div className="flex-1 min-h-[240px] flex flex-col items-center justify-center text-center px-4 py-8 rounded-lg bg-[#F8FAFC] dark:bg-[#141418] border border-dashed border-slate-200 dark:border-[#26262E] space-y-2.5">
               <Users className="w-7 h-7 text-slate-400" />
               <div className="text-xs font-semibold text-slate-800 dark:text-gray-200">
-                Aucune équipe dans cette bibliothèque
+                Aucune équipe dans cet espace
               </div>
               <p className="text-[11px] text-slate-500 dark:text-gray-400 max-w-sm">
                 Créez des équipes (ex. Équipe A, Jeunes, Chorale) pour visualiser ici la répartition par pôle d&apos;activité.
@@ -409,7 +409,7 @@ export const GroupAnalyticsDashboard: React.FC = () => {
             <p className="text-[11px] text-slate-500 dark:text-gray-400">
               {effectivePieScope === 'grouped'
                 ? 'Membres rattachés à au moins une équipe'
-                : 'Ensemble des membres de la bibliothèque'}
+                : 'Ensemble des membres de l’espace'}
             </p>
           </div>
 

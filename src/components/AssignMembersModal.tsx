@@ -189,7 +189,7 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
     if (found) {
       setSelectedUids(prev => new Set(prev).add(found.uid));
       setManualEmail('');
-      showNotification(`${formatMemberDisplayName(found, clean)} coché pour cette bibliothèque`);
+      showNotification(`${formatMemberDisplayName(found, clean)} coché pour cet espace`);
     } else {
       showNotification(`Aucun compte trouvé avec l'adresse ${clean}`, 'warning');
     }
@@ -221,10 +221,10 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 id="assign-members-modal-title" className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <span>Assigner des membres à une bibliothèque</span>
+                <span>Assigner des membres à un espace</span>
               </h2>
               <p className="text-xs text-slate-600 dark:text-gray-400 mt-0.5">
-                Cochez les membres autorisés à accéder au répertoire et aux setlists de cette bibliothèque.
+                Cochez les membres autorisés à accéder au répertoire et aux setlists de cet espace.
               </p>
             </div>
           </div>
@@ -243,14 +243,14 @@ export const AssignMembersModal: React.FC<AssignMembersModalProps> = ({
         <div className="p-4 border-b border-slate-200 dark:border-[#222228] bg-white dark:bg-[#0E0E12] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-gray-300">
             <Library className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span>Bibliothèque cible :</span>
+            <span>Espace cible :</span>
           </div>
 
           <div className="flex-1 max-w-sm">
             <AppSelect
               value={selectedGroupId}
               onChange={setSelectedGroupId}
-              ariaLabel="Bibliothèque cible"
+              ariaLabel="Espace cible"
               size="md"
               options={groups.map((g) => ({
                 value: g.id,

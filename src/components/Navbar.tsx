@@ -15,6 +15,7 @@ import {
   Wifi, 
   User as UserIcon, 
   ChevronDown, 
+  ChevronRight,
   ShieldCheck, 
   LogIn, 
   LogOut, 
@@ -170,12 +171,12 @@ export const Navbar: React.FC = () => {
     }
     switch (activeTab) {
       case 'dashboard': return 'Mon espace';
-      case 'repertoire': return 'Chants';
+      case 'repertoire': return 'Répertoire';
       case 'setlists': return 'Setlists';
       case 'planning': return 'Planning';
       case 'presentation': return isRegieOnly ? 'Projections' : 'Projection';
       case 'members': return 'Membres';
-      case 'groups': return 'Bibliothèques';
+      case 'groups': return 'Espaces';
       case 'stage': return 'Mode Scène';
       case 'editor': return 'Éditeur';
       case 'settings': return 'Réglages';
@@ -327,7 +328,7 @@ export const Navbar: React.FC = () => {
           <button key={tabId} type="button" onClick={() => handleNavClick('repertoire')} className={baseCls}>
             {activePill}
             <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span>Chants</span>
+            <span>Répertoire</span>
           </button>
         );
       case 'setlists':
@@ -367,7 +368,7 @@ export const Navbar: React.FC = () => {
           <button key={tabId} type="button" onClick={() => handleNavClick('groups')} className={baseCls}>
             {activePill}
             <Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span>Bibliothèques</span>
+            <span>Espaces</span>
           </button>
         );
       default:
@@ -456,7 +457,7 @@ export const Navbar: React.FC = () => {
           >
             <span className="flex items-center gap-2.5 min-w-0">
               <Music2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-              <span className="truncate">Chants</span>
+              <span className="truncate">Répertoire</span>
             </span>
             {activeTab === 'repertoire' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
           </button>
@@ -510,10 +511,10 @@ export const Navbar: React.FC = () => {
         return (
           <div key={itemId} className="px-1 py-1 space-y-1">
             <div className="px-1.5 text-[10px] font-semibold text-slate-500 dark:text-gray-400">
-              Bibliothèque active
+              Espace actif
             </div>
             <AppSelect
-              ariaLabel="Changer de bibliothèque"
+              ariaLabel="Changer d'espace"
               value={currentGroup?.id || ''}
               onChange={(val) => {
                 if (val) switchGroup(val);
@@ -549,7 +550,7 @@ export const Navbar: React.FC = () => {
           >
             <span className="flex items-center gap-2.5 min-w-0">
               <Library className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-              <span className="truncate">Bibliothèques</span>
+              <span className="truncate">Espaces</span>
             </span>
             {activeTab === 'groups' && <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />}
           </button>
@@ -722,41 +723,14 @@ export const Navbar: React.FC = () => {
             </button>
           </div>
 
-          {/* Zone centrale : infos Setlist Live (tous écrans, 1 ligne pleine largeur) ou Titre de page (mobile) / Onglets (desktop) */}
-          <div
-            className={
-              isLiveHeaderActive
-                ? 'flex-1 min-w-0 flex items-center pointer-events-auto z-10'
-                : 'flex-1 min-w-0 flex items-center justify-center pointer-events-auto z-10'
-            }
-          >
+          {/* Zone centrale : titre compact Live, titre de page (mobile) ou Onglets (desktop) */}
+          <div className="flex-1 min-w-0 flex items-center justify-center pointer-events-auto z-10">
             {isLiveHeaderActive && liveSetlist ? (
-              <div className="w-full min-w-0 flex flex-row items-center gap-1.5 sm:gap-2 whitespace-nowrap overflow-hidden">
+              <div className="flex items-center gap-1.5 min-w-0 max-w-full px-1">
                 <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                <span className="min-w-0 truncate text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-                  {liveSetlist.name}
+                <span className="text-xs sm:text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                  Mode Live
                 </span>
-                <span className="text-slate-400 dark:text-gray-600 select-none shrink-0" aria-hidden="true">·</span>
-                <span className="text-[11px] sm:text-xs font-mono tabular-nums font-semibold text-blue-600 dark:text-blue-400 shrink-0">
-                  {safeLiveIndex + 1}/{liveSongs.length}
-                </span>
-                <span className="text-slate-300 dark:text-gray-700 select-none shrink-0" aria-hidden="true">·</span>
-                {nextLiveSong ? (
-                  <button
-                    type="button"
-                    onClick={handleLiveNext}
-                    className="min-w-0 min-h-[36px] sm:min-h-0 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-[#2B2B34] bg-slate-50 dark:bg-[#18181D] hover:border-blue-400/60 inline-flex items-center gap-1 text-[11px] sm:text-xs text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer overflow-hidden"
-                    title={`Passer au chant suivant : ${nextLiveSong.title}`}
-                  >
-                    <span className="shrink-0 font-medium text-slate-600 dark:text-gray-400">Suiv. :</span>
-                    <span className="min-w-0 font-semibold truncate">{nextLiveSong.title}</span>
-                  </button>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                    <CheckCircle2 className="w-3 h-3 shrink-0" />
-                    <span>Dernier chant</span>
-                  </span>
-                )}
               </div>
             ) : (
               <>
@@ -1079,6 +1053,45 @@ export const Navbar: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Bandeau dédié pleine largeur pour le mode Setlist Live */}
+      {isLiveHeaderActive && liveSetlist && (
+        <div
+          aria-label="Barre de navigation Setlist Live"
+          className="border-t border-slate-200 dark:border-[#222228] bg-slate-50/95 dark:bg-[#0D0D11]/95 backdrop-blur-md"
+        >
+          <div className="max-w-7xl mx-auto pl-[max(0.625rem,var(--safe-left))] pr-[max(0.625rem,var(--safe-right))] sm:px-6 h-10 sm:h-9 flex items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1 flex items-center gap-1.5">
+              <span className="min-w-0 truncate text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white">
+                {liveSetlist.name}
+              </span>
+              <span className="text-slate-400 dark:text-gray-600 select-none shrink-0" aria-hidden="true">·</span>
+              <span className="text-xs font-mono tabular-nums font-bold text-blue-600 dark:text-blue-400 shrink-0">
+                {safeLiveIndex + 1}/{liveSongs.length}
+              </span>
+            </div>
+
+            {nextLiveSong ? (
+              <button
+                type="button"
+                onClick={handleLiveNext}
+                className="min-w-0 max-w-[54%] sm:max-w-[45%] h-8 sm:h-7 px-2.5 rounded-lg border border-slate-300/90 dark:border-[#2D2D38] bg-white dark:bg-[#18181F] hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:border-blue-400/70 dark:hover:border-blue-500/50 inline-flex items-center gap-1 text-xs text-slate-800 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer shrink-0"
+                title={`Passer au chant suivant : ${nextLiveSong.title}`}
+                aria-label={`Passer au chant suivant : ${nextLiveSong.title}`}
+              >
+                <span className="shrink-0 font-medium text-slate-500 dark:text-gray-400">Suiv. :</span>
+                <span className="min-w-0 font-semibold truncate">{nextLiveSong.title}</span>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 shrink-0 whitespace-nowrap">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Dernier chant</span>
+              </span>
+            )}
+          </div>
+        </div>
+      )}
     </header>
     </>
   );

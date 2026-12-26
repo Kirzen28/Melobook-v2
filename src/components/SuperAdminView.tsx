@@ -418,7 +418,7 @@ export const SuperAdminView: React.FC = () => {
     } catch (err) {
       showNotification({
         title: 'Erreur de chargement',
-        message: err instanceof Error ? err.message : 'Impossible de charger les membres de cette bibliothèque.',
+        message: err instanceof Error ? err.message : 'Impossible de charger les membres de cet espace.',
         type: 'error'
       });
     } finally {
@@ -487,7 +487,7 @@ export const SuperAdminView: React.FC = () => {
     } catch (err) {
       showNotification({
         title: 'Erreur de suppression',
-        message: err instanceof Error ? err.message : 'Impossible de supprimer cette bibliothèque.',
+        message: err instanceof Error ? err.message : 'Impossible de supprimer cet espace.',
         type: 'error'
       });
     } finally {
@@ -731,7 +731,7 @@ export const SuperAdminView: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-[#222224]">
         <div className="min-w-0">
           <p className="text-xs text-slate-600 dark:text-gray-400 truncate">
-            Supervision globale de toutes les bibliothèques et identité visuelle de l’application · {currentUser?.email}
+            Supervision globale de tous les espaces et identité visuelle de l’application · {currentUser?.email}
           </p>
         </div>
 
@@ -746,7 +746,7 @@ export const SuperAdminView: React.FC = () => {
             }`}
           >
             <Layers className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-            <span>Bibliothèques &amp; Accès</span>
+            <span>Espaces &amp; Accès</span>
           </button>
           <button
             type="button"
@@ -805,7 +805,7 @@ export const SuperAdminView: React.FC = () => {
           {/* Unboxed KPI Strip */}
           <div className="grid grid-cols-3 gap-4 sm:gap-6 px-1">
             <div>
-              <div className="text-[11px] font-medium text-slate-500 dark:text-gray-400">Bibliothèques</div>
+              <div className="text-[11px] font-medium text-slate-500 dark:text-gray-400">Espaces</div>
               <div className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-0.5">
                 {stats.totalLibraries}
               </div>
@@ -881,12 +881,12 @@ export const SuperAdminView: React.FC = () => {
               <div className="px-6 py-12 text-center space-y-2">
                 <Layers className="w-7 h-7 text-slate-400 mx-auto" />
                 <div className="text-sm font-semibold text-slate-800 dark:text-gray-200">
-                  Aucune bibliothèque correspondante
+                  Aucun espace correspondant
                 </div>
                 <p className="text-xs text-slate-500 dark:text-gray-400">
                   {librarySearch || libraryFilter !== 'all'
-                    ? 'Modifiez ou réinitialisez vos filtres pour voir toutes les bibliothèques.'
-                    : 'Aucune bibliothèque n’est encore enregistrée.'}
+                    ? 'Modifiez ou réinitialisez vos filtres pour voir tous les espaces.'
+                    : 'Aucun espace n’est encore enregistré.'}
                 </p>
               </div>
             ) : (
@@ -894,7 +894,7 @@ export const SuperAdminView: React.FC = () => {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-[#222224] bg-slate-50/70 dark:bg-[#151518] text-[11px] font-semibold text-slate-500 dark:text-gray-400">
-                      <th className="py-2.5 px-4">Bibliothèque</th>
+                      <th className="py-2.5 px-4">Espace</th>
                       <th className="py-2.5 px-3">Code d’invitation</th>
                       <th className="py-2.5 px-3 text-right">Membres</th>
                       <th className="py-2.5 px-3">Mode visiteur</th>
@@ -990,7 +990,7 @@ export const SuperAdminView: React.FC = () => {
                                   setActiveTab('repertoire');
                                 }}
                                 className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-[#2A2A32] hover:border-blue-500/50 text-slate-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-400 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                                title="Ouvrir cette bibliothèque dans le répertoire"
+                                title="Ouvrir cet espace dans le répertoire"
                               >
                                 <FolderOpen className="w-3 h-3" />
                                 <span>Ouvrir</span>
@@ -1009,7 +1009,7 @@ export const SuperAdminView: React.FC = () => {
                                 type="button"
                                 onClick={() => setGroupToDelete(g)}
                                 className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                                title="Supprimer cette bibliothèque"
+                                title="Supprimer cet espace"
                                 aria-label={`Supprimer ${g.name}`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -1615,7 +1615,7 @@ export const SuperAdminView: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] font-semibold">
                     <span className="px-2 py-1 rounded" style={{ color: draft.accentColor }}>
-                      Chants
+                      Répertoire
                     </span>
                     <span className="px-2 py-1 rounded" style={{ color: previewMuted }}>
                       Planning
@@ -2094,7 +2094,7 @@ export const SuperAdminView: React.FC = () => {
                 <span>Catégories de chants exclues</span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
-                Supprimées automatiquement lors des imports et proposées au nettoyage dans toutes les bibliothèques.
+                Supprimées automatiquement lors des imports et proposées au nettoyage dans tous les espaces.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
@@ -2344,7 +2344,7 @@ export const SuperAdminView: React.FC = () => {
                 </div>
               ) : filteredInspectMembers.length === 0 ? (
                 <div className="py-12 text-center text-xs text-slate-500 dark:text-gray-400">
-                  Aucun membre trouvé dans cette bibliothèque.
+                  Aucun membre trouvé dans cet espace.
                 </div>
               ) : (
                 filteredInspectMembers.map(member => {
@@ -2414,7 +2414,7 @@ export const SuperAdminView: React.FC = () => {
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-label={`Supprimer la bibliothèque ${groupToDelete.name}`}
+          aria-label={`Supprimer l’espace ${groupToDelete.name}`}
           onClick={(e) => {
             if (e.target === e.currentTarget && !isDeletingGroup) {
               setGroupToDelete(null);
@@ -2428,7 +2428,7 @@ export const SuperAdminView: React.FC = () => {
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Supprimer la bibliothèque ?
+                  Supprimer l’espace ?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-gray-400 mt-0.5 truncate">
                   « <strong className="text-slate-900 dark:text-white">{groupToDelete.name}</strong> »
@@ -2437,7 +2437,7 @@ export const SuperAdminView: React.FC = () => {
             </div>
 
             <p className="text-xs text-slate-700 dark:text-gray-300 leading-relaxed">
-              Cette action est irréversible. Les membres perdront l’accès à cette bibliothèque ({groupToDelete.inviteCode}).
+              Cette action est irréversible. Les membres perdront l’accès à cet espace ({groupToDelete.inviteCode}).
             </p>
 
             <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-gray-300 cursor-pointer select-none">

@@ -106,7 +106,7 @@ export const DashboardServicesBlock: React.FC<DashboardServicesBlockProps> = ({
                     onClick={() => setActiveTab('repertoire')}
                     className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer transition-colors"
                   >
-                    Parcourir les chants
+                    Ouvrir le répertoire
                   </button>
                 )}
               </div>

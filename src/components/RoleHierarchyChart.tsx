@@ -40,9 +40,9 @@ interface CapabilityTest {
 const CAPABILITY_TESTS: CapabilityTest[] = [
   {
     id: 'manage-libraries',
-    name: 'Gérer la bibliothèque et les accès des membres',
+    name: 'Gérer l’espace et les accès des membres',
     allowedAccesses: ['admin'],
-    explanation: 'Réservé à l’accès Admin (et au propriétaire de la bibliothèque).'
+    explanation: 'Réservé à l’accès Admin (et au propriétaire de l’espace).'
   },
   {
     id: 'manage-setlist',
@@ -119,7 +119,7 @@ export const RoleHierarchyChart: React.FC<RoleHierarchyChartProps> = ({
               Guide des Accès Cumulables
             </h3>
             <p className="text-xs text-slate-600 dark:text-gray-400 mt-0.5">
-              Chaque accès est combinable librement pour chaque membre et chaque bibliothèque.
+              Chaque accès est combinable librement pour chaque membre et chaque espace.
             </p>
           </div>
         </div>

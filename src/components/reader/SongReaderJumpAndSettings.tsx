@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { DisplaySettings, NotationSystem, Song, StageSettings } from '../../types';
 import { WakeLockState } from '../../hooks/useWakeLock';
 import { NOTATION_SYSTEM_OPTIONS, stripParentheses } from '../../utils/chordUtils';
@@ -7,11 +7,13 @@ import { CHROMATIC_NOTES } from '../../utils/padAudio';
 import { AppSelect } from '../AppSelect';
 import { PadControl } from '../PadControl';
 import { ResponsivePopoverSheet } from '../ResponsivePopoverSheet';
-import { ChevronDown, ChevronUp, Columns, ExternalLink, Eye, EyeOff, FileEdit, Layers, Maximize2, Minimize2, Minus, Music, Pencil, Play, Plus, Radio, RotateCcw, Settings2, Share2, SlidersHorizontal, Sun, X } from 'lucide-react';
+import { SectionStructureSheet } from './SectionStructureSheet';
+import { ChevronDown, ChevronUp, Columns, CornerDownLeft, ExternalLink, Eye, EyeOff, FileEdit, Layers, ListTree, Maximize2, Minimize2, Minus, Music, Pencil, Play, Plus, Radio, RotateCcw, Settings2, Share2, SlidersHorizontal, Sun, X } from 'lucide-react';
 
 export interface SongReaderJumpAndSettingsProps {
   activePadSemitone: number;
   activeSectionIdx: number;
+  canEditStructure?: boolean;
   canManageSongs: boolean;
   displaySettings: DisplaySettings;
   effectiveAudioUrl: any;
@@ -19,14 +21,19 @@ export interface SongReaderJumpAndSettingsProps {
   effectiveIsFullscreen: any;
   effectiveSpotifyUrl: any;
   effectiveYoutubeUrl: any;
+  handleDuplicateSection?: (index: number) => void;
+  handleDeleteSection?: (index: number) => void;
   handleJumpToSection: any;
-  handleResetRepeatPasses: any;
+  handleRecallSection?: (index: number, placement: 'after' | 'end') => void;
+  handleResetSectionStructure?: () => void;
   handleResetZoom: () => void;
+  handleRevealAllSections?: () => void;
   handleSaveSpotifyUrl: (urlToSave?: string) => Promise<void>;
   handleSaveYoutubeUrl: (urlToSave?: string) => Promise<void>;
   handleSetZoomPercentage: (newPct: number) => void;
   handleToggleFullscreenMode: () => void;
-  hasActiveRepeatPasses: any;
+  handleToggleHideSection?: (index: number) => void;
+  hasSectionStructureOverride?: boolean;
   hasSpotifyEmbed: boolean;
   hasYoutubeEmbed: boolean;
   isInSetlist: boolean;
@@ -34,9 +41,15 @@ export interface SongReaderJumpAndSettingsProps {
   isPadPlaying: boolean;
   isSavingSpotify: boolean;
   isSavingYoutube: boolean;
+  isSetlistStructureMode?: boolean;
+  liveSetlistName?: string;
   parsedData: any;
   sectionJumpBarRef: React.RefObject<HTMLDivElement>;
   sectionJumpItems: any;
+  sectionStructureTargetIdx?: number | null;
+  setSectionStructureTargetIdx?: (idx: number | null) => void;
+  showSectionStructureSheet?: boolean;
+  setShowSectionStructureSheet?: (open: boolean) => void;
   setActiveAudioSource: React.Dispatch<React.SetStateAction<'youtube' | 'spotify' | 'audio'>>;
   setActiveTab: (tab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => void;
   setEditorReturnTarget: (target: 'stage' | 'setlistLive' | 'repertoire' | null) => void;
@@ -71,6 +84,7 @@ export interface SongReaderJumpAndSettingsProps {
 export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps> = ({
   activePadSemitone,
   activeSectionIdx,
+  canEditStructure = false,
   canManageSongs,
   displaySettings,
   effectiveAudioUrl,
@@ -78,14 +92,19 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
   effectiveIsFullscreen,
   effectiveSpotifyUrl,
   effectiveYoutubeUrl,
+  handleDuplicateSection,
+  handleDeleteSection,
   handleJumpToSection,
-  handleResetRepeatPasses,
+  handleRecallSection,
+  handleResetSectionStructure,
   handleResetZoom,
+  handleRevealAllSections,
   handleSaveSpotifyUrl,
   handleSaveYoutubeUrl,
   handleSetZoomPercentage,
   handleToggleFullscreenMode,
-  hasActiveRepeatPasses,
+  handleToggleHideSection,
+  hasSectionStructureOverride = false,
   hasSpotifyEmbed,
   hasYoutubeEmbed,
   isInSetlist,
@@ -93,9 +112,15 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
   isPadPlaying,
   isSavingSpotify,
   isSavingYoutube,
+  isSetlistStructureMode = false,
+  liveSetlistName,
   parsedData,
   sectionJumpBarRef,
   sectionJumpItems,
+  sectionStructureTargetIdx = null,
+  setSectionStructureTargetIdx,
+  showSectionStructureSheet = false,
+  setShowSectionStructureSheet,
   setActiveAudioSource,
   setActiveTab,
   setEditorReturnTarget,
@@ -126,10 +151,59 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
   youtubeInputUrl,
   zoomPercentage,
 }) => {
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef<boolean>(false);
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  }, []);
+
+  useEffect(() => clearLongPress, [clearLongPress]);
+
+  const openStructureSheetFor = useCallback((index: number | null) => {
+    if (!canEditStructure || !setShowSectionStructureSheet || !setSectionStructureTargetIdx) return;
+    setSectionStructureTargetIdx(index);
+    setShowSectionStructureSheet(true);
+  }, [canEditStructure, setSectionStructureTargetIdx, setShowSectionStructureSheet]);
+
+  const handleChipPointerDown = useCallback((e: React.PointerEvent, index: number) => {
+    if (!canEditStructure) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearLongPress();
+    longPressTriggeredRef.current = false;
+    longPressOriginRef.current = { x: e.clientX, y: e.clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      longPressTimerRef.current = null;
+      openStructureSheetFor(index);
+    }, 450);
+  }, [canEditStructure, clearLongPress, openStructureSheetFor]);
+
+  const handleChipPointerMove = useCallback((e: React.PointerEvent) => {
+    const origin = longPressOriginRef.current;
+    if (!origin) return;
+    if (Math.abs(e.clientX - origin.x) > 8 || Math.abs(e.clientY - origin.y) > 8) {
+      clearLongPress();
+    }
+  }, [clearLongPress]);
+
+  const visibleChips = canEditStructure
+    ? sectionJumpItems
+    : sectionJumpItems.filter((it: any) => !it.hidden);
+  const hasHiddenItems = sectionJumpItems.some((it: any) => it.hidden);
+  const shouldShowJumpBar =
+    showSectionJumpBar &&
+    (visibleChips.length >= 2 || (canEditStructure && (hasHiddenItems || hasSectionStructureOverride || sectionJumpItems.length >= 1)));
+
   return (
     <>
-      {/* Quick Section Jump Bar (minimal, glanceable, repeat badges, persisted locally) */}
-      {showSectionJumpBar && sectionJumpItems.length >= 2 && (
+      {/* Quick Section Jump Bar (minimal, glanceable, repeat badges, long-press / button structure actions) */}
+      {shouldShowJumpBar && (
         <div className="no-print shrink-0 flex items-center gap-1.5 px-2 sm:px-4 py-1.5 bg-slate-50/95 dark:bg-[#111115]/95 border-b border-slate-200 dark:border-[#222228] backdrop-blur-md">
           <div
             ref={sectionJumpBarRef}
@@ -137,20 +211,43 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
             aria-label="Accès rapide aux sections du chant"
             className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scrollbar-none"
           >
-            {sectionJumpItems.map((item) => {
+            {visibleChips.map((item: any) => {
               const secColor = getSectionColor(item.type, displaySettings.sectionColors);
-              const isActive = item.index === activeSectionIdx;
+              const isActive = !item.hidden && item.index === activeSectionIdx;
               return (
                 <button
-                  key={item.index}
+                  key={item.entryId || item.index}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
                   data-jump-index={item.index}
-                  onClick={() => handleJumpToSection(item.index)}
-                  title={`${item.fullTitle}${item.repeat > 1 ? ` (×${item.repeat})` : ''}`}
-                  className={`h-11 sm:h-7 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
-                    isActive
+                  onPointerDown={(e) => handleChipPointerDown(e, item.index)}
+                  onPointerMove={handleChipPointerMove}
+                  onPointerUp={clearLongPress}
+                  onPointerCancel={clearLongPress}
+                  onPointerLeave={clearLongPress}
+                  onContextMenu={(e) => {
+                    if (!canEditStructure) return;
+                    e.preventDefault();
+                    clearLongPress();
+                    openStructureSheetFor(item.index);
+                  }}
+                  onClick={() => {
+                    if (longPressTriggeredRef.current) {
+                      longPressTriggeredRef.current = false;
+                      return;
+                    }
+                    if (item.hidden && canEditStructure) {
+                      openStructureSheetFor(item.index);
+                      return;
+                    }
+                    handleJumpToSection(item.index);
+                  }}
+                  title={`${item.fullTitle}${item.isRecall ? ' (Rappel)' : ''}${item.isDuplicate ? ' (Copie)' : ''}${item.hidden ? ' (Masquée)' : ''}${item.repeat > 1 ? ` (×${item.repeat})` : ''}${canEditStructure ? ' · Appui long pour modifier' : ''}`}
+                  className={`h-11 sm:h-7 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 select-none cursor-pointer ${
+                    item.hidden
+                      ? 'border-dashed border-slate-300 dark:border-[#343440] bg-slate-100/80 dark:bg-[#15151A] text-slate-500 dark:text-gray-500 opacity-75'
+                      : isActive
                       ? 'shadow-xs'
                       : 'bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border-slate-300/80 dark:border-[#2C2C34] text-slate-700 dark:text-gray-300'
                   }`}
@@ -164,13 +261,20 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                       : undefined
                   }
                 >
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: secColor }}
-                  />
-                  <span>{item.shortLabel}</span>
-                  {item.repeat > 1 && (
+                  {item.hidden ? (
+                    <EyeOff className="w-3 h-3 shrink-0 text-slate-400 dark:text-gray-500" />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: secColor }}
+                    />
+                  )}
+                  <span className={item.hidden ? 'line-through' : undefined}>{item.shortLabel}</span>
+                  {item.isRecall && !item.hidden && (
+                    <CornerDownLeft className="w-2.5 h-2.5 shrink-0 opacity-75" aria-hidden="true" />
+                  )}
+                  {item.repeat > 1 && !item.hidden && (
                     <span className="font-mono tabular-nums text-[10px] font-bold px-1 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300">
                       ×{item.repeat}
                     </span>
@@ -179,15 +283,19 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
               );
             })}
           </div>
-          {hasActiveRepeatPasses && (
+          {canEditStructure && setShowSectionStructureSheet && setSectionStructureTargetIdx && (
             <button
               type="button"
-              onClick={handleResetRepeatPasses}
-              aria-label="Réinitialiser les compteurs de passages"
-              title="Réinitialiser tous les compteurs de passages"
-              className="w-11 h-11 sm:w-7 sm:h-7 rounded-xl sm:rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+              onClick={() => openStructureSheetFor(null)}
+              aria-label="Actions de structure des sections"
+              title="Modifier la structure (rappel, dupliquer, masquer, supprimer)"
+              className={`w-11 h-11 sm:w-7 sm:h-7 rounded-xl sm:rounded-lg border flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                showSectionStructureSheet || hasSectionStructureOverride || hasHiddenItems
+                  ? 'bg-blue-50 dark:bg-blue-950/45 border-blue-500/50 text-blue-700 dark:text-blue-300'
+                  : 'bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border-slate-300/80 dark:border-[#2C2C34] text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-300'
+              }`}
             >
-              <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <ListTree className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
           )}
           <button
@@ -200,6 +308,29 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
+      )}
+
+      {canEditStructure && showSectionStructureSheet && setShowSectionStructureSheet && setSectionStructureTargetIdx && (
+        <SectionStructureSheet
+          items={sectionJumpItems}
+          targetIndex={sectionStructureTargetIdx}
+          sectionColors={displaySettings.sectionColors}
+          isSetlistMode={isSetlistStructureMode}
+          setlistName={liveSetlistName}
+          hasStructureOverride={hasSectionStructureOverride}
+          canResetStructure={isSetlistStructureMode}
+          onSelectTarget={setSectionStructureTargetIdx}
+          onRecall={(idx, placement) => handleRecallSection?.(idx, placement)}
+          onDuplicate={(idx) => handleDuplicateSection?.(idx)}
+          onToggleHide={(idx) => handleToggleHideSection?.(idx)}
+          onDelete={(idx) => handleDeleteSection?.(idx)}
+          onRevealAll={() => handleRevealAllSections?.()}
+          onResetStructure={() => handleResetSectionStructure?.()}
+          onClose={() => {
+            setShowSectionStructureSheet(false);
+            setSectionStructureTargetIdx(null);
+          }}
+        />
       )}
 
       {/* Settings Popover (desktop anchored popover / mobile bottom sheet) */}

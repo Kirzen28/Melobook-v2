@@ -1,8 +1,9 @@
 import { parseChordPro, ParsedSongData, stripParentheses } from './chordUtils';
-import { BiblePassageData } from '../types';
+import { BiblePassageData, SetlistSectionEntry } from '../types';
 import { decodeHtmlEntities } from './htmlEntities';
 import { alignChordProStructures } from '../services/songAlignmentService';
 import { buildEffectiveSectionRepeats, clampSectionRepeat, resolveSongSectionTitle } from './sectionRepeatUtils';
+import { resolveEffectiveSections } from './sectionStructureUtils';
 
 export interface PresentationSlide {
   id: string;
@@ -676,14 +677,18 @@ function partitionLinesBalanced(lines: string[], budget: LayoutBudget): string[]
 
 function extractSongSectionsForProjection(
   parsed: ParsedSongData,
-  sectionRepeatsOverride?: Record<number, number>
+  sectionRepeatsOverride?: Record<number, number>,
+  sectionStructureOverride?: SetlistSectionEntry[] | null
 ): { secTitle: string; secType: string; stanzas: string[][]; sectionRepeat: number }[] {
   const sectionsOut: { secTitle: string; secType: string; stanzas: string[][]; sectionRepeat: number }[] = [];
   const effectiveRepeats = buildEffectiveSectionRepeats(parsed.sections, sectionRepeatsOverride);
+  const resolvedList = resolveEffectiveSections(parsed.sections, sectionStructureOverride ?? undefined);
 
-  for (let origIdx = 0; origIdx < parsed.sections.length; origIdx++) {
-    const section = parsed.sections[origIdx];
-    if (section.hidden) continue;
+  for (let effIdx = 0; effIdx < resolvedList.length; effIdx++) {
+    const resolved = resolvedList[effIdx];
+    const section = resolved.section;
+    const origIdx = resolved.sourceIndex;
+    if (resolved.isHidden || section.hidden) continue;
     const secTitle = resolveSongSectionTitle(section, origIdx);
     const typeLower = (section.type || '').toLowerCase();
 
@@ -740,14 +745,18 @@ export function buildPresentationSlides(
   chordProText: string,
   explicitTitle?: string,
   maxLines: number = MAX_LINES_PER_SLIDE,
-  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number> }
+  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number>; sectionStructureOverride?: SetlistSectionEntry[] | null }
 ): PresentationSlide[] {
   const parsed: ParsedSongData = parseChordPro(chordProText || '');
   const rawTitle = explicitTitle || parsed.title || 'Sans titre';
   const songTitle = stripParentheses(rawTitle);
   const useAutoLayout = Boolean(options?.autoLayout);
 
-  const sections = extractSongSectionsForProjection(parsed, options?.sectionRepeatsOverride);
+  const sections = extractSongSectionsForProjection(
+    parsed,
+    options?.sectionRepeatsOverride,
+    options?.sectionStructureOverride
+  );
   const allLyricLines = sections.flatMap(sec => sec.stanzas.flatMap(st => st));
   const budget = useAutoLayout
     ? computeSongLayoutBudget(allLyricLines, maxLines)
@@ -839,7 +848,7 @@ export function buildBilingualPresentationSlides(
   secondaryLang: string = 'Anglais',
   format: 'stacked' | 'columns' = 'stacked',
   maxLines: number = format === 'stacked' ? 3 : 4,
-  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number> }
+  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number>; sectionStructureOverride?: SetlistSectionEntry[] | null }
 ): PresentationSlide[] {
   const useAutoLayout = Boolean(options?.autoLayout);
   const { alignedSecondaryChordPro } = alignChordProStructures(
@@ -853,7 +862,11 @@ export function buildBilingualPresentationSlides(
   // Si structures identiques, apparier section par section (découpe équilibrée si autoLayout, sinon blocs maxLines)
   const pParsed = parseChordPro(primaryChordPro || '');
   const sParsed = parseChordPro(effectiveSecondaryChordPro || '');
-  const pSections = extractSongSectionsForProjection(pParsed, options?.sectionRepeatsOverride);
+  const pSections = extractSongSectionsForProjection(
+    pParsed,
+    options?.sectionRepeatsOverride,
+    options?.sectionStructureOverride
+  );
   const sSections = extractSongSectionsForProjection(sParsed);
 
   const sameStructure =
@@ -943,7 +956,8 @@ export function buildBilingualPresentationSlides(
 
   const pSlides = buildPresentationSlides(primaryChordPro, primaryTitle, maxLines, {
     autoLayout: useAutoLayout,
-    sectionRepeatsOverride: options?.sectionRepeatsOverride
+    sectionRepeatsOverride: options?.sectionRepeatsOverride,
+    sectionStructureOverride: options?.sectionStructureOverride
   });
   const sSlides = buildPresentationSlides(effectiveSecondaryChordPro, secondaryTitle, maxLines, { autoLayout: useAutoLayout });
 
@@ -1391,10 +1405,19 @@ export function buildBilingualBiblePresentationSlides(
 }
 
 
+let localPresentationRelayHook: ((state: PresentationState) => void) | null = null;
+
 /**
- * Envoie l'état au récepteur de projection (BroadcastChannel + localStorage + serveur HTTP)
+ * Permet à la synchronisation P2P locale de relayer les mises à jour de projection sans coupler presentationUtils à React.
  */
-export function broadcastPresentationState(state: PresentationState): void {
+export function registerPresentationRelayHook(hook: ((state: PresentationState) => void) | null): void {
+  localPresentationRelayHook = hook;
+}
+
+/**
+ * Applique un état de projection reçu depuis un autre appareil en P2P local (sans ré-émettre sur le réseau).
+ */
+export function applyRemotePresentationState(state: PresentationState): void {
   try {
     if (typeof state.fontScale === 'number') {
       saveFontScale(state.fontScale);
@@ -1417,6 +1440,19 @@ export function broadcastPresentationState(state: PresentationState): void {
       channel.postMessage({ type: 'UPDATE_STATE', state });
     }
   } catch {}
+}
+
+/**
+ * Envoie l'état au récepteur de projection (BroadcastChannel + localStorage + serveur HTTP + relais P2P local)
+ */
+export function broadcastPresentationState(state: PresentationState): void {
+  applyRemotePresentationState(state);
+
+  if (localPresentationRelayHook) {
+    try {
+      localPresentationRelayHook(state);
+    } catch {}
+  }
 
   // Envoi asynchrone au serveur pour contourner tout blocage navigateur/partitionnement
   pushPresentationStateToServer(state);

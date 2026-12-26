@@ -60,7 +60,7 @@ export const MENU_ITEM_CATALOG: Record<MenuItemId, MenuItemMetadata> = {
   },
   repertoire: {
     id: 'repertoire',
-    label: 'Chants',
+    label: 'Répertoire',
     defaultGroup: 'navigation',
     scopeLabel: 'Tous (selon accès)'
   },
@@ -84,9 +84,9 @@ export const MENU_ITEM_CATALOG: Record<MenuItemId, MenuItemMetadata> = {
   },
   library_switcher: {
     id: 'library_switcher',
-    label: 'Changer de bibliothèque',
+    label: 'Changer d’espace',
     defaultGroup: 'team_admin',
-    scopeLabel: 'Régie / Admin Suprême (multi-bib.)'
+    scopeLabel: 'Régie / Admin Suprême (multi-esp.)'
   },
   members: {
     id: 'members',
@@ -96,7 +96,7 @@ export const MENU_ITEM_CATALOG: Record<MenuItemId, MenuItemMetadata> = {
   },
   groups: {
     id: 'groups',
-    label: 'Bibliothèques',
+    label: 'Espaces',
     defaultGroup: 'team_admin',
     scopeLabel: 'Administrateurs'
   },
@@ -152,12 +152,12 @@ export const MENU_ITEM_CATALOG: Record<MenuItemId, MenuItemMetadata> = {
 
 export const DESKTOP_NAV_CATALOG: Record<DesktopNavItemId, { id: DesktopNavItemId; label: string; scopeLabel: string }> = {
   dashboard: { id: 'dashboard', label: 'Mon espace', scopeLabel: 'Membres connectés' },
-  repertoire: { id: 'repertoire', label: 'Chants', scopeLabel: 'Tous (selon accès)' },
+  repertoire: { id: 'repertoire', label: 'Répertoire', scopeLabel: 'Tous (selon accès)' },
   setlists: { id: 'setlists', label: 'Setlists', scopeLabel: 'Pupitre / Setlists' },
   planning: { id: 'planning', label: 'Planning', scopeLabel: 'Membres connectés' },
   presentation: { id: 'presentation', label: 'Projection', scopeLabel: 'Projection / Régie' },
   members: { id: 'members', label: 'Membres', scopeLabel: 'Membres connectés' },
-  groups: { id: 'groups', label: 'Bibliothèques', scopeLabel: 'Administrateurs' }
+  groups: { id: 'groups', label: 'Espaces', scopeLabel: 'Administrateurs' }
 };
 
 export const DEFAULT_GROUP_LABELS: Record<MenuGroupId, string> = {

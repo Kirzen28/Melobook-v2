@@ -2,11 +2,15 @@ import { clampSectionRepeat, resolveSongSectionTitle, type SectionRepeatSource }
 
 export interface SectionJumpItem {
   index: number;
+  entryId?: string;
+  sourceIndex?: number;
   shortLabel: string;
   fullTitle: string;
   type: string;
   repeat: number;
   isRecall: boolean;
+  isDuplicate?: boolean;
+  hidden?: boolean;
 }
 
 function extractTrailingNumber(text: string): string {
@@ -48,23 +52,38 @@ export function abbreviateSectionLabel(section: SectionRepeatSource, index: numb
   return `S${index + 1}`;
 }
 
+export interface SectionJumpMeta {
+  entryId?: string;
+  sourceIndex?: number;
+  hidden?: boolean;
+  isDuplicate?: boolean;
+  isRecall?: boolean;
+}
+
 export function buildSectionJumpItems(
-  sections: Array<SectionRepeatSource & { isChorusRecall?: boolean; isSectionRecall?: boolean }> | undefined,
-  sectionRepeatsOverride?: Record<number, number>
+  sections: Array<SectionRepeatSource & { isChorusRecall?: boolean; isSectionRecall?: boolean; hidden?: boolean }> | undefined,
+  sectionRepeatsOverride?: Record<number, number>,
+  metaByIndex?: SectionJumpMeta[]
 ): SectionJumpItem[] {
   if (!sections || sections.length === 0) return [];
   return sections.map((section, index) => {
+    const meta = metaByIndex?.[index];
+    const repeatKey = meta?.sourceIndex ?? index;
     const catalogRepeat = clampSectionRepeat(section.repeat || 1);
-    const overrideVal = sectionRepeatsOverride?.[index];
+    const overrideVal = sectionRepeatsOverride?.[repeatKey];
     const hasOverride = overrideVal !== undefined && Number.isFinite(overrideVal);
     const repeat = hasOverride ? clampSectionRepeat(overrideVal) : catalogRepeat;
     return {
       index,
-      shortLabel: abbreviateSectionLabel(section, index),
-      fullTitle: resolveSongSectionTitle(section, index),
+      ...(meta?.entryId ? { entryId: meta.entryId } : {}),
+      sourceIndex: repeatKey,
+      shortLabel: abbreviateSectionLabel(section, repeatKey),
+      fullTitle: resolveSongSectionTitle(section, repeatKey),
       type: section.type || 'general',
       repeat,
-      isRecall: Boolean(section.isChorusRecall || section.isSectionRecall),
+      isRecall: Boolean(meta?.isRecall ?? (section.isChorusRecall || section.isSectionRecall)),
+      ...(meta?.isDuplicate ? { isDuplicate: true } : {}),
+      ...(meta?.hidden ?? section.hidden ? { hidden: true } : {}),
     };
   });
 }

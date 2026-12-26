@@ -866,7 +866,11 @@ export const MembersDirectory: React.FC = () => {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 space-y-3 sm:space-y-4 text-slate-900 dark:text-[#E0E0E0]">
+    <div
+      className={`${
+        membersSubTab === 'org' ? 'max-w-[1600px]' : 'max-w-4xl'
+      } mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 space-y-3 sm:space-y-4 text-slate-900 dark:text-[#E0E0E0]`}
+    >
       {/* Compact Sub-tabs, Counter & Actions */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -960,7 +964,7 @@ export const MembersDirectory: React.FC = () => {
               className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C22] border border-slate-300 dark:border-[#333] text-xs font-semibold text-slate-700 dark:text-gray-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
             >
               <Settings2 className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400" />
-              <span>Invitations &amp; Bibliothèque</span>
+              <span>Invitations &amp; Espace</span>
             </button>
           )}
         </div>
@@ -1183,7 +1187,7 @@ export const MembersDirectory: React.FC = () => {
             Aucun membre trouvé
           </p>
           <p className="text-xs text-slate-500 dark:text-gray-400">
-            Ajustez la recherche ou les filtres pour afficher les membres de la bibliothèque.
+            Ajustez la recherche ou les filtres pour afficher les membres de l’espace.
           </p>
           {hasActiveFilter && (
             <button
@@ -1596,7 +1600,7 @@ export const MembersDirectory: React.FC = () => {
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <div className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                             <Shield className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                            <span>Accès bibliothèque</span>
+                            <span>Accès espace</span>
                           </div>
                           {!canManageGroups && (
                             <span className="text-[11px] text-slate-600 dark:text-gray-400">
@@ -2082,7 +2086,7 @@ export const MembersDirectory: React.FC = () => {
                   <div className="pt-3 border-t border-slate-200 dark:border-[#222224] space-y-2">
                     <div className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                       <Shield className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                      <span>Accès bibliothèque</span>
+                      <span>Accès espace</span>
                     </div>
                     {(() => {
                       const isOwner = Boolean(
@@ -2274,7 +2278,7 @@ export const MembersDirectory: React.FC = () => {
                         className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md px-2.5 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                       />
                       <p className="text-[11px] text-slate-500 dark:text-gray-400">
-                        Visible uniquement par les membres de cette bibliothèque. Format international recommandé hors France.
+                        Visible uniquement par les membres de cet espace. Format international recommandé hors France.
                       </p>
                       {phoneError && (
                         <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
@@ -2533,8 +2537,8 @@ export const MembersDirectory: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setSkillsModalTab('regieRoles')}
-                          title="Modifier les rôles Régie de cette bibliothèque"
-                          aria-label="Modifier les rôles Régie de cette bibliothèque"
+                          title="Modifier les rôles Régie de cet espace"
+                          aria-label="Modifier les rôles Régie de cet espace"
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-500/12 hover:bg-cyan-500/20 active:scale-[0.98] border border-cyan-500/40 hover:border-cyan-500/60 text-[11px] font-semibold text-cyan-800 dark:text-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50"
                         >
                           <Sliders className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
@@ -2667,7 +2671,7 @@ export const MembersDirectory: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                       <label className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                         <Shield className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <span>Accès bibliothèque</span>
+                        <span>Accès espace</span>
                       </label>
                       {currentGroup?.ownerId === editingMember.uid && (
                         <span className="text-[11px] text-slate-500 dark:text-gray-400">
@@ -2781,7 +2785,7 @@ export const MembersDirectory: React.FC = () => {
 
                   {planningTeams.length === 0 ? (
                     <div className="py-8 px-3 text-center text-xs text-slate-500 dark:text-gray-400">
-                      Aucune équipe créée pour cette bibliothèque.
+                      Aucune équipe créée pour cet espace.
                     </div>
                   ) : (
                     <div className="space-y-1">

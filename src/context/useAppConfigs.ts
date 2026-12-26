@@ -318,7 +318,7 @@ export function useAppConfigs({
       currentGroup.ownerId === currentUser.uid ||
       curAccesses.includes('admin');
     if (!canEdit) {
-      showNotification('Seuls les administrateurs de cette bibliothèque peuvent modifier les rôles Régie.', 'error');
+      showNotification('Seuls les administrateurs de cet espace peuvent modifier les rôles Régie.', 'error');
       throw new Error('Unauthorized');
     }
 
@@ -394,7 +394,7 @@ export function useAppConfigs({
     showNotification({
       title: nextRegieRoles === null ? 'Rôles Régie réinitialisés' : 'Rôles Régie enregistrés',
       message: nextRegieRoles === null
-        ? 'Cette bibliothèque utilise désormais le référentiel standard.'
+        ? 'Cet espace utilise désormais le référentiel standard.'
         : updatedProfilesCount > 0
           ? `Liste mise à jour et ${updatedProfilesCount} fiche${updatedProfilesCount > 1 ? 's' : ''} actualisée${updatedProfilesCount > 1 ? 's' : ''}.`
           : `Rôles Régie mis à jour pour « ${currentGroup.name} ».`,

@@ -1122,7 +1122,7 @@ export const SongListBulkModals: React.FC<SongListBulkModalsProps> = ({
             {/* Body content */}
             <div className="p-4 space-y-3.5 text-sm text-slate-700 dark:text-gray-300">
               <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/25 border border-rose-900/40 text-xs text-rose-700 dark:text-rose-200/90 leading-relaxed">
-                Êtes-vous sûr de vouloir supprimer définitivement <strong className="text-slate-900 dark:text-white font-bold">{selectedSongIds.length} chant{selectedSongIds.length > 1 ? 's' : ''}</strong> ? Ils seront retirés de votre bibliothèque et de toutes les setlists.
+                Êtes-vous sûr de vouloir supprimer définitivement <strong className="text-slate-900 dark:text-white font-bold">{selectedSongIds.length} chant{selectedSongIds.length > 1 ? 's' : ''}</strong> ? Ils seront retirés de votre espace et de toutes les setlists.
               </div>
 
               {/* List of songs being deleted */}

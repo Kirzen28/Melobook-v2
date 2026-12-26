@@ -230,7 +230,7 @@ export const SignupMemberProfileStep: React.FC<SignupMemberProfileStepProps> = (
           Complétez votre fiche membre
         </h2>
         <p className="text-[11px] text-slate-600 dark:text-gray-400">
-          Bibliothèque : <strong className="text-slate-900 dark:text-white">{currentGroup?.name}</strong>
+          Espace : <strong className="text-slate-900 dark:text-white">{currentGroup?.name}</strong>
         </p>
       </div>
 
@@ -245,7 +245,7 @@ export const SignupMemberProfileStep: React.FC<SignupMemberProfileStepProps> = (
       <div className="space-y-2">
         <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-gray-200">
           <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-          <span>Équipe(s) dans la bibliothèque</span>
+          <span>Équipe(s) dans l’espace</span>
         </label>
         {loadingTeams ? (
           <div className="flex items-center gap-2 py-2 text-xs text-slate-500 dark:text-gray-400">
@@ -254,7 +254,7 @@ export const SignupMemberProfileStep: React.FC<SignupMemberProfileStepProps> = (
           </div>
         ) : teams.length === 0 ? (
           <p className="text-[11px] text-slate-500 dark:text-gray-400 px-3 py-2 rounded-xl bg-[#F4F6F9] dark:bg-[#0D0D10] border border-slate-200 dark:border-[#222228]">
-            Aucune équipe n’est encore créée dans cette bibliothèque. Vous pourrez en rejoindre une plus tard.
+            Aucune équipe n’est encore créée dans cet espace. Vous pourrez en rejoindre une plus tard.
           </p>
         ) : (
           <div className="space-y-2">

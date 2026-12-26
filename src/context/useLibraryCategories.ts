@@ -45,11 +45,11 @@ export function useLibraryCategories({
     if (blockIfGuest()) return false;
     const groupId = currentGroup?.id;
     if (!groupId) {
-      showNotification('Aucune bibliothèque active sélectionnée', 'error');
+      showNotification('Aucun espace actif sélectionné', 'error');
       return false;
     }
     if (!permissionsRef.current.canManageSongs) {
-      showNotification("Vous n'avez pas les droits pour modifier les catégories de cette bibliothèque", 'error');
+      showNotification("Vous n'avez pas les droits pour modifier les catégories de cet espace", 'error');
       return false;
     }
     const cleanCustom = sanitizeCategoryList(nextCustom, MAX_CUSTOM_CATEGORIES);

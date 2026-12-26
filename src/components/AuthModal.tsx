@@ -112,11 +112,11 @@ export const AuthModal: React.FC = () => {
         return;
       }
       if (libraryChoice === 'create' && !libraryName.trim()) {
-        setErrorMsg('Veuillez saisir le nom de votre nouvelle bibliothèque.');
+        setErrorMsg('Veuillez saisir le nom de votre nouvel espace.');
         return;
       }
       if (libraryChoice === 'join' && !libraryIdentifier.trim()) {
-        setErrorMsg("Veuillez saisir l'identifiant de la bibliothèque à rejoindre.");
+        setErrorMsg("Veuillez saisir l'identifiant de l'espace à rejoindre.");
         return;
       }
       if (libraryChoice === 'join' && selectedJoinAccesses.length === 0) {
@@ -239,7 +239,7 @@ export const AuthModal: React.FC = () => {
               </h2>
               <p className="text-xs text-slate-600 dark:text-gray-400 mt-1">
                 {mode === 'signin' && 'Connectez-vous avec un autre compte Melobook'}
-                {mode === 'signup' && 'Créez ou rejoignez une bibliothèque puis complétez votre profil'}
+                {mode === 'signup' && 'Créez ou rejoignez un espace puis complétez votre profil'}
                 {mode === 'reset' && 'Entrez votre e-mail pour recevoir le lien de réinitialisation'}
               </p>
             </div>
@@ -311,7 +311,7 @@ export const AuthModal: React.FC = () => {
                         <Plus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                         <span>Créer</span>
                       </div>
-                      <p className="text-[10px] text-slate-500 dark:text-gray-400 leading-tight">Nouvelle bibliothèque</p>
+                      <p className="text-[10px] text-slate-500 dark:text-gray-400 leading-tight">Nouvel espace</p>
                     </button>
                     <button
                       type="button"
@@ -335,7 +335,7 @@ export const AuthModal: React.FC = () => {
                       <Library className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
-                        placeholder="Nom de la nouvelle bibliothèque"
+                        placeholder="Nom du nouvel espace"
                         value={libraryName}
                         onChange={(e) => setLibraryName(e.target.value)}
                         className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
@@ -348,7 +348,7 @@ export const AuthModal: React.FC = () => {
                         <KeyRound className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
-                          placeholder="Identifiant de la bibliothèque"
+                          placeholder="Identifiant de l'espace"
                           value={libraryIdentifier}
                           onChange={(e) => setLibraryIdentifier(e.target.value.toUpperCase())}
                           className="w-full bg-white dark:bg-[#18181B] border border-slate-300 dark:border-[#2E2E33] rounded-xl pl-9 pr-3 py-2 text-xs font-mono font-bold tracking-wider text-blue-700 dark:text-blue-300 focus:outline-none focus:border-blue-500"
@@ -508,7 +508,7 @@ export const AuthModal: React.FC = () => {
                         : mode === 'signin'
                           ? 'Se connecter'
                           : mode === 'signup'
-                            ? 'Continuer vers la bibliothèque'
+                            ? "Continuer vers l'espace"
                             : 'Envoyer le lien'}
                     </span>
                     {!loading && <ArrowRight className="w-3.5 h-3.5" />}

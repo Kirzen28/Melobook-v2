@@ -156,26 +156,29 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
 }) => {
   return (
     <>
-        <div className={`col-span-1 lg:col-span-8 w-full flex flex-col gap-4 ${activePupitreTab === 'songs' ? 'lg:relative' : ''}`}>
-          <div className={`bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222226] rounded-2xl p-4 sm:p-5 shadow-md flex flex-col gap-4 w-full ${activePupitreTab === 'songs' ? 'lg:absolute lg:inset-x-0 lg:top-0 lg:max-h-full' : ''}`}>
-            {/* En-tête harmonisé avec sélecteur de modules et actions contextuelles */}
-            <div className="flex items-center justify-between flex-wrap gap-2.5 pb-2.5 border-b border-slate-200 dark:border-[#202028] shrink-0">
-              <div className="flex items-center gap-3 flex-wrap">
-                {/* Onglets sélecteurs de modules (Pupitre, Bible, Média) */}
-                <div className="flex items-center gap-1 bg-slate-50 dark:bg-[#16161D] p-1 border border-slate-300 dark:border-[#262632] rounded-xl shadow-inner">
+        <div className={`w-full flex flex-col min-h-0 ${activePupitreTab === 'songs' ? 'lg:flex-1 lg:min-w-0 lg:h-full' : 'lg:flex-1 lg:min-w-0'}`}>
+          <div className={`bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222228] rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col gap-4 w-full min-h-0 ${activePupitreTab === 'songs' ? 'lg:h-full' : ''}`}>
+            {/* Single-row toolbar: module tabs left, contextual actions right */}
+            <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-slate-200 dark:border-[#202028] shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#16161D] p-1 border border-slate-200 dark:border-[#262632] rounded-xl shrink-0">
                   <button
                     type="button"
                     onClick={() => setActivePupitreTab('songs')}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                       activePupitreTab === 'songs'
-                        ? 'bg-blue-600 text-white shadow-md shadow-blue-900/30 ring-1 ring-blue-400/40'
-                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
                     }`}
                   >
-                    <Music className="w-3.5 h-3.5" />
+                    <Music className="w-3.5 h-3.5 shrink-0" />
                     <span>Pupitre</span>
                     {visibleQueueCount > 0 && (
-                      <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-black/40 text-blue-700 dark:text-blue-200">
+                      <span
+                        className={`text-[10px] font-mono tabular-nums ${
+                          activePupitreTab === 'songs' ? 'text-blue-100' : 'text-slate-500 dark:text-gray-500'
+                        }`}
+                      >
                         {visibleQueueCount}
                       </span>
                     )}
@@ -184,17 +187,17 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                   <button
                     type="button"
                     onClick={() => setActivePupitreTab('bible')}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                       activePupitreTab === 'bible'
-                        ? 'bg-amber-600 text-white shadow-md shadow-amber-900/30 ring-1 ring-amber-400/40'
-                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
                     }`}
                   >
-                    <BookOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <BookOpen className={`w-3.5 h-3.5 shrink-0 ${activePupitreTab === 'bible' ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`} />
                     <span>Bible</span>
                     {liveDirectBible && (
-                      <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-amber-400 text-black uppercase animate-pulse">
-                        En direct
+                      <span className="text-[10px] font-bold uppercase text-amber-200">
+                        · Live
                       </span>
                     )}
                   </button>
@@ -202,82 +205,77 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                   <button
                     type="button"
                     onClick={() => setActivePupitreTab('media')}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
                       activePupitreTab === 'media'
-                        ? 'bg-purple-600 text-white shadow-md shadow-purple-900/30 ring-1 ring-purple-400/40'
-                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
+                        ? 'bg-purple-600 text-white shadow-xs'
+                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
                     }`}
                   >
-                    <Film className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                    <Film className={`w-3.5 h-3.5 shrink-0 ${activePupitreTab === 'media' ? 'text-white' : 'text-purple-600 dark:text-purple-400'}`} />
                     <span>Média</span>
                     {liveDirectMedia?.isActive && (
-                      <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-purple-400 text-black uppercase animate-pulse">
-                        En direct
+                      <span className="text-[10px] font-bold uppercase text-purple-200">
+                        · Live
                       </span>
                     )}
                   </button>
                 </div>
 
-                {/* Info contextuelle module Pupitre */}
                 {activePupitreTab === 'songs' && (
-                  <div className="hidden md:flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-[#242430] text-xs text-slate-600 dark:text-gray-400 font-medium">
+                  <div className="hidden xl:flex items-center gap-1.5 text-xs text-slate-500 dark:text-gray-400 font-medium whitespace-nowrap min-w-0 truncate">
                     {currentQueueItem?.type === 'bible' && currentQueueItem.bibleData ? (
-                      <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
-                        <BookOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                        <span>Verset : {currentQueueItem.bibleData.referenceText} ({currentSlides.length})</span>
+                      <span className="truncate text-amber-700 dark:text-amber-300">
+                        {currentQueueItem.bibleData.referenceText} · {currentSlides.length} diapo{currentSlides.length > 1 ? 's' : ''}
                       </span>
                     ) : (
-                      <span className="flex items-center gap-1.5 text-slate-700 dark:text-gray-300">
-                        <Music className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <span>Slides ({currentSlides.length})</span>
-                        {isBilingualMode && secondarySong && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border border-indigo-500/40">
-                            Bilingue {getLanguageMeta(currentSong?.language).code} + {getLanguageMeta(secondarySong.language).code}
+                      <span className="tabular-nums truncate">
+                        {currentSlides.length} diapo{currentSlides.length > 1 ? 's' : ''}
+                        {isBilingualMode && secondarySong ? (
+                          <span className="text-indigo-700 dark:text-indigo-300 font-semibold">
+                            {' '}· {getLanguageMeta(currentSong?.language).code}/{getLanguageMeta(secondarySong.language).code}
                           </span>
-                        )}
+                        ) : null}
                       </span>
                     )}
                   </div>
                 )}
               </div>
 
-              {/* Actions à droite : options Pupitre + bouton Projeter sur l'écran */}
-              <div className="flex items-center gap-2 flex-wrap ml-auto">
+              {/* Right contextual actions */}
+              <div className="flex items-center gap-1.5 flex-wrap ml-auto">
                 {activePupitreTab === 'songs' && currentSong && currentQueueItem?.type !== 'bible' && (
-                  <div className="flex items-center gap-2 flex-wrap">
-                  {/* Contrôles Mode Bilingue & Traduction IA unifiés (uniquement pour les chants) */}
-                  <div className="flex items-center gap-2 relative">
-                      {/* Bouton Menu Traduction & Bilingue */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex items-center relative">
                       <div className="relative">
                         <button
                           type="button"
                           onClick={() => setIsTranslationMenuOpen(prev => !prev)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer border shadow-xs ${
+                          className={`h-8 px-2.5 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                             isBilingualMode || activeAiTranslation
-                              ? 'bg-indigo-600/25 hover:bg-indigo-600/35 text-indigo-700 dark:text-indigo-200 border-indigo-500/50'
-                              : 'bg-[#EDF1F5] dark:bg-[#181822] hover:bg-slate-200 dark:hover:bg-[#222230] text-slate-800 dark:text-gray-200 border-slate-300 dark:border-[#2D2D3A]'
+                              ? 'bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-200 border-indigo-500/50'
+                              : 'bg-slate-50 dark:bg-[#17171F] hover:bg-slate-200/70 dark:hover:bg-[#22222C] text-slate-700 dark:text-gray-200 border-slate-300 dark:border-[#2B2B38]'
                           }`}
                           title="Options de traduction et de projection bilingue"
                         >
-                          <Languages className={`w-4 h-4 ${isBilingualMode || activeAiTranslation ? 'text-indigo-600 dark:text-indigo-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
-                          <span>Traductions & Bilingue</span>
+                          <Languages className={`w-3.5 h-3.5 shrink-0 ${isBilingualMode || activeAiTranslation ? 'text-indigo-600 dark:text-indigo-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                          <span>Traductions</span>
                           {isBilingualMode && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-indigo-500/40 text-[10px] text-indigo-700 dark:text-indigo-200 font-mono flex items-center gap-1">
+                            <span className="inline-flex items-center gap-1 text-[10px] text-indigo-700 dark:text-indigo-200 font-mono">
                               {isAligningLinked && <Loader2 className="w-2.5 h-2.5 animate-spin text-cyan-700 dark:text-cyan-300" />}
-                              <span>Bilingue ON</span>
+                              <span>ON</span>
                             </span>
                           )}
                           {activeAiTranslation && !isBilingualMode && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-cyan-500/30 text-[10px] text-cyan-700 dark:text-cyan-200 font-mono">
+                            <span className="text-[10px] text-cyan-700 dark:text-cyan-300 font-mono">
                               {getLanguageMeta(activeAiTranslation.targetLanguage).code}
                             </span>
                           )}
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400" />
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
                         </button>
 
                         {/* Menu déroulant unifié */}
                         {isTranslationMenuOpen && (
-                          <div className="absolute left-0 top-full mt-2 w-72 bg-slate-50 dark:bg-[#16161E] border border-slate-300 dark:border-[#2B2B38] rounded-2xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150">
+                          <div className="absolute right-0 top-full mt-2 w-72 bg-white dark:bg-[#16161E] border border-slate-300 dark:border-[#2B2B38] rounded-2xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150">
                             <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400 uppercase tracking-wider mb-2 px-1">
                               Traduction & Langue
                             </div>
@@ -486,10 +484,10 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                       <button
                         type="button"
                         onClick={handleToggleAutoLayout}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border ${
+                        className={`h-8 px-2.5 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                           autoLayout
-                            ? 'bg-emerald-600/25 border-emerald-500/50 text-emerald-700 dark:text-emerald-200 shadow-xs'
-                            : 'bg-[#EDF1F5] dark:bg-[#181822] hover:bg-slate-200 dark:hover:bg-[#222230] text-slate-700 dark:text-gray-300 border-slate-300 dark:border-[#2D2D3A]'
+                            ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-700 dark:text-emerald-200'
+                            : 'bg-slate-50 dark:bg-[#17171F] hover:bg-slate-200/70 dark:hover:bg-[#22222C] text-slate-700 dark:text-gray-200 border-slate-300 dark:border-[#2B2B38]'
                         }`}
                         title={
                           autoLayout
@@ -497,19 +495,20 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                             : 'Activer la mise en page automatique équilibrée'
                         }
                       >
-                        <LayoutGrid className={`w-3.5 h-3.5 ${autoLayout ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-gray-400'}`} />
-                        <span>Mise en page auto</span>
+                        <LayoutGrid className={`w-3.5 h-3.5 shrink-0 ${autoLayout ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-gray-400'}`} />
+                        <span className="hidden xl:inline">Mise en page auto</span>
+                        <span className="xl:hidden">Auto</span>
                       </button>
                     </div>
                   </div>
                 )}
 
                 {activePupitreTab === 'bible' && bibleBilingualState.enabled && (
-                  <div className="flex items-center gap-0.5 bg-white dark:bg-[#101018] p-0.5 rounded-lg border border-slate-300 dark:border-[#2B2B3B] shrink-0">
+                  <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-[#101018] p-0.5 rounded-lg border border-slate-300 dark:border-[#2B2B3B] shrink-0">
                     <button
                       type="button"
                       onClick={() => bibleModuleRef.current?.setBilingualFormat('stacked')}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         bibleBilingualState.format === 'stacked'
                           ? 'bg-indigo-600 text-white'
                           : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
@@ -521,7 +520,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                     <button
                       type="button"
                       onClick={() => bibleModuleRef.current?.setBilingualFormat('columns')}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         bibleBilingualState.format === 'columns'
                           ? 'bg-indigo-600 text-white'
                           : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
@@ -546,7 +545,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                     disabled={
                       activePupitreTab === 'media' ? !canProjectMedia : !canAddBibleToQueue
                     }
-                    className={`px-3 py-1.5 rounded-xl disabled:opacity-35 disabled:pointer-events-none text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 border ${
+                    className={`h-8 px-2.5 rounded-xl disabled:opacity-35 disabled:pointer-events-none text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 border ${
                       activePupitreTab === 'bible'
                         ? 'bg-amber-600/15 hover:bg-amber-600/25 border-amber-500/40 text-amber-700 dark:text-amber-300'
                         : 'bg-purple-600/15 hover:bg-purple-600/25 border-purple-500/40 text-purple-700 dark:text-purple-300'
@@ -604,16 +603,17 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                       ? currentSlides.length === 0
                       : false
                   }
-                  className={`px-3.5 py-1.5 rounded-xl disabled:opacity-35 disabled:pointer-events-none text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-sm ${
+                  className={`h-8 px-3 rounded-xl border disabled:opacity-35 disabled:pointer-events-none text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 shadow-xs focus-visible:outline-none focus-visible:ring-2 ${
                     activePupitreTab === 'bible'
-                      ? 'bg-amber-600 hover:bg-amber-500'
+                      ? 'bg-amber-600 hover:bg-amber-500 border-amber-500 focus-visible:ring-amber-500'
                       : activePupitreTab === 'songs'
-                      ? 'bg-blue-600 hover:bg-blue-500'
-                      : 'bg-purple-600 hover:bg-purple-500'
+                      ? 'bg-blue-600 hover:bg-blue-500 border-blue-500 focus-visible:ring-blue-500'
+                      : 'bg-purple-600 hover:bg-purple-500 border-purple-500 focus-visible:ring-purple-500'
                   }`}
+                  title="Projeter sur l'écran externe"
                 >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Projeter sur l'écran</span>
+                  <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                  <span>Projeter</span>
                 </button>
               </div>
             </div>
@@ -655,19 +655,11 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                   Sélectionnez un élément dans la file pour afficher ses sections.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 auto-rows-max content-start gap-2.5 max-lg:max-h-[460px] lg:flex-initial lg:min-h-0 overflow-y-auto pr-1 custom-scrollbar">
+                <div className="space-y-3 max-lg:max-h-[560px] lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 custom-scrollbar">
                   {(() => {
-                    const renderPupitreSlideCard = (slide: PresentationSlide, sIdx: number, hideRepeatBadge = false) => {
+                    const renderSlideRow = (slide: PresentationSlide, sIdx: number) => {
                       const isCurrent = sIdx === clampedSlideIndex;
                       const isBibleSlide = slide.itemType === 'bible';
-                      const sectionShortcutKey =
-                        !isBibleSlide && pupitreCardShortcuts.chorusStarts.has(sIdx)
-                          ? 'R'
-                          : !isBibleSlide && pupitreCardShortcuts.bridgeStarts.has(sIdx)
-                          ? 'P'
-                          : !isBibleSlide && pupitreCardShortcuts.verseStarts.has(sIdx)
-                          ? 'V'
-                          : null;
                       const directSlideDigit = isPupitreSongView && sIdx < 9 ? sIdx + 1 : null;
 
                       return (
@@ -686,146 +678,211 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                             setIsBlackout(false);
                             setIsTextHidden(false);
                           }}
-                          className={`text-left p-3.5 rounded-xl border flex flex-col justify-between shrink-0 transition-all cursor-pointer relative overflow-hidden group ${
+                          className={`group w-full text-left px-3 py-2 flex items-start gap-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${
                             isCurrent
                               ? isBibleSlide
-                                ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-400 ring-2 ring-amber-500/40 text-slate-900 dark:text-white shadow-lg shadow-amber-950/50'
-                                : 'bg-blue-50 dark:bg-blue-950/50 border-blue-400 ring-2 ring-blue-500/40 text-slate-900 dark:text-white shadow-lg shadow-blue-950/50'
-                              : 'bg-slate-50 dark:bg-[#16161B] hover:bg-slate-200/70 dark:hover:bg-[#1E1E24] border-slate-300 dark:border-[#2A2A33] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white'
+                                ? 'bg-amber-50 dark:bg-amber-950/35 text-slate-900 dark:text-white focus-visible:ring-amber-500'
+                                : 'bg-blue-50 dark:bg-blue-950/40 text-slate-900 dark:text-white focus-visible:ring-blue-500'
+                              : 'bg-white dark:bg-[#15151A] hover:bg-slate-50 dark:hover:bg-[#1C1C23] text-slate-800 dark:text-gray-200 focus-visible:ring-blue-500'
                           }`}
                         >
-                          {/* En-tête de la slide card */}
-                          <div className={`flex items-center justify-between gap-2 w-full mb-2 ${isCurrent ? 'pr-3' : ''}`}>
-                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded truncate ${
-                              isCurrent
-                                ? isBibleSlide ? 'bg-amber-500 text-black font-extrabold' : 'bg-blue-600 text-white'
-                                : 'bg-[#EDF1F5] dark:bg-[#22222A] text-slate-600 dark:text-gray-400 group-hover:text-blue-800 dark:group-hover:text-blue-300'
-                            }`}>
-                              {slide.sectionTitle || `Slide ${sIdx + 1}`}
-                            </span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {!hideRepeatBadge && !isBibleSlide && (slide.sectionRepeat ?? 1) > 1 && (
-                                <span
-                                  title={`Répété ${slide.sectionRepeat} fois`}
-                                  aria-label={`Répété ${slide.sectionRepeat} fois`}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold font-mono tabular-nums leading-none"
-                                >
-                                  <Repeat className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                  <span>×{slide.sectionRepeat}</span>
-                                </span>
-                              )}
-                              {sectionShortcutKey && (
-                                <kbd
-                                  title={`Raccourci section : touche ${sectionShortcutKey}`}
-                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold tabular-nums leading-none ${
-                                    isCurrent
-                                      ? 'bg-blue-600/15 dark:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-200'
-                                      : 'bg-slate-100 dark:bg-[#22222A] border-slate-300 dark:border-[#343440] text-slate-700 dark:text-gray-200'
-                                  }`}
-                                >
-                                  {sectionShortcutKey}
-                                </kbd>
-                              )}
-                              {directSlideDigit !== null ? (
-                                <kbd
-                                  title={`Accès direct : touche ${directSlideDigit}`}
-                                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold tabular-nums leading-none ${
-                                    isCurrent
-                                      ? 'bg-blue-600/15 dark:bg-blue-500/25 border-blue-500/40 text-blue-700 dark:text-blue-200'
-                                      : 'bg-slate-100 dark:bg-[#22222A] border-slate-300 dark:border-[#343440] text-slate-600 dark:text-gray-400'
-                                  }`}
-                                >
-                                  {directSlideDigit}
-                                </kbd>
-                              ) : (
-                                <span className="text-[10px] font-mono tabular-nums text-gray-500">
-                                  #{sIdx + 1}
-                                </span>
-                              )}
-                            </div>
-                          </div>
+                          {/* Fixed tabular slide index / direct hotkey */}
+                          <span className="shrink-0 pt-0.5 w-6 flex justify-center">
+                            {directSlideDigit !== null ? (
+                              <kbd
+                                title={`Accès direct : touche ${directSlideDigit}`}
+                                className={`min-w-5 h-5 px-1 inline-flex items-center justify-center rounded border text-[10px] font-mono font-bold tabular-nums leading-none ${
+                                  isCurrent
+                                    ? isBibleSlide
+                                      ? 'bg-amber-500 border-amber-500 text-black'
+                                      : 'bg-blue-600 border-blue-500 text-white'
+                                    : 'bg-slate-100 dark:bg-[#202028] border-slate-300 dark:border-[#30303C] text-slate-600 dark:text-gray-400 group-hover:text-slate-900 dark:group-hover:text-white'
+                                }`}
+                              >
+                                {directSlideDigit}
+                              </kbd>
+                            ) : (
+                              <span
+                                className={`text-[11px] font-mono font-semibold tabular-nums leading-5 ${
+                                  isCurrent
+                                    ? isBibleSlide
+                                      ? 'text-amber-700 dark:text-amber-300'
+                                      : 'text-blue-700 dark:text-blue-300'
+                                    : 'text-slate-400 dark:text-gray-500'
+                                }`}
+                              >
+                                {sIdx + 1}
+                              </span>
+                            )}
+                          </span>
 
-                          {/* Lignes de paroles ou verset */}
-                          <div className="space-y-0.5 flex-1">
-                            {slide.lines.slice(0, 2).map((line, lIdx) => (
-                              <p key={lIdx} className="text-xs leading-snug line-clamp-1 opacity-90 font-medium">
+                          {/* Full ordered text lines */}
+                          <div className="flex-1 min-w-0 space-y-0.5">
+                            {slide.lines.map((line, lIdx) => (
+                              <p
+                                key={lIdx}
+                                className={`text-[13px] leading-snug break-words ${
+                                  isCurrent ? 'font-semibold' : 'font-normal'
+                                }`}
+                              >
                                 {line}
                               </p>
                             ))}
                             {slide.isBilingual && slide.secondaryLines && slide.secondaryLines.length > 0 && (
-                              <div className="pt-1 border-t border-indigo-500/20 mt-1 space-y-0.5">
-                                {slide.secondaryLines.slice(0, 2).map((sLine, slIdx) => (
-                                  <p key={slIdx} className="text-[11px] leading-snug line-clamp-1 text-cyan-700 dark:text-cyan-300 italic opacity-85">
+                              <div className="pt-1 mt-1 border-t border-slate-200/80 dark:border-[#262632] space-y-0.5">
+                                {slide.secondaryLines.map((sLine, slIdx) => (
+                                  <p
+                                    key={slIdx}
+                                    className="text-xs italic leading-snug text-cyan-700 dark:text-cyan-300 break-words"
+                                  >
                                     {sLine}
                                   </p>
                                 ))}
                               </div>
                             )}
-                            {!slide.isBilingual && slide.lines.length > 2 && (
-                              <p className="text-[10px] text-gray-500 italic">+{slide.lines.length - 2} ligne(s)</p>
-                            )}
                           </div>
 
+                          {/* Active live label */}
                           {isCurrent && (
-                            <div className="absolute top-1 right-1">
-                              <span className="flex h-2 w-2 relative">
-                                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isBibleSlide ? 'bg-amber-400' : 'bg-blue-400'}`} />
-                                <span className={`relative inline-flex rounded-full h-2 w-2 ${isBibleSlide ? 'bg-amber-500' : 'bg-blue-500'}`} />
-                              </span>
-                            </div>
+                            <span
+                              className={`shrink-0 pt-0.5 text-[10px] font-bold tracking-wide whitespace-nowrap ${
+                                isBibleSlide
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-blue-700 dark:text-blue-300'
+                              }`}
+                            >
+                              EN DIRECT
+                            </span>
                           )}
                         </button>
                       );
                     };
 
-                    return pupitreSlideGroups.map((group) => {
-                      if (!group.isWrappedRepeatGroup) {
-                        return group.entries.map(({ slide, slideIndex }) =>
-                          renderPupitreSlideCard(slide, slideIndex, false)
-                        );
+                    // Merge consecutive single-entry Bible slides under one clean section list
+                    const displayBlocks: Array<{
+                      key: string;
+                      title: string;
+                      sectionRepeat: number;
+                      isWrappedRepeatGroup: boolean;
+                      isBibleBlock: boolean;
+                      entries: Array<{ slide: PresentationSlide; slideIndex: number }>;
+                      shortcutKey: 'R' | 'P' | 'V' | null;
+                    }> = [];
+
+                    for (const group of pupitreSlideGroups) {
+                      const firstEntry = group.entries[0];
+                      const isBibleGroup = firstEntry?.slide.itemType === 'bible';
+
+                      if (isBibleGroup) {
+                        const prevBlock = displayBlocks[displayBlocks.length - 1];
+                        if (prevBlock && prevBlock.isBibleBlock) {
+                          prevBlock.entries.push(...group.entries);
+                          continue;
+                        }
+                        displayBlocks.push({
+                          key: `bible_block_${firstEntry.slideIndex}`,
+                          title: firstEntry.slide.bibleReference || firstEntry.slide.songTitle || 'Passage biblique',
+                          sectionRepeat: 1,
+                          isWrappedRepeatGroup: false,
+                          isBibleBlock: true,
+                          entries: [...group.entries],
+                          shortcutKey: null,
+                        });
+                        continue;
                       }
 
-                      const hasActiveChild = group.entries.some(e => e.slideIndex === clampedSlideIndex);
+                      const firstIdx = firstEntry?.slideIndex ?? -1;
+                      const shortcutKey =
+                        pupitreCardShortcuts.chorusStarts.has(firstIdx)
+                          ? 'R'
+                          : pupitreCardShortcuts.bridgeStarts.has(firstIdx)
+                          ? 'P'
+                          : pupitreCardShortcuts.verseStarts.has(firstIdx)
+                          ? 'V'
+                          : null;
+
+                      displayBlocks.push({
+                        key: group.key,
+                        title: group.baseSectionTitle,
+                        sectionRepeat: group.sectionRepeat,
+                        isWrappedRepeatGroup: group.isWrappedRepeatGroup,
+                        isBibleBlock: false,
+                        entries: group.entries,
+                        shortcutKey,
+                      });
+                    }
+
+                    return displayBlocks.map((block) => {
+                      const hasActiveSlide = block.entries.some((e) => e.slideIndex === clampedSlideIndex);
                       return (
-                        <div
-                          key={group.key}
-                          className={`rounded-2xl border p-2 space-y-2 transition-colors ${
-                            hasActiveChild
-                              ? 'bg-emerald-50/50 dark:bg-emerald-950/15 border-emerald-500/60 dark:border-emerald-500/50 shadow-xs'
-                              : 'bg-slate-100/70 dark:bg-[#131318] border-emerald-500/35 dark:border-emerald-500/30'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 px-1.5 pt-0.5">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-800 dark:text-gray-200 truncate">
-                                {group.baseSectionTitle}
+                        <section key={block.key} className="space-y-1">
+                          {/* Clean section header */}
+                          <div className="flex items-center justify-between gap-2 px-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <h4
+                                className={`text-xs font-bold tracking-tight truncate ${
+                                  block.isBibleBlock
+                                    ? 'text-amber-700 dark:text-amber-300'
+                                    : hasActiveSlide
+                                    ? 'text-blue-700 dark:text-blue-300'
+                                    : 'text-slate-700 dark:text-gray-300'
+                                }`}
+                              >
+                                {block.title}
+                              </h4>
+                              <span className="text-[11px] text-slate-500 dark:text-gray-500 font-mono tabular-nums whitespace-nowrap shrink-0">
+                                {block.entries.length} diapo{block.entries.length > 1 ? 's' : ''}
                               </span>
-                              <span className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-gray-400 shrink-0">
-                                ({group.entries.length} slides)
-                              </span>
+                              {block.sectionRepeat > 1 && (
+                                <span
+                                  title={`Section répétée ${block.sectionRepeat} fois`}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 shrink-0"
+                                >
+                                  <span aria-hidden="true" className="text-slate-400 dark:text-gray-600 font-normal">·</span>
+                                  <Repeat className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  <span>×{block.sectionRepeat}</span>
+                                </span>
+                              )}
                             </div>
-                            <span
-                              title={`Section répétée ${group.sectionRepeat} fois`}
-                              aria-label={`Section répétée ${group.sectionRepeat} fois`}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold font-mono tabular-nums leading-none shrink-0"
-                            >
-                              <Repeat className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                              <span>×{group.sectionRepeat}</span>
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-1 auto-rows-max gap-2">
-                            {group.entries.map(({ slide, slideIndex }) =>
-                              renderPupitreSlideCard(slide, slideIndex, true)
+
+                            {block.shortcutKey && (
+                              <kbd
+                                title={`Raccourci section : touche ${block.shortcutKey}`}
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold leading-none shrink-0 ${
+                                  hasActiveSlide
+                                    ? 'bg-blue-600/15 border-blue-500/40 text-blue-700 dark:text-blue-200'
+                                    : 'bg-slate-100 dark:bg-[#1E1E26] border-slate-300 dark:border-[#30303E] text-slate-600 dark:text-gray-400'
+                                }`}
+                              >
+                                {block.shortcutKey}
+                              </kbd>
                             )}
                           </div>
-                        </div>
+
+                          {/* Ordered compact text rows */}
+                          <div
+                            className={`rounded-xl border overflow-hidden divide-y transition-colors ${
+                              hasActiveSlide
+                                ? block.isBibleBlock
+                                  ? 'border-amber-400/80 dark:border-amber-500/60 divide-amber-200/70 dark:divide-amber-900/40'
+                                  : 'border-blue-400/80 dark:border-blue-500/60 divide-blue-200/70 dark:divide-blue-900/40'
+                                : block.isWrappedRepeatGroup
+                                ? 'border-emerald-500/45 dark:border-emerald-500/40 divide-emerald-200/60 dark:divide-emerald-900/35'
+                                : 'border-slate-200 dark:border-[#25252F] divide-slate-200 dark:divide-[#23232C]'
+                            }`}
+                          >
+                            {block.entries.map(({ slide, slideIndex }) =>
+                              renderSlideRow(slide, slideIndex)
+                            )}
+                          </div>
+                        </section>
                       );
                     });
                   })()}
                 </div>
               )
             )}
-                    </div>
+          </div>
         </div>
     </>
   );

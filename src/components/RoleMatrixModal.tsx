@@ -35,32 +35,32 @@ interface PermissionRow {
 
 const PERMISSION_DATA: PermissionRow[] = [
   {
-    category: 'Bibliothèques & Membres',
-    title: 'Créer, renommer ou supprimer une bibliothèque',
-    description: 'Gestion complète des bibliothèques et des paramètres d’invitation.',
+    category: 'Espaces & Membres',
+    title: 'Créer, renommer ou supprimer un espace',
+    description: 'Gestion complète des espaces et des paramètres d’invitation.',
     admin: 'admin-only',
     membre: false,
     regie: false
   },
   {
-    category: 'Bibliothèques & Membres',
+    category: 'Espaces & Membres',
     title: 'Attribuer les accès cumulables aux membres',
-    description: 'Cocher ou décocher Admin, Membre et Régie par bibliothèque.',
+    description: 'Cocher ou décocher Admin, Membre et Régie par espace.',
     admin: 'admin-only',
     membre: false,
     regie: false
   },
   {
-    category: 'Bibliothèques & Membres',
-    title: 'Consulter la page Bibliothèques & Réglages',
-    description: 'Accès aux bibliothèques partagées, codes d’invitation et préférences personnelles.',
+    category: 'Espaces & Membres',
+    title: 'Consulter la page Espaces & Réglages',
+    description: 'Accès aux espaces partagés, codes d’invitation et préférences personnelles.',
     admin: true,
     membre: true,
     regie: false,
     note: 'Masqué si le compte possède uniquement l’accès Régie'
   },
   {
-    category: 'Répertoire & Chants',
+    category: 'Répertoire',
     title: 'Créer, importer et modifier des chants',
     description: 'Éditeur ChordPro, import texte/web, catégories, tonalités et traductions enregistrées.',
     admin: true,
@@ -68,16 +68,16 @@ const PERMISSION_DATA: PermissionRow[] = [
     regie: false
   },
   {
-    category: 'Répertoire & Chants',
+    category: 'Répertoire',
     title: 'Supprimer des chants du répertoire',
-    description: 'Retirer définitivement un chant de la bibliothèque partagée.',
+    description: 'Retirer définitivement un chant de l’espace partagé.',
     admin: true,
     membre: true,
     regie: false
   },
   {
-    category: 'Répertoire & Chants',
-    title: 'Consulter l’onglet Chants (Répertoire)',
+    category: 'Répertoire',
+    title: 'Consulter l’onglet Répertoire',
     description: 'Recherche et lecture des fiches de chants.',
     admin: true,
     membre: true,
@@ -102,7 +102,7 @@ const PERMISSION_DATA: PermissionRow[] = [
   {
     category: 'Pupitre & Scène',
     title: 'Mode Scène, transposition & capo personnels',
-    description: 'Affichage pupitre et réglages individuels sans impact sur la bibliothèque.',
+    description: 'Affichage pupitre et réglages individuels sans impact sur l’espace.',
     admin: true,
     membre: true,
     regie: false
@@ -249,7 +249,7 @@ export const RoleMatrixModal: React.FC<RoleMatrixModalProps> = ({
                 )}
               </div>
               <p className="text-xs text-slate-600 dark:text-gray-400 mt-1">
-                Chaque membre peut cumuler Membre et Régie selon son rôle dans la bibliothèque. Admin active automatiquement les 2 autres accès.
+                Chaque membre peut cumuler Membre et Régie selon son rôle dans l’espace. Admin active automatiquement les 2 autres accès.
               </p>
             </div>
           </div>
@@ -403,7 +403,7 @@ export const RoleMatrixModal: React.FC<RoleMatrixModalProps> = ({
                 <span>Principe du cumul des accès :</span>
               </div>
               <p className="text-[11px] text-slate-700 dark:text-gray-300">
-                Un membre reçoit la somme de ses accès cochés. <strong>Membre</strong> regroupe les fonctions de répertoire, chants, setlists, planning et scène ; <strong>Régie</strong> seul ouvre les modules Projections et Planning (disponibilités &amp; affectations).
+                Un membre reçoit la somme de ses accès cochés. <strong>Membre</strong> regroupe les fonctions de répertoire, setlists, planning et scène ; <strong>Régie</strong> seul ouvre les modules Projections et Planning (disponibilités &amp; affectations).
               </p>
             </div>
           </div>

@@ -778,7 +778,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                         Chants trouvés : {allResults.length}
                       </span>
                       <span className="text-[11px] text-gray-500">
-                        Cliquez sur &quot;Importer&quot; pour ajouter directement à votre bibliothèque
+                        Cliquez sur &quot;Importer&quot; pour ajouter directement à votre espace
                       </span>
                     </div>
 

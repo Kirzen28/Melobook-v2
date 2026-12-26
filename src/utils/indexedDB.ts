@@ -569,3 +569,95 @@ export async function clearIndexedDB(): Promise<void> {
     transaction.onerror = () => reject(transaction.error);
   });
 }
+
+export interface OfflineSyncQueueEntry {
+  id: string;
+  entityType: 'song' | 'setlist';
+  entityId: string;
+  groupId: string;
+  action: 'upsert' | 'delete';
+  timestamp: number;
+  deviceId: string;
+  payload?: Song | Setlist;
+}
+
+export async function enqueueOfflineSyncOp(entry: OfflineSyncQueueEntry): Promise<void> {
+  if (!entry || !entry.id) return;
+  const db = await openIndexedDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORES.OFFLINE_QUEUE], 'readwrite');
+    tx.objectStore(STORES.OFFLINE_QUEUE).put(entry);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getOfflineSyncQueue(groupId?: string): Promise<OfflineSyncQueueEntry[]> {
+  const db = await openIndexedDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORES.OFFLINE_QUEUE], 'readonly');
+    const req = tx.objectStore(STORES.OFFLINE_QUEUE).getAll();
+    req.onsuccess = () => {
+      const list = (req.result || []) as OfflineSyncQueueEntry[];
+      const filtered = groupId ? list.filter((item) => item.groupId === groupId) : list;
+      filtered.sort((a, b) => a.timestamp - b.timestamp);
+      resolve(filtered);
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function removeOfflineSyncOp(id: string): Promise<void> {
+  if (!id) return;
+  const db = await openIndexedDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORES.OFFLINE_QUEUE], 'readwrite');
+    tx.objectStore(STORES.OFFLINE_QUEUE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function clearOfflineSyncQueue(): Promise<void> {
+  const db = await openIndexedDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORES.OFFLINE_QUEUE], 'readwrite');
+    tx.objectStore(STORES.OFFLINE_QUEUE).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export interface StoredSyncTombstone {
+  id: string;
+  entityType: 'song' | 'setlist';
+  deletedAt: number;
+  deviceId: string;
+}
+
+export async function getSyncTombstones(groupId: string): Promise<StoredSyncTombstone[]> {
+  if (!groupId) return [];
+  const db = await openIndexedDB();
+  return new Promise((resolve) => {
+    const tx = db.transaction([STORES.META], 'readonly');
+    const req = tx.objectStore(STORES.META).get(`sync_tombstones_${groupId}`);
+    req.onsuccess = () => {
+      const val = req.result?.items;
+      resolve(Array.isArray(val) ? (val as StoredSyncTombstone[]) : []);
+    };
+    req.onerror = () => resolve([]);
+  });
+}
+
+export async function saveSyncTombstones(groupId: string, items: StoredSyncTombstone[]): Promise<void> {
+  if (!groupId) return;
+  const db = await openIndexedDB();
+  const capped = items.slice(-500);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORES.META], 'readwrite');
+    tx.objectStore(STORES.META).put({ key: `sync_tombstones_${groupId}`, items: capped });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+

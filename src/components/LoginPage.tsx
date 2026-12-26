@@ -236,11 +236,11 @@ export const LoginPage: React.FC = () => {
         return;
       }
       if (libraryChoice === 'create' && !libraryName.trim()) {
-        setErrorMsg('Veuillez donner un nom à votre nouvelle bibliothèque.');
+        setErrorMsg('Veuillez donner un nom à votre nouvel espace.');
         return;
       }
       if (libraryChoice === 'join' && !libraryIdentifier.trim()) {
-        setErrorMsg("Veuillez saisir l'identifiant de la bibliothèque à rejoindre.");
+        setErrorMsg("Veuillez saisir l'identifiant de l'espace à rejoindre.");
         return;
       }
       if (libraryChoice === 'join' && selectedJoinAccesses.length === 0) {
@@ -324,11 +324,11 @@ export const LoginPage: React.FC = () => {
     setSuccessMsg('');
 
     if (libraryChoice === 'create' && !libraryName.trim()) {
-      setErrorMsg('Veuillez saisir le nom de votre bibliothèque.');
+      setErrorMsg('Veuillez saisir le nom de votre espace.');
       return;
     }
     if (libraryChoice === 'join' && !libraryIdentifier.trim()) {
-      setErrorMsg("Veuillez saisir l'identifiant de la bibliothèque à rejoindre.");
+      setErrorMsg("Veuillez saisir l'identifiant de l'espace à rejoindre.");
       return;
     }
     if (libraryChoice === 'join' && selectedJoinAccesses.length === 0) {
@@ -354,7 +354,7 @@ export const LoginPage: React.FC = () => {
         );
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Impossible de configurer la bibliothèque.');
+      setErrorMsg(err?.message || "Impossible de configurer l'espace.");
     } finally {
       setLoading(false);
     }
@@ -367,7 +367,7 @@ export const LoginPage: React.FC = () => {
 
     const code = guestCodeInput.trim();
     if (!code) {
-      setErrorMsg("Veuillez saisir le code d'une bibliothèque.");
+      setErrorMsg("Veuillez saisir le code d'un espace.");
       return;
     }
 
@@ -375,7 +375,7 @@ export const LoginPage: React.FC = () => {
     try {
       await enterGuestMode(code);
     } catch (err: any) {
-      setErrorMsg(err?.message || "Code invalide ou accès visiteur désactivé pour cette bibliothèque.");
+      setErrorMsg(err?.message || "Code invalide ou accès visiteur désactivé pour cet espace.");
     } finally {
       setLoading(false);
     }
@@ -395,7 +395,7 @@ export const LoginPage: React.FC = () => {
         ...(target.songId ? { songId: target.songId } : {}),
       });
     } catch (err: any) {
-      setErrorMsg(err?.message || "Code invalide ou accès visiteur désactivé pour cette bibliothèque.");
+      setErrorMsg(err?.message || "Code invalide ou accès visiteur désactivé pour cet espace.");
     } finally {
       setLoading(false);
     }
@@ -412,7 +412,7 @@ export const LoginPage: React.FC = () => {
     setActiveInviteCode(cleanCode);
     setLibraryIdentifier(cleanCode);
     setErrorMsg('');
-    setSuccessMsg(`Code bibliothèque « ${cleanCode} » détecté. Complétez votre compte pour rejoindre la bibliothèque.`);
+    setSuccessMsg(`Code espace « ${cleanCode} » détecté. Complétez votre compte pour rejoindre l'espace.`);
   };
 
   const renderLibraryChoiceFields = () => {
@@ -432,7 +432,7 @@ export const LoginPage: React.FC = () => {
                   <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
                     {invitedLibrary.loading
                       ? 'Chargement…'
-                      : invitedLibraryName || `Bibliothèque (${activeInviteCode})`}
+                      : invitedLibraryName || `Espace (${activeInviteCode})`}
                   </p>
                   <p className="text-[10px] text-slate-600 dark:text-gray-400 mt-0.5">
                     Code : <span className="font-mono font-bold text-blue-700 dark:text-blue-300">{activeInviteCode}</span>
@@ -465,7 +465,7 @@ export const LoginPage: React.FC = () => {
     <div className="space-y-3 pt-1">
       <div className="flex items-center justify-between">
         <label className="block text-xs font-semibold text-slate-900 dark:text-white">
-          Votre bibliothèque
+          Votre espace
         </label>
         <span className="text-[10px] text-slate-600 dark:text-gray-400 flex items-center gap-1">
           <Database className="w-3 h-3 text-blue-600 dark:text-blue-400" />
@@ -492,7 +492,7 @@ export const LoginPage: React.FC = () => {
             <span>Créer</span>
           </div>
           <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
-            Nouvelle bibliothèque & base isolée
+            Nouvel espace &amp; base isolée
           </p>
         </button>
 
@@ -513,7 +513,7 @@ export const LoginPage: React.FC = () => {
             <span>Rejoindre</span>
           </div>
           <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-tight">
-            Via l'identifiant d'une bibliothèque
+            Via l'identifiant d'un espace
           </p>
         </button>
       </div>
@@ -522,7 +522,7 @@ export const LoginPage: React.FC = () => {
         <div className="space-y-2.5 p-3 rounded-xl bg-[#F4F6F9] dark:bg-[#0D0D10] border border-slate-200 dark:border-[#222228]">
           <div>
             <label className="block text-[11px] font-medium text-slate-700 dark:text-gray-300 mb-1">
-              Nom de la bibliothèque
+              Nom de l'espace
             </label>
             <div className="relative">
               <Library className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -549,13 +549,13 @@ export const LoginPage: React.FC = () => {
             />
           </div>
           <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-relaxed">
-            Un identifiant unique sera généré pour votre bibliothèque afin d'inviter vos musiciens.
+            Un identifiant unique sera généré pour votre espace afin d'inviter vos musiciens.
           </p>
         </div>
       ) : (
         <div className="space-y-2 p-3 rounded-xl bg-[#F4F6F9] dark:bg-[#0D0D10] border border-slate-200 dark:border-[#222228]">
           <label className="block text-[11px] font-medium text-slate-700 dark:text-gray-300">
-            Identifiant de la bibliothèque
+            Identifiant de l'espace
           </label>
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
@@ -576,14 +576,14 @@ export const LoginPage: React.FC = () => {
                 setQrScannerMode('member');
               }}
               className="px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-[#18181E] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E3A] text-cyan-700 dark:text-cyan-300 hover:text-cyan-800 dark:hover:text-cyan-200 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-              title="Scanner le QR code d'invitation d'une bibliothèque"
+              title="Scanner le QR code d'invitation d'un espace"
             >
               <QrCode className="w-3.5 h-3.5" />
               <span>Scanner</span>
             </button>
           </div>
           <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-relaxed">
-            Saisissez l'identifiant ou scannez le QR code partagé par le responsable de la bibliothèque pour accéder directement à sa base de données.
+            Saisissez l'identifiant ou scannez le QR code partagé par le responsable de l'espace pour accéder directement à sa base de données.
           </p>
 
           <JoinAccessSelector
@@ -614,7 +614,7 @@ export const LoginPage: React.FC = () => {
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Melobook</h1>
           <p className="text-xs text-slate-600 dark:text-gray-400 mt-1">
-            Partitions, setlists &amp; répertoires par bibliothèque
+            Partitions, setlists &amp; répertoires par espace
           </p>
         </div>
 
@@ -657,8 +657,8 @@ export const LoginPage: React.FC = () => {
 
               <p className="text-xs text-slate-700 dark:text-gray-300 leading-relaxed">
                 {isLockedToInvite
-                  ? `Vous allez rejoindre ${invitedLibraryName ? `« ${invitedLibraryName} »` : 'cette bibliothèque'}. Choisissez simplement vos accès ci-dessous :`
-                  : 'Choisissez si vous souhaitez créer votre propre bibliothèque ou rejoindre une bibliothèque existante avec son identifiant :'}
+                  ? `Vous allez rejoindre ${invitedLibraryName ? `« ${invitedLibraryName} »` : 'cet espace'}. Choisissez simplement vos accès ci-dessous :`
+                  : 'Choisissez si vous souhaitez créer votre propre espace ou rejoindre un espace existant avec son identifiant :'}
               </p>
 
               {errorMsg && (
@@ -722,7 +722,7 @@ export const LoginPage: React.FC = () => {
               <form onSubmit={handleGuestSubmit} className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
-                    Code de la bibliothèque
+                    Code de l'espace
                   </label>
                   <div className="flex items-center gap-2">
                     <div className="relative flex-1">
@@ -743,14 +743,14 @@ export const LoginPage: React.FC = () => {
                         setQrScannerMode('guest');
                       }}
                       className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#18181E] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E3A] text-cyan-700 dark:text-cyan-300 hover:text-cyan-800 dark:hover:text-cyan-200 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-                      title="Scanner le QR code d'une bibliothèque avec la caméra"
+                      title="Scanner le QR code d'un espace avec la caméra"
                     >
                       <QrCode className="w-4 h-4" />
                       <span>Scanner</span>
                     </button>
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-gray-400 mt-2 leading-relaxed">
-                    Saisissez le code unique de la bibliothèque ou scannez son QR code pour consulter les chants et les setlists en lecture seule.
+                    Saisissez le code unique de l'espace ou scannez son QR code pour consulter les chants et les setlists en lecture seule.
                   </p>
                 </div>
 
@@ -798,7 +798,7 @@ export const LoginPage: React.FC = () => {
                         <span>
                           Vous êtes invité à rejoindre{' '}
                           <strong className="font-bold">
-                            {invitedLibraryName ? `« ${invitedLibraryName} »` : `cette bibliothèque (${activeInviteCode})`}
+                            {invitedLibraryName ? `« ${invitedLibraryName} »` : `cet espace (${activeInviteCode})`}
                           </strong>
                           {initialSetlistOrSong === 'setlist'
                             ? ' pour ouvrir cette setlist partagée.'
@@ -1066,7 +1066,7 @@ export const LoginPage: React.FC = () => {
                               ? 'Envoyer le lien'
                               : tab === 'signin'
                               ? 'Se connecter'
-                              : 'Continuer vers la bibliothèque'}
+                              : "Continuer vers l'espace"}
                           </span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </>
@@ -1127,7 +1127,7 @@ export const LoginPage: React.FC = () => {
                         setQrScannerMode('guest');
                       }}
                       className="py-2 px-3 rounded-xl bg-slate-50 dark:bg-[#16161B] hover:bg-slate-200/70 dark:hover:bg-[#1E1E26] border border-cyan-500/30 text-xs font-semibold text-cyan-700 dark:text-cyan-300 hover:text-cyan-800 dark:hover:text-cyan-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                      title="Scanner le QR code d'une bibliothèque"
+                      title="Scanner le QR code d'un espace"
                     >
                       <QrCode className="w-3.5 h-3.5" />
                       <span>Scanner QR</span>

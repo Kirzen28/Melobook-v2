@@ -1394,10 +1394,10 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
               <HardDrive className="w-7 h-7 text-slate-400 dark:text-gray-500 mx-auto" />
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-slate-800 dark:text-gray-200">
-                  Aucun dossier Google Drive configuré pour cette bibliothèque
+                  Aucun dossier Google Drive configuré pour cet espace
                 </p>
                 <p className="text-[11px] text-slate-600 dark:text-gray-400 max-w-md mx-auto">
-                  Un administrateur de la bibliothèque peut coller le lien d’un dossier Google Drive partagé dans l’onglet Bibliothèque.
+                  Un administrateur de l’espace peut coller le lien d’un dossier Google Drive partagé dans l’onglet Espaces.
                 </p>
               </div>
               {canManageGroups && (
@@ -1407,7 +1407,7 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FolderOpen className="w-3.5 h-3.5" />
-                  <span>Configurer dans Bibliothèque</span>
+                  <span>Configurer dans Espaces</span>
                 </button>
               )}
             </div>

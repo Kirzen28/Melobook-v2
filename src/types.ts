@@ -91,6 +91,15 @@ export interface Song {
   updatedAt?: any;
 }
 
+export type SetlistSectionEntryKind = 'original' | 'recall' | 'duplicate';
+
+export interface SetlistSectionEntry {
+  id: string;
+  sourceIndex: number;
+  kind: SetlistSectionEntryKind;
+  hidden?: boolean;
+}
+
 export interface SetlistSongOverride {
   key?: string | null;
   tempo?: number;
@@ -100,6 +109,7 @@ export interface SetlistSongOverride {
   duration?: string;
   notes?: string;
   sectionRepeats?: Record<number, number>;
+  sectionStructure?: SetlistSectionEntry[] | null;
   spotifyUrl?: string;
   leadUid?: string | null;
   leadName?: string | null;

@@ -417,7 +417,7 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
 
                 <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F4F6F9] dark:bg-[#0B0B0E] border border-slate-300 dark:border-[#2A2A35]">
                   <KeyRound className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                  <span className="text-[11px] text-slate-600 dark:text-gray-400">Code bibliothèque :</span>
+                  <span className="text-[11px] text-slate-600 dark:text-gray-400">Code espace :</span>
                   <span className="font-mono font-bold text-xs tracking-wider select-all text-blue-700 dark:text-blue-300">
                     {libraryCode}
                   </span>
@@ -428,7 +428,7 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
                     ? isSongMode && setlistSongs.length === 1
                       ? `Scannez ce QR code ou ouvrez le lien pour consulter « ${setlist.name} » directement en lecture seule (sans compte), ou connectez-vous.`
                       : `Scannez ce QR code ou ouvrez le lien pour consulter la setlist « ${setlist.name} » directement en lecture seule (sans compte), ou connectez-vous.`
-                    : `Scannez ce QR code pour ouvrir « ${setlist.name} » avec un compte membre de « ${currentGroup?.name || 'cette bibliothèque'} ».`}
+                    : `Scannez ce QR code pour ouvrir « ${setlist.name} » avec un compte membre de « ${currentGroup?.name || 'cet espace'} ».`}
                 </p>
 
                 {!isGuestEnabled && (
@@ -477,7 +477,7 @@ export const SetlistPdfModal: React.FC<SetlistPdfModalProps> = ({
               </>
             ) : (
               <div className="py-6 text-xs text-slate-600 dark:text-gray-400">
-                Aucun code bibliothèque disponible pour générer le lien de partage.
+                Aucun code espace disponible pour générer le lien de partage.
               </div>
             )}
           </div>

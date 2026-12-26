@@ -301,7 +301,7 @@ export const DashboardProfileBlock: React.FC<DashboardProfileBlockProps> = ({
                   </p>
                 ) : (
                   <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">
-                    Visible uniquement par les membres connectés de la bibliothèque.
+                    Visible uniquement par les membres connectés de l’espace.
                   </p>
                 )}
               </div>
@@ -452,8 +452,8 @@ export const DashboardProfileBlock: React.FC<DashboardProfileBlockProps> = ({
                   <button
                     type="button"
                     onClick={() => setSkillsModalTab('regieRoles')}
-                    title="Modifier les rôles Régie de cette bibliothèque"
-                    aria-label="Modifier les rôles Régie de cette bibliothèque"
+                    title="Modifier les rôles Régie de cet espace"
+                    aria-label="Modifier les rôles Régie de cet espace"
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-500/12 hover:bg-cyan-500/20 active:scale-[0.98] border border-cyan-500/40 hover:border-cyan-500/60 text-[11px] font-semibold text-cyan-800 dark:text-cyan-300 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/50"
                   >
                     <Sliders className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />

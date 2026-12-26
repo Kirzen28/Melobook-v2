@@ -46,6 +46,7 @@ import { useLibraryCategories } from './useLibraryCategories';
 import { useSongAndSetlistActions } from './useSongAndSetlistActions';
 import { usePlanningActions } from './usePlanningActions';
 import { useGroupAndMemberActions } from './useGroupAndMemberActions';
+import { registerRemoteMergeApplier } from '../utils/localSyncBridge';
 
 const AppContext = createContext<AppContextType | null>(null);
 
@@ -398,6 +399,46 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   useEffect(() => {
     selectedSetlistRef.current = selectedSetlist;
   }, [selectedSetlist]);
+
+  useEffect(() => {
+    registerRemoteMergeApplier(({ upsertedSongs, deletedSongIds, upsertedSetlists, deletedSetlistIds }) => {
+      if (upsertedSongs.length > 0 || deletedSongIds.length > 0) {
+        const delSongSet = new Set(deletedSongIds);
+        const upsertSongMap = new Map(upsertedSongs.map((s) => [s.id, s]));
+        const nextSongs = [
+          ...upsertedSongs.filter((s) => !songsRef.current.some((cur) => cur.id === s.id)),
+          ...songsRef.current
+            .filter((cur) => !delSongSet.has(cur.id))
+            .map((cur) => upsertSongMap.get(cur.id) || cur)
+        ];
+        songsRef.current = nextSongs;
+        setSongs(nextSongs);
+        setSelectedSong((prev) => {
+          if (!prev) return prev;
+          if (delSongSet.has(prev.id)) return nextSongs[0] || null;
+          return upsertSongMap.get(prev.id) || prev;
+        });
+      }
+      if (upsertedSetlists.length > 0 || deletedSetlistIds.length > 0) {
+        const delSetlistSet = new Set(deletedSetlistIds);
+        const upsertSetlistMap = new Map(upsertedSetlists.map((st) => [st.id, st]));
+        const nextSetlists = [
+          ...upsertedSetlists.filter((st) => !setlistsRef.current.some((cur) => cur.id === st.id)),
+          ...setlistsRef.current
+            .filter((cur) => !delSetlistSet.has(cur.id))
+            .map((cur) => upsertSetlistMap.get(cur.id) || cur)
+        ];
+        setlistsRef.current = nextSetlists;
+        setSetlists(nextSetlists);
+        setSelectedSetlist((prev) => {
+          if (!prev) return prev;
+          if (delSetlistSet.has(prev.id)) return null;
+          return upsertSetlistMap.get(prev.id) || prev;
+        });
+      }
+    });
+    return () => registerRemoteMergeApplier(null);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && currentGroup?.id && !isGuest) {
@@ -1537,7 +1578,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             }
           } else if (completeSignupCreateLibraryRef.current) {
             // Compte déjà créé sans bibliothèque (ex. compte existant antérieur) : créer sa bibliothèque personnelle et entrer directement
-            await completeSignupCreateLibraryRef.current('Ma bibliothèque', 'Bibliothèque personnelle');
+            await completeSignupCreateLibraryRef.current('Mon espace musical', 'Espace personnel');
           } else {
             setAllGroups([]);
             setCurrentGroup(null);
@@ -1558,7 +1599,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
                   const fallbackAccesses = normalizeAccessList(parsedUser.accesses, parsedUser.role || 'admin');
                   const fallbackGroup: Group = {
                     id: fallbackGroupId,
-                    name: 'Ma bibliothèque',
+                    name: 'Mon espace musical',
                     ownerId: user.uid,
                     members: [user.uid],
                     memberRoles: { [user.uid]: parsedUser.role || 'admin' },
@@ -1628,12 +1669,12 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   ): Promise<Group> => {
     const user = auth.currentUser;
     if (!user) {
-      throw new Error('Vous devez être connecté pour créer une bibliothèque.');
+      throw new Error('Vous devez être connecté pour créer un espace.');
     }
 
     const cleanName = libraryName.trim();
     if (!cleanName) {
-      throw new Error('Veuillez saisir un nom pour votre bibliothèque.');
+      throw new Error('Veuillez saisir un nom pour votre espace.');
     }
 
     const uid = user.uid;
@@ -1740,7 +1781,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     setActiveTab(permissionsRef.current.isSuperAdmin ? 'dashboard' : 'repertoire');
 
     showNotification({
-      title: 'Bibliothèque créée',
+      title: 'Espace créé',
       message: `Identifiant à partager : ${inviteCode}`,
       type: 'success',
       duration: 4500
@@ -1781,13 +1822,13 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   ): Promise<Group> => {
     const user = auth.currentUser;
     if (!user) {
-      throw new Error('Vous devez être connecté pour rejoindre une bibliothèque.');
+      throw new Error('Vous devez être connecté pour rejoindre un espace.');
     }
 
     const rawInput = libraryIdentifier.trim();
     const upperCode = rawInput.toUpperCase();
     if (!rawInput) {
-      throw new Error("Veuillez saisir l'identifiant de la bibliothèque.");
+      throw new Error("Veuillez saisir l'identifiant de l'espace.");
     }
 
     let matchedGroup: Group | null = null;
@@ -1823,7 +1864,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     }
 
     if (!matchedGroup) {
-      throw new Error(`Aucune bibliothèque trouvée avec l'identifiant « ${rawInput} ». Vérifiez l'identifiant ou créez votre propre bibliothèque.`);
+      throw new Error(`Aucun espace trouvé avec l'identifiant « ${rawInput} ». Vérifiez l'identifiant ou créez votre propre espace.`);
     }
 
     const uid = user.uid;
@@ -1930,8 +1971,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       );
 
       showNotification({
-        title: `Bibliothèque « ${matchedGroup.name} » rejointe`,
-        message: 'Vous êtes maintenant connecté à la base de données de cette bibliothèque.',
+        title: `Espace « ${matchedGroup.name} » rejoint`,
+        message: 'Vous êtes maintenant connecté à la base de données de cet espace.',
         type: 'success'
       });
 
@@ -1954,7 +1995,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     const rawInput = libraryCode.trim();
     const upperCode = rawInput.toUpperCase();
     if (!rawInput || !/^[a-zA-Z0-9_\-]+$/.test(upperCode)) {
-      throw new Error("Code de bibliothèque invalide.");
+      throw new Error("Code d'espace invalide.");
     }
 
     let matchedGroup: Group | null = null;
@@ -1984,13 +2025,13 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
     } catch (e: any) {
       if (e?.code === 'permission-denied') {
-        throw new Error("Accès visiteur désactivé pour ce code ou code invalide. Créez un compte pour rejoindre cette bibliothèque.");
+        throw new Error("Accès visiteur désactivé pour ce code ou code invalide. Créez un compte pour rejoindre cet espace.");
       }
-      throw new Error(e?.message || "Impossible de vérifier le code de la bibliothèque.");
+      throw new Error(e?.message || "Impossible de vérifier le code de l'espace.");
     }
 
     if (!matchedGroup) {
-      throw new Error("Code de bibliothèque invalide ou accès visiteur désactivé par le propriétaire.");
+      throw new Error("Code d'espace invalide ou accès visiteur désactivé par le propriétaire.");
     }
 
     const resolvedTarget = target ?? (
@@ -2091,7 +2132,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           if (data.groupId) {
             setPendingJoinGroup({
               groupId: data.groupId,
-              name: data.name || 'Bibliothèque partagée',
+              name: data.name || 'Espace partagé',
               inviteCode: (data.inviteCode || inviteCode).toUpperCase(),
               ...(pending?.setlistId ? { setlistId: pending.setlistId } : {}),
               ...(pending?.songId ? { songId: pending.songId } : {})
@@ -3218,7 +3259,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const openDashboardRehearsal = useCallback((setlistId: string, songIndex = 0) => {
     const target = setlists.find(s => s.id === setlistId);
     if (!target) {
-      showNotification('Setlist introuvable dans cette bibliothèque', 'warning');
+      showNotification('Setlist introuvable dans cet espace', 'warning');
       return;
     }
     setSelectedSetlist(target);
@@ -3230,7 +3271,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const openDashboardSongInStage = useCallback((songId: string, setlistId?: string | null) => {
     const targetSong = songs.find(s => s.id === songId);
     if (!targetSong) {
-      showNotification('Chant introuvable dans cette bibliothèque', 'warning');
+      showNotification('Chant introuvable dans cet espace', 'warning');
       return;
     }
     if (setlistId) {

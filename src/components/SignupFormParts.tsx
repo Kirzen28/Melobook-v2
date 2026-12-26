@@ -68,7 +68,7 @@ export function evaluatePasswordStrength(password: string) {
 export const SignupStepper: React.FC<{ activeStep: 1 | 2 | 3 }> = ({ activeStep }) => {
   const steps: Array<{ num: 1 | 2 | 3; label: string }> = [
     { num: 1, label: 'Identité' },
-    { num: 2, label: 'Bibliothèque' },
+    { num: 2, label: 'Espace' },
     { num: 3, label: 'Profil' }
   ];
   return (

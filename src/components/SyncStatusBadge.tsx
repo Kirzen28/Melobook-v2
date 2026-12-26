@@ -10,8 +10,10 @@ import {
   X,
   HardDrive,
   Download,
-  FolderDown
+  FolderDown,
+  Radio
 } from 'lucide-react';
+import { useLocalSync } from '../context/LocalSyncContext';
 
 export const SyncStatusBadge: React.FC = () => {
   const { 
@@ -26,6 +28,7 @@ export const SyncStatusBadge: React.FC = () => {
     canInstallPWA,
     promptInstall
   } = useApp();
+  const { openSyncPanel, peers, conflicts, pendingQueueCount } = useLocalSync();
   const [isOpen, setIsOpen] = useState(false);
   const [isCaching, setIsCaching] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -128,7 +131,9 @@ export const SyncStatusBadge: React.FC = () => {
         <IconComponent className={`w-3.5 h-3.5 ${config.spin ? 'animate-spin' : ''}`} />
 
         {/* Text Label - Full on desktop, hidden or short on mobile */}
-        <span className="hidden sm:inline">{config.label}</span>
+        <span className="hidden sm:inline">
+          {peers.length > 0 ? `Local (${peers.length})` : config.label}
+        </span>
 
         {/* Pulse Dot */}
         <span className="relative flex h-2 w-2">
@@ -193,7 +198,27 @@ export const SyncStatusBadge: React.FC = () => {
           </div>
 
           {/* Bouton d'action de mise en cache complète */}
-          <div className="mt-2.5">
+          <div className="mt-2.5 space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                openSyncPanel(isOffline ? 'live' : 'live');
+              }}
+              className={`w-full min-h-[40px] py-1.5 px-2.5 rounded-lg border font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                peers.length > 0
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60'
+                  : 'bg-blue-50 dark:bg-blue-950/40 border-blue-500/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-blue-950/60'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {peers.length > 0
+                  ? `Sync locale active (${peers.length} appareil${peers.length > 1 ? 's' : ''})`
+                  : 'Sync locale (P2P / QR / Fichier)'}
+                {conflicts.length > 0 ? ` · ${conflicts.length}!` : pendingQueueCount > 0 ? ` · ${pendingQueueCount}` : ''}
+              </span>
+            </button>
             <button
               type="button"
               disabled={isCaching}

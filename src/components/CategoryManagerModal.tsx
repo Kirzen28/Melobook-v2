@@ -303,7 +303,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 Gestion des Catégories
               </h3>
               <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate">
-                Partagées avec toute la bibliothèque • Créer, renommer, supprimer ou nettoyer
+                Partagées avec tout l’espace • Créer, renommer, supprimer ou nettoyer
               </p>
             </div>
           </div>
@@ -340,7 +340,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           {!canManageSongs && (
             <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-[#18181B] border border-slate-300 dark:border-[#2C2C32] flex items-center gap-2 text-xs text-slate-700 dark:text-gray-300">
               <Lock className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <span>Mode lecture seule : l&apos;accès Chants ou Admin est requis pour modifier les catégories.</span>
+              <span>Mode lecture seule : l&apos;accès Membre ou Admin est requis pour modifier les catégories.</span>
             </div>
           )}
 
@@ -684,7 +684,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         {/* Footer */}
         <div className="px-4 py-3 bg-slate-50 dark:bg-[#151518] border-t border-slate-200 dark:border-[#222224] flex items-center justify-between gap-2">
           <span className="text-[11px] text-gray-500 truncate">
-            Synchronisé en temps réel pour toute la bibliothèque
+            Synchronisé en temps réel pour tout l’espace
           </span>
           <button
             type="button"

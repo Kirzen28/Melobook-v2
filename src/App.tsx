@@ -17,6 +17,8 @@ import { EdgeSwipeBack } from './components/EdgeSwipeBack';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { loadFontsForTypography } from './utils/googleFonts';
 import { MediaPlayerProvider } from './context/MediaPlayerContext';
+import { LocalSyncProvider } from './context/LocalSyncContext';
+import { LocalSyncModal } from './components/LocalSyncModal';
 
 const SongList = lazyWithRetry(() => import('./components/SongList').then(m => ({ default: m.SongList })));
 const SetlistsView = lazyWithRetry(() => import('./components/SetlistsView').then(m => ({ default: m.SetlistsView })));
@@ -244,6 +246,7 @@ const AppContent: React.FC = () => {
         </Suspense>
         <SnackbarNotification />
         <OfflineIndicator />
+        <LocalSyncModal />
         <IOSInstallGuideModal />
         <PWAInstallBanner />
         <PendingJoinGroupModal />
@@ -312,9 +315,11 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AppProvider>
-        <MidiProvider>
-          <MotionAppShell isPresentation={isPresentation} />
-        </MidiProvider>
+        <LocalSyncProvider>
+          <MidiProvider>
+            <MotionAppShell isPresentation={isPresentation} />
+          </MidiProvider>
+        </LocalSyncProvider>
       </AppProvider>
     </ErrorBoundary>
   );

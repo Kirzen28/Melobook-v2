@@ -480,13 +480,13 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                   <span>
                     {isSuperAdmin
                       ? 'Référentiel Instruments, Voix & Régie'
-                      : `Rôles Régie · ${currentGroup?.name || 'Bibliothèque'}`}
+                      : `Rôles Régie · ${currentGroup?.name || 'Espace'}`}
                   </span>
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-gray-400 mt-0.5">
                   {isSuperAdmin
-                    ? 'Catalogue global géré par l’Admin Suprême · Régie personnalisable par bibliothèque'
-                    : 'Liste des rôles Régie de cette bibliothèque · mise à jour auto des fiches'}
+                    ? 'Catalogue global géré par l’Admin Suprême · Régie personnalisable par espace'
+                    : 'Liste des rôles Régie de cet espace · mise à jour auto des fiches'}
                 </p>
               </div>
               <button
@@ -690,7 +690,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                       : isVoiceTypes
                         ? 'Types de voix disponibles'
                         : regieScope === 'group'
-                          ? `Rôles Régie pour « ${currentGroup?.name || 'Bibliothèque'} »`
+                          ? `Rôles Régie pour « ${currentGroup?.name || 'Espace'} »`
                           : 'Rôles Régie par défaut'}
                 </span>
                 <span className="font-mono tabular-nums">

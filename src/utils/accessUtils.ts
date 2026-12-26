@@ -36,10 +36,10 @@ export const ACCESS_DEFINITIONS: Record<AccessPermission, AccessMeta> = {
     key: 'admin',
     label: 'Admin',
     shortLabel: 'Admin',
-    description: 'Accès complet automatique : gestion de la bibliothèque, attribution des accès aux membres et contrôle de tous les modules.',
+    description: 'Accès complet automatique : gestion de l’espace, attribution des accès aux membres et contrôle de tous les modules.',
     permissions: [
       'Inclut automatiquement Membre et Régie',
-      'Création, modification et suppression des bibliothèques',
+      'Création, modification et suppression des espaces',
       'Attribution des accès et gestion des membres'
     ],
     badgeStyle: 'bg-blue-600/20 text-blue-300 border-blue-500/40',

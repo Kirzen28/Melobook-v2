@@ -341,7 +341,7 @@ export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> =
                   </div>
                   {planningTeams.length === 0 ? (
                     <p className="text-xs text-slate-500 dark:text-gray-400">
-                      Aucune équipe configurée dans cette bibliothèque.
+                      Aucune équipe configurée dans cet espace.
                     </p>
                   ) : (
                     <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 rounded-lg bg-[#F4F6F9] dark:bg-[#18181B] border border-slate-200 dark:border-[#2A2A2D]">

@@ -1542,8 +1542,8 @@ export const SongEditor: React.FC = () => {
         </div>
         <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Gestion réservée</h2>
         <p className="text-xs text-slate-600 dark:text-gray-400 max-w-md mx-auto mb-6 leading-relaxed">
-          La modification et la création de chants sont réservées aux responsables et administrateurs de la bibliothèque.
-          En tant que visiteur, vous pouvez consulter la bibliothèque, transposer les accords, changer la tonalité et consulter les différentes versions d'un chant.
+          La modification et la création de chants sont réservées aux responsables et administrateurs de l’espace.
+          En tant que visiteur, vous pouvez consulter l’espace, transposer les accords, changer la tonalité et consulter les différentes versions d'un chant.
         </p>
         <button
           type="button"

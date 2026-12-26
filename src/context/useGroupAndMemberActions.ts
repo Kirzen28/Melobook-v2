@@ -79,7 +79,7 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return '';
     const authUser = auth.currentUser;
     if (!authUser || !currentUser) {
-      showNotification('Vous devez être connecté pour créer une bibliothèque', 'error');
+      showNotification('Vous devez être connecté pour créer un espace', 'error');
       return '';
     }
 
@@ -148,8 +148,8 @@ export function useGroupAndMemberActions({
     setCurrentUser(prev => prev ? { ...prev, currentGroupId: newId } : null);
 
     showNotification({
-      title: 'Bibliothèque créée',
-      message: `La bibliothèque « ${cleanName} » est prête (Identifiant : ${inviteCode}).`,
+      title: 'Espace créé',
+      message: `L'espace « ${cleanName} » est prêt (Identifiant : ${inviteCode}).`,
       type: 'success',
       duration: 4000
     });
@@ -161,7 +161,7 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return false;
     const targetGroup = allGroups.find(g => g.id === groupId);
     if (!isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut la modifier", 'error');
+      showNotification("Seul l'Administrateur de cet espace peut le modifier", 'error');
       return false;
     }
 
@@ -194,7 +194,7 @@ export function useGroupAndMemberActions({
     if (currentGroup?.id === groupId) {
       setCurrentGroup(prev => prev ? { ...prev, ...cleanedData } : prev);
     }
-    showNotification('Informations de la bibliothèque mises à jour avec succès');
+    showNotification("Informations de l'espace mises à jour avec succès");
     return true;
   }, [allGroups, isLibraryAdminForGroup, currentGroup?.id, showNotification]);
 
@@ -205,11 +205,11 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return false;
     const targetGroup = allGroups.find(g => g.id === groupId);
     if (!targetGroup || (targetGroup.ownerId !== currentUser?.uid && !isSuperAdmin)) {
-      showNotification("Seul le propriétaire créateur ou l'Admin Suprême peut supprimer cette bibliothèque", 'error');
+      showNotification("Seul le propriétaire créateur ou l'Admin Suprême peut supprimer cet espace", 'error');
       return false;
     }
 
-    const targetName = targetGroup.name || 'cette bibliothèque';
+    const targetName = targetGroup.name || 'cet espace';
     const shouldDeleteData = options?.deleteAssociatedData !== false;
 
     try {
@@ -276,8 +276,8 @@ export function useGroupAndMemberActions({
     }
 
     showNotification({
-      title: 'Bibliothèque supprimée',
-      message: `La bibliothèque « ${targetName} » et sa base ont été supprimées.`,
+      title: 'Espace supprimé',
+      message: `L'espace « ${targetName} » et sa base ont été supprimés.`,
       type: 'success'
     });
     return true;
@@ -287,7 +287,7 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return false;
     const targetGroup = allGroups.find(g => g.id === groupId);
     if (!isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut modifier les membres", 'error');
+      showNotification("Seul l'Administrateur de cet espace peut modifier les membres", 'error');
       return false;
     }
 
@@ -323,7 +323,7 @@ export function useGroupAndMemberActions({
       setCurrentGroup(prev => prev ? { ...prev, members: uniqueUids } : prev);
     }
 
-    showNotification('Membres de la bibliothèque synchronisés avec succès');
+    showNotification("Membres de l'espace synchronisés avec succès");
     return true;
   }, [allGroups, allUsers, isLibraryAdminForGroup, currentGroup?.id, showNotification]);
 
@@ -331,7 +331,7 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return false;
     const targetGroup = allGroups.find(g => g.id === groupId);
     if (!targetGroup || !isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut assigner des membres", 'error');
+      showNotification("Seul l'Administrateur de cet espace peut assigner des membres", 'error');
       return false;
     }
 
@@ -363,7 +363,7 @@ export function useGroupAndMemberActions({
       setCurrentGroup(prev => prev ? { ...prev, members: mergedMembers } : prev);
     }
 
-    showNotification('Membres assignés avec succès à la bibliothèque');
+    showNotification("Membres assignés avec succès à l'espace");
     return true;
   }, [allGroups, allUsers, isLibraryAdminForGroup, currentGroup?.id, showNotification]);
 
@@ -371,11 +371,11 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return false;
     const targetGroup = allGroups.find(g => g.id === groupId);
     if (!targetGroup || !isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut retirer des membres", 'error');
+      showNotification("Seul l'Administrateur de cet espace peut retirer des membres", 'error');
       return false;
     }
     if (memberUid === targetGroup.ownerId) {
-      showNotification('Impossible de retirer le propriétaire créateur de la bibliothèque', 'warning');
+      showNotification("Impossible de retirer le propriétaire créateur de l'espace", 'warning');
       return false;
     }
 
@@ -393,7 +393,7 @@ export function useGroupAndMemberActions({
       setCurrentGroup(prev => prev ? { ...prev, members: updatedMembers } : prev);
     }
 
-    showNotification('Membre retiré de la bibliothèque', 'info');
+    showNotification("Membre retiré de l'espace", 'info');
     return true;
   }, [allGroups, isLibraryAdminForGroup, currentGroup?.id, showNotification]);
 
@@ -491,8 +491,8 @@ export function useGroupAndMemberActions({
         setCurrentUser(prev => prev ? { ...prev, currentGroupId: finalGroup.id } : null);
 
         showNotification({
-          title: `Bibliothèque « ${finalGroup.name} » active`,
-          message: 'Bibliothèque rejointe avec succès.',
+          title: `Espace « ${finalGroup.name} » actif`,
+          message: 'Espace rejoint avec succès.',
           type: 'success'
         });
         return true;
@@ -539,7 +539,7 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return;
     const g = allGroups.find(item => item.id === groupId);
     if (!g || (!isSuperAdmin && !isMemberOfLibrary(g, currentUser))) {
-      showNotification("Vous ne faites pas partie de cette bibliothèque", 'error');
+      showNotification("Vous ne faites pas partie de cet espace", 'error');
       return;
     }
     setSongs([]);
@@ -560,8 +560,8 @@ export function useGroupAndMemberActions({
       }, { merge: true }).catch(() => {});
     }
     showNotification({
-      title: `Bibliothèque « ${g.name} » active`,
-      message: 'Base de données de la bibliothèque chargée.',
+      title: `Espace « ${g.name} » actif`,
+      message: "Base de données de l'espace chargée.",
       type: 'info'
     });
   }, [allGroups, currentUser, isSuperAdmin, isMemberOfLibrary, showNotification]);
@@ -681,7 +681,7 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return;
     const groupId = currentGroup?.id;
     if (!groupId || !isLibraryAdminForGroup(currentGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut modifier les accès", 'error');
+      showNotification("Seul l'Administrateur de cet espace peut modifier les accès", 'error');
       return;
     }
 
@@ -724,7 +724,7 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return false;
     const groupId = currentGroup?.id;
     if (!groupId || !isLibraryAdminForGroup(currentGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut modifier les accès", 'error');
+      showNotification("Seul l'Administrateur de cet espace peut modifier les accès", 'error');
       return false;
     }
     const normalized = normalizeAccessList(newAccesses);
@@ -774,7 +774,7 @@ export function useGroupAndMemberActions({
     if (blockIfGuest()) return false;
     const targetGroup = allGroups.find(g => g.id === groupId);
     if (!targetGroup || !isLibraryAdminForGroup(targetGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut retirer des membres", 'error');
+      showNotification("Seul l'Administrateur de cet espace peut retirer des membres", 'error');
       return false;
     }
 
@@ -833,14 +833,14 @@ export function useGroupAndMemberActions({
     if (currentGroup?.id === groupId) {
       setCurrentGroup(prev => prev ? { ...prev, members: updatedMembers } : prev);
     }
-    showNotification('Membres retirés de la bibliothèque', 'info');
+    showNotification("Membres retirés de l'espace", 'info');
     return true;
   }, [allGroups, isLibraryAdminForGroup, currentGroup?.id, planningTeams, memberGroups, showNotification]);
 
   const bulkDeleteUserAccounts = useCallback(async (userIds: string[]): Promise<boolean> => {
     if (blockIfGuest()) return false;
     if (!currentGroup?.id || !isLibraryAdminForGroup(currentGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut retirer des membres", 'error');
+      showNotification("Seul l'Administrateur de cet espace peut retirer des membres", 'error');
       return false;
     }
     const targetUids = userIds.filter(id => id !== currentUser?.uid && id !== currentGroup.ownerId);
@@ -855,7 +855,7 @@ export function useGroupAndMemberActions({
   const setAdminByEmail = useCallback(async (targetEmail: string, roleOrAccesses: UserRole | AccessPermission[] = 'admin') => {
     if (blockIfGuest()) return;
     if (!currentGroup || !isLibraryAdminForGroup(currentGroup)) {
-      showNotification("Seul l'Administrateur de cette bibliothèque peut attribuer des accès", 'error');
+      showNotification("Seul l'Administrateur de cet espace peut attribuer des accès", 'error');
       return;
     }
 
@@ -872,7 +872,7 @@ export function useGroupAndMemberActions({
     } else {
       showNotification({
         title: 'Membre non présent',
-        message: `Partagez l'identifiant « ${currentGroup.inviteCode} » pour que ${cleanEmail} rejoigne d'abord cette bibliothèque.`,
+        message: `Partagez l'identifiant « ${currentGroup.inviteCode} » pour que ${cleanEmail} rejoigne d'abord cet espace.`,
         type: 'info',
         duration: 4500
       });

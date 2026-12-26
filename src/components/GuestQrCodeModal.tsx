@@ -55,7 +55,7 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
     setTimeout(() => setIsLinkCopied(false), 2000);
   };
 
-  const safeFileSlug = (libraryName || 'bibliotheque')
+  const safeFileSlug = (libraryName || 'espace')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
@@ -77,7 +77,7 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
             <QrCode className="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
             <div className="min-w-0">
               <h3 id="guest-qr-code-modal-title" className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                QR Code de la bibliothèque
+                QR Code de l’espace
               </h3>
               <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate">{libraryName}</p>
             </div>
@@ -110,7 +110,7 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F4F6F9] dark:bg-[#0B0B0E] border border-slate-300 dark:border-[#2A2A35]">
             <KeyRound className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
             <span className="text-[11px] text-slate-600 dark:text-gray-400">
-              Code bibliothèque :
+              Code espace :
             </span>
             <span className="font-mono font-bold text-xs tracking-wider select-all text-blue-700 dark:text-blue-300">
               {code}
@@ -136,7 +136,7 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
             {qrDataUrl && (
               <a
                 href={qrDataUrl}
-                download={`qr-bibliotheque-${safeFileSlug || 'melobook'}.png`}
+                download={`qr-espace-${safeFileSlug || 'melobook'}.png`}
                 className="py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border bg-blue-500/15 hover:bg-blue-500/25 text-blue-700 dark:text-blue-300 border-blue-500/30"
               >
                 <Download className="w-3.5 h-3.5" />

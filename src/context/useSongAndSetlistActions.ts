@@ -8,6 +8,7 @@ import { detectSongLanguage } from '../utils/languageUtils';
 import { getPersonalSongStorageKey, normalizePersonalKeyValue } from '../utils/personalMusicSettings';
 import { buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, normalizePlanningEventType, removeSetlistFromDerouleMoments, resolvePrimarySetlistFromDeroule } from '../utils/planningUtils';
 import { stripUndefined } from './appContextShared';
+import { notifyLocalEntityMutation } from '../utils/localSyncBridge';
 
 interface UseSongAndSetlistActionsDeps {
   blockIfGuest: () => boolean;
@@ -63,7 +64,7 @@ export function useSongAndSetlistActions({
     if (blockIfGuest()) return '';
     const groupId = currentGroup?.id;
     if (!groupId) {
-      showNotification('Aucune bibliothèque active sélectionnée', 'error');
+      showNotification('Aucun espace actif sélectionné', 'error');
       return '';
     }
     const newId = 'song_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
@@ -138,6 +139,14 @@ export function useSongAndSetlistActions({
       return [newSong, ...filtered];
     });
     setSelectedSong(newSong);
+    notifyLocalEntityMutation({
+      entityType: 'song',
+      action: 'upsert',
+      id: newId,
+      groupId,
+      song: newSong,
+      timestamp: Date.now()
+    });
 
     showNotification('Enregistré');
 
@@ -184,6 +193,17 @@ export function useSongAndSetlistActions({
     songsRef.current = prevSongs.map(s => s.id === id ? { ...s, ...resolvedData, updatedAt: nextUpdatedAt } : s);
     setSongs(prev => prev.map(s => s.id === id ? { ...s, ...resolvedData, updatedAt: nextUpdatedAt } : s));
     setSelectedSong(prev => (prev && prev.id === id) ? { ...prev, ...resolvedData, updatedAt: nextUpdatedAt } : prev);
+    const updatedSongSnapshot = songsRef.current.find(s => s.id === id);
+    if (updatedSongSnapshot) {
+      notifyLocalEntityMutation({
+        entityType: 'song',
+        action: 'upsert',
+        id,
+        groupId,
+        song: updatedSongSnapshot,
+        timestamp: Date.parse(nextUpdatedAt) || Date.now()
+      });
+    }
 
     const docRef = doc(db, 'groups', groupId, 'songs', id);
     const baseRepairFields: Partial<Song> = {
@@ -317,6 +337,15 @@ export function useSongAndSetlistActions({
     showNotification({ title: 'Supprimé', type: 'info' });
 
     deleteSongFromIndexedDB(id).catch(e => console.warn('Suppression chant IndexedDB note:', e));
+    if (groupId) {
+      notifyLocalEntityMutation({
+        entityType: 'song',
+        action: 'delete',
+        id,
+        groupId,
+        timestamp: Date.now()
+      });
+    }
 
     if (groupId) {
       try {
@@ -512,7 +541,7 @@ export function useSongAndSetlistActions({
     if (blockIfGuest()) return '';
     const groupId = currentGroup?.id;
     if (!groupId) {
-      showNotification('Aucune bibliothèque active sélectionnée', 'error');
+      showNotification('Aucun espace actif sélectionné', 'error');
       return '';
     }
     const newId = 'setlist_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
@@ -526,6 +555,14 @@ export function useSongAndSetlistActions({
     setlistsRef.current = [newSetlist, ...setlistsRef.current.filter(st => st.id !== newId)];
     setSetlists(prev => [newSetlist, ...prev]);
     setSelectedSetlist(newSetlist);
+    notifyLocalEntityMutation({
+      entityType: 'setlist',
+      action: 'upsert',
+      id: newId,
+      groupId,
+      setlist: newSetlist,
+      timestamp: Date.now()
+    });
 
     showNotification('Enregistré');
 
@@ -560,6 +597,17 @@ export function useSongAndSetlistActions({
     setlistsRef.current = nextSetlists;
     setSetlists(prev => prev.map(st => st.id === id ? { ...st, ...cleanSetlistData } : st));
     setSelectedSetlist(prev => prev?.id === id ? { ...prev, ...cleanSetlistData } : prev);
+    const updatedSetlistSnapshot = nextSetlists.find(st => st.id === id);
+    if (updatedSetlistSnapshot) {
+      notifyLocalEntityMutation({
+        entityType: 'setlist',
+        action: 'upsert',
+        id,
+        groupId,
+        setlist: { ...updatedSetlistSnapshot, updatedAt: new Date().toISOString() } as Setlist,
+        timestamp: Date.now()
+      });
+    }
 
     // Sync setlist rename / date changes to linked Louange & Répétition planning assignments
     const renamedTitle = typeof setlistData.name === 'string' ? setlistData.name.trim().slice(0, 200) : undefined;
@@ -709,6 +757,15 @@ export function useSongAndSetlistActions({
     showNotification({ title: 'Supprimé', type: 'info' });
 
     deleteSetlistFromIndexedDB(id).catch(e => console.warn('Suppression setlist IndexedDB note:', e));
+    if (groupId) {
+      notifyLocalEntityMutation({
+        entityType: 'setlist',
+        action: 'delete',
+        id,
+        groupId,
+        timestamp: Date.now()
+      });
+    }
 
     if (groupId) {
       try {
@@ -762,6 +819,13 @@ export function useSongAndSetlistActions({
       if ('sectionRepeats' in cleanOverride && (!cleanOverride.sectionRepeats || Object.keys(cleanOverride.sectionRepeats).length === 0)) {
         delete nextEntry.sectionRepeats;
       }
+      if ('sectionStructure' in cleanOverride) {
+        if (cleanOverride.sectionStructure === null || cleanOverride.sectionStructure === undefined) {
+          delete nextEntry.sectionStructure;
+        } else if (Array.isArray(cleanOverride.sectionStructure)) {
+          nextEntry.sectionStructure = cleanOverride.sectionStructure.slice(0, 64);
+        }
+      }
       const newOverrides = { ...currentOverrides };
       if (Object.keys(nextEntry).length === 0) {
         delete newOverrides[songId];
@@ -791,6 +855,18 @@ export function useSongAndSetlistActions({
 
     if (isKeyOverrideChange) {
       void resetPersonalModulationsForKeys([storageKey]);
+    }
+
+    const updatedOverrideSetlist = setlistsRef.current.find(st => st.id === setlistId);
+    if (updatedOverrideSetlist) {
+      notifyLocalEntityMutation({
+        entityType: 'setlist',
+        action: 'upsert',
+        id: setlistId,
+        groupId,
+        setlist: { ...updatedOverrideSetlist, updatedAt: new Date().toISOString() } as Setlist,
+        timestamp: Date.now()
+      });
     }
 
     showNotification('Enregistré');

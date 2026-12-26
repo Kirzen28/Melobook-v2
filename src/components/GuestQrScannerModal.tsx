@@ -68,12 +68,12 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
       }
 
       if (source === 'image') {
-        setScanFeedback("Ce QR code ne contient pas de code de bibliothèque Melobook valide.");
+        setScanFeedback("Ce QR code ne contient pas de code d'espace Melobook valide.");
       } else {
         const now = Date.now();
         if (now - lastInvalidWarningRef.current > 2000) {
           lastInvalidWarningRef.current = now;
-          setScanFeedback("QR code détecté, mais aucun code de bibliothèque Melobook n'y figure.");
+          setScanFeedback("QR code détecté, mais aucun code d'espace Melobook n'y figure.");
         }
       }
       return false;
@@ -248,7 +248,7 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
       className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
-      aria-label={isMember ? "Scanner un QR code d'invitation" : "Scanner le QR code d'une bibliothèque"}
+      aria-label={isMember ? "Scanner un QR code d'invitation" : "Scanner le QR code d'un espace"}
       onClick={handleClose}
     >
       <div
@@ -260,7 +260,7 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <QrCode className={`w-4 h-4 shrink-0 ${isMember ? 'text-blue-600 dark:text-blue-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
             <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-              {isMember ? "Scanner le QR code d'une bibliothèque" : "Scanner le QR code d'une bibliothèque"}
+              {isMember ? "Scanner le QR code d'un espace" : "Scanner le QR code d'un espace"}
             </h3>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -338,8 +338,8 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
 
           <p className="text-[11px] text-slate-600 dark:text-gray-400 text-center leading-relaxed">
             {isMember
-              ? "Pointez la caméra vers le QR code partagé pour rejoindre cette bibliothèque."
-              : "Pointez la caméra vers le QR code de la bibliothèque pour consulter chants et setlists en lecture seule."}
+              ? "Pointez la caméra vers le QR code partagé pour rejoindre cet espace."
+              : "Pointez la caméra vers le QR code de l'espace pour consulter chants et setlists en lecture seule."}
           </p>
 
           {/* Upload QR image fallback */}

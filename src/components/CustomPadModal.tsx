@@ -227,7 +227,7 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
             <div className="min-w-0">
               <h2 id="custom-pad-modal-title" className="text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">Pads d'Accompagnement Audio</h2>
               <p className="text-xs text-slate-600 dark:text-gray-400 truncate">
-                Bibliothèque <span className="text-slate-800 dark:text-gray-200 font-medium">{currentGroup?.name || 'Principale'}</span>
+                Espace <span className="text-slate-800 dark:text-gray-200 font-medium">{currentGroup?.name || 'Principal'}</span>
               </p>
             </div>
           </div>

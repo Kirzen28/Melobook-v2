@@ -361,7 +361,7 @@ export const SongCleanupTab: React.FC = () => {
                   setDurationCleanupConfirming(false);
                 }
               }}
-              ariaLabel="Bibliothèque à analyser"
+              ariaLabel="Espace à analyser"
               options={groups.map(g => ({ value: g.id, label: g.name }))}
             />
           </div>
@@ -501,10 +501,10 @@ export const SongCleanupTab: React.FC = () => {
             {songsAt100Bpm.length === 0 ? (
               <div className="py-10 text-center space-y-1">
                 <p className="text-xs font-semibold text-slate-700 dark:text-gray-300">
-                  Aucun chant à 100 BPM dans « {currentGroup?.name || 'cette bibliothèque'} ».
+                  Aucun chant à 100 BPM dans « {currentGroup?.name || 'cet espace'} ».
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-gray-400">
-                  Utilisez le sélecteur ci-dessus pour inspecter une autre bibliothèque.
+                  Utilisez le sélecteur ci-dessus pour inspecter un autre espace.
                 </p>
               </div>
             ) : (
@@ -629,10 +629,10 @@ export const SongCleanupTab: React.FC = () => {
             {songsAt0400Duration.length === 0 ? (
               <div className="py-10 text-center space-y-1">
                 <p className="text-xs font-semibold text-slate-700 dark:text-gray-300">
-                  Aucun chant à 04:00 dans « {currentGroup?.name || 'cette bibliothèque'} ».
+                  Aucun chant à 04:00 dans « {currentGroup?.name || 'cet espace'} ».
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-gray-400">
-                  Utilisez le sélecteur ci-dessus pour inspecter une autre bibliothèque.
+                  Utilisez le sélecteur ci-dessus pour inspecter un autre espace.
                 </p>
               </div>
             ) : (
@@ -717,7 +717,7 @@ export const SongCleanupTab: React.FC = () => {
             {filteredIncompleteSongs.length === 0 ? (
               <div className="py-10 text-center space-y-1">
                 <p className="text-xs font-semibold text-slate-700 dark:text-gray-300">
-                  Aucun chant incomplet pour ce filtre dans « {currentGroup?.name || 'cette bibliothèque'} ».
+                  Aucun chant incomplet pour ce filtre dans « {currentGroup?.name || 'cet espace'} ».
                 </p>
               </div>
             ) : (

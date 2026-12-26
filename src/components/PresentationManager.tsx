@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Song } from '../types';
-import { buildPresentationSlides, buildBilingualPresentationSlides, buildBiblePresentationSlides, buildBilingualBiblePresentationSlides, cleanBibleVerseText, broadcastPresentationState, PresentationSlide, PresentationState, PresentationQueueItem, PersistedPresentationSession, getSavedPresentationQueueSession, savePresentationQueueSession, groupPupitreSlidesForDisplay, getSavedFontScale, saveFontScale, getSavedBaseFontSize, saveBaseFontSize, DEFAULT_BASE_FONT_SIZE_PX, MIN_BASE_FONT_SIZE_PX, MAX_BASE_FONT_SIZE_PX, getSavedAutoLayout, saveAutoLayout, getSavedBackgroundImage, saveBackgroundImage, getSavedBackgroundOverlay, saveBackgroundOverlay, getTargetTimestampFromTime, formatRemainingTime, CountdownState, CountdownThemeId, COUNTDOWN_THEMES, MediaPresentationState, DEFAULT_TEXT_ANIMATION, PresentationTextAnimationConfig, getSavedTextAnimation, saveTextAnimation, SectionJumpTarget, getSectionStartSlideIndices, resolveNextSectionSlideIndex, resolveDirectSlideIndex, ExternalDisplayStatus, resolveExternalDisplayStatus, subscribeToDisplayPresence, resolveFrozenBroadcastPayload } from '../utils/presentationUtils';
+import { buildPresentationSlides, buildBilingualPresentationSlides, buildBiblePresentationSlides, buildBilingualBiblePresentationSlides, broadcastPresentationState, PresentationSlide, PresentationState, PresentationQueueItem, PersistedPresentationSession, getSavedPresentationQueueSession, savePresentationQueueSession, groupPupitreSlidesForDisplay, getSavedFontScale, saveFontScale, getSavedBaseFontSize, saveBaseFontSize, DEFAULT_BASE_FONT_SIZE_PX, MIN_BASE_FONT_SIZE_PX, MAX_BASE_FONT_SIZE_PX, getSavedAutoLayout, saveAutoLayout, getSavedBackgroundImage, saveBackgroundImage, getSavedBackgroundOverlay, saveBackgroundOverlay, getTargetTimestampFromTime, formatRemainingTime, CountdownState, CountdownThemeId, COUNTDOWN_THEMES, MediaPresentationState, DEFAULT_TEXT_ANIMATION, PresentationTextAnimationConfig, getSavedTextAnimation, saveTextAnimation, areTextAnimationsEqual, SectionJumpTarget, getSectionStartSlideIndices, resolveNextSectionSlideIndex, resolveDirectSlideIndex, ExternalDisplayStatus, resolveExternalDisplayStatus, subscribeToDisplayPresence, resolveFrozenBroadcastPayload } from '../utils/presentationUtils';
 import { stripParentheses } from '../utils/chordUtils';
 import { getLinkedSongVersions } from '../utils/languageUtils';
 import { includesIgnoreAccents, getSongSearchScore } from '../utils/songSearchUtils';
@@ -35,6 +36,7 @@ import { PresentationModulePanel } from './presentation/PresentationModulePanel'
 import { PresentationLiveMonitor } from './presentation/PresentationLiveMonitor';
 import { PresentationQueuePanel } from './presentation/PresentationQueuePanel';
 import { PresentationModals } from './presentation/PresentationModals';
+import { PresentationSettingsDrawer } from './presentation/PresentationSettingsDrawer';
 
 export type QueueItem = PresentationQueueItem;
 
@@ -310,21 +312,21 @@ export const PresentationManager: React.FC = () => {
     saveTextAnimation(DEFAULT_TEXT_ANIMATION);
   }, []);
 
-  // Menu unifié Réglages (Texte, Arrière-plan, Décompte, Animation)
+  // Slide-over drawer Réglages (Texte, Arrière-plan, Décompte, Animation)
   const [isSettingsMenuOpen, setIsSettingsMenuOpen] = useState<boolean>(false);
   const [settingsMenuTab, setSettingsMenuTab] = useState<'text' | 'background' | 'countdown' | 'animation'>('text');
-  const settingsMenuRef = useRef<HTMLDivElement>(null);
+
+  // Modale Moniteur pour écrans mobiles / tablettes (< lg)
+  const [isMobileMonitorOpen, setIsMobileMonitorOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!isSettingsMenuOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (settingsMenuRef.current && !settingsMenuRef.current.contains(e.target as Node)) {
-        setIsSettingsMenuOpen(false);
-      }
+    if (!isMobileMonitorOpen) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMobileMonitorOpen(false);
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isSettingsMenuOpen]);
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [isMobileMonitorOpen]);
 
   // Référence de la colonne droite pour limiter la hauteur max de la file de projection
   const rightColRef = useRef<HTMLDivElement>(null);
@@ -960,10 +962,12 @@ export const PresentationManager: React.FC = () => {
     });
   }, [selectedSecondarySongId, showNotification]);
 
-  const activeSectionRepeatsOverride = useMemo(() => {
+  const activeSongOverride = useMemo(() => {
     if (!currentQueueItem?.setlistId || !currentSong) return undefined;
-    return setlistsById.get(currentQueueItem.setlistId)?.songOverrides?.[currentSong.id]?.sectionRepeats;
+    return setlistsById.get(currentQueueItem.setlistId)?.songOverrides?.[currentSong.id];
   }, [currentQueueItem?.setlistId, currentSong, setlistsById]);
+  const activeSectionRepeatsOverride = activeSongOverride?.sectionRepeats;
+  const activeSectionStructureOverride = activeSongOverride?.sectionStructure;
 
   // Slides calculées pour l'élément actif de la file
   const queueItemSlides: PresentationSlide[] = useMemo(() => {
@@ -990,18 +994,26 @@ export const PresentationManager: React.FC = () => {
           secondarySong.language || 'Anglais',
           bilingualFormat,
           bilingualFormat === 'stacked' ? 3 : 4,
-          { autoLayout, sectionRepeatsOverride: activeSectionRepeatsOverride }
+          {
+            autoLayout,
+            sectionRepeatsOverride: activeSectionRepeatsOverride,
+            sectionStructureOverride: activeSectionStructureOverride,
+          }
         );
       }
       return buildPresentationSlides(
         currentSong.contentChordPro || currentSong.content || '',
         currentSong.title,
         undefined,
-        { autoLayout, sectionRepeatsOverride: activeSectionRepeatsOverride }
+        {
+          autoLayout,
+          sectionRepeatsOverride: activeSectionRepeatsOverride,
+          sectionStructureOverride: activeSectionStructureOverride,
+        }
       );
     }
     return [];
-  }, [currentQueueItem, currentSong, isBilingualMode, secondarySong, bilingualFormat, autoLayout, activeSectionRepeatsOverride]);
+  }, [currentQueueItem, currentSong, isBilingualMode, secondarySong, bilingualFormat, autoLayout, activeSectionRepeatsOverride, activeSectionStructureOverride]);
 
   // Slides actuellement diffusées : priorité au Live Direct Biblique si actif
   const currentSlides: PresentationSlide[] = liveDirectBible ? liveDirectSlides : queueItemSlides;
@@ -1031,103 +1043,6 @@ export const PresentationManager: React.FC = () => {
   }, [isPupitreSongView, currentSlides]);
 
   const pupitreSlideGroups = useMemo(() => groupPupitreSlidesForDisplay(currentSlides), [currentSlides]);
-
-  const nextSlidePreview = useMemo<{
-    label: string;
-    title: string;
-    lines: string[];
-    secondaryLine?: string;
-    isNextQueueItem: boolean;
-  } | null>(() => {
-    if (countdownActive || liveDirectMedia?.isActive) return null;
-    if (liveDirectBible) {
-      const next = liveDirectSlides[liveDirectSlideIndex + 1];
-      if (!next) return null;
-      return {
-        label: 'Diapo suivante',
-        title: next.sectionTitle || `Diapo ${liveDirectSlideIndex + 2}`,
-        lines: next.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).slice(0, 2),
-        secondaryLine: next.secondaryLines?.[0] ? cleanBibleVerseText(next.secondaryLines[0]) : undefined,
-        isNextQueueItem: false,
-      };
-    }
-    if (currentSlides.length > 0 && clampedSlideIndex + 1 < currentSlides.length) {
-      const next = currentSlides[clampedSlideIndex + 1];
-      const isBible = next.itemType === 'bible';
-      return {
-        label: 'Diapo suivante',
-        title: next.sectionTitle || `Slide ${clampedSlideIndex + 2}`,
-        lines: next.lines.map(l => (isBible ? cleanBibleVerseText(l) : l)).filter(Boolean).slice(0, 2),
-        secondaryLine: next.secondaryLines?.[0]
-          ? (isBible ? cleanBibleVerseText(next.secondaryLines[0]) : next.secondaryLines[0])
-          : undefined,
-        isNextQueueItem: false,
-      };
-    }
-    if (activeSongIndex + 1 < queueItems.length) {
-      const nextItem = queueItems[activeSongIndex + 1];
-      if (nextItem.type === 'bible' && nextItem.bibleData) {
-        const nextSlides = nextItem.secondaryBibleData
-          ? buildBilingualBiblePresentationSlides(
-              nextItem.bibleData,
-              nextItem.secondaryBibleData,
-              nextItem.bilingualBibleFormat || 'stacked'
-            )
-          : buildBiblePresentationSlides(nextItem.bibleData);
-        const first = nextSlides[0];
-        if (!first) return null;
-        return {
-          label: 'Élément suivant',
-          title: `${nextItem.bibleData.referenceText} · ${first.sectionTitle}`,
-          lines: first.lines.map(l => cleanBibleVerseText(l)).filter(Boolean).slice(0, 2),
-          secondaryLine: first.secondaryLines?.[0] ? cleanBibleVerseText(first.secondaryLines[0]) : undefined,
-          isNextQueueItem: true,
-        };
-      }
-      if (nextItem.type === 'media' && nextItem.mediaData) {
-        return {
-          label: 'Média suivant',
-          title: nextItem.mediaData.title,
-          lines: [`${nextItem.mediaData.source.toUpperCase()} • ${nextItem.mediaData.type.toUpperCase()}`],
-          isNextQueueItem: true,
-        };
-      }
-      if (nextItem.songId) {
-        const nextSong = songsById.get(nextItem.songId);
-        if (!nextSong) return null;
-        const nextRepeats = nextItem.setlistId
-          ? setlistsById.get(nextItem.setlistId)?.songOverrides?.[nextSong.id]?.sectionRepeats
-          : undefined;
-        const nextSlides = buildPresentationSlides(
-          nextSong.contentChordPro || nextSong.content || '',
-          nextSong.title,
-          undefined,
-          { autoLayout, sectionRepeatsOverride: nextRepeats }
-        );
-        const first = nextSlides[0];
-        return {
-          label: 'Chant suivant',
-          title: `${stripParentheses(nextSong.title)}${first?.sectionTitle ? ` · ${first.sectionTitle}` : ''}`,
-          lines: first ? first.lines.slice(0, 2) : [],
-          isNextQueueItem: true,
-        };
-      }
-    }
-    return null;
-  }, [
-    countdownActive,
-    liveDirectMedia?.isActive,
-    liveDirectBible,
-    liveDirectSlides,
-    liveDirectSlideIndex,
-    currentSlides,
-    clampedSlideIndex,
-    activeSongIndex,
-    queueItems,
-    songsById,
-    setlistsById,
-    autoLayout,
-  ]);
 
   const emitPresentationState = useCallback((statePayload: PresentationState, forceResync: boolean = false) => {
     if (!isFrozenRef.current) {
@@ -1322,8 +1237,8 @@ export const PresentationManager: React.FC = () => {
       return;
     }
 
-    const targetRepeatsOverride = targetItem?.setlistId
-      ? setlistsById.get(targetItem.setlistId)?.songOverrides?.[targetSong.id]?.sectionRepeats
+    const targetOverride = targetItem?.setlistId
+      ? setlistsById.get(targetItem.setlistId)?.songOverrides?.[targetSong.id]
       : undefined;
 
     const slides = (isBilingualMode && secondarySong)
@@ -1336,13 +1251,21 @@ export const PresentationManager: React.FC = () => {
           secondarySong.language || 'Anglais',
           bilingualFormat,
           bilingualFormat === 'stacked' ? 3 : 4,
-          { autoLayout, sectionRepeatsOverride: targetRepeatsOverride }
+          {
+            autoLayout,
+            sectionRepeatsOverride: targetOverride?.sectionRepeats,
+            sectionStructureOverride: targetOverride?.sectionStructure,
+          }
         )
       : buildPresentationSlides(
           targetSong.contentChordPro || targetSong.content || '',
           targetSong.title,
           undefined,
-          { autoLayout, sectionRepeatsOverride: targetRepeatsOverride }
+          {
+            autoLayout,
+            sectionRepeatsOverride: targetOverride?.sectionRepeats,
+            sectionStructureOverride: targetOverride?.sectionStructure,
+          }
         );
     const validIdx = Math.max(0, Math.min(Math.max(0, slides.length - 1), slideIdx));
     const slide = slides[validIdx] || slides[0];
@@ -1724,14 +1647,18 @@ export const PresentationManager: React.FC = () => {
         } else if (prevItem.songId) {
           const prevSong = songs.find(s => s.id === prevItem.songId);
           if (prevSong) {
-            const prevRepeatsOverride = prevItem.setlistId
-              ? setlistsById.get(prevItem.setlistId)?.songOverrides?.[prevSong.id]?.sectionRepeats
+            const prevOverride = prevItem.setlistId
+              ? setlistsById.get(prevItem.setlistId)?.songOverrides?.[prevSong.id]
               : undefined;
             prevSlidesCount = buildPresentationSlides(
               prevSong.contentChordPro || prevSong.content || '',
               prevSong.title,
               undefined,
-              { autoLayout, sectionRepeatsOverride: prevRepeatsOverride }
+              {
+                autoLayout,
+                sectionRepeatsOverride: prevOverride?.sectionRepeats,
+                sectionStructureOverride: prevOverride?.sectionStructure,
+              }
             ).length;
           }
         }
@@ -2310,8 +2237,53 @@ export const PresentationManager: React.FC = () => {
   const cdRemaining = Math.max(0, getTargetTimestampFromTime(countdownTime) - regieNow);
   const cdInfo = formatRemainingTime(cdRemaining);
 
+  const hasCustomSettings =
+    countdownActive ||
+    Math.abs(fontScale - 1.0) > 0.05 ||
+    baseFontSize !== DEFAULT_BASE_FONT_SIZE_PX ||
+    Boolean(backgroundImage) ||
+    !areTextAnimationsEqual(textAnimation, DEFAULT_TEXT_ANIMATION);
+
+  const liveMonitorElement = (
+    <PresentationLiveMonitor
+      activeSlide={activeSlide}
+      activeSlideIndex={activeSlideIndex}
+      activeSongIndex={activeSongIndex}
+      backgroundImage={backgroundImage}
+      backgroundOverlay={backgroundOverlay}
+      cdInfo={cdInfo}
+      clampedSlideIndex={clampedSlideIndex}
+      countdownActive={countdownActive}
+      countdownThemeId={countdownThemeId}
+      countdownTime={countdownTime}
+      countdownTitle={countdownTitle}
+      currentQueueItem={currentQueueItem}
+      currentSlides={currentSlides}
+      currentSong={currentSong}
+      fontScale={fontScale}
+      frozenState={frozenState}
+      goToNextSlide={goToNextSlide}
+      goToPrevSlide={goToPrevSlide}
+      isBlackout={isBlackout}
+      isFrozen={isFrozen}
+      isTextHidden={isTextHidden}
+      liveDirectBible={liveDirectBible}
+      liveDirectMedia={liveDirectMedia}
+      liveDirectSecondaryBible={liveDirectSecondaryBible}
+      liveDirectSlideIndex={liveDirectSlideIndex}
+      liveDirectSlides={liveDirectSlides}
+      queueItems={queueItems}
+      regieNow={regieNow}
+      setActiveSlideIndex={setActiveSlideIndex}
+      setIsBlackout={setIsBlackout}
+      setIsTextHidden={setIsTextHidden}
+      setLiveDirectSlideIndex={setLiveDirectSlideIndex}
+      toggleFreeze={toggleFreeze}
+    />
+  );
+
   return (
-    <div ref={regieContainerRef} className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0] min-h-[calc(100dvh-var(--app-header-offset))] bg-[#F7F9FB] dark:bg-[#0D0D0F]">
+    <div ref={regieContainerRef} className="max-w-[1520px] mx-auto px-3 sm:px-5 py-4 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0] min-h-[calc(100dvh-var(--app-header-offset))] bg-[#F7F9FB] dark:bg-[#0D0D0F]">
       
       <PresentationControlBar
         externalScreenStatus={externalScreenStatus}
@@ -2319,95 +2291,49 @@ export const PresentationManager: React.FC = () => {
         isClosedAlertDismissed={isClosedAlertDismissed}
         setIsClosedAlertDismissed={setIsClosedAlertDismissed}
         setShowShortcutsModal={setShowShortcutsModal}
+        isBlackout={isBlackout}
+        isTextHidden={isTextHidden}
+        isFrozen={isFrozen}
+        countdownActive={countdownActive}
+        isMediaLive={Boolean(liveDirectMedia?.isActive)}
+        isBibleLive={Boolean(liveDirectBible || currentQueueItem?.type === 'bible')}
+        toggleBlackout={toggleBlackout}
+        toggleTextHidden={toggleTextHidden}
+        toggleFreeze={toggleFreeze}
+        isSettingsOpen={isSettingsMenuOpen}
+        hasCustomSettings={hasCustomSettings}
+        onToggleSettings={() => {
+          setIsSettingsMenuOpen((prev) => {
+            const next = !prev;
+            if (next && countdownActive) {
+              setSettingsMenuTab('countdown');
+            }
+            return next;
+          });
+        }}
+        isMobileMonitorOpen={isMobileMonitorOpen}
+        onToggleMobileMonitor={() => setIsMobileMonitorOpen((prev) => !prev)}
       />
 
-      {/* 2. Corps principal : 2/3 Choix des slides + 1/3 (Moniteur en direct & File de projection) */}
-      <div className={`grid grid-cols-1 lg:grid-cols-12 gap-5 items-start ${activePupitreTab === 'songs' ? 'lg:items-stretch' : ''}`}>
-        {/* Module Actif : Pupitre (Chants) OU Bible OU Média (pleine largeur) */}
-        <PresentationModulePanel
-          activeAiTranslation={activeAiTranslation}
-          activePupitreTab={activePupitreTab}
-          activeSlideIndex={activeSlideIndex}
-          alignLinkedError={alignLinkedError}
-          autoLayout={autoLayout}
-          availableLinkedVersions={availableLinkedVersions}
-          backgroundImage={backgroundImage}
-          backgroundOverlay={backgroundOverlay}
-          bibleBilingualState={bibleBilingualState}
-          bibleModuleRef={bibleModuleRef}
-          bilingualFormat={bilingualFormat}
-          broadcastCurrentState={broadcastCurrentState}
-          canAddBibleToQueue={canAddBibleToQueue}
-          canProjectMedia={canProjectMedia}
-          clampedSlideIndex={clampedSlideIndex}
-          countdownActive={countdownActive}
-          countdownThemeId={countdownThemeId}
-          countdownTime={countdownTime}
-          countdownTitle={countdownTitle}
-          currentQueueItem={currentQueueItem}
-          currentSlides={currentSlides}
-          currentSong={currentSong}
-          fontScale={fontScale}
-          handleAddBibleToQueue={handleAddBibleToQueue}
-          handleAddMediaToQueue={handleAddMediaToQueue}
-          handleAlignLinkedLyrics={handleAlignLinkedLyrics}
-          handleBibleBilingualStateChange={handleBibleBilingualStateChange}
-          handleNextLiveVerse={handleNextLiveVerse}
-          handlePrevLiveVerse={handlePrevLiveVerse}
-          handleProjectLiveBible={handleProjectLiveBible}
-          handleProjectMedia={handleProjectMedia}
-          handleResetLinkedAlignment={handleResetLinkedAlignment}
-          handleSetBilingualFormat={handleSetBilingualFormat}
-          handleStopLiveBible={handleStopLiveBible}
-          handleStopMedia={handleStopMedia}
-          handleToggleAutoLayout={handleToggleAutoLayout}
-          handleToggleBilingualMode={handleToggleBilingualMode}
-          isAligningLinked={isAligningLinked}
-          isBilingualMode={isBilingualMode}
-          isPupitreSongView={isPupitreSongView}
-          isRealLinkedSecondary={isRealLinkedSecondary}
-          isTranslationMenuOpen={isTranslationMenuOpen}
-          linkedAlignmentMeta={linkedAlignmentMeta}
-          liveDirectBible={liveDirectBible}
-          liveDirectBibleFormat={liveDirectBibleFormat}
-          liveDirectMedia={liveDirectMedia}
-          liveDirectSecondaryBible={liveDirectSecondaryBible}
-          liveDirectSlideIndex={liveDirectSlideIndex}
-          liveDirectSlides={liveDirectSlides}
-          mediaModuleRef={mediaModuleRef}
-          pupitreCardShortcuts={pupitreCardShortcuts}
-          pupitreSlideGroups={pupitreSlideGroups}
-          pupitreSlideRefs={pupitreSlideRefs}
-          rawSecondarySong={rawSecondarySong}
-          secondarySong={secondarySong}
-          setActivePupitreTab={setActivePupitreTab}
-          setActiveSlideIndex={setActiveSlideIndex}
-          setAiTranslateInitialEdit={setAiTranslateInitialEdit}
-          setCanAddBibleToQueue={setCanAddBibleToQueue}
-          setCanProjectMedia={setCanProjectMedia}
-          setIsAiTranslateModalOpen={setIsAiTranslateModalOpen}
-          setIsBlackout={setIsBlackout}
-          setIsTextHidden={setIsTextHidden}
-          setIsTranslationMenuOpen={setIsTranslationMenuOpen}
-          setLiveDirectBible={setLiveDirectBible}
-          setLiveDirectMedia={setLiveDirectMedia}
-          setLiveDirectSecondaryBible={setLiveDirectSecondaryBible}
-          setLiveDirectSlideIndex={setLiveDirectSlideIndex}
-          setSelectedSecondarySongId={setSelectedSecondarySongId}
-          setShowBilingualModal={setShowBilingualModal}
-          visibleQueueCount={visibleQueueCount}
-        />
-
-        {/* Colonne 1/3 (4 cols) : Aperçu en direct & File de projection */}
-        <div className="col-span-1 lg:col-span-4 flex flex-col gap-4">
-          <PresentationLiveMonitor
-            activeSlide={activeSlide}
+      {/* 2-column layout: Pupitre/Module (left) -> Live Monitor + Queue sidebar (right) */}
+      <div className={`flex flex-col lg:flex-row gap-4 items-stretch ${activePupitreTab === 'songs' ? 'lg:h-[calc(100dvh-var(--app-header-offset)-8.25rem)] lg:min-h-[560px]' : ''}`}>
+        {/* Left: Pupitre (ordered text rows) / Bible / Média */}
+        <div className="w-full lg:flex-1 lg:min-w-0 lg:h-full lg:min-h-0 flex flex-col">
+          <PresentationModulePanel
+            activeAiTranslation={activeAiTranslation}
+            activePupitreTab={activePupitreTab}
             activeSlideIndex={activeSlideIndex}
-            activeSongIndex={activeSongIndex}
+            alignLinkedError={alignLinkedError}
+            autoLayout={autoLayout}
+            availableLinkedVersions={availableLinkedVersions}
             backgroundImage={backgroundImage}
             backgroundOverlay={backgroundOverlay}
-            baseFontSize={baseFontSize}
-            cdInfo={cdInfo}
+            bibleBilingualState={bibleBilingualState}
+            bibleModuleRef={bibleModuleRef}
+            bilingualFormat={bilingualFormat}
+            broadcastCurrentState={broadcastCurrentState}
+            canAddBibleToQueue={canAddBibleToQueue}
+            canProjectMedia={canProjectMedia}
             clampedSlideIndex={clampedSlideIndex}
             countdownActive={countdownActive}
             countdownThemeId={countdownThemeId}
@@ -2417,50 +2343,62 @@ export const PresentationManager: React.FC = () => {
             currentSlides={currentSlides}
             currentSong={currentSong}
             fontScale={fontScale}
-            frozenState={frozenState}
-            goToNextSlide={goToNextSlide}
-            goToPrevSlide={goToPrevSlide}
-            handleAddMinutes={handleAddMinutes}
-            handleAdjustBaseFontSize={handleAdjustBaseFontSize}
-            handleAdjustFontScale={handleAdjustFontScale}
-            handleChangeTextAnimation={handleChangeTextAnimation}
-            handleResetFontScale={handleResetFontScale}
-            handleResetTextAnimation={handleResetTextAnimation}
-            handleSelectCountdownTheme={handleSelectCountdownTheme}
-            handleSetBaseFontSize={handleSetBaseFontSize}
-            handleSetCountdownTime={handleSetCountdownTime}
-            handleSetCountdownTitle={handleSetCountdownTitle}
-            handleSetFontScalePreset={handleSetFontScalePreset}
-            handleToggleCountdown={handleToggleCountdown}
-            isBlackout={isBlackout}
-            isFrozen={isFrozen}
-            isSettingsMenuOpen={isSettingsMenuOpen}
-            isTextHidden={isTextHidden}
+            handleAddBibleToQueue={handleAddBibleToQueue}
+            handleAddMediaToQueue={handleAddMediaToQueue}
+            handleAlignLinkedLyrics={handleAlignLinkedLyrics}
+            handleBibleBilingualStateChange={handleBibleBilingualStateChange}
+            handleNextLiveVerse={handleNextLiveVerse}
+            handlePrevLiveVerse={handlePrevLiveVerse}
+            handleProjectLiveBible={handleProjectLiveBible}
+            handleProjectMedia={handleProjectMedia}
+            handleResetLinkedAlignment={handleResetLinkedAlignment}
+            handleSetBilingualFormat={handleSetBilingualFormat}
+            handleStopLiveBible={handleStopLiveBible}
+            handleStopMedia={handleStopMedia}
+            handleToggleAutoLayout={handleToggleAutoLayout}
+            handleToggleBilingualMode={handleToggleBilingualMode}
+            isAligningLinked={isAligningLinked}
+            isBilingualMode={isBilingualMode}
+            isPupitreSongView={isPupitreSongView}
+            isRealLinkedSecondary={isRealLinkedSecondary}
+            isTranslationMenuOpen={isTranslationMenuOpen}
+            linkedAlignmentMeta={linkedAlignmentMeta}
             liveDirectBible={liveDirectBible}
+            liveDirectBibleFormat={liveDirectBibleFormat}
             liveDirectMedia={liveDirectMedia}
             liveDirectSecondaryBible={liveDirectSecondaryBible}
             liveDirectSlideIndex={liveDirectSlideIndex}
             liveDirectSlides={liveDirectSlides}
-            nextSlidePreview={nextSlidePreview}
-            queueItems={queueItems}
-            regieNow={regieNow}
+            mediaModuleRef={mediaModuleRef}
+            pupitreCardShortcuts={pupitreCardShortcuts}
+            pupitreSlideGroups={pupitreSlideGroups}
+            pupitreSlideRefs={pupitreSlideRefs}
+            rawSecondarySong={rawSecondarySong}
+            secondarySong={secondarySong}
+            setActivePupitreTab={setActivePupitreTab}
             setActiveSlideIndex={setActiveSlideIndex}
-            setFontScale={setFontScale}
-            setIsBackgroundModalOpen={setIsBackgroundModalOpen}
+            setAiTranslateInitialEdit={setAiTranslateInitialEdit}
+            setCanAddBibleToQueue={setCanAddBibleToQueue}
+            setCanProjectMedia={setCanProjectMedia}
+            setIsAiTranslateModalOpen={setIsAiTranslateModalOpen}
             setIsBlackout={setIsBlackout}
-            setIsSettingsMenuOpen={setIsSettingsMenuOpen}
             setIsTextHidden={setIsTextHidden}
+            setIsTranslationMenuOpen={setIsTranslationMenuOpen}
+            setLiveDirectBible={setLiveDirectBible}
+            setLiveDirectMedia={setLiveDirectMedia}
+            setLiveDirectSecondaryBible={setLiveDirectSecondaryBible}
             setLiveDirectSlideIndex={setLiveDirectSlideIndex}
-            setSettingsMenuTab={setSettingsMenuTab}
-            settingsMenuRef={settingsMenuRef}
-            settingsMenuTab={settingsMenuTab}
-            textAnimation={textAnimation}
-            toggleBlackout={toggleBlackout}
-            toggleFreeze={toggleFreeze}
-            toggleTextHidden={toggleTextHidden}
+            setSelectedSecondarySongId={setSelectedSecondarySongId}
+            setShowBilingualModal={setShowBilingualModal}
+            visibleQueueCount={visibleQueueCount}
           />
+        </div>
 
-          {/* File de projection */}
+        {/* Right: Combined sidebar with Live Monitor (desktop only) on top + Queue below */}
+        <div className="w-full lg:w-[348px] xl:w-[380px] lg:shrink-0 flex flex-col gap-4 lg:h-full lg:min-h-0">
+          <div className="hidden lg:block shrink-0">
+            {liveMonitorElement}
+          </div>
 
           <PresentationQueuePanel
             activeSongIndex={activeSongIndex}
@@ -2502,6 +2440,68 @@ export const PresentationManager: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* Mobile / Tablet on-demand Live Monitor modal */}
+      {isMobileMonitorOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Moniteur en direct"
+          onClick={() => setIsMobileMonitorOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg flex flex-col gap-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-white/90">
+                Moniteur en direct
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsMobileMonitorOpen(false)}
+                aria-label="Fermer le moniteur"
+                className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {liveMonitorElement}
+          </div>
+        </div>
+      )}
+
+      <PresentationSettingsDrawer
+        isOpen={isSettingsMenuOpen}
+        onClose={() => setIsSettingsMenuOpen(false)}
+        activeTab={settingsMenuTab}
+        onChangeTab={setSettingsMenuTab}
+        backgroundImage={backgroundImage}
+        backgroundOverlay={backgroundOverlay}
+        baseFontSize={baseFontSize}
+        fontScale={fontScale}
+        setFontScale={setFontScale}
+        cdInfo={cdInfo}
+        countdownActive={countdownActive}
+        countdownThemeId={countdownThemeId}
+        countdownTime={countdownTime}
+        countdownTitle={countdownTitle}
+        textAnimation={textAnimation}
+        handleAddMinutes={handleAddMinutes}
+        handleAdjustBaseFontSize={handleAdjustBaseFontSize}
+        handleAdjustFontScale={handleAdjustFontScale}
+        handleChangeTextAnimation={handleChangeTextAnimation}
+        handleResetFontScale={handleResetFontScale}
+        handleResetTextAnimation={handleResetTextAnimation}
+        handleSelectCountdownTheme={handleSelectCountdownTheme}
+        handleSetBaseFontSize={handleSetBaseFontSize}
+        handleSetCountdownTime={handleSetCountdownTime}
+        handleSetCountdownTitle={handleSetCountdownTitle}
+        handleSetFontScalePreset={handleSetFontScalePreset}
+        handleToggleCountdown={handleToggleCountdown}
+        onOpenBackgroundModal={() => setIsBackgroundModalOpen(true)}
+      />
 
       <PresentationModals
         activeAiTranslation={activeAiTranslation}

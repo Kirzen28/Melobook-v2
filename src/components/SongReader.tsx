@@ -11,6 +11,7 @@ import {
   addFullscreenChangeListener 
 } from '../utils/fullscreen';
 import { useMidi } from '../context/MidiContext';
+import { useLocalSync } from '../context/LocalSyncContext';
 import { VocalArrangementSelector } from './editor/VocalArrangementSelector';
 import { AppSelect } from './AppSelect';
 import { useModalEscape } from '../hooks/useModalEscape';
@@ -18,8 +19,6 @@ import { metronomeAudio } from '../utils/metronomeAudio';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
 import { resolveSetlistSongLead } from '../utils/planningUtils';
 import {
-  advanceRepeatPass,
-  clampRepeatPass,
   clampSectionRepeat,
   computeUpdatedSectionRepeatsOverride,
 } from '../utils/sectionRepeatUtils';
@@ -30,11 +29,26 @@ import {
   findActiveSectionIndex,
 } from '../utils/sectionJumpUtils';
 import {
+  duplicateSectionEntry,
+  insertRecallSectionEntry,
+  removeSectionEntry,
+  resolveEffectiveSections,
+  revealAllSectionEntries,
+  toggleHideSectionEntry,
+} from '../utils/sectionStructureUtils';
+import {
   readScopedStoragePref,
   writeScopedStoragePref,
 } from '../utils/viewPrefsUtils';
-import { EDITOR_FOCUS_SECTION_KEY } from '../utils/visualEditorUtils';
-import { Music, X, Check, Plus, Globe, Shield, Copyright, Search, Pencil } from 'lucide-react';
+import {
+  EDITOR_FOCUS_SECTION_KEY,
+  chordProToVisualSections,
+  cleanupOrphanLinkGroups,
+  cloneVisualSection,
+  createLinkedSectionOccurrence,
+  visualSectionsToChordPro,
+} from '../utils/visualEditorUtils';
+import { Music, X, Plus, Globe, Shield, Copyright, Search, Pencil } from 'lucide-react';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { shouldIgnoreShortcutEvent } from '../utils/keyboardShortcuts';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
@@ -126,6 +140,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const metaVis = displaySettings.metadataVisibility || DEFAULT_SONG_METADATA_VISIBILITY;
 
   const { registerActionHandler } = useMidi();
+  const { role: localSyncRole, followLeader, peers: localSyncPeers, emitStageCue, subscribeStageCue } = useLocalSync();
+  const applyingRemoteCueRef = useRef(false);
+  const lastRemoteCueScrollAtRef = useRef(0);
 
   const rawSong = propSong || selectedSong;
   const song = useMemo(() => {
@@ -195,7 +212,22 @@ export const SongReader: React.FC<SongReaderProps> = ({
       : '—';
     setRemainingTimeLabel(prev => (prev === nextRemaining ? prev : nextRemaining));
     setShowBackToTop(prev => (prev === metrics.shouldShowBackToTop ? prev : metrics.shouldShowBackToTop));
-  }, []);
+    if (
+      !applyingRemoteCueRef.current &&
+      localSyncRole === 'leader' &&
+      localSyncPeers.length > 0 &&
+      song?.id &&
+      Date.now() - lastRemoteCueScrollAtRef.current > 220
+    ) {
+      lastRemoteCueScrollAtRef.current = Date.now();
+      emitStageCue({
+        songId: song.id,
+        setlistId: setlistId || selectedSetlist?.id || null,
+        scrollRatio: metrics.ratio,
+        updatedAt: Date.now()
+      });
+    }
+  }, [emitStageCue, localSyncPeers.length, localSyncRole, selectedSetlist?.id, setlistId, song?.id]);
 
   const wakeLock = useWakeLock(stageSettings.keepScreenAwake !== false);
 
@@ -232,13 +264,18 @@ export const SongReader: React.FC<SongReaderProps> = ({
     ? (songLeadName?.trim() || resolvedSetlistLead.name?.trim() || undefined)
     : undefined;
   
+  const hasSectionStructureOverride = Boolean(
+    isSetlistMode && Array.isArray(setlistOverride?.sectionStructure)
+  );
+
   const hasSetlistOverrides = Boolean(
     setlistOverride && (
       setlistOverride.key !== undefined ||
       setlistOverride.tempo !== undefined ||
       setlistOverride.duration !== undefined ||
       setlistOverride.notes !== undefined ||
-      (setlistOverride.sectionRepeats && Object.keys(setlistOverride.sectionRepeats).length > 0)
+      (setlistOverride.sectionRepeats && Object.keys(setlistOverride.sectionRepeats).length > 0) ||
+      hasSectionStructureOverride
     )
   );
 
@@ -460,14 +497,38 @@ export const SongReader: React.FC<SongReaderProps> = ({
   }, [prefUid, scrollSpeedMultiplier]);
   const sectionJumpBarRef = useRef<HTMLDivElement>(null);
   const [activeSectionIdx, setActiveSectionIdx] = useState<number>(0);
+  const [showSectionStructureSheet, setShowSectionStructureSheet] = useState<boolean>(false);
+  const [sectionStructureTargetIdx, setSectionStructureTargetIdx] = useState<number | null>(null);
+
+  const resolvedSections = useMemo(
+    () =>
+      resolveEffectiveSections(
+        parsedData?.sections,
+        isSetlistMode ? setlistOverride?.sectionStructure ?? undefined : undefined
+      ),
+    [parsedData?.sections, isSetlistMode, setlistOverride?.sectionStructure]
+  );
 
   const sectionJumpItems = useMemo(
-    () => buildSectionJumpItems(parsedData?.sections, setlistOverride?.sectionRepeats),
-    [parsedData?.sections, setlistOverride?.sectionRepeats]
+    () =>
+      buildSectionJumpItems(
+        resolvedSections.map((item) => item.section),
+        setlistOverride?.sectionRepeats,
+        resolvedSections.map((item) => ({
+          entryId: item.entry.id,
+          sourceIndex: item.sourceIndex,
+          hidden: item.isHidden,
+          isDuplicate: item.isDuplicate,
+          isRecall: item.isRecall,
+        }))
+      ),
+    [resolvedSections, setlistOverride?.sectionRepeats]
   );
 
   useEffect(() => {
     setActiveSectionIdx(0);
+    setShowSectionStructureSheet(false);
+    setSectionStructureTargetIdx(null);
   }, [song?.id]);
 
   const updateActiveSectionFromScroll = useCallback((scrollTop: number) => {
@@ -477,10 +538,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
     if (cards.length < 2) return;
     const containerTop = container.getBoundingClientRect().top;
     const tops: number[] = [];
+    const indices: number[] = [];
     cards.forEach((card) => {
       tops.push(card.getBoundingClientRect().top - containerTop + scrollTop);
+      const rawIdx = Number(card.dataset.sectionIndex);
+      indices.push(Number.isFinite(rawIdx) ? rawIdx : indices.length);
     });
-    const nextIdx = findActiveSectionIndex(tops, scrollTop, 96);
+    const pos = findActiveSectionIndex(tops, scrollTop, 96);
+    const nextIdx = indices[pos] ?? 0;
     setActiveSectionIdx((prev) => (prev === nextIdx ? prev : nextIdx));
   }, []);
 
@@ -506,7 +571,66 @@ export const SongReader: React.FC<SongReaderProps> = ({
     scrollPosRef.current = targetTop;
     setActiveSectionIdx(index);
     container.scrollTo({ top: targetTop, behavior: 'smooth' });
-  }, []);
+    if (!applyingRemoteCueRef.current && localSyncRole === 'leader' && localSyncPeers.length > 0 && song?.id) {
+      emitStageCue({
+        songId: song.id,
+        setlistId: setlistId || selectedSetlist?.id || null,
+        sectionIndex: index,
+        updatedAt: Date.now()
+      });
+    }
+  }, [emitStageCue, localSyncPeers.length, localSyncRole, selectedSetlist?.id, setlistId, song?.id]);
+
+  // Leader: diffuse le chant courant aux musiciens connectés en local
+  useEffect(() => {
+    if (localSyncRole !== 'leader' || localSyncPeers.length === 0 || !song?.id || applyingRemoteCueRef.current) return;
+    emitStageCue({
+      songId: song.id,
+      setlistId: setlistId || selectedSetlist?.id || null,
+      sectionIndex: activeSectionIdx,
+      key: song.key || null,
+      updatedAt: Date.now()
+    });
+  }, [activeSectionIdx, emitStageCue, localSyncPeers.length, localSyncRole, selectedSetlist?.id, setlistId, song?.id, song?.key]);
+
+  // Participants: suivent le Leader (chant, section, scroll) sans boucle d'écho
+  useEffect(() => {
+    if (localSyncRole === 'leader' || !followLeader) return;
+    return subscribeStageCue((cue) => {
+      applyingRemoteCueRef.current = true;
+      try {
+        if (cue.songId && cue.songId !== song?.id) {
+          const target = songs.find((s) => s.id === cue.songId);
+          if (target) setSelectedSong(target);
+        }
+        if (typeof cue.sectionIndex === 'number' && cue.sectionIndex !== activeSectionIdx) {
+          const container = containerRef.current;
+          const card = container?.querySelector<HTMLElement>(
+            `[data-primary-section="true"][data-section-index="${cue.sectionIndex}"]`
+          );
+          if (container && card) {
+            const containerTop = container.getBoundingClientRect().top;
+            const targetTop = Math.max(0, card.getBoundingClientRect().top - containerTop + container.scrollTop - 12);
+            scrollPosRef.current = targetTop;
+            setActiveSectionIdx(cue.sectionIndex);
+            container.scrollTo({ top: targetTop, behavior: 'smooth' });
+          } else {
+            setActiveSectionIdx(cue.sectionIndex);
+          }
+        } else if (typeof cue.scrollRatio === 'number' && containerRef.current && Date.now() - lastRemoteCueScrollAtRef.current > 180) {
+          lastRemoteCueScrollAtRef.current = Date.now();
+          const container = containerRef.current;
+          const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+          const nextTop = Math.round(Math.max(0, Math.min(1, cue.scrollRatio)) * maxScroll);
+          container.scrollTo({ top: nextTop, behavior: 'auto' });
+        }
+      } finally {
+        window.setTimeout(() => {
+          applyingRemoteCueRef.current = false;
+        }, 120);
+      }
+    });
+  }, [activeSectionIdx, followLeader, localSyncRole, setSelectedSong, song?.id, songs, subscribeStageCue]);
 
   // Versions liées linguistiques
   const linkedVersions = useMemo(() => {
@@ -1167,30 +1291,6 @@ export const SongReader: React.FC<SongReaderProps> = ({
   };
 
   // Section Repeat Permissions & Handlers
-  const [repeatPassCounts, setRepeatPassCounts] = useState<Record<number, number>>({});
-  useEffect(() => {
-    setRepeatPassCounts({});
-  }, [song?.id]);
-
-  const handleAdvanceRepeatPass = useCallback((sectionIdx: number, totalRepeats: number) => {
-    setRepeatPassCounts((prev) => {
-      const nextVal = advanceRepeatPass(prev[sectionIdx] || 0, totalRepeats);
-      if (nextVal === 0) {
-        if (!(sectionIdx in prev)) return prev;
-        const copy = { ...prev };
-        delete copy[sectionIdx];
-        return copy;
-      }
-      return { ...prev, [sectionIdx]: nextVal };
-    });
-  }, []);
-  const hasActiveRepeatPasses = useMemo(
-    () => Object.values<number>(repeatPassCounts).some((count) => count > 0),
-    [repeatPassCounts]
-  );
-  const handleResetRepeatPasses = useCallback(() => {
-    setRepeatPassCounts({});
-  }, []);
 
   const canEditSectionRepeats = Boolean(
     song && (isSetlistMode && currentSetlist ? canManageSetlists : canManageSongs)
@@ -1217,6 +1317,195 @@ export const SongReader: React.FC<SongReaderProps> = ({
       }
     }
   }, [song, canEditSectionRepeats, parsedData?.sections, isSetlistMode, currentSetlist, setlistOverride?.sectionRepeats, updateSetlistSongOverride, updateSong, selectedSong, setSelectedSong]);
+
+  const canEditSectionStructure = Boolean(
+    song && (isSetlistMode && currentSetlist ? canManageSetlists : canManageSongs)
+  );
+
+  const buildSongMetadataForSerialize = useCallback(() => {
+    if (!song) return undefined;
+    return {
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      key: song.key,
+      tempo: song.tempo,
+      bpm: song.bpm,
+      timeSignature: song.timeSignature,
+      duration: song.duration,
+      capo: song.capo,
+      ccli: song.ccli,
+      copyright: song.copyright,
+      youtubeUrl: song.youtubeUrl,
+      audioUrl: song.audioUrl,
+      spotifyUrl: song.spotifyUrl,
+    };
+  }, [song]);
+
+  const persistMasterChordPro = useCallback(async (updatedContent: string, toastMessage: string) => {
+    if (!song) return;
+    await updateSong(song.id, { contentChordPro: updatedContent });
+    if (selectedSong && selectedSong.id === song.id) {
+      setSelectedSong({ ...selectedSong, contentChordPro: updatedContent });
+    }
+    showFeedbackToast(toastMessage);
+  }, [song, updateSong, selectedSong, setSelectedSong, showFeedbackToast]);
+
+  const handleRecallSection = useCallback(async (targetEffectiveIdx: number, placement: 'after' | 'end') => {
+    if (!song || !canEditSectionStructure) return;
+    const rawCount = parsedData?.sections?.length || 0;
+    const resolvedTarget = resolvedSections[targetEffectiveIdx];
+    if (!resolvedTarget) return;
+
+    if (isSetlistMode && currentSetlist) {
+      const result = insertRecallSectionEntry(
+        rawCount,
+        setlistOverride?.sectionStructure ?? undefined,
+        resolvedTarget.sourceIndex,
+        placement,
+        targetEffectiveIdx
+      );
+      if (result.capped) {
+        showFeedbackToast('Limite de sections atteinte pour cette setlist');
+        return;
+      }
+      await updateSetlistSongOverride(currentSetlist.id, song.id, { sectionStructure: result.entries });
+      setSectionStructureTargetIdx(null);
+      showFeedbackToast(placement === 'after' ? 'Rappel ajouté dans la setlist' : 'Rappel ajouté en fin de chant');
+      return;
+    }
+
+    const visualSections = chordProToVisualSections(song.contentChordPro);
+    const srcIdx = resolvedTarget.sourceIndex;
+    if (!visualSections[srcIdx]) return;
+    const { updatedSource, linkedSection } = createLinkedSectionOccurrence(visualSections[srcIdx]);
+    const nextSections = [...visualSections];
+    nextSections[srcIdx] = updatedSource;
+    const insertAt = placement === 'after' ? Math.min(nextSections.length, srcIdx + 1) : nextSections.length;
+    nextSections.splice(insertAt, 0, linkedSection);
+    const updatedContent = visualSectionsToChordPro(nextSections, buildSongMetadataForSerialize());
+    setSectionStructureTargetIdx(null);
+    await persistMasterChordPro(updatedContent, placement === 'after' ? 'Rappel ajouté au chant' : 'Rappel ajouté en fin de chant');
+  }, [song, canEditSectionStructure, parsedData?.sections?.length, resolvedSections, isSetlistMode, currentSetlist, setlistOverride?.sectionStructure, updateSetlistSongOverride, buildSongMetadataForSerialize, persistMasterChordPro, showFeedbackToast]);
+
+  const handleDuplicateSection = useCallback(async (targetEffectiveIdx: number) => {
+    if (!song || !canEditSectionStructure) return;
+    const rawCount = parsedData?.sections?.length || 0;
+    const resolvedTarget = resolvedSections[targetEffectiveIdx];
+    if (!resolvedTarget) return;
+
+    if (isSetlistMode && currentSetlist) {
+      const result = duplicateSectionEntry(
+        rawCount,
+        setlistOverride?.sectionStructure ?? undefined,
+        targetEffectiveIdx
+      );
+      if (result.capped) {
+        showFeedbackToast('Limite de sections atteinte pour cette setlist');
+        return;
+      }
+      await updateSetlistSongOverride(currentSetlist.id, song.id, { sectionStructure: result.entries });
+      setSectionStructureTargetIdx(null);
+      showFeedbackToast('Section dupliquée dans la setlist');
+      return;
+    }
+
+    const visualSections = chordProToVisualSections(song.contentChordPro);
+    const srcIdx = resolvedTarget.sourceIndex;
+    if (!visualSections[srcIdx]) return;
+    const cloned = cloneVisualSection(visualSections[srcIdx]);
+    const nextSections = [...visualSections];
+    nextSections.splice(srcIdx + 1, 0, cloned);
+    const updatedContent = visualSectionsToChordPro(nextSections, buildSongMetadataForSerialize());
+    setSectionStructureTargetIdx(null);
+    await persistMasterChordPro(updatedContent, 'Section dupliquée');
+  }, [song, canEditSectionStructure, parsedData?.sections?.length, resolvedSections, isSetlistMode, currentSetlist, setlistOverride?.sectionStructure, updateSetlistSongOverride, buildSongMetadataForSerialize, persistMasterChordPro, showFeedbackToast]);
+
+  const handleToggleHideSection = useCallback(async (targetEffectiveIdx: number) => {
+    if (!song || !canEditSectionStructure) return;
+    const rawCount = parsedData?.sections?.length || 0;
+    const resolvedTarget = resolvedSections[targetEffectiveIdx];
+    if (!resolvedTarget) return;
+
+    if (isSetlistMode && currentSetlist) {
+      const baseHidden = Boolean(parsedData?.sections?.[resolvedTarget.sourceIndex]?.hidden);
+      const result = toggleHideSectionEntry(
+        rawCount,
+        setlistOverride?.sectionStructure ?? undefined,
+        targetEffectiveIdx,
+        baseHidden
+      );
+      await updateSetlistSongOverride(currentSetlist.id, song.id, { sectionStructure: result.entries });
+      showFeedbackToast(result.isHidden ? 'Section masquée dans la setlist' : 'Section réaffichée');
+      return;
+    }
+
+    const visualSections = chordProToVisualSections(song.contentChordPro);
+    const srcIdx = resolvedTarget.sourceIndex;
+    if (!visualSections[srcIdx]) return;
+    const nextHidden = !visualSections[srcIdx].hidden;
+    const nextSections = [...visualSections];
+    nextSections[srcIdx] = {
+      ...visualSections[srcIdx],
+      ...(nextHidden ? { hidden: true } : { hidden: undefined }),
+    };
+    const updatedContent = visualSectionsToChordPro(nextSections, buildSongMetadataForSerialize());
+    await persistMasterChordPro(updatedContent, nextHidden ? 'Section masquée' : 'Section réaffichée');
+  }, [song, canEditSectionStructure, parsedData?.sections, resolvedSections, isSetlistMode, currentSetlist, setlistOverride?.sectionStructure, updateSetlistSongOverride, buildSongMetadataForSerialize, persistMasterChordPro, showFeedbackToast]);
+
+  const handleDeleteSection = useCallback(async (targetEffectiveIdx: number) => {
+    if (!song || !canEditSectionStructure) return;
+    const rawCount = parsedData?.sections?.length || 0;
+    const resolvedTarget = resolvedSections[targetEffectiveIdx];
+    if (!resolvedTarget) return;
+
+    if (isSetlistMode && currentSetlist) {
+      const entries = removeSectionEntry(
+        rawCount,
+        setlistOverride?.sectionStructure ?? undefined,
+        targetEffectiveIdx
+      );
+      await updateSetlistSongOverride(currentSetlist.id, song.id, { sectionStructure: entries });
+      setSectionStructureTargetIdx(null);
+      showFeedbackToast('Section retirée de la setlist');
+      return;
+    }
+
+    const visualSections = chordProToVisualSections(song.contentChordPro);
+    const srcIdx = resolvedTarget.sourceIndex;
+    if (!visualSections[srcIdx]) return;
+    const remaining = cleanupOrphanLinkGroups(visualSections.filter((_, i) => i !== srcIdx));
+    const updatedContent = visualSectionsToChordPro(remaining, buildSongMetadataForSerialize());
+    setSectionStructureTargetIdx(null);
+    await persistMasterChordPro(updatedContent, 'Section supprimée du chant');
+  }, [song, canEditSectionStructure, parsedData?.sections?.length, resolvedSections, isSetlistMode, currentSetlist, setlistOverride?.sectionStructure, updateSetlistSongOverride, buildSongMetadataForSerialize, persistMasterChordPro, showFeedbackToast]);
+
+  const handleRevealAllSections = useCallback(async () => {
+    if (!song || !canEditSectionStructure) return;
+    if (isSetlistMode && currentSetlist) {
+      const entries = revealAllSectionEntries(
+        parsedData?.sections?.length || 0,
+        setlistOverride?.sectionStructure ?? undefined
+      );
+      await updateSetlistSongOverride(currentSetlist.id, song.id, { sectionStructure: entries });
+      showFeedbackToast('Toutes les sections sont réaffichées');
+      return;
+    }
+
+    const visualSections = chordProToVisualSections(song.contentChordPro).map((sec) => ({
+      ...sec,
+      hidden: undefined,
+    }));
+    const updatedContent = visualSectionsToChordPro(visualSections, buildSongMetadataForSerialize());
+    await persistMasterChordPro(updatedContent, 'Toutes les sections sont réaffichées');
+  }, [song, canEditSectionStructure, isSetlistMode, currentSetlist, parsedData?.sections?.length, setlistOverride?.sectionStructure, updateSetlistSongOverride, buildSongMetadataForSerialize, persistMasterChordPro, showFeedbackToast]);
+
+  const handleResetSectionStructure = useCallback(async () => {
+    if (!song || !isSetlistMode || !currentSetlist || !canManageSetlists) return;
+    await updateSetlistSongOverride(currentSetlist.id, song.id, { sectionStructure: null });
+    setSectionStructureTargetIdx(null);
+    showFeedbackToast('Structure d\'origine restaurée');
+  }, [song, isSetlistMode, currentSetlist, canManageSetlists, updateSetlistSongOverride, showFeedbackToast]);
 
   // Section Vocals Handler
   const handleUpdateSectionVocals = useCallback(async (sectionIdx: number, newVocals: string[]) => {
@@ -2137,13 +2426,15 @@ export const SongReader: React.FC<SongReaderProps> = ({
     sectionsToRender: any[],
     semitonesOffset: number,
     isTranslatedCol: boolean,
-    columnBaseKey: string = catalogBaseKey
+    columnBaseKey: string = catalogBaseKey,
+    sourceIndexMap?: number[]
   ) => {
     return sectionsToRender.map((section, sIdx) => {
       if (section.hidden) return null;
+      const sourceIdx = sourceIndexMap ? (sourceIndexMap[sIdx] ?? sIdx) : sIdx;
       const secColor = getSectionColor(section.type, displaySettings.sectionColors);
-      const sectionRepeat = (!isTranslatedCol && setlistOverride?.sectionRepeats && setlistOverride.sectionRepeats[sIdx] !== undefined)
-        ? setlistOverride.sectionRepeats[sIdx]
+      const sectionRepeat = (!isTranslatedCol && setlistOverride?.sectionRepeats && setlistOverride.sectionRepeats[sourceIdx] !== undefined)
+        ? setlistOverride.sectionRepeats[sourceIdx]
         : (section.repeat || 1);
       const effectiveSectionOffset = semitonesOffset + (section.transposeOffset || 0);
       const sectionRefKey = transposeChord(
@@ -2153,7 +2444,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       );
 
       const sectionTitle = (section.title && section.title.trim()) || (
-        section.type === 'verse' ? `Couplet ${sIdx + 1}` :
+        section.type === 'verse' ? `Couplet ${sourceIdx + 1}` :
         section.type === 'chorus' ? 'Refrain' :
         section.type === 'bridge' ? 'Pont' :
         section.type === 'pre_chorus' ? 'Pré-refrain' :
@@ -2205,7 +2496,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
       return (
         <div 
-          key={sIdx}
+          key={`${sourceIdx}-${sIdx}`}
           data-section-card="true"
           data-section-index={sIdx}
           data-primary-section={isTranslatedCol ? undefined : 'true'}
@@ -2247,7 +2538,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     repeat={sectionRepeat}
                     catalogRepeat={section.repeat || 1}
                     canEdit={!isTranslatedCol && canEditSectionRepeats}
-                    onChange={(nextRepeat) => handleUpdateSectionRepeat(sIdx, nextRepeat)}
+                    onChange={(nextRepeat) => handleUpdateSectionRepeat(sourceIdx, nextRepeat)}
                     sectionTitle={sectionTitle || undefined}
                     headerSize={displaySettings.typography?.headerSize || 12}
                   />
@@ -2270,7 +2561,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     {!isTranslatedCol && metaVis.vocalArrangement && (
                       <VocalArrangementSelector
                         vocals={section.vocals || (section.vocal ? [section.vocal] : [])}
-                        onChange={(newVocals) => handleUpdateSectionVocals(sIdx, newVocals)}
+                        onChange={(newVocals) => handleUpdateSectionVocals(sourceIdx, newVocals)}
                         canEdit={canManageSongs}
                         discreet={true}
                       />
@@ -2278,10 +2569,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     {canQuickEdit && (
                       <button
                         type="button"
-                        onClick={() => setQuickEditSectionIndex(sIdx)}
+                        onClick={() => setQuickEditSectionIndex(sourceIdx)}
                         className="p-1.5 rounded-md border border-slate-300/80 dark:border-white/15 bg-white/80 dark:bg-[#1B1B22]/80 hover:bg-amber-50 dark:hover:bg-amber-500/15 hover:border-amber-500/50 text-slate-600 dark:text-gray-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors cursor-pointer"
                         title="Édition rapide de cette section"
-                        aria-label={`Éditer rapidement la section ${sectionTitle || sIdx + 1}`}
+                        aria-label={`Éditer rapidement la section ${sectionTitle || sourceIdx + 1}`}
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -2293,53 +2584,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
             {renderSectionLinesList(section, effectiveSectionOffset, linesSpacingClass, isTranslatedCol, sectionRefKey)}
 
-            {showRepeatReminder && (() => {
-              const currentPass = clampRepeatPass(repeatPassCounts[sIdx] || 0, sectionRepeat);
-              const isPassDone = currentPass >= sectionRepeat;
-              const passFontSize = `${Math.max(10, Math.round((displaySettings.typography?.headerSize || 12) * 0.9))}px`;
-              return (
-                <div className={`flex items-center gap-1.5 ${footerMarginClass} print:mt-1.5`}>
-                  <span
-                    aria-hidden="true"
-                    className="inline-block w-2.5 -ml-3 h-0 border-b-[3px] border-emerald-500/80 dark:border-emerald-400/75 shrink-0 print:w-2 print:-ml-2.5 print:border-b-2 print:border-neutral-800"
-                  />
-                  <SectionRepeatSelector
-                    repeat={sectionRepeat}
-                    catalogRepeat={section.repeat || 1}
-                    canEdit={canEditSectionRepeats}
-                    onChange={(nextRepeat) => handleUpdateSectionRepeat(sIdx, nextRepeat)}
-                    sectionTitle={sectionTitle || undefined}
-                    headerSize={displaySettings.typography?.headerSize || 12}
-                    popoverPlacement="top"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleAdvanceRepeatPass(sIdx, sectionRepeat)}
-                    style={{ fontSize: passFontSize }}
-                    aria-label={
-                      isPassDone
-                        ? `Passages terminés (${currentPass}/${sectionRepeat}). Cliquer pour remettre à zéro.`
-                        : `Compter un passage (${currentPass}/${sectionRepeat})`
-                    }
-                    title={
-                      isPassDone
-                        ? `Passages terminés (${currentPass}/${sectionRepeat}) · Cliquer pour réinitialiser`
-                        : `Passage ${currentPass}/${sectionRepeat} · Cliquer pour incrémenter`
-                    }
-                    className={`no-print inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono tabular-nums font-bold select-none transition-all active:scale-95 cursor-pointer ${
-                      isPassDone
-                        ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white shadow-xs'
-                        : currentPass > 0
-                        ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/60 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-white dark:bg-[#16161C] hover:bg-slate-100 dark:hover:bg-[#22222C] border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300'
-                    }`}
-                  >
-                    {isPassDone && <Check className="w-3 h-3 shrink-0" />}
-                    <span>{currentPass}/{sectionRepeat}</span>
-                  </button>
-                </div>
-              );
-            })()}
+            {showRepeatReminder && (
+              <div className={`flex items-center gap-1.5 ${footerMarginClass} print:mt-1.5`}>
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-2.5 -ml-3 h-0 border-b-[3px] border-emerald-500/80 dark:border-emerald-400/75 shrink-0 print:w-2 print:-ml-2.5 print:border-b-2 print:border-neutral-800"
+                />
+                <SectionRepeatSelector
+                  repeat={sectionRepeat}
+                  catalogRepeat={section.repeat || 1}
+                  canEdit={canEditSectionRepeats}
+                  onChange={(nextRepeat) => handleUpdateSectionRepeat(sourceIdx, nextRepeat)}
+                  sectionTitle={sectionTitle || undefined}
+                  headerSize={displaySettings.typography?.headerSize || 12}
+                  popoverPlacement="top"
+                />
+              </div>
+            )}
           </div>
         </div>
       );
@@ -2352,33 +2613,79 @@ export const SongReader: React.FC<SongReaderProps> = ({
     displaySettings.sectionBorders,
     displaySettings.sectionColors,
     displaySettings.typography?.headerSize,
-    handleAdvanceRepeatPass,
     handleUpdateSectionRepeat,
     handleUpdateSectionVocals,
     metaVis.sectionHeaders,
     metaVis.vocalArrangement,
     renderSectionLinesList,
-    repeatPassCounts,
     setlistOverride?.sectionRepeats,
     stageSettings.notation
   ]);
 
   const renderedMainSections = useMemo(() => {
     if (!parsedData) return null;
-    if (parsedData.sections.length > 0 && parsedData.sections.every((s) => s.hidden)) {
+    if (resolvedSections.length === 0 && parsedData.sections.length > 0) {
       return (
-        <div className="rounded-xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#141418]/70 px-4 py-8 text-center text-xs text-slate-600 dark:text-gray-400">
-          Toutes les sections de ce chant sont actuellement masquées. Réaffichez-les depuis l'éditeur de chant.
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#141418]/70 px-4 py-8 text-center space-y-3 text-xs text-slate-600 dark:text-gray-400">
+          <p>Toutes les sections ont été retirées de cette setlist.</p>
+          {isSetlistMode && canManageSetlists && (
+            <button
+              type="button"
+              onClick={handleResetSectionStructure}
+              className="min-h-[40px] px-4 py-2 rounded-xl border border-blue-500/40 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+            >
+              Réinitialiser la structure
+            </button>
+          )}
         </div>
       );
     }
-    return renderSongSections(parsedData.sections, visualChordTransposeSemitones, false);
-  }, [parsedData, renderSongSections, visualChordTransposeSemitones]);
+    if (resolvedSections.length > 0 && resolvedSections.every((r) => r.isHidden || r.section.hidden)) {
+      return (
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-white/15 bg-slate-50/70 dark:bg-[#141418]/70 px-4 py-8 text-center space-y-3 text-xs text-slate-600 dark:text-gray-400">
+          <p>Toutes les sections de ce chant sont actuellement masquées.</p>
+          {canEditSectionStructure && (
+            <button
+              type="button"
+              onClick={handleRevealAllSections}
+              className="min-h-[40px] px-4 py-2 rounded-xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
+            >
+              Réafficher toutes les sections
+            </button>
+          )}
+        </div>
+      );
+    }
+    return renderSongSections(
+      resolvedSections.map((r) => r.section),
+      visualChordTransposeSemitones,
+      false,
+      catalogBaseKey,
+      resolvedSections.map((r) => r.sourceIndex)
+    );
+  }, [
+    parsedData,
+    resolvedSections,
+    renderSongSections,
+    visualChordTransposeSemitones,
+    catalogBaseKey,
+    isSetlistMode,
+    canManageSetlists,
+    canEditSectionStructure,
+    handleResetSectionStructure,
+    handleRevealAllSections,
+  ]);
 
   const renderedBilingualOriginalSections = useMemo(() => {
     if (!isBilingualMode || !parsedData) return null;
-    return renderSongSections(parsedData.sections, visualChordTransposeSemitones, false);
-  }, [isBilingualMode, parsedData, renderSongSections, visualChordTransposeSemitones]);
+    return renderSongSections(
+      resolvedSections.map((r) => r.section),
+      visualChordTransposeSemitones,
+      false,
+      catalogBaseKey,
+      resolvedSections.map((r) => r.sourceIndex)
+    );
+  }, [isBilingualMode, parsedData, resolvedSections, renderSongSections, visualChordTransposeSemitones, catalogBaseKey]);
 
   const translatedOffset = useMemo(() => {
     if (!translatedSong || !parsedTranslatedData) return 0;
@@ -2515,6 +2822,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       <SongReaderJumpAndSettings
         activePadSemitone={activePadSemitone}
         activeSectionIdx={activeSectionIdx}
+        canEditStructure={canEditSectionStructure}
         canManageSongs={canManageSongs}
         displaySettings={displaySettings}
         effectiveAudioUrl={effectiveAudioUrl}
@@ -2522,14 +2830,19 @@ export const SongReader: React.FC<SongReaderProps> = ({
         effectiveIsFullscreen={effectiveIsFullscreen}
         effectiveSpotifyUrl={effectiveSpotifyUrl}
         effectiveYoutubeUrl={effectiveYoutubeUrl}
+        handleDeleteSection={handleDeleteSection}
+        handleDuplicateSection={handleDuplicateSection}
         handleJumpToSection={handleJumpToSection}
-        handleResetRepeatPasses={handleResetRepeatPasses}
+        handleRecallSection={handleRecallSection}
+        handleResetSectionStructure={handleResetSectionStructure}
         handleResetZoom={handleResetZoom}
+        handleRevealAllSections={handleRevealAllSections}
         handleSaveSpotifyUrl={handleSaveSpotifyUrl}
         handleSaveYoutubeUrl={handleSaveYoutubeUrl}
         handleSetZoomPercentage={handleSetZoomPercentage}
         handleToggleFullscreenMode={handleToggleFullscreenMode}
-        hasActiveRepeatPasses={hasActiveRepeatPasses}
+        handleToggleHideSection={handleToggleHideSection}
+        hasSectionStructureOverride={hasSectionStructureOverride}
         hasSpotifyEmbed={hasSpotifyEmbed}
         hasYoutubeEmbed={hasYoutubeEmbed}
         isInSetlist={isInSetlist}
@@ -2537,9 +2850,15 @@ export const SongReader: React.FC<SongReaderProps> = ({
         isPadPlaying={isPadPlaying}
         isSavingSpotify={isSavingSpotify}
         isSavingYoutube={isSavingYoutube}
+        isSetlistStructureMode={Boolean(isSetlistMode && currentSetlist)}
+        liveSetlistName={currentSetlist?.name || setlistContextName}
         parsedData={parsedData}
         sectionJumpBarRef={sectionJumpBarRef}
         sectionJumpItems={sectionJumpItems}
+        sectionStructureTargetIdx={sectionStructureTargetIdx}
+        setSectionStructureTargetIdx={setSectionStructureTargetIdx}
+        showSectionStructureSheet={showSectionStructureSheet}
+        setShowSectionStructureSheet={setShowSectionStructureSheet}
         setActiveAudioSource={setActiveAudioSource}
         setActiveTab={setActiveTab}
         setEditorReturnTarget={setEditorReturnTarget}

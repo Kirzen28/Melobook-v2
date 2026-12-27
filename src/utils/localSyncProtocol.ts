@@ -656,12 +656,13 @@ export function mergeDeltaOps(
         local.title !== safe.title ||
         local.key !== safe.key;
 
-      if (
+      const isConflict =
         contentDiffers &&
-        op.deviceId &&
+        Boolean(op.deviceId) &&
         op.deviceId !== localDeviceId &&
-        Math.abs(localTs - remoteTs) <= CONFLICT_WINDOW_MS
-      ) {
+        Math.abs(localTs - remoteTs) <= CONFLICT_WINDOW_MS;
+
+      if (isConflict) {
         conflicts.push({
           id: `conflict_${safe.id}_${remoteTs}`,
           entityType: 'song',
@@ -671,6 +672,8 @@ export function mergeDeltaOps(
           remoteSong: safe,
           detectedAt: Date.now()
         });
+        // Preserve local song intact until the user explicitly resolves the conflict
+        continue;
       }
 
       const wins = remoteTs > localTs || (remoteTs === localTs && (op.deviceId || '') > localDeviceId);

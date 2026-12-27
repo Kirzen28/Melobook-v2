@@ -7,7 +7,7 @@ import {
   subscribeToPresentation, 
   requestPresentationSync, 
   buildPresentationSlides,
-  fetchPresentationStateFromServer,
+  fetchPresentationStateWithStatus,
   getSavedFontScale,
   getSavedBaseFontSize,
   getSavedBackgroundImage,
@@ -27,6 +27,8 @@ import {
   cleanBibleVerseText,
   getPresentationFontSizeCss,
   isSamePresentationDisplayState,
+  isNewerPresentationState,
+  savePresentationSessionKey,
   sendDisplayPresence
 } from '../utils/presentationUtils';
 import { BIBLE_TRANSLATIONS } from '../services/bibleService';
@@ -37,7 +39,7 @@ import { requestFullscreenSafe, exitFullscreenSafe, getIsNativeFullscreen } from
 import { useWakeLock } from '../hooks/useWakeLock';
 import { shouldIgnoreShortcutEvent } from '../utils/keyboardShortcuts';
 import { AnimatedProjectionSlide, AnimatedTextLines } from './AnimatedProjectionText';
-import { Maximize2, Minimize2, EyeOff, Timer, Clock, Sparkles, BookOpen, Music, Video, Image as ImageIcon, ChevronRight } from 'lucide-react';
+import { Maximize2, Minimize2, EyeOff, Timer, Clock, Sparkles, BookOpen, Music, Video, Image as ImageIcon, ChevronRight, Lock } from 'lucide-react';
 
 
 export const PresentationDisplay: React.FC = () => {
@@ -51,9 +53,25 @@ export const PresentationDisplay: React.FC = () => {
   }, [currentUser?.currentGroupId]);
   useWakeLock(true);
   
-  // 1. État unique de projection avec horodatage strict pour éliminer les race conditions
+  // Bootstrap projection session key from URL hash (never sent to server/referrer)
+  useEffect(() => {
+    if (!activeGroupId || typeof window === 'undefined') return;
+    try {
+      const hash = window.location.hash.replace(/^#/, '');
+      if (!hash) return;
+      const key = new URLSearchParams(hash).get('presKey');
+      if (key) {
+        savePresentationSessionKey(activeGroupId, key);
+      }
+    } catch {}
+  }, [activeGroupId]);
+
+  // 1. État unique de projection avec séquence monotone + horodatage pour éliminer les race conditions et dérives d'horloge
   const [displayState, setDisplayState] = useState<PresentationState | null>(() => getSavedPresentationState());
   const lastTimestampRef = useRef<number>(displayState?.updatedAt || 0);
+  const lastSeqRef = useRef<number>(displayState?.seq || 0);
+  const lastLocalChannelMsgRef = useRef<number>(0);
+  const [isSessionLocked, setIsSessionLocked] = useState(false);
 
   // Horloge locale pour le décompte en temps réel
   const [currentNow, setCurrentNow] = useState<number>(() => Date.now());
@@ -255,13 +273,15 @@ export const PresentationDisplay: React.FC = () => {
     }
   }, [displayState, songs, urlSongId, selectedSong]);
 
-  // 3. Fonction unique de mise à jour protégée contre les flashs et race conditions
+  // 3. Fonction unique de mise à jour protégée contre les flashs, race conditions et dérives d'horloge
   const updateStateIfNewer = useCallback((incoming: PresentationState | null) => {
-    if (!incoming || typeof incoming.updatedAt !== 'number') return;
-    // Si le message entrant est plus ancien que l'état courant, on l'ignore (évite tout flash arrière)
-    if (incoming.updatedAt < lastTimestampRef.current) return;
+    if (!isNewerPresentationState(lastSeqRef.current, lastTimestampRef.current, incoming)) return;
+    if (!incoming) return;
 
     lastTimestampRef.current = incoming.updatedAt;
+    if (typeof incoming.seq === 'number' && Number.isFinite(incoming.seq)) {
+      lastSeqRef.current = Math.max(lastSeqRef.current, incoming.seq);
+    }
     if (typeof incoming.fontScale === 'number' && !isNaN(incoming.fontScale)) {
       setFontScale(incoming.fontScale);
     }
@@ -286,10 +306,12 @@ export const PresentationDisplay: React.FC = () => {
     });
   }, []);
 
-  // 4. Écoute postMessage direct (depuis la fenêtre régie)
+  // 4. Écoute postMessage direct (depuis la fenêtre régie, origine exacte vérifiée)
   useEffect(() => {
     const handleMsg = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
       if (e.data?.type === 'MELOBOOK_PRESENTATION_UPDATE' && e.data.state) {
+        lastLocalChannelMsgRef.current = Date.now();
         updateStateIfNewer(e.data.state);
       }
     };
@@ -298,7 +320,7 @@ export const PresentationDisplay: React.FC = () => {
 
     try {
       if (window.opener && !window.opener.closed) {
-        window.opener.postMessage({ type: 'MELOBOOK_PRESENTATION_READY' }, '*');
+        window.opener.postMessage({ type: 'MELOBOOK_PRESENTATION_READY' }, window.location.origin);
       }
     } catch {}
 
@@ -309,6 +331,7 @@ export const PresentationDisplay: React.FC = () => {
   useEffect(() => {
     requestPresentationSync();
     const unsub = subscribeToPresentation((newState) => {
+      lastLocalChannelMsgRef.current = Date.now();
       updateStateIfNewer(newState);
     });
     return () => unsub();
@@ -332,38 +355,50 @@ export const PresentationDisplay: React.FC = () => {
     };
   }, []);
 
-  // 6. Polling serveur HTTP de secours (toutes les 800ms, isolé par groupId et filtré par timestamp)
+  // 6. Polling serveur HTTP adaptatif (5s si canal local sain, 800ms si silencieux > 3s)
   useEffect(() => {
     if (!activeGroupId) return;
     let active = true;
-    const poll = async () => {
-      const serverState = await fetchPresentationStateFromServer(activeGroupId);
-      if (active && serverState) {
-        updateStateIfNewer(serverState);
-      }
+    let timerId: number | null = null;
+
+    const scheduleNext = () => {
+      if (!active) return;
+      const localHealthy = Date.now() - lastLocalChannelMsgRef.current < 3000;
+      timerId = window.setTimeout(poll, localHealthy ? 5000 : 800);
     };
 
-    const interval = setInterval(poll, 800);
+    const poll = async () => {
+      const { state: serverState, status } = await fetchPresentationStateWithStatus(activeGroupId);
+      if (!active) return;
+      if (status === 403) {
+        setIsSessionLocked(true);
+      } else if (serverState) {
+        setIsSessionLocked(false);
+        updateStateIfNewer(serverState);
+      }
+      scheduleNext();
+    };
+
+    scheduleNext();
     return () => {
       active = false;
-      clearInterval(interval);
+      if (timerId !== null) window.clearTimeout(timerId);
     };
   }, [activeGroupId, updateStateIfNewer]);
 
   // 7. Navigation locale directe depuis l'écran de projection
   const handleLocalNav = useCallback((newIndex: number) => {
     if (!displayState) return;
-    const now = Date.now();
-    lastTimestampRef.current = now;
-
     try {
       if (window.opener && !window.opener.closed) {
-        window.opener.postMessage({ 
-          type: 'MELOBOOK_PRESENTATION_NAV', 
-          slideIndex: newIndex, 
+        const now = Date.now();
+        lastTimestampRef.current = now;
+        window.opener.postMessage({
+          type: 'MELOBOOK_PRESENTATION_NAV',
+          slideIndex: newIndex,
           isBlackout: displayState.isBlackout,
           isTextHidden: false
-        }, '*');
+        }, window.location.origin);
       }
     } catch {}
   }, [displayState]);
@@ -390,12 +425,12 @@ export const PresentationDisplay: React.FC = () => {
 
     try {
       if (window.opener && !window.opener.closed) {
-        window.opener.postMessage({ 
-          type: 'MELOBOOK_PRESENTATION_NAV', 
-          slideIndex: displayState.slideIndex, 
+        window.opener.postMessage({
+          type: 'MELOBOOK_PRESENTATION_NAV',
+          slideIndex: displayState.slideIndex,
           isBlackout: nextBlackout,
           isTextHidden: nextTextHidden
-        }, '*');
+        }, window.location.origin);
       }
     } catch {}
   }, [displayState]);
@@ -415,7 +450,7 @@ export const PresentationDisplay: React.FC = () => {
           slideIndex: displayState.slideIndex,
           isBlackout: nextBlackout,
           isTextHidden: nextTextHidden
-        }, '*');
+        }, window.location.origin);
       }
     } catch {}
   }, [displayState]);
@@ -587,6 +622,20 @@ export const PresentationDisplay: React.FC = () => {
       className="fixed inset-0 w-screen h-dvh bg-black text-white select-none flex flex-col justify-between overflow-hidden font-sans cursor-pointer bg-cover bg-center bg-no-repeat transition-all duration-500"
       style={backgroundImage ? { backgroundImage: `url("${backgroundImage}")` } : undefined}
     >
+      {/* Alerte discrète si la session de projection serveur exige la clé de la régie */}
+      {isSessionLocked && (
+        <div
+          role="alert"
+          onClick={(e) => e.stopPropagation()}
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 max-w-md w-[calc(100%-2rem)] flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-950/90 border border-amber-500/60 text-amber-100 text-xs font-medium shadow-2xl backdrop-blur-md"
+        >
+          <Lock className="w-4 h-4 shrink-0 text-amber-400" />
+          <span>
+            Session verrouillée : ouvrez le lien ou scannez le QR code depuis la régie pour synchroniser cet écran.
+          </span>
+        </div>
+      )}
+
       {/* Filtre sombre automatique protecteur de contraste et de lisibilité */}
       {backgroundImage && (
         <div 

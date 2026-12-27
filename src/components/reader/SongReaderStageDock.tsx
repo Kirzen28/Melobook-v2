@@ -115,7 +115,7 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
                   onClick={() => setScrollSpeedMultiplier((prev) => stepScrollSpeed(prev, -1))}
                   title="Ralentir (-0.25x)"
                   aria-label="Ralentir le défilement (-0.25x)"
-                  className="h-9 w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 disabled:opacity-35 disabled:cursor-default flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
+                  className="h-10 w-10 sm:h-9 sm:w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 disabled:opacity-35 disabled:cursor-default flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
@@ -128,7 +128,7 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
                   onClick={() => setScrollSpeedMultiplier((prev) => stepScrollSpeed(prev, 1))}
                   title="Accélérer (+0.25x)"
                   aria-label="Accélérer le défilement (+0.25x)"
-                  className="h-9 w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 disabled:opacity-35 disabled:cursor-default flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
+                  className="h-10 w-10 sm:h-9 sm:w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 disabled:opacity-35 disabled:cursor-default flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -253,7 +253,7 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
               <span
                 title={`Temps restant estimé à ${scrollSpeedMultiplier}x`}
                 aria-label={`Temps restant : ${remainingTimeLabel}`}
-                className="hidden min-[360px]:inline font-mono tabular-nums text-[11px] font-semibold text-slate-600 dark:text-gray-300 px-1 whitespace-nowrap shrink-0 select-none"
+                className="hidden sm:inline font-mono tabular-nums text-[11px] font-semibold text-slate-600 dark:text-gray-300 px-1 whitespace-nowrap shrink-0 select-none"
               >
                 {remainingTimeLabel}
               </span>
@@ -293,7 +293,7 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
                   }}
                   aria-label="Revenir en haut du chant"
                   title="Revenir en haut du chant"
-                  className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
+                  className={`${hasPrev && hasNext ? 'hidden sm:flex' : 'flex'} h-11 w-11 sm:h-9 sm:w-9 rounded-xl bg-white dark:bg-[#101014] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border border-slate-300 dark:border-[#2E2E38] text-slate-800 dark:text-gray-200 items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0`}
                 >
                   <ArrowUp className="w-4 h-4 shrink-0" />
                 </button>

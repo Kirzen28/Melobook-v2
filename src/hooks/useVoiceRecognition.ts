@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { safeStorageGet } from '../utils/safeStorage';
 
 // Interfaces pour l'API Web Speech
 interface SpeechRecognitionEventLike extends Event {
@@ -69,7 +70,7 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions = {}) {
   const [isListening, setIsListening] = useState<boolean>(false);
   const [isHandsFree, setIsHandsFree] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return localStorage.getItem('voice_hands_free_mode') === 'true';
+    return safeStorageGet('voice_hands_free_mode') === 'true';
   });
   const [interimTranscript, setInterimTranscript] = useState<string>('');
   const [finalTranscript, setFinalTranscript] = useState<string>('');

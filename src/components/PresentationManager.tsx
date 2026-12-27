@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Song } from '../types';
-import { buildPresentationSlides, buildBilingualPresentationSlides, buildBiblePresentationSlides, buildBilingualBiblePresentationSlides, broadcastPresentationState, PresentationSlide, PresentationState, PresentationQueueItem, PersistedPresentationSession, getSavedPresentationQueueSession, savePresentationQueueSession, groupPupitreSlidesForDisplay, getSavedFontScale, saveFontScale, getSavedBaseFontSize, saveBaseFontSize, DEFAULT_BASE_FONT_SIZE_PX, MIN_BASE_FONT_SIZE_PX, MAX_BASE_FONT_SIZE_PX, getSavedAutoLayout, saveAutoLayout, getSavedBackgroundImage, saveBackgroundImage, getSavedBackgroundOverlay, saveBackgroundOverlay, getTargetTimestampFromTime, formatRemainingTime, CountdownState, CountdownThemeId, COUNTDOWN_THEMES, MediaPresentationState, DEFAULT_TEXT_ANIMATION, PresentationTextAnimationConfig, getSavedTextAnimation, saveTextAnimation, areTextAnimationsEqual, SectionJumpTarget, getSectionStartSlideIndices, resolveNextSectionSlideIndex, resolveDirectSlideIndex, ExternalDisplayStatus, resolveExternalDisplayStatus, subscribeToDisplayPresence, resolveFrozenBroadcastPayload } from '../utils/presentationUtils';
+import { buildPresentationSlides, buildBilingualPresentationSlides, buildBiblePresentationSlides, buildBilingualBiblePresentationSlides, broadcastPresentationState, buildPresentationDisplayUrl, ensurePresentationSessionKey, pushPresentationStateToServer, rotatePresentationSessionKey, PresentationSlide, PresentationState, PresentationQueueItem, PersistedPresentationSession, getSavedPresentationQueueSession, savePresentationQueueSession, groupPupitreSlidesForDisplay, getSavedFontScale, saveFontScale, getSavedBaseFontSize, saveBaseFontSize, DEFAULT_BASE_FONT_SIZE_PX, MIN_BASE_FONT_SIZE_PX, MAX_BASE_FONT_SIZE_PX, getSavedAutoLayout, saveAutoLayout, PupitreViewMode, getSavedPupitreViewMode, savePupitreViewMode, remapSlideIndexForViewMode, getSavedBackgroundImage, saveBackgroundImage, getSavedBackgroundOverlay, saveBackgroundOverlay, getTargetTimestampFromTime, formatRemainingTime, CountdownState, CountdownThemeId, COUNTDOWN_THEMES, MediaPresentationState, DEFAULT_TEXT_ANIMATION, PresentationTextAnimationConfig, getSavedTextAnimation, saveTextAnimation, areTextAnimationsEqual, SectionJumpTarget, getSectionStartSlideIndices, resolveNextSectionSlideIndex, resolveDirectSlideIndex, ExternalDisplayStatus, resolveExternalDisplayStatus, subscribeToDisplayPresence, resolveFrozenBroadcastPayload } from '../utils/presentationUtils';
 import { stripParentheses } from '../utils/chordUtils';
 import { getLinkedSongVersions } from '../utils/languageUtils';
 import { includesIgnoreAccents, getSongSearchScore } from '../utils/songSearchUtils';
@@ -36,6 +36,7 @@ import { PresentationModulePanel } from './presentation/PresentationModulePanel'
 import { PresentationLiveMonitor } from './presentation/PresentationLiveMonitor';
 import { PresentationQueuePanel } from './presentation/PresentationQueuePanel';
 import { PresentationModals } from './presentation/PresentationModals';
+import { PresentationPairingModal } from './presentation/PresentationPairingModal';
 import { PresentationSettingsDrawer } from './presentation/PresentationSettingsDrawer';
 
 export type QueueItem = PresentationQueueItem;
@@ -402,6 +403,8 @@ export const PresentationManager: React.FC = () => {
 
   // Mise en page automatique équilibrée (divise selon la longueur du texte)
   const [autoLayout, setAutoLayout] = useState<boolean>(() => getSavedAutoLayout());
+  // Mode d'affichage du pupitre : structure complète ou liste simple de sections uniques
+  const [pupitreViewMode, setPupitreViewMode] = useState<PupitreViewMode>(() => getSavedPupitreViewMode());
 
   const handleToggleAutoLayout = useCallback(() => {
     const next = !autoLayout;
@@ -482,6 +485,8 @@ export const PresentationManager: React.FC = () => {
   const [isAddSongModalOpen, setIsAddSongModalOpen] = useState<boolean>(false);
   const [songModalSearch, setSongModalSearch] = useState<string>('');
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
+  const [showPairingModal, setShowPairingModal] = useState<boolean>(false);
+  const [pairingKeyVersion, setPairingKeyVersion] = useState<number>(0);
   const regieContainerRef = useRef<HTMLDivElement>(null);
   const pupitreSlideRefs = useRef<Record<number, HTMLButtonElement | null>>({});
 
@@ -998,6 +1003,7 @@ export const PresentationManager: React.FC = () => {
             autoLayout,
             sectionRepeatsOverride: activeSectionRepeatsOverride,
             sectionStructureOverride: activeSectionStructureOverride,
+            viewMode: pupitreViewMode,
           }
         );
       }
@@ -1009,11 +1015,60 @@ export const PresentationManager: React.FC = () => {
           autoLayout,
           sectionRepeatsOverride: activeSectionRepeatsOverride,
           sectionStructureOverride: activeSectionStructureOverride,
+          viewMode: pupitreViewMode,
         }
       );
     }
     return [];
-  }, [currentQueueItem, currentSong, isBilingualMode, secondarySong, bilingualFormat, autoLayout, activeSectionRepeatsOverride, activeSectionStructureOverride]);
+  }, [currentQueueItem, currentSong, isBilingualMode, secondarySong, bilingualFormat, autoLayout, activeSectionRepeatsOverride, activeSectionStructureOverride, pupitreViewMode]);
+
+  const handleChangePupitreViewMode = useCallback((nextMode: PupitreViewMode) => {
+    if (nextMode === pupitreViewMode) return;
+    if (currentSong && currentQueueItem?.type !== 'bible' && currentQueueItem?.type !== 'media') {
+      const nextSlides = (isBilingualMode && secondarySong)
+        ? buildBilingualPresentationSlides(
+            currentSong.contentChordPro || currentSong.content || '',
+            secondarySong.contentChordPro || secondarySong.content || '',
+            currentSong.title,
+            secondarySong.title,
+            currentSong.language || 'Français',
+            secondarySong.language || 'Anglais',
+            bilingualFormat,
+            bilingualFormat === 'stacked' ? 3 : 4,
+            {
+              autoLayout,
+              sectionRepeatsOverride: activeSectionRepeatsOverride,
+              sectionStructureOverride: activeSectionStructureOverride,
+              viewMode: nextMode,
+            }
+          )
+        : buildPresentationSlides(
+            currentSong.contentChordPro || currentSong.content || '',
+            currentSong.title,
+            undefined,
+            {
+              autoLayout,
+              sectionRepeatsOverride: activeSectionRepeatsOverride,
+              sectionStructureOverride: activeSectionStructureOverride,
+              viewMode: nextMode,
+            }
+          );
+      setActiveSlideIndex(prev => remapSlideIndexForViewMode(prev, queueItemSlides, nextSlides));
+    }
+    setPupitreViewMode(nextMode);
+    savePupitreViewMode(nextMode);
+  }, [
+    pupitreViewMode,
+    currentSong,
+    currentQueueItem,
+    isBilingualMode,
+    secondarySong,
+    bilingualFormat,
+    autoLayout,
+    activeSectionRepeatsOverride,
+    activeSectionStructureOverride,
+    queueItemSlides,
+  ]);
 
   // Slides actuellement diffusées : priorité au Live Direct Biblique si actif
   const currentSlides: PresentationSlide[] = liveDirectBible ? liveDirectSlides : queueItemSlides;
@@ -1066,7 +1121,7 @@ export const PresentationManager: React.FC = () => {
         popupRef.current.postMessage({
           type: 'MELOBOOK_PRESENTATION_UPDATE',
           state: decision.payloadToEmit
-        }, '*');
+        }, window.location.origin);
       }
     } catch {}
   }, [activeGroupId]);
@@ -1255,6 +1310,7 @@ export const PresentationManager: React.FC = () => {
             autoLayout,
             sectionRepeatsOverride: targetOverride?.sectionRepeats,
             sectionStructureOverride: targetOverride?.sectionStructure,
+            viewMode: pupitreViewMode,
           }
         )
       : buildPresentationSlides(
@@ -1265,6 +1321,7 @@ export const PresentationManager: React.FC = () => {
             autoLayout,
             sectionRepeatsOverride: targetOverride?.sectionRepeats,
             sectionStructureOverride: targetOverride?.sectionStructure,
+            viewMode: pupitreViewMode,
           }
         );
     const validIdx = Math.max(0, Math.min(Math.max(0, slides.length - 1), slideIdx));
@@ -1295,7 +1352,7 @@ export const PresentationManager: React.FC = () => {
     };
 
     emitPresentationState(statePayload, forceResync);
-  }, [isBilingualMode, secondarySong, bilingualFormat, autoLayout, baseFontSize, textAnimation, setlistsById, emitPresentationState]);
+  }, [isBilingualMode, secondarySong, bilingualFormat, autoLayout, pupitreViewMode, baseFontSize, textAnimation, setlistsById, emitPresentationState]);
 
   // Synchronisation continue dès que le chant, la slide, l'échelle, le fond, le décompte, le live biblique ou le média change
   useEffect(() => {
@@ -1342,6 +1399,7 @@ export const PresentationManager: React.FC = () => {
     secondarySong,
     bilingualFormat,
     autoLayout,
+    pupitreViewMode,
     isFrozen,
     broadcastCurrentState
   ]);
@@ -1349,6 +1407,7 @@ export const PresentationManager: React.FC = () => {
   // Écoute des messages venant de la pop-up (postMessage + BroadcastChannel présence)
   useEffect(() => {
     const handleMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
       if (e.data?.type === 'MELOBOOK_PRESENTATION_READY' || e.data?.type === 'REQUEST_SYNC') {
         if (e.source) {
           popupRef.current = e.source as Window;
@@ -1509,7 +1568,7 @@ export const PresentationManager: React.FC = () => {
   // Raccourcis clavier pour naviguer dans la régie (écouteur stable via ref)
   const handleRegieKeyDownRef = useRef<(e: KeyboardEvent) => void>(() => {});
   handleRegieKeyDownRef.current = (e: KeyboardEvent) => {
-    if (showShortcutsModal || isAddSongModalOpen || isBackgroundModalOpen || isAiTranslateModalOpen) return;
+    if (showShortcutsModal || showPairingModal || isAddSongModalOpen || isBackgroundModalOpen || isAiTranslateModalOpen) return;
     if (shouldIgnoreShortcutEvent(e)) return;
 
     if (e.key === '?') {
@@ -1658,6 +1717,7 @@ export const PresentationManager: React.FC = () => {
                 autoLayout,
                 sectionRepeatsOverride: prevOverride?.sectionRepeats,
                 sectionStructureOverride: prevOverride?.sectionStructure,
+                viewMode: pupitreViewMode,
               }
             ).length;
           }
@@ -1901,10 +1961,13 @@ export const PresentationManager: React.FC = () => {
 
   // Ouvrir la pop-up de projection
   const handleOpenProjectionWindow = () => {
-    const params = new URLSearchParams({ mode: 'presentation' });
-    if (currentSong) params.set('songId', currentSong.id);
-    if (activeGroupId) params.set('groupId', activeGroupId);
-    const targetUrl = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+    const targetUrl = buildPresentationDisplayUrl({
+      origin: window.location.origin,
+      pathname: window.location.pathname,
+      groupId: activeGroupId,
+      songId: currentSong?.id,
+      sessionKey: ensurePresentationSessionKey(activeGroupId),
+    });
 
     broadcastCurrentState(
       currentQueueItem,
@@ -2288,6 +2351,7 @@ export const PresentationManager: React.FC = () => {
       <PresentationControlBar
         externalScreenStatus={externalScreenStatus}
         handleOpenProjectionWindow={handleOpenProjectionWindow}
+        onOpenPairing={() => setShowPairingModal(true)}
         isClosedAlertDismissed={isClosedAlertDismissed}
         setIsClosedAlertDismissed={setIsClosedAlertDismissed}
         setShowShortcutsModal={setShowShortcutsModal}
@@ -2357,6 +2421,8 @@ export const PresentationManager: React.FC = () => {
             handleStopMedia={handleStopMedia}
             handleToggleAutoLayout={handleToggleAutoLayout}
             handleToggleBilingualMode={handleToggleBilingualMode}
+            pupitreViewMode={pupitreViewMode}
+            onChangePupitreViewMode={handleChangePupitreViewMode}
             isAligningLinked={isAligningLinked}
             isBilingualMode={isBilingualMode}
             isPupitreSongView={isPupitreSongView}
@@ -2541,6 +2607,43 @@ export const PresentationManager: React.FC = () => {
         showShortcutsModal={showShortcutsModal}
         songModalSearch={songModalSearch}
         songs={songs}
+      />
+
+      <PresentationPairingModal
+        isOpen={showPairingModal}
+        onClose={() => setShowPairingModal(false)}
+        pairingUrl={
+          typeof window !== 'undefined' && pairingKeyVersion >= 0
+            ? buildPresentationDisplayUrl({
+                origin: window.location.origin,
+                pathname: window.location.pathname,
+                groupId: activeGroupId,
+                songId: currentSong?.id,
+                sessionKey: ensurePresentationSessionKey(activeGroupId),
+              })
+            : ''
+        }
+        onOpenWindow={() => {
+          setShowPairingModal(false);
+          handleOpenProjectionWindow();
+        }}
+        onRotateKey={() => {
+          const rotation = rotatePresentationSessionKey(activeGroupId);
+          setPairingKeyVersion((v) => v + 1);
+          const payload = lastLiveStateRef.current;
+          if (payload && activeGroupId) {
+            void pushPresentationStateToServer(
+              { ...payload, groupId: activeGroupId, updatedAt: Date.now() },
+              activeGroupId,
+              rotation
+            );
+          }
+          showNotification?.({
+            title: 'Clé de projection régénérée',
+            message: 'Les anciens écrans doivent rouvrir le nouveau lien ou QR code.',
+            type: 'info',
+          });
+        }}
       />
 
     </div>

@@ -9,8 +9,7 @@ const STATIC_ASSETS = [
   '/manifest.json',
   '/icon.svg',
   '/apple-touch-icon.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png'
+  '/picto melobook menthe.png'
 ];
 
 // Installation du Service Worker : pré-cache tolérant, puis attente de confirmation utilisateur si une version est déjà active
@@ -69,60 +68,110 @@ async function storeItemInCache(cacheName, urlPath, data) {
   }
 }
 
-// Traitement de la mise en cache d'un chant individuel
-async function handleCacheSongMessage(song) {
-  if (!song || !song.id) return;
-  await storeItemInCache(CACHE_DATA_NAME, `/offline-data/songs/${song.id}`, song);
-
-  try {
-    const cache = await caches.open(CACHE_DATA_NAME);
-    const existingListResponse = await cache.match('/offline-data/songs');
-    let songsList = [];
-    if (existingListResponse) {
-      songsList = await existingListResponse.json();
-    }
-    const filtered = songsList.filter((s) => s.id !== song.id);
-    filtered.push(song);
-    await storeItemInCache(CACHE_DATA_NAME, '/offline-data/songs', filtered);
-  } catch (e) {
-    // Continue silencieusement
-  }
+// File d'attente séquentielle pour éviter les courses sur /offline-data/songs et /offline-data/setlists
+let offlineWriteQueue = Promise.resolve();
+function enqueueOfflineWrite(task) {
+  const next = offlineWriteQueue.then(task, task);
+  offlineWriteQueue = next.catch(() => {});
+  return next;
 }
 
-// Traitement de la mise en cache d'une setlist et de ses partitions
-async function handleCacheSetlistMessage(setlist, songs) {
-  if (!setlist || !setlist.id) return;
-  await storeItemInCache(CACHE_DATA_NAME, `/offline-data/setlists/${setlist.id}`, setlist);
+function getOfflineCachePaths(groupId) {
+  const clean = typeof groupId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(groupId.trim()) ? groupId.trim() : '';
+  const base = clean ? `/offline-data/groups/${clean}` : '/offline-data';
+  return {
+    songsList: `${base}/songs`,
+    setlistsList: `${base}/setlists`,
+    songItem: (id) => `${base}/songs/${id}`,
+    setlistItem: (id) => `${base}/setlists/${id}`
+  };
+}
 
-  try {
-    const cache = await caches.open(CACHE_DATA_NAME);
-    const existingListResponse = await cache.match('/offline-data/setlists');
-    let setlistList = [];
-    if (existingListResponse) {
-      setlistList = await existingListResponse.json();
-    }
-    const filtered = setlistList.filter((st) => st.id !== setlist.id);
-    filtered.push(setlist);
-    await storeItemInCache(CACHE_DATA_NAME, '/offline-data/setlists', filtered);
-  } catch (e) {
-    // Continue silencieusement
-  }
+// Traitement de la mise en cache d'un chant individuel
+function handleCacheSongMessage(song, groupId) {
+  if (!song || !song.id) return Promise.resolve();
+  const paths = getOfflineCachePaths(groupId || song.groupId);
+  return enqueueOfflineWrite(async () => {
+    await storeItemInCache(CACHE_DATA_NAME, paths.songItem(song.id), song);
 
-  if (Array.isArray(songs) && songs.length > 0) {
-    for (const song of songs) {
-      await handleCacheSongMessage(song);
+    try {
+      const cache = await caches.open(CACHE_DATA_NAME);
+      const existingListResponse = await cache.match(paths.songsList);
+      let songsList = [];
+      if (existingListResponse) {
+        songsList = await existingListResponse.json();
+      }
+      const filtered = songsList.filter((s) => s.id !== song.id);
+      filtered.push(song);
+      await storeItemInCache(CACHE_DATA_NAME, paths.songsList, filtered);
+    } catch (e) {
+      // Continue silencieusement
     }
-  }
+  });
+}
+
+// Traitement de la mise en cache d'une setlist et de ses partitions en un seul lot
+function handleCacheSetlistMessage(setlist, songs, groupId) {
+  if (!setlist || !setlist.id) return Promise.resolve();
+  const resolvedGroupId = groupId || setlist.groupId || (Array.isArray(songs) && songs[0]?.groupId);
+  const paths = getOfflineCachePaths(resolvedGroupId);
+  return enqueueOfflineWrite(async () => {
+    await storeItemInCache(CACHE_DATA_NAME, paths.setlistItem(setlist.id), setlist);
+
+    try {
+      const cache = await caches.open(CACHE_DATA_NAME);
+      const existingListResponse = await cache.match(paths.setlistsList);
+      let setlistList = [];
+      if (existingListResponse) {
+        setlistList = await existingListResponse.json();
+      }
+      const filtered = setlistList.filter((st) => st.id !== setlist.id);
+      filtered.push(setlist);
+      await storeItemInCache(CACHE_DATA_NAME, paths.setlistsList, filtered);
+    } catch (e) {
+      // Continue silencieusement
+    }
+
+    if (Array.isArray(songs) && songs.length > 0) {
+      const validSongs = songs.filter((s) => s && s.id);
+      if (validSongs.length > 0) {
+        await Promise.all(
+          validSongs.map((song) => storeItemInCache(CACHE_DATA_NAME, paths.songItem(song.id), song))
+        );
+        try {
+          const cache = await caches.open(CACHE_DATA_NAME);
+          const existingSongsResponse = await cache.match(paths.songsList);
+          let songsList = [];
+          if (existingSongsResponse) {
+            songsList = await existingSongsResponse.json();
+          }
+          const byId = new Map();
+          for (const item of songsList) {
+            if (item && item.id) byId.set(item.id, item);
+          }
+          for (const song of validSongs) {
+            byId.set(song.id, song);
+          }
+          await storeItemInCache(CACHE_DATA_NAME, paths.songsList, Array.from(byId.values()));
+        } catch (e) {
+          // Continue silencieusement
+        }
+      }
+    }
+  });
 }
 
 // Traitement de la mise en cache globale (index consolidés ; le stockage unitaire est géré par IndexedDB)
-async function handleCacheAllDataMessage(songs, setlists) {
-  if (Array.isArray(songs) && songs.length > 0) {
-    await storeItemInCache(CACHE_DATA_NAME, '/offline-data/songs', songs);
-  }
-  if (Array.isArray(setlists) && setlists.length > 0) {
-    await storeItemInCache(CACHE_DATA_NAME, '/offline-data/setlists', setlists);
-  }
+function handleCacheAllDataMessage(songs, setlists, groupId) {
+  const paths = getOfflineCachePaths(groupId);
+  return enqueueOfflineWrite(async () => {
+    if (Array.isArray(songs) && songs.length > 0) {
+      await storeItemInCache(CACHE_DATA_NAME, paths.songsList, songs);
+    }
+    if (Array.isArray(setlists) && setlists.length > 0) {
+      await storeItemInCache(CACHE_DATA_NAME, paths.setlistsList, setlists);
+    }
+  });
 }
 
 // Écoute des messages venant du thread principal React
@@ -149,7 +198,7 @@ self.addEventListener('message', (event) => {
 
   if (event.data.type === 'CACHE_SONG') {
     event.waitUntil(
-      handleCacheSongMessage(event.data.song).then(() => {
+      handleCacheSongMessage(event.data.song, event.data.groupId).then(() => {
         if (event.source && event.source.postMessage) {
           event.source.postMessage({
             type: 'SONG_CACHED_SUCCESS',
@@ -163,7 +212,7 @@ self.addEventListener('message', (event) => {
 
   if (event.data.type === 'CACHE_SETLIST') {
     event.waitUntil(
-      handleCacheSetlistMessage(event.data.setlist, event.data.songs).then(() => {
+      handleCacheSetlistMessage(event.data.setlist, event.data.songs, event.data.groupId).then(() => {
         if (event.source && event.source.postMessage) {
           event.source.postMessage({
             type: 'SETLIST_CACHED_SUCCESS',
@@ -177,7 +226,7 @@ self.addEventListener('message', (event) => {
 
   if (event.data.type === 'CACHE_ALL_DATA') {
     event.waitUntil(
-      handleCacheAllDataMessage(event.data.songs, event.data.setlists).then(() => {
+      handleCacheAllDataMessage(event.data.songs, event.data.setlists, event.data.groupId).then(() => {
         if (event.source && event.source.postMessage) {
           event.source.postMessage({
             type: 'ALL_DATA_CACHED_SUCCESS',
@@ -225,15 +274,15 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Ignorer complètement les modules en développement, Vite, HMR, sw.js et version.json
+  // Ignorer complètement les routes API serveur (projection temps réel, médias Drive, auth) et les modules dev
   if (
+    url.pathname.startsWith('/api/') ||
     url.pathname === '/version.json' ||
     url.pathname === '/sw.js' ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.includes('hot-update') ||
-    url.pathname.includes('vite') ||
-    url.searchParams.has('t')
+    url.pathname.startsWith('/__vite')
   ) {
     return;
   }

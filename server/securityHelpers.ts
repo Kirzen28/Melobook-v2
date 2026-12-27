@@ -103,6 +103,8 @@ export interface StoredPresentationState {
   state: Record<string, unknown>;
   updatedAt: number;
   lastAccessedAt: number;
+  sessionKey?: string;
+  seq: number;
 }
 
 export interface PresentationStateStoreOptions {
@@ -110,6 +112,17 @@ export interface PresentationStateStoreOptions {
   ttlMs?: number;
   maxSerializedBytes?: number;
   now?: () => number;
+}
+
+function timingSafeMatch(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function isValidPresentationKey(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{16,128}$/.test(value);
 }
 
 export class PresentationStateStore {
@@ -134,7 +147,14 @@ export class PresentationStateStore {
     }
   }
 
-  set(groupId: string, state: unknown): { ok: true; state: Record<string, unknown> } | { ok: false; reason: 'invalid_group' | 'invalid_state' | 'payload_too_large' } {
+  set(
+    groupId: string,
+    state: unknown,
+    sessionKey?: string,
+    nextSessionKey?: string
+  ):
+    | { ok: true; state: Record<string, unknown> }
+    | { ok: false; reason: 'invalid_group' | 'invalid_state' | 'payload_too_large' | 'forbidden_key' } {
     if (!isValidGroupId(groupId)) {
       return { ok: false, reason: 'invalid_group' };
     }
@@ -145,7 +165,22 @@ export class PresentationStateStore {
     const currentTime = this.now();
     this.purgeExpired(currentTime);
 
-    const record = { ...(state as Record<string, unknown>), groupId, updatedAt: currentTime };
+    const existing = this.store.get(groupId);
+    const cleanKey = sessionKey && isValidPresentationKey(sessionKey) ? sessionKey : undefined;
+    if (existing?.sessionKey && (!cleanKey || !timingSafeMatch(existing.sessionKey, cleanKey))) {
+      return { ok: false, reason: 'forbidden_key' };
+    }
+
+    const rawSeq = (state as Record<string, unknown>).seq;
+    const prevSeq = existing?.seq ?? 0;
+    const nextSeq = typeof rawSeq === 'number' && Number.isFinite(rawSeq) && rawSeq > prevSeq ? Math.floor(rawSeq) : prevSeq + 1;
+
+    const record = {
+      ...(state as Record<string, unknown>),
+      groupId,
+      seq: nextSeq,
+      updatedAt: currentTime
+    };
     let serializedBytes = 0;
     try {
       serializedBytes = Buffer.byteLength(JSON.stringify(record), 'utf8');
@@ -156,7 +191,9 @@ export class PresentationStateStore {
       return { ok: false, reason: 'payload_too_large' };
     }
 
-    if (this.store.has(groupId)) {
+    const cleanNextKey = nextSessionKey && isValidPresentationKey(nextSessionKey) ? nextSessionKey : undefined;
+    const boundKey = cleanNextKey ?? existing?.sessionKey ?? cleanKey;
+    if (existing) {
       this.store.delete(groupId);
     } else if (this.store.size >= this.maxGroups) {
       const oldestKey = this.store.keys().next().value;
@@ -165,25 +202,101 @@ export class PresentationStateStore {
       }
     }
 
-    this.store.set(groupId, { state: record, updatedAt: currentTime, lastAccessedAt: currentTime });
+    this.store.set(groupId, {
+      state: record,
+      updatedAt: currentTime,
+      lastAccessedAt: currentTime,
+      sessionKey: boundKey,
+      seq: nextSeq
+    });
     return { ok: true, state: record };
   }
 
-  get(groupId: string): Record<string, unknown> | null {
-    if (!isValidGroupId(groupId)) return null;
+  get(
+    groupId: string,
+    sessionKey?: string
+  ): { ok: true; state: Record<string, unknown> | null } | { ok: false; reason: 'forbidden_key' } {
+    if (!isValidGroupId(groupId)) return { ok: true, state: null };
     const currentTime = this.now();
     const entry = this.store.get(groupId);
-    if (!entry) return null;
+    if (!entry) return { ok: true, state: null };
     if (currentTime - entry.lastAccessedAt > this.ttlMs) {
       this.store.delete(groupId);
-      return null;
+      return { ok: true, state: null };
+    }
+    if (entry.sessionKey) {
+      const cleanKey = sessionKey && isValidPresentationKey(sessionKey) ? sessionKey : undefined;
+      if (!cleanKey || !timingSafeMatch(entry.sessionKey, cleanKey)) {
+        return { ok: false, reason: 'forbidden_key' };
+      }
     }
     entry.lastAccessedAt = currentTime;
-    return entry.state;
+    return { ok: true, state: entry.state };
   }
 
   size(): number {
     this.purgeExpired(this.now());
+    return this.store.size;
+  }
+}
+
+export class BoundedTtlCache<K, V> {
+  private readonly store = new Map<K, { value: V; expiresAt: number }>();
+  private readonly maxEntries: number;
+  private readonly ttlMs: number;
+  private readonly now: () => number;
+
+  constructor(options: { maxEntries: number; ttlMs: number; now?: () => number }) {
+    this.maxEntries = Math.max(1, options.maxEntries);
+    this.ttlMs = Math.max(1000, options.ttlMs);
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  get(key: K): V | undefined {
+    const entry = this.store.get(key);
+    if (!entry) return undefined;
+    if (this.now() >= entry.expiresAt) {
+      this.store.delete(key);
+      return undefined;
+    }
+    // Refresh LRU order
+    this.store.delete(key);
+    this.store.set(key, entry);
+    return entry.value;
+  }
+
+  has(key: K): boolean {
+    return this.get(key) !== undefined;
+  }
+
+  set(key: K, value: V): void {
+    const currentTime = this.now();
+    if (this.store.has(key)) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxEntries) {
+      // Purge expired entries before evicting oldest LRU entry
+      for (const [k, v] of this.store.entries()) {
+        if (currentTime >= v.expiresAt) {
+          this.store.delete(k);
+        }
+      }
+      if (this.store.size >= this.maxEntries) {
+        const oldestKey = this.store.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.store.delete(oldestKey);
+        }
+      }
+    }
+    this.store.set(key, { value, expiresAt: currentTime + this.ttlMs });
+  }
+
+  get size(): number {
+    const currentTime = this.now();
+    for (const [k, v] of this.store.entries()) {
+      if (currentTime >= v.expiresAt) {
+        this.store.delete(k);
+      }
+    }
     return this.store.size;
   }
 }

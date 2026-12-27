@@ -46,17 +46,18 @@ export const saveCustomVocalChoice = (vocal: string): string[] => {
   const current = getSavedCustomVocals();
   const exists = current.some(c => c.toLowerCase() === trimmed.toLowerCase());
 
-  let updated = current;
   if (!isSATB && !isOther && !exists) {
-    updated = [...current, trimmed];
+    const updated = [...current, trimmed];
     try {
       localStorage.setItem(CUSTOM_VOCALS_STORAGE_KEY, JSON.stringify(updated));
       window.dispatchEvent(new CustomEvent(CUSTOM_VOCALS_EVENT, { detail: updated }));
+      return updated;
     } catch (e) {
       console.error('Failed to save custom vocal choice:', e);
+      return current;
     }
   }
-  return updated;
+  return current;
 };
 
 export const deleteCustomVocalChoice = (vocal: string): string[] => {
@@ -65,10 +66,11 @@ export const deleteCustomVocalChoice = (vocal: string): string[] => {
   try {
     localStorage.setItem(CUSTOM_VOCALS_STORAGE_KEY, JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent(CUSTOM_VOCALS_EVENT, { detail: updated }));
+    return updated;
   } catch (e) {
     console.error('Failed to delete custom vocal choice:', e);
+    return current;
   }
-  return updated;
 };
 
 interface VocalArrangementSelectorProps {
@@ -89,6 +91,7 @@ export const VocalArrangementSelector: React.FC<VocalArrangementSelectorProps> =
   const [isOpen, setIsOpen] = useState(false);
   const [customInput, setCustomInput] = useState('');
   const [customVocals, setCustomVocals] = useState<string[]>(() => getSavedCustomVocals());
+  const [storageError, setStorageError] = useState<string | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -158,8 +161,18 @@ export const VocalArrangementSelector: React.FC<VocalArrangementSelectorProps> =
     if (!trimmed || !canEdit) return;
 
     // Enregistrement permanent dans la liste des choix
-    saveCustomVocalChoice(trimmed);
-    setCustomVocals(getSavedCustomVocals());
+    const before = getSavedCustomVocals();
+    const after = saveCustomVocalChoice(trimmed);
+    const isPreset =
+      SATB_VOICE_TYPES.some(s => s.key.toLowerCase() === trimmed.toLowerCase()) ||
+      OTHER_VOCAL_ARRANGEMENTS.some(o => o.key.toLowerCase() === trimmed.toLowerCase()) ||
+      before.some(c => c.toLowerCase() === trimmed.toLowerCase());
+    if (!isPreset && !after.some(c => c.toLowerCase() === trimmed.toLowerCase())) {
+      setStorageError("Impossible d'enregistrer cette voix sur cet appareil (stockage saturé ou bloqué).");
+    } else {
+      setStorageError(null);
+    }
+    setCustomVocals(after);
 
     // Sélection pour la section actuelle
     if (!vocals.some(v => v.toLowerCase() === trimmed.toLowerCase())) {
@@ -382,8 +395,13 @@ export const VocalArrangementSelector: React.FC<VocalArrangementSelectorProps> =
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          deleteCustomVocalChoice(v);
-                          setCustomVocals(getSavedCustomVocals());
+                          const after = deleteCustomVocalChoice(v);
+                          if (after.some(c => c.toLowerCase() === v.toLowerCase())) {
+                            setStorageError("Impossible de supprimer cette voix enregistrée sur cet appareil.");
+                          } else {
+                            setStorageError(null);
+                          }
+                          setCustomVocals(after);
                         }}
                         className="pl-1 pr-2 py-0.5 rounded-r-full bg-[#EDF1F5] dark:bg-[#1A1A1E] hover:bg-rose-500/20 text-gray-500 hover:text-rose-800 dark:hover:text-rose-400 text-[10px] transition-colors cursor-pointer"
                         title={`Supprimer « ${v} » de la liste des choix enregistrés`}
@@ -429,6 +447,11 @@ export const VocalArrangementSelector: React.FC<VocalArrangementSelectorProps> =
                 <span>Ajouter</span>
               </button>
             </div>
+            {storageError && (
+              <p className="mt-1.5 text-[10px] font-medium text-rose-600 dark:text-rose-400" role="alert">
+                {storageError}
+              </p>
+            )}
           </div>
 
           {/* Footer action buttons */}

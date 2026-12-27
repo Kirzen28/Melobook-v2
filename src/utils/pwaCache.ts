@@ -419,8 +419,25 @@ async function writeJsonToCache(urlPath: string, data: any): Promise<boolean> {
  * Met en cache un chant dans IndexedDB, dans le CacheStorage du navigateur,
  * et notifie le Service Worker actif.
  */
+export function getOfflineCachePaths(groupId?: string): {
+  songsList: string;
+  setlistsList: string;
+  songItem: (songId: string) => string;
+  setlistItem: (setlistId: string) => string;
+} {
+  const safeGroup = groupId && /^[a-zA-Z0-9_-]{1,128}$/.test(groupId.trim()) ? groupId.trim() : '';
+  const base = safeGroup ? `/offline-data/groups/${safeGroup}` : '/offline-data';
+  return {
+    songsList: `${base}/songs`,
+    setlistsList: `${base}/setlists`,
+    songItem: (songId: string) => `${base}/songs/${songId}`,
+    setlistItem: (setlistId: string) => `${base}/setlists/${setlistId}`,
+  };
+}
+
 export async function cacheSongInWorker(song: Song | null): Promise<void> {
   if (!song || !song.id) return;
+  const paths = getOfflineCachePaths(song.groupId);
 
   // 1. Sauvegarde robuste dans IndexedDB
   try {
@@ -429,20 +446,20 @@ export async function cacheSongInWorker(song: Song | null): Promise<void> {
     console.warn('Sauvegarde IndexedDB chant note:', e);
   }
 
-  // 2. Sauvegarde dans CacheStorage
-  await writeJsonToCache(`/offline-data/songs/${song.id}`, song);
+  // 2. Sauvegarde dans CacheStorage isolée par groupe
+  await writeJsonToCache(paths.songItem(song.id), song);
 
   try {
     const cache = await window.caches.open(DATA_CACHE_NAME);
-    const existing = await cache.match('/offline-data/songs');
+    const existing = await cache.match(paths.songsList);
     let list: Song[] = [];
     if (existing) {
       list = await existing.json();
     }
     const filtered = list.filter((s) => s.id !== song.id);
     filtered.push(song);
-    await writeJsonToCache('/offline-data/songs', filtered);
-  } catch (err) {
+    await writeJsonToCache(paths.songsList, filtered);
+  } catch {
     // Continue silencieusement
   }
 
@@ -450,6 +467,7 @@ export async function cacheSongInWorker(song: Song | null): Promise<void> {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
     navigator.serviceWorker.controller.postMessage({
       type: 'CACHE_SONG',
+      groupId: song.groupId,
       song
     });
   }
@@ -460,6 +478,8 @@ export async function cacheSongInWorker(song: Song | null): Promise<void> {
  */
 export async function cacheSetlistInWorker(setlist: Setlist | null, songs: Song[] = []): Promise<void> {
   if (!setlist || !setlist.id) return;
+  const groupId = setlist.groupId || songs[0]?.groupId;
+  const paths = getOfflineCachePaths(groupId);
 
   // 1. Sauvegarde dans IndexedDB
   try {
@@ -468,35 +488,59 @@ export async function cacheSetlistInWorker(setlist: Setlist | null, songs: Song[
     console.warn('Sauvegarde IndexedDB setlist note:', e);
   }
 
-  // 2. Sauvegarde dans CacheStorage
-  await writeJsonToCache(`/offline-data/setlists/${setlist.id}`, setlist);
+  // 2. Sauvegarde dans CacheStorage isolée par groupe
+  await writeJsonToCache(paths.setlistItem(setlist.id), setlist);
 
   try {
     const cache = await window.caches.open(DATA_CACHE_NAME);
-    const existing = await cache.match('/offline-data/setlists');
+    const existing = await cache.match(paths.setlistsList);
     let list: Setlist[] = [];
     if (existing) {
       list = await existing.json();
     }
     const filtered = list.filter((st) => st.id !== setlist.id);
     filtered.push(setlist);
-    await writeJsonToCache('/offline-data/setlists', filtered);
-  } catch (err) {
+    await writeJsonToCache(paths.setlistsList, filtered);
+  } catch {
     // Continue silencieusement
   }
 
   if (Array.isArray(songs) && songs.length > 0) {
-    for (const song of songs) {
-      if (song && song.id) {
-        await cacheSongInWorker(song);
+    const validSongs = songs.filter((s): s is Song => Boolean(s && s.id));
+    if (validSongs.length > 0) {
+      try {
+        await saveSongsToIndexedDB(validSongs);
+      } catch (e) {
+        console.warn('Sauvegarde IndexedDB lot chants setlist note:', e);
+      }
+
+      try {
+        await Promise.all(validSongs.map((s) => writeJsonToCache(paths.songItem(s.id), s)));
+        const cache = await window.caches.open(DATA_CACHE_NAME);
+        const existing = await cache.match(paths.songsList);
+        let list: Song[] = [];
+        if (existing) {
+          list = await existing.json();
+        }
+        const byId = new Map<string, Song>();
+        for (const item of list) {
+          if (item?.id) byId.set(item.id, item);
+        }
+        for (const s of validSongs) {
+          byId.set(s.id, s);
+        }
+        await writeJsonToCache(paths.songsList, Array.from(byId.values()));
+      } catch {
+        // Continue silencieusement
       }
     }
   }
 
-  // 3. Notification Service Worker
+  // 3. Notification Service Worker (un seul message batch)
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker.controller) {
     navigator.serviceWorker.controller.postMessage({
       type: 'CACHE_SETLIST',
+      groupId,
       setlist,
       songs
     });
@@ -505,7 +549,7 @@ export async function cacheSetlistInWorker(setlist: Setlist | null, songs: Song[
 
 /**
  * Sauvegarde globale de l'intégralité du répertoire et des setlists
- * dans IndexedDB et le cache offline du Service Worker.
+ * dans IndexedDB et le cache offline du Service Worker (isolé par groupe).
  */
 export async function cacheAllDataInWorker(songs: Song[], setlists: Setlist[]): Promise<void> {
   // 1. Sauvegarde par lot dans IndexedDB (source primaire rapide et capacitative)
@@ -520,36 +564,62 @@ export async function cacheAllDataInWorker(songs: Song[], setlists: Setlist[]): 
     console.warn('Sauvegarde IndexedDB globale note:', e);
   }
 
-  // 2. Snapshot consolidé dans CacheStorage (évite N écritures individuelles redondantes sur le thread principal)
+  // 2. Snapshot consolidé dans CacheStorage isolé par groupe
   if (Array.isArray(songs) && songs.length > 0) {
-    await writeJsonToCache('/offline-data/songs', songs);
+    const byGroup = new Map<string, Song[]>();
+    for (const song of songs) {
+      const gid = song.groupId || '';
+      const arr = byGroup.get(gid) || [];
+      arr.push(song);
+      byGroup.set(gid, arr);
+    }
+    for (const [gid, groupSongs] of byGroup.entries()) {
+      await writeJsonToCache(getOfflineCachePaths(gid || undefined).songsList, groupSongs);
+    }
   }
   if (Array.isArray(setlists) && setlists.length > 0) {
-    await writeJsonToCache('/offline-data/setlists', setlists);
+    const byGroup = new Map<string, Setlist[]>();
+    for (const st of setlists) {
+      const gid = st.groupId || '';
+      const arr = byGroup.get(gid) || [];
+      arr.push(st);
+      byGroup.set(gid, arr);
+    }
+    for (const [gid, groupSetlists] of byGroup.entries()) {
+      await writeJsonToCache(getOfflineCachePaths(gid || undefined).setlistsList, groupSetlists);
+    }
   }
 }
 
 /**
- * Récupère un chant depuis le stockage local (IndexedDB en priorité, puis CacheStorage).
+ * Récupère un chant depuis le stockage local (IndexedDB en priorité, puis CacheStorage isolé par groupe).
  */
-export async function getCachedSong(songId: string): Promise<Song | null> {
+export async function getCachedSong(songId: string, groupId?: string): Promise<Song | null> {
   if (!songId) return null;
 
   // 1. Tenter la lecture depuis IndexedDB
   try {
     const idbSong = await getSongFromIndexedDB(songId);
-    if (idbSong) return idbSong;
+    if (idbSong && (!groupId || (idbSong.groupId || 'default-group') === groupId)) {
+      return idbSong;
+    }
   } catch (e) {
     // Fallback silencieux vers CacheStorage
   }
 
-  // 2. Tenter depuis CacheStorage
+  // 2. Tenter depuis CacheStorage (chemin du groupe prioritaire, puis legacy)
   if (typeof window !== 'undefined' && 'caches' in window) {
     try {
       const cache = await window.caches.open(DATA_CACHE_NAME);
-      const response = await cache.match(`/offline-data/songs/${songId}`);
+      const primaryUrl = getOfflineCachePaths(groupId).songItem(songId);
+      const response =
+        (await cache.match(primaryUrl)) ||
+        (primaryUrl !== `/offline-data/songs/${songId}` ? await cache.match(`/offline-data/songs/${songId}`) : undefined);
       if (response) {
-        return await response.json();
+        const song: Song = await response.json();
+        if (song && (!groupId || (song.groupId || 'default-group') === groupId)) {
+          return song;
+        }
       }
     } catch (err) {
       // Ignorer
@@ -560,14 +630,16 @@ export async function getCachedSong(songId: string): Promise<Song | null> {
 }
 
 /**
- * Récupère une setlist depuis le stockage local.
+ * Récupère une setlist depuis le stockage local (IndexedDB en priorité, puis CacheStorage isolé par groupe).
  */
-export async function getCachedSetlist(setlistId: string): Promise<Setlist | null> {
+export async function getCachedSetlist(setlistId: string, groupId?: string): Promise<Setlist | null> {
   if (!setlistId) return null;
 
   try {
     const idbSetlist = await getSetlistFromIndexedDB(setlistId);
-    if (idbSetlist) return idbSetlist;
+    if (idbSetlist && (!groupId || (idbSetlist.groupId || 'default-group') === groupId)) {
+      return idbSetlist;
+    }
   } catch (e) {
     // Fallback
   }
@@ -575,9 +647,15 @@ export async function getCachedSetlist(setlistId: string): Promise<Setlist | nul
   if (typeof window !== 'undefined' && 'caches' in window) {
     try {
       const cache = await window.caches.open(DATA_CACHE_NAME);
-      const response = await cache.match(`/offline-data/setlists/${setlistId}`);
+      const primaryUrl = getOfflineCachePaths(groupId).setlistItem(setlistId);
+      const response =
+        (await cache.match(primaryUrl)) ||
+        (primaryUrl !== `/offline-data/setlists/${setlistId}` ? await cache.match(`/offline-data/setlists/${setlistId}`) : undefined);
       if (response) {
-        return await response.json();
+        const setlist: Setlist = await response.json();
+        if (setlist && (!groupId || (setlist.groupId || 'default-group') === groupId)) {
+          return setlist;
+        }
       }
     } catch (err) {
       // Ignorer
@@ -601,7 +679,8 @@ export async function getAllCachedSongs(groupId?: string): Promise<Song[]> {
   if (typeof window !== 'undefined' && 'caches' in window) {
     try {
       const cache = await window.caches.open(DATA_CACHE_NAME);
-      const response = await cache.match('/offline-data/songs');
+      const primaryUrl = getOfflineCachePaths(groupId).songsList;
+      const response = (await cache.match(primaryUrl)) || (await cache.match('/offline-data/songs'));
       if (response) {
         const list: Song[] = await response.json();
         return groupId ? list.filter(s => (s.groupId || 'default-group') === groupId) : list;
@@ -628,7 +707,8 @@ export async function getAllCachedSetlists(groupId?: string): Promise<Setlist[]>
   if (typeof window !== 'undefined' && 'caches' in window) {
     try {
       const cache = await window.caches.open(DATA_CACHE_NAME);
-      const response = await cache.match('/offline-data/setlists');
+      const primaryUrl = getOfflineCachePaths(groupId).setlistsList;
+      const response = (await cache.match(primaryUrl)) || (await cache.match('/offline-data/setlists'));
       if (response) {
         const list: Setlist[] = await response.json();
         return groupId ? list.filter(st => (st.groupId || 'default-group') === groupId) : list;

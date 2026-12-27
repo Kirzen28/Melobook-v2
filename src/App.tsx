@@ -10,6 +10,7 @@ import { LoginPage } from './components/LoginPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MelobookLogo } from './components/MelobookLogo';
 import { UpdateBanner } from './components/UpdateBanner';
+import { SyncCapBanner } from './components/SyncCapBanner';
 import { IOSInstallGuideModal } from './components/IOSInstallGuideModal';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { PendingJoinGroupModal } from './components/PendingJoinGroupModal';
@@ -212,6 +213,7 @@ const AppContent: React.FC = () => {
       >
         <UpdateBanner />
         <Navbar />
+        <SyncCapBanner />
       </div>
 
       <main className="flex-1 relative overflow-x-hidden pt-[var(--app-header-offset)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)]">

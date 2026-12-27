@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  BoundedTtlCache,
   generateMediaId,
   isValidGroupId,
   isValidMediaId,
@@ -37,7 +38,7 @@ import {
   assert.equal(limiter.check('uid:c').allowed, true);
 }
 
-// 2. PresentationStateStore isolation, eviction, TTL, bounds
+// 2. PresentationStateStore isolation, sessionKey, monotonic seq, eviction, TTL, bounds
 {
   let fakeNow = 100_000;
   const store = new PresentationStateStore({
@@ -47,36 +48,93 @@ import {
     now: () => fakeNow,
   });
 
-  const a = store.set('group_alpha', { songTitle: 'Chant A', slideIndex: 1 });
+  const a = store.set('group_alpha', { songTitle: 'Chant A', slideIndex: 1 }, 'key_alpha_1234567890');
   const b = store.set('group_beta', { songTitle: 'Chant B', slideIndex: 2 });
   assert.equal(a.ok, true);
   assert.equal(b.ok, true);
 
-  // Two teams never overwrite each other
-  assert.equal(store.get('group_alpha')?.songTitle, 'Chant A');
-  assert.equal(store.get('group_beta')?.songTitle, 'Chant B');
+  // Two teams never overwrite each other; group_alpha rejects wrong/missing sessionKey
+  const alphaDenied = store.get('group_alpha', 'wrong_key_1234567890');
+  assert.equal(alphaDenied.ok, false);
+  const alphaAllowed = store.get('group_alpha', 'key_alpha_1234567890');
+  assert.equal(alphaAllowed.ok, true);
+  if (alphaAllowed.ok) {
+    assert.equal(alphaAllowed.state?.songTitle, 'Chant A');
+    assert.equal(alphaAllowed.state?.seq, 1);
+  }
+  assert.equal(store.set('group_alpha', { songTitle: 'Hijack' }, 'wrong_key_1234567890').ok, false);
+
+  // Monotonic seq increments even if incoming seq is omitted
+  const a2 = store.set('group_alpha', { songTitle: 'Chant A2', slideIndex: 2 }, 'key_alpha_1234567890');
+  assert.equal(a2.ok, true);
+  if (a2.ok) assert.equal(a2.state.seq, 2);
+
+  // Rotation revokes old key and binds new key
+  const rot = store.set(
+    'group_alpha',
+    { songTitle: 'Chant A2', slideIndex: 2 },
+    'key_alpha_1234567890',
+    'key_alpha_ROTATED_999'
+  );
+  assert.equal(rot.ok, true);
+  assert.equal(store.get('group_alpha', 'key_alpha_1234567890').ok, false);
+  const rotatedRead = store.get('group_alpha', 'key_alpha_ROTATED_999');
+  assert.equal(rotatedRead.ok, true);
+  // Restore active key assertion expectation below by rotating back
+  assert.equal(
+    store.set('group_alpha', { songTitle: 'Chant A2' }, 'key_alpha_ROTATED_999', 'key_alpha_1234567890').ok,
+    true
+  );
+
+  const betaGet = store.get('group_beta');
+  assert.equal(betaGet.ok, true);
+  if (betaGet.ok) assert.equal(betaGet.state?.songTitle, 'Chant B');
 
   // Invalid groupId rejected
   assert.equal(isValidGroupId('../etc/passwd'), false);
   assert.equal(store.set('../etc/passwd', { songTitle: 'x' }).ok, false);
-  assert.equal(store.get('../etc/passwd'), null);
+  const invalidGet = store.get('../etc/passwd');
+  assert.equal(invalidGet.ok, true);
+  if (invalidGet.ok) assert.equal(invalidGet.state, null);
 
   // Oversize payload rejected
-  const huge = store.set('group_alpha', { songTitle: 'x'.repeat(500) });
+  const huge = store.set('group_alpha', { songTitle: 'x'.repeat(500) }, 'key_alpha_1234567890');
   assert.equal(huge.ok, false);
   if (!huge.ok) assert.equal(huge.reason, 'payload_too_large');
 
-  // Max groups eviction drops oldest ('group_alpha' since we read it? no, insertion order)
+  // Max groups eviction drops oldest ('group_beta' since 'group_alpha' was updated last)
   const c = store.set('group_gamma', { songTitle: 'Chant C' });
   assert.equal(c.ok, true);
-  assert.equal(store.get('group_alpha'), null);
-  assert.equal(store.get('group_beta')?.songTitle, 'Chant B');
-  assert.equal(store.get('group_gamma')?.songTitle, 'Chant C');
+  const betaEvicted = store.get('group_beta');
+  assert.equal(betaEvicted.ok, true);
+  if (betaEvicted.ok) assert.equal(betaEvicted.state, null);
+  const alphaStill = store.get('group_alpha', 'key_alpha_1234567890');
+  assert.equal(alphaStill.ok, true);
+  if (alphaStill.ok) assert.equal(alphaStill.state?.songTitle, 'Chant A2');
 
   // TTL expiration
   fakeNow += 11_000;
-  assert.equal(store.get('group_beta'), null);
+  const gammaExpired = store.get('group_gamma');
+  assert.equal(gammaExpired.ok, true);
+  if (gammaExpired.ok) assert.equal(gammaExpired.state, null);
   assert.equal(store.size(), 0);
+}
+
+// 2b. BoundedTtlCache LRU eviction & TTL expiry
+{
+  let fakeNow = 50_000;
+  const cache = new BoundedTtlCache<string, number>({ maxEntries: 2, ttlMs: 5_000, now: () => fakeNow });
+  cache.set('k1', 1);
+  cache.set('k2', 2);
+  // Touch k1 so k2 is oldest
+  assert.equal(cache.get('k1'), 1);
+  cache.set('k3', 3);
+  assert.equal(cache.get('k2'), undefined);
+  assert.equal(cache.get('k1'), 1);
+  assert.equal(cache.get('k3'), 3);
+  fakeNow += 5_001;
+  assert.equal(cache.get('k1'), undefined);
+  assert.equal(cache.size, 0);
 }
 
 // 3. Media IDs are unguessable and strictly validated

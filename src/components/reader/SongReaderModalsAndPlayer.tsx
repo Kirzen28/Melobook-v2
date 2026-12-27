@@ -1,13 +1,14 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Song, StageSettings } from '../../types';
 import { useEscapeKey } from '../../utils/useEscapeKey';
 import { getSpotifyEmbedUrl, getYouTubeEmbedUrl, isDirectAudioUrl } from '../../utils/chordUtils';
 import { PRESET_LANGUAGES, getLanguageMeta, getLinkedSongVersions } from '../../utils/languageUtils';
 import { AppSelect } from '../AppSelect';
 import { ChordModal } from '../ChordModal';
+import { ChordProFormattedPreview } from '../ChordProFormattedPreview';
 import { LanguageVersionModal } from '../LanguageVersionModal';
 import { SetlistPdfModal } from '../SetlistPdfModal';
-import { Check, Columns, ExternalLink, Globe, Maximize2, Minimize2, Music, Play, Plus, Search, Settings2, X } from 'lucide-react';
+import { Check, Columns, ExternalLink, Eye, Globe, Maximize2, Minimize2, Music, Play, Plus, Search, Settings2, X } from 'lucide-react';
 
 export interface SongReaderModalsAndPlayerProps {
   activeAudioSource: 'youtube' | 'spotify' | 'audio';
@@ -110,8 +111,13 @@ export const SongReaderModalsAndPlayer: React.FC<SongReaderModalsAndPlayerProps>
   songs,
   stageSettings,
 }) => {
+  const [previewVersion, setPreviewVersion] = useState<Song | null>(null);
+  useEffect(() => {
+    if (!showSetlistVersionModal) setPreviewVersion(null);
+  }, [showSetlistVersionModal]);
   useEscapeKey(showAddTranslationModal, () => setShowAddTranslationModal(false));
-  useEscapeKey(showSetlistVersionModal, () => setShowSetlistVersionModal(false));
+  useEscapeKey(Boolean(previewVersion), () => setPreviewVersion(null));
+  useEscapeKey(showSetlistVersionModal && !previewVersion, () => setShowSetlistVersionModal(false));
   return (
     <>
       {/* Modals & Popups (Hidden in Print) */}
@@ -350,10 +356,11 @@ export const SongReaderModalsAndPlayer: React.FC<SongReaderModalsAndPlayerProps>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => handleViewOnlyVersion(lv)}
-                                className="px-2 sm:px-2.5 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#222228] hover:bg-slate-200 dark:hover:bg-[#2C2C34] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white text-xs font-semibold border border-slate-300 dark:border-[#33333E] transition-colors cursor-pointer"
+                                onClick={() => setPreviewVersion(lv)}
+                                className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#222228] hover:bg-slate-200 dark:hover:bg-[#2C2C34] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white text-xs font-semibold border border-slate-300 dark:border-[#33333E] transition-colors cursor-pointer"
                               >
-                                Afficher
+                                <Eye className="w-3.5 h-3.5 shrink-0" />
+                                <span>Aperçu</span>
                               </button>
                               {canManageSongs && (
                                 <button
@@ -436,6 +443,75 @@ export const SongReaderModalsAndPlayer: React.FC<SongReaderModalsAndPlayerProps>
                       )}
                     </div>
                   </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Formatted preview modal for a linked version in setlist */}
+      {previewVersion && (() => {
+        const pvMeta = getLanguageMeta(previewVersion.language);
+        return (
+          <div
+            className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-sm animate-in fade-in duration-100"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Aperçu de ${previewVersion.title}`}
+            onClick={() => setPreviewVersion(null)}
+          >
+            <div
+              className="w-full max-w-2xl max-h-[85vh] bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#333] rounded-xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-[#222224] bg-slate-50 dark:bg-[#18181A] shrink-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${pvMeta.badgeClass}`}>
+                      {pvMeta.code}
+                    </span>
+                    <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                      {previewVersion.title}
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-gray-400 truncate mt-0.5">
+                    {previewVersion.artist || 'Auteur inconnu'} • Tonalité : <strong className="text-blue-600 dark:text-blue-400">{previewVersion.key || '—'}</strong> • <span className="font-mono tabular-nums">{previewVersion.tempo ? `${previewVersion.tempo} BPM` : '— BPM'}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewVersion(null)}
+                  className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#222] transition-colors cursor-pointer shrink-0"
+                  aria-label="Fermer l'aperçu"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#F4F6F9] dark:bg-[#0A0A0B] custom-scrollbar">
+                <ChordProFormattedPreview chordPro={previewVersion.contentChordPro || previewVersion.content || ''} />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-[#222224] bg-slate-50 dark:bg-[#18181A] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPreviewVersion(null)}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-gray-400 hover:bg-slate-200/70 dark:hover:bg-[#222] transition-colors cursor-pointer"
+                >
+                  Retour
+                </button>
+                {canManageSongs && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleReplaceCurrentSongInSetlist(previewVersion);
+                      setPreviewVersion(null);
+                    }}
+                    className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md transition-colors cursor-pointer"
+                  >
+                    Remplacer dans la setlist
+                  </button>
                 )}
               </div>
             </div>

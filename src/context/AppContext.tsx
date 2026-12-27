@@ -33,14 +33,15 @@ import { computeLegacyGroupToTeamMigrations, computePlanningTeamMembershipUpdate
 import { formatMemberDisplayName, splitMemberNameParts } from '../utils/memberNameUtils';
 import { ALL_ACCESSES, accessesToLegacyRole, isRegieOnlyAccesses, normalizeAccessList, normalizeJoinableAccessList, resolveMemberAccesses } from '../utils/accessUtils';
 import { DEFAULT_DISPLAY_SETTINGS, DEFAULT_SONG_METADATA_VISIBILITY } from '../utils/displayDefaults';
-import { auth, db, storage, storageRef, uploadBytes, getDownloadURL, collection, doc, getDoc, getDocs, limit, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, signOut, serverTimestamp, arrayUnion, deleteField, OperationType, handleFirestoreError } from '../firebase';
+import { auth, db, storage, storageRef, uploadBytes, getDownloadURL, collection, doc, getDoc, getDocs, limit, orderBy, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, signOut, serverTimestamp, arrayUnion, deleteField, OperationType, handleFirestoreError, logFirestoreError } from '../firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { detectSongLanguage } from '../utils/languageUtils';
 import { registerServiceWorker, checkForAppUpdateDetailed, refreshAppCachePreservingOfflineData, formatBuildInfo, canAutoReloadForBuild, markAutoReloadForBuild, isDevEnvironmentHost, detectPWAEnvironment, cacheSongInWorker, cacheSetlistInWorker, cacheAllDataInWorker, getAllCachedSongs, getAllCachedSetlists, clearAllLocalCaches, getOfflineStorageStats } from '../utils/pwaCache';
 import { saveCustomPadToIndexedDB, getAllCustomPadsFromIndexedDB, deleteCustomPadFromIndexedDB } from '../utils/indexedDB';
+import { safeStorageGet, safeStorageRemove, safeStorageSet, safeStorageSetJson } from '../utils/safeStorage';
 import { padAudio } from '../utils/padAudio';
 import { NotificationProvider, useNotificationActions } from './NotificationContext';
-import { AppContextType, DEFAULT_STAGE_SETTINGS, EMPTY_NOTIFICATIONS, generateInviteCode, getPersonalCaposCacheKey, loadLibraryLocalCache, sanitizePersonalCapos, stripUndefined } from './appContextShared';
+import { AppContextType, DEFAULT_STAGE_SETTINGS, EMPTY_NOTIFICATIONS, SYNC_SOFT_CAPS, generateInviteCode, getFirestoreWriteErrorMessage, getPersonalCaposCacheKey, loadLibraryLocalCache, sanitizePersonalCapos, stripUndefined } from './appContextShared';
 import { useAppConfigs } from './useAppConfigs';
 import { useLibraryCategories } from './useLibraryCategories';
 import { useSongAndSetlistActions } from './useSongAndSetlistActions';
@@ -54,7 +55,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   // Navigation & Selection
   const [activeTab, setActiveTabState] = useState<'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin'>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('songbook_active_tab');
+      const saved = safeStorageGet('songbook_active_tab');
       if (saved && ['dashboard', 'repertoire', 'setlists', 'planning', 'members', 'stage', 'groups', 'editor', 'settings', 'tuner', 'presentation', 'roadmap', 'changelog', 'superadmin'].includes(saved)) {
         return saved as any;
       }
@@ -158,7 +159,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
       setActiveTabState(resolvedTab);
       if (!isGuest && typeof window !== 'undefined') {
-        localStorage.setItem('songbook_active_tab', resolvedTab);
+        safeStorageSet('songbook_active_tab', resolvedTab);
       }
     };
 
@@ -344,7 +345,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         const fallbackGroup = (preferredId && groups.find(g => g.id === preferredId)) || groups[0];
         setCurrentGroup(fallbackGroup);
         if (typeof window !== 'undefined') {
-          localStorage.setItem('songbook_current_group_id', fallbackGroup.id);
+          safeStorageSet('songbook_current_group_id', fallbackGroup.id);
         }
       }
     }
@@ -690,18 +691,25 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             updatedAt: serverTimestamp()
           }, { merge: true });
         } catch (setErr: any) {
+          const msg = getFirestoreWriteErrorMessage(setErr);
+          if (msg) showNotification(msg, 'error', 5500);
           if (setErr?.code === 'permission-denied') {
-            handleFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
+            logFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
+          } else {
+            console.warn('Personal capo fallback save note:', setErr);
           }
-          console.warn('Personal capo fallback save note:', setErr);
         }
-      } else if (err?.code === 'permission-denied') {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       } else {
-        console.warn('Personal capo sync note:', err);
+        const msg = getFirestoreWriteErrorMessage(err);
+        if (msg) showNotification(msg, 'error', 5500);
+        if (err?.code === 'permission-denied') {
+          logFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        } else {
+          console.warn('Personal capo sync note:', err);
+        }
       }
     }
-  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id, recordSeenKeyVersion]);
+  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id, recordSeenKeyVersion, showNotification]);
 
   const setPersonalKey = useCallback(async (storageKey: string, keyValue: string | null): Promise<void> => {
     if (!storageKey || storageKey.length > 260) return;
@@ -753,18 +761,25 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             updatedAt: serverTimestamp()
           }, { merge: true });
         } catch (setErr: any) {
+          const msg = getFirestoreWriteErrorMessage(setErr);
+          if (msg) showNotification(msg, 'error', 5500);
           if (setErr?.code === 'permission-denied') {
-            handleFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
+            logFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
+          } else {
+            console.warn('Personal key fallback save note:', setErr);
           }
-          console.warn('Personal key fallback save note:', setErr);
         }
-      } else if (err?.code === 'permission-denied') {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       } else {
-        console.warn('Personal key sync note:', err);
+        const msg = getFirestoreWriteErrorMessage(err);
+        if (msg) showNotification(msg, 'error', 5500);
+        if (err?.code === 'permission-denied') {
+          logFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        } else {
+          console.warn('Personal key sync note:', err);
+        }
       }
     }
-  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id, recordSeenKeyVersion]);
+  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id, recordSeenKeyVersion, showNotification]);
 
   const setPianoNoteDisplay = useCallback(async (mode: PianoNoteDisplayMode): Promise<void> => {
     const normalized = sanitizePianoNoteDisplay(mode);
@@ -808,18 +823,25 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             updatedAt: serverTimestamp()
           }, { merge: true });
         } catch (setErr: any) {
+          const msg = getFirestoreWriteErrorMessage(setErr);
+          if (msg) showNotification(msg, 'error', 5500);
           if (setErr?.code === 'permission-denied') {
-            handleFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
+            logFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
+          } else {
+            console.warn('Piano note display fallback save note:', setErr);
           }
-          console.warn('Piano note display fallback save note:', setErr);
         }
-      } else if (err?.code === 'permission-denied') {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       } else {
-        console.warn('Piano note display sync note:', err);
+        const msg = getFirestoreWriteErrorMessage(err);
+        if (msg) showNotification(msg, 'error', 5500);
+        if (err?.code === 'permission-denied') {
+          logFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        } else {
+          console.warn('Piano note display sync note:', err);
+        }
       }
     }
-  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id]);
+  }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id, showNotification]);
 
   const resetPersonalModulationsForKeys = useCallback(async (storageKeys: string[]): Promise<void> => {
     if (!storageKeys || storageKeys.length === 0) return;
@@ -879,13 +901,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       if (keysChanged) updatePayload.personalKeys = nextKeys;
       await updateDoc(userRef, updatePayload);
     } catch (err: any) {
+      const msg = getFirestoreWriteErrorMessage(err);
+      if (msg) showNotification(msg, 'error', 5500);
       if (err?.code === 'permission-denied') {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        logFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       } else {
         console.warn('Reset personal modulations sync note:', err);
       }
     }
-  }, [isGuest, currentUser?.uid, currentGroup?.id]);
+  }, [isGuest, currentUser?.uid, currentGroup?.id, showNotification]);
 
   // Display Typography, Section Colors & Section Borders (synced with localStorage)
   const [displaySettings, setDisplaySettings] = useState<DisplaySettings>(() => {
@@ -935,7 +959,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           ...(newSettings.metadataVisibility || {})
         }
       };
-      localStorage.setItem('songbook_display_settings', JSON.stringify(updated));
+      safeStorageSetJson('songbook_display_settings', updated);
       return updated;
     });
     if (!silent) {
@@ -979,7 +1003,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         ...prev,
         ...newSettings
       };
-      localStorage.setItem('songbook_song_card_metadata', JSON.stringify(updated));
+      safeStorageSetJson('songbook_song_card_metadata', updated);
       return updated;
     });
     showNotification('Enregistré');
@@ -987,9 +1011,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   const resetDisplaySettings = useCallback(() => {
     setDisplaySettings(DEFAULT_DISPLAY_SETTINGS);
-    localStorage.setItem('songbook_display_settings', JSON.stringify(DEFAULT_DISPLAY_SETTINGS));
+    safeStorageSetJson('songbook_display_settings', DEFAULT_DISPLAY_SETTINGS);
     setSongCardMetadata(DEFAULT_SONG_CARD_METADATA);
-    localStorage.setItem('songbook_song_card_metadata', JSON.stringify(DEFAULT_SONG_CARD_METADATA));
+    safeStorageSetJson('songbook_song_card_metadata', DEFAULT_SONG_CARD_METADATA);
     showNotification({ title: 'Réinitialisé', type: 'info' });
   }, [showNotification]);
 
@@ -1348,14 +1372,14 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         if (found && currentGroup?.id !== found.id) {
           recordGuestJoinedGroup(found.id);
           setCurrentGroup(found);
-          localStorage.setItem('songbook_current_group_id', found.id);
+          safeStorageSet('songbook_current_group_id', found.id);
         }
       } else if (targetCode) {
         const foundByCode = allGroups.find(g => g.inviteCode?.toUpperCase() === targetCode.toUpperCase());
         if (foundByCode && currentGroup?.id !== foundByCode.id) {
           recordGuestJoinedGroup(foundByCode.id);
           setCurrentGroup(foundByCode);
-          localStorage.setItem('songbook_current_group_id', foundByCode.id);
+          safeStorageSet('songbook_current_group_id', foundByCode.id);
         }
       }
     } catch (e) {
@@ -1388,7 +1412,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         ...newSettings,
         theme: (newSettings.theme ?? prev.theme) === 'light' ? 'light' : 'dark'
       };
-      localStorage.setItem('songbook_stage_settings', JSON.stringify(updated));
+      safeStorageSetJson('songbook_stage_settings', updated);
       return updated;
     });
     showNotification('Enregistré');
@@ -1427,38 +1451,36 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   // Save cache to localStorage scoped strictly per library ID
   useEffect(() => {
     if (currentGroup?.id && !isGuest) {
-      localStorage.setItem(`songbook_cached_songs_${currentGroup.id}`, JSON.stringify(songs));
+      safeStorageSetJson(`songbook_cached_songs_${currentGroup.id}`, songs);
     }
   }, [songs, currentGroup?.id, isGuest]);
 
   useEffect(() => {
     if (currentGroup?.id && !isGuest) {
-      localStorage.setItem(`songbook_cached_setlists_${currentGroup.id}`, JSON.stringify(setlists));
+      safeStorageSetJson(`songbook_cached_setlists_${currentGroup.id}`, setlists);
     }
   }, [setlists, currentGroup?.id, isGuest]);
 
   useEffect(() => {
     if (currentGroup?.id && !isGuest) {
-      localStorage.setItem(`songbook_cached_setlist_history_${currentGroup.id}`, JSON.stringify(setlistHistory));
+      safeStorageSetJson(`songbook_cached_setlist_history_${currentGroup.id}`, setlistHistory.slice(0, 120));
     }
   }, [setlistHistory, currentGroup?.id, isGuest]);
 
   useEffect(() => {
     if (currentGroup?.id && !isGuest) {
-      try {
-        localStorage.setItem(`songbook_cached_planning_teams_${currentGroup.id}`, JSON.stringify(planningTeams));
-        localStorage.setItem(`songbook_cached_planning_locations_${currentGroup.id}`, JSON.stringify(planningLocations));
-        localStorage.setItem(`songbook_cached_planning_avail_${currentGroup.id}`, JSON.stringify(planningAvailabilities));
-        localStorage.setItem(`songbook_cached_planning_assign_${currentGroup.id}`, JSON.stringify(planningAssignments));
-      } catch {}
+      safeStorageSetJson(`songbook_cached_planning_teams_${currentGroup.id}`, planningTeams);
+      safeStorageSetJson(`songbook_cached_planning_locations_${currentGroup.id}`, planningLocations);
+      safeStorageSetJson(`songbook_cached_planning_avail_${currentGroup.id}`, planningAvailabilities);
+      safeStorageSetJson(`songbook_cached_planning_assign_${currentGroup.id}`, planningAssignments);
     }
   }, [planningTeams, planningLocations, planningAvailabilities, planningAssignments, currentGroup?.id, isGuest]);
 
   useEffect(() => {
     if (currentUser && !isGuest) {
-      localStorage.setItem('songbook_user', JSON.stringify(currentUser));
+      safeStorageSetJson('songbook_user', currentUser);
     } else {
-      localStorage.removeItem('songbook_user');
+      safeStorageRemove('songbook_user');
     }
   }, [currentUser, isGuest]);
 
@@ -1518,7 +1540,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           const userGroups = Array.from(groupMap.values());
 
           if (userGroups.length > 0) {
-            const preferredId = (typeof window !== 'undefined' ? localStorage.getItem('songbook_current_group_id') : null) || data.currentGroupId;
+            const preferredId = (typeof window !== 'undefined' ? safeStorageGet('songbook_current_group_id') : null) || data.currentGroupId;
             const preferredGroup = (preferredId && userGroups.find(g => g.id === preferredId)) || userGroups[0];
             const accessesInGroup = resolveMemberAccesses(
               preferredGroup,
@@ -1562,7 +1584,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             setAllGroups(userGroups);
             setCurrentGroup(preferredGroup);
             if (typeof window !== 'undefined') {
-              localStorage.setItem('songbook_current_group_id', preferredGroup.id);
+              safeStorageSet('songbook_current_group_id', preferredGroup.id);
             }
             setCurrentUser(mergedUser);
             setNeedsLibraryOnboarding(false);
@@ -1571,9 +1593,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
               wasSignedOutRef.current = false;
               setActiveTabState(defaultTabForUser);
               if (typeof window !== 'undefined') {
-                localStorage.setItem('songbook_active_tab', defaultTabForUser);
+                safeStorageSet('songbook_active_tab', defaultTabForUser);
               }
-            } else if (typeof window !== 'undefined' && !localStorage.getItem('songbook_active_tab')) {
+            } else if (typeof window !== 'undefined' && !safeStorageGet('songbook_active_tab')) {
               setActiveTabState(defaultTabForUser);
             }
           } else if (completeSignupCreateLibraryRef.current) {
@@ -1650,8 +1672,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         setSelectedSong(null);
         setSelectedSetlist(null);
         if (typeof window !== 'undefined') {
-          localStorage.removeItem('songbook_user');
-          localStorage.removeItem('songbook_current_group_id');
+          safeStorageRemove('songbook_user');
+          safeStorageRemove('songbook_current_group_id');
         }
         setAuthLoading(false);
       }
@@ -1771,7 +1793,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     setAllGroups(prev => [...prev.filter(g => g.id !== newId), newGroup]);
     setCurrentGroup(newGroup);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('songbook_current_group_id', newId);
+      safeStorageSet('songbook_current_group_id', newId);
     }
     setCurrentUser(userProfile);
     setNeedsLibraryOnboarding(false);
@@ -1953,7 +1975,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setAllGroups(prev => [...prev.filter(g => g.id !== matchedGroup!.id), matchedGroup!]);
       setCurrentGroup(matchedGroup);
       if (typeof window !== 'undefined') {
-        localStorage.setItem('songbook_current_group_id', matchedGroup.id);
+        safeStorageSet('songbook_current_group_id', matchedGroup.id);
       }
       setCurrentUser(userProfile);
       setNeedsLibraryOnboarding(false);
@@ -2111,7 +2133,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       if (currentGroup?.id !== existingMemberGroup.id) {
         setCurrentGroup(existingMemberGroup);
         if (typeof window !== 'undefined') {
-          localStorage.setItem('songbook_current_group_id', existingMemberGroup.id);
+          safeStorageSet('songbook_current_group_id', existingMemberGroup.id);
         }
       }
       setPendingJoinGroup(null);
@@ -2300,7 +2322,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     }
 
     const membersPath = `groups/${targetGroupId}/members`;
-    const unsubMembers = onSnapshot(collection(db, 'groups', targetGroupId, 'members'), (snap) => {
+    const unsubMembers = onSnapshot(query(collection(db, 'groups', targetGroupId, 'members'), limit(SYNC_SOFT_CAPS.members)), (snap) => {
       const mList: UserProfile[] = [];
       const curAccesses = resolveMemberAccesses(currentGroup, currentUser.uid, currentUser.role, currentUser.accesses);
       const canEditOtherMembers =
@@ -2467,7 +2489,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     };
 
     // 1. Sync Songs from /groups/{groupId}/songs
-    const unsubSongs = onSnapshot(collection(db, 'groups', targetGroupId, 'songs'), (snapshot) => {
+    const unsubSongs = onSnapshot(query(collection(db, 'groups', targetGroupId, 'songs'), limit(SYNC_SOFT_CAPS.songs)), (snapshot) => {
       const deletedIds = isGuest ? new Set<string>() : getDeletedSongIds();
       const loadedSongs: Song[] = [];
       snapshot.forEach((d) => {
@@ -2518,7 +2540,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
     // 2. Sync Setlists from /groups/{groupId}/setlists
     hasSetlistsBaselineGroupRef.current = null;
-    const unsubSetlists = onSnapshot(collection(db, 'groups', targetGroupId, 'setlists'), (snapshot) => {
+    const unsubSetlists = onSnapshot(query(collection(db, 'groups', targetGroupId, 'setlists'), limit(SYNC_SOFT_CAPS.setlists)), (snapshot) => {
       const deletedSetlistIds = isGuest ? new Set<string>() : getDeletedSetlistIds();
       const loadedSetlists: Setlist[] = [];
       snapshot.forEach((d) => {
@@ -2585,29 +2607,33 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
     });
 
-    // 3. Sync Setlist History from /groups/{groupId}/setlist_history (members only)
+    // 3. Sync Setlist History from /groups/{groupId}/setlist_history (members only, bounded to 120 most recent)
     let unsubHistory: (() => void) | null = null;
     if (!isGuest) {
-      unsubHistory = onSnapshot(collection(db, 'groups', targetGroupId, 'setlist_history'), (snapshot) => {
-        const deletedHistoryIds = getDeletedHistoryIds();
-        const loadedHistory: SetlistHistoryRecord[] = [];
-        snapshot.forEach((d) => {
-          if (!deletedHistoryIds.has(d.id)) {
-            loadedHistory.push({ ...d.data(), id: d.id, groupId: targetGroupId } as SetlistHistoryRecord);
+      unsubHistory = onSnapshot(
+        query(collection(db, 'groups', targetGroupId, 'setlist_history'), orderBy('date', 'desc'), limit(120)),
+        (snapshot) => {
+          const deletedHistoryIds = getDeletedHistoryIds();
+          const loadedHistory: SetlistHistoryRecord[] = [];
+          snapshot.forEach((d) => {
+            if (!deletedHistoryIds.has(d.id)) {
+              loadedHistory.push({ ...d.data(), id: d.id, groupId: targetGroupId } as SetlistHistoryRecord);
+            }
+          });
+          setSetlistHistory(loadedHistory.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
+        },
+        (error) => {
+          if (error?.code !== 'unavailable') {
+            console.warn('Firestore library setlist history snapshot notice:', error.message);
           }
-        });
-        setSetlistHistory(loadedHistory.sort((a, b) => b.date.localeCompare(a.date)));
-      }, (error) => {
-        if (error?.code !== 'unavailable') {
-          console.warn('Firestore library setlist history snapshot notice:', error.message);
         }
-      });
+      );
     } else {
       setSetlistHistory([]);
     }
 
     // 4. Sync Custom Audio Pads from /groups/{groupId}/custom_pads
-    const unsubPads = onSnapshot(collection(db, 'groups', targetGroupId, 'custom_pads'), (snapshot) => {
+    const unsubPads = onSnapshot(query(collection(db, 'groups', targetGroupId, 'custom_pads'), limit(SYNC_SOFT_CAPS.customPads)), (snapshot) => {
       const loadedPads: CustomPad[] = [];
       snapshot.forEach((d) => {
         const pad = { ...d.data(), id: d.id, groupId: targetGroupId } as CustomPad;
@@ -2666,29 +2692,42 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         }
       });
 
-      unsubPlanningAvail = onSnapshot(collection(db, 'groups', targetGroupId, 'planning_availabilities'), (snapshot) => {
-        const list: PlanningAvailability[] = [];
-        snapshot.forEach((d) => {
-          list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningAvailability);
-        });
-        setPlanningAvailabilities(list);
-      }, (error) => {
-        if (error?.code !== 'unavailable') {
-          console.warn('Firestore planning availabilities snapshot notice:', error.message);
-        }
-      });
+      // Rolling 90-day lookback window keeps active planning + recent history synced without unbounded reads
+      const windowStart = new Date();
+      windowStart.setDate(windowStart.getDate() - 90);
+      const planningWindowStart = `${windowStart.getFullYear()}-${String(windowStart.getMonth() + 1).padStart(2, '0')}-${String(windowStart.getDate()).padStart(2, '0')}`;
 
-      unsubPlanningAssign = onSnapshot(collection(db, 'groups', targetGroupId, 'planning_assignments'), (snapshot) => {
-        const list: PlanningAssignment[] = [];
-        snapshot.forEach((d) => {
-          list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningAssignment);
-        });
-        setPlanningAssignments(list.sort((a, b) => (a.date || '').localeCompare(b.date || '')));
-      }, (error) => {
-        if (error?.code !== 'unavailable') {
-          console.warn('Firestore planning assignments snapshot notice:', error.message);
+      unsubPlanningAvail = onSnapshot(
+        query(collection(db, 'groups', targetGroupId, 'planning_availabilities'), where('date', '>=', planningWindowStart), limit(500)),
+        (snapshot) => {
+          const list: PlanningAvailability[] = [];
+          snapshot.forEach((d) => {
+            list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningAvailability);
+          });
+          setPlanningAvailabilities(list);
+        },
+        (error) => {
+          if (error?.code !== 'unavailable') {
+            console.warn('Firestore planning availabilities snapshot notice:', error.message);
+          }
         }
-      });
+      );
+
+      unsubPlanningAssign = onSnapshot(
+        query(collection(db, 'groups', targetGroupId, 'planning_assignments'), where('date', '>=', planningWindowStart), limit(300)),
+        (snapshot) => {
+          const list: PlanningAssignment[] = [];
+          snapshot.forEach((d) => {
+            list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningAssignment);
+          });
+          setPlanningAssignments(list.sort((a, b) => (a.date || '').localeCompare(b.date || '')));
+        },
+        (error) => {
+          if (error?.code !== 'unavailable') {
+            console.warn('Firestore planning assignments snapshot notice:', error.message);
+          }
+        }
+      );
 
       unsubAvailabilityReqs = onSnapshot(
         query(collection(db, 'groups', targetGroupId, 'availability_requests'), limit(50)),
@@ -2896,7 +2935,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setAllGroups(loadedGroups);
 
       setCurrentGroup(prev => {
-        const targetId = prev?.id || (typeof window !== 'undefined' ? localStorage.getItem('songbook_current_group_id') : null);
+        const targetId = prev?.id || (typeof window !== 'undefined' ? safeStorageGet('songbook_current_group_id') : null);
         const match = targetId ? loadedGroups.find(g => g.id === targetId) : undefined;
         if (match) {
           return match;
@@ -3462,9 +3501,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     setHasNotificationStateDoc(false);
     setActiveTabState('repertoire');
     if (typeof window !== 'undefined') {
-      localStorage.removeItem('songbook_user');
-      localStorage.removeItem('songbook_current_group_id');
-      localStorage.removeItem('songbook_active_tab');
+      safeStorageRemove('songbook_user');
+      safeStorageRemove('songbook_current_group_id');
+      safeStorageRemove('songbook_active_tab');
     }
     showNotification('Vous êtes déconnecté', 'info');
   }, [showNotification]);
@@ -3643,7 +3682,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       if (!isSuperAdmin) {
         setActiveTabState(fallback);
         if (typeof window !== 'undefined') {
-          localStorage.setItem('songbook_active_tab', fallback);
+          safeStorageSet('songbook_active_tab', fallback);
         }
       }
       return;
@@ -3659,7 +3698,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       ) {
         setActiveTabState(fallback);
         if (typeof window !== 'undefined') {
-          localStorage.setItem('songbook_active_tab', fallback);
+          safeStorageSet('songbook_active_tab', fallback);
         }
       }
       setIsPianoOpen(false);
@@ -3681,7 +3720,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     ) {
       setActiveTabState(fallback);
       if (typeof window !== 'undefined') {
-        localStorage.setItem('songbook_active_tab', fallback);
+        safeStorageSet('songbook_active_tab', fallback);
       }
     }
   }, [

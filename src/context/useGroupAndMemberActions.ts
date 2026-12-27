@@ -8,6 +8,7 @@ import { MAX_MEMBER_REGIE_ROLES, sanitizeSkillList } from '../utils/memberSkills
 import { sanitizePlanningTeamMembers } from '../utils/planningUtils';
 import { splitLegacyVocalRolesAndTessitura } from '../utils/vocalRangeUtils';
 import { generateInviteCode, stripUndefined } from './appContextShared';
+import { safeStorageRemove, safeStorageSet } from '../utils/safeStorage';
 import { updateProfile } from 'firebase/auth';
 
 interface UseGroupAndMemberActionsDeps {
@@ -143,7 +144,7 @@ export function useGroupAndMemberActions({
     setAllGroups(prev => [...prev.filter(g => g.id !== newId), newGroup]);
     setCurrentGroup(newGroup);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('songbook_current_group_id', newId);
+      safeStorageSet('songbook_current_group_id', newId);
     }
     setCurrentUser(prev => prev ? { ...prev, currentGroupId: newId } : null);
 
@@ -240,10 +241,10 @@ export function useGroupAndMemberActions({
     }
 
     if (typeof window !== 'undefined') {
-      localStorage.removeItem(`songbook_cached_songs_${groupId}`);
-      localStorage.removeItem(`songbook_cached_setlists_${groupId}`);
-      localStorage.removeItem(`songbook_cached_setlist_history_${groupId}`);
-      localStorage.removeItem(`songbook_cached_custom_pads_${groupId}`);
+      safeStorageRemove(`songbook_cached_songs_${groupId}`);
+      safeStorageRemove(`songbook_cached_setlists_${groupId}`);
+      safeStorageRemove(`songbook_cached_setlist_history_${groupId}`);
+      safeStorageRemove(`songbook_cached_custom_pads_${groupId}`);
     }
 
     const remaining = allGroups.filter(g => g.id !== groupId);
@@ -261,13 +262,13 @@ export function useGroupAndMemberActions({
 
       if (nextGroup) {
         if (typeof window !== 'undefined') {
-          localStorage.setItem('songbook_current_group_id', nextGroup.id);
+          safeStorageSet('songbook_current_group_id', nextGroup.id);
         }
         setCurrentUser(prev => prev ? { ...prev, currentGroupId: nextGroup.id } : null);
         setDoc(doc(db, 'users', currentUser.uid), { currentGroupId: nextGroup.id, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
       } else {
         if (typeof window !== 'undefined') {
-          localStorage.removeItem('songbook_current_group_id');
+          safeStorageRemove('songbook_current_group_id');
         }
         setDoc(doc(db, 'users', currentUser.uid), { currentGroupId: null, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {});
         setCurrentUser(null);
@@ -486,7 +487,7 @@ export function useGroupAndMemberActions({
 
         setCurrentGroup(finalGroup);
         if (typeof window !== 'undefined') {
-          localStorage.setItem('songbook_current_group_id', finalGroup.id);
+          safeStorageSet('songbook_current_group_id', finalGroup.id);
         }
         setCurrentUser(prev => prev ? { ...prev, currentGroupId: finalGroup.id } : null);
 
@@ -550,7 +551,7 @@ export function useGroupAndMemberActions({
     setSelectedSetlist(null);
     setCurrentGroup(g);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('songbook_current_group_id', groupId);
+      safeStorageSet('songbook_current_group_id', groupId);
     }
     if (currentUser) {
       setCurrentUser(prev => prev ? { ...prev, currentGroupId: groupId } : null);

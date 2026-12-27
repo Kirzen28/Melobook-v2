@@ -1670,6 +1670,22 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
             >
               <EyeOff className="w-3.5 h-3.5" />
             </button>
+            {!quickEditMode && (
+              <button
+                type="button"
+                onClick={handleDeleteClick}
+                onDoubleClick={handleDoubleClickDelete}
+                className={`p-1.5 rounded-md border transition-colors cursor-pointer shrink-0 ${
+                  confirmDelete
+                    ? 'bg-rose-600 hover:bg-rose-500 border-rose-500 text-white'
+                    : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#18181C] hover:bg-rose-500/15 hover:border-rose-500/35 text-slate-700 dark:text-gray-300 hover:text-rose-700 dark:hover:text-rose-300'
+                }`}
+                title={confirmDelete ? 'Cliquer à nouveau pour confirmer la suppression' : 'Supprimer la section (double-cliquer)'}
+                aria-label={confirmDelete ? 'Confirmer la suppression de la section' : 'Supprimer la section'}
+              >
+                {confirmDelete ? <Check className="w-3.5 h-3.5 stroke-[2.5]" /> : <Trash2 className="w-3.5 h-3.5" />}
+              </button>
+            )}
           </div>
         </div>
 
@@ -2191,29 +2207,6 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
               </div>
             )}
           </>
-        )}
-
-        {!quickEditMode && (
-          <div className="flex justify-center pt-2.5">
-            <button
-              type="button"
-              onClick={handleDeleteClick}
-              onDoubleClick={handleDoubleClickDelete}
-              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-                confirmDelete
-                  ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-md shadow-rose-950/60 ring-2 ring-rose-500/50 scale-105'
-                  : 'bg-slate-50/75 dark:bg-[#18181C]/75 hover:bg-rose-500/20 text-gray-500 hover:text-rose-800 dark:hover:text-rose-400 border border-slate-200 dark:border-white/5 hover:border-rose-500/30'
-              }`}
-              title={confirmDelete ? "Cliquer à nouveau pour confirmer la suppression" : "Supprimer la section (double-cliquer)"}
-              aria-label={confirmDelete ? "Confirmer la suppression de la section" : "Supprimer la section"}
-            >
-              {confirmDelete ? (
-                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-              ) : (
-                <Trash2 className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
         )}
 
       </div>

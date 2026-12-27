@@ -118,7 +118,6 @@ export const RoadmapView: React.FC = () => {
       },
       (err) => {
         console.error('Failed to subscribe roadmap features:', err);
-        setFeaturesLoaded(true);
       }
     );
     return () => unsubFeatures();
@@ -133,14 +132,22 @@ export const RoadmapView: React.FC = () => {
       alreadySeeded = false;
     }
     if (alreadySeeded) return;
-    try {
-      window.localStorage.setItem(ROADMAP_FEATURES_SEEDED_KEY, '1');
-    } catch {
-      // ignore storage errors
-    }
-    void seedDefaultRoadmapFeatures(uid).catch((err) => {
-      console.error('Failed to seed default roadmap features:', err);
-    });
+    let cancelled = false;
+    void seedDefaultRoadmapFeatures(uid)
+      .then(() => {
+        if (cancelled) return;
+        try {
+          window.localStorage.setItem(ROADMAP_FEATURES_SEEDED_KEY, '1');
+        } catch {
+          // ignore storage errors
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to seed default roadmap features:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [featuresLoaded, featuresFromDb.length, canManageFeatures, uid]);
 
   const availableFeatures = useMemo<ReadonlyArray<Pick<RoadmapFeature, 'id' | 'name' | 'order'>>>(() => {
@@ -164,9 +171,15 @@ export const RoadmapView: React.FC = () => {
       setLikedIds(new Set());
       return;
     }
-    const unsubLikes = subscribeUserRoadmapLikes(uid, (liked) => {
-      setLikedIds(liked);
-    });
+    const unsubLikes = subscribeUserRoadmapLikes(
+      uid,
+      (liked) => {
+        setLikedIds(liked);
+      },
+      (err) => {
+        console.error('Failed to subscribe roadmap likes:', err);
+      }
+    );
     return () => unsubLikes();
   }, [isGuest, uid]);
 

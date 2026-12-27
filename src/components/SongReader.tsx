@@ -398,6 +398,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const scrollAnimRef = useRef<number | null>(null);
   const lastScrollTimeRef = useRef<number>(performance.now());
   const scrollPosRef = useRef<number>(0);
+  const lastAutoWrittenTopRef = useRef<number | null>(null);
   const isAutoScrollingRef = useRef<boolean>(false);
   const loadedStagePrefsScopeRef = useRef<string>(prefUid || 'guest');
   const [scrollSpeedMultiplier, setScrollSpeedMultiplier] = useState<number>(() => {
@@ -1807,6 +1808,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         cancelAnimationFrame(scrollAnimRef.current);
         scrollAnimRef.current = null;
       }
+      lastAutoWrittenTopRef.current = null;
       return;
     }
 
@@ -1818,6 +1820,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       } else {
         scrollPosRef.current = scrollTop;
       }
+      lastAutoWrittenTopRef.current = containerRef.current.scrollTop;
     }
 
     lastScrollTimeRef.current = performance.now();
@@ -1841,6 +1844,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
         scrollPosRef.current += pxPerSecond * delta;
         containerRef.current.scrollTop = scrollPosRef.current;
+        lastAutoWrittenTopRef.current = containerRef.current.scrollTop;
 
         const currentTop = containerRef.current.scrollTop;
         updateScrollProgressUI(currentTop, scrollHeight, clientHeight);
@@ -1862,15 +1866,22 @@ export const SongReader: React.FC<SongReaderProps> = ({
         cancelAnimationFrame(scrollAnimRef.current);
         scrollAnimRef.current = null;
       }
+      lastAutoWrittenTopRef.current = null;
     };
   }, [stageSettings.isAutoScrolling, songDurationSeconds, scrollSpeedMultiplier, updateStageSettings, updateScrollProgressUI]);
 
-  // Manual scroll progress tracker (ne pas écraser les sous-pixels pendant le défilement auto)
+  // Manual scroll progress tracker (ne pas écraser les sous-pixels pendant le défilement auto, mais céder immédiatement à tout geste manuel)
   const handleScroll = useCallback(() => {
     if (containerRef.current) {
       const { scrollTop, scrollHeight, clientHeight } = containerRef.current;
-      if (!isAutoScrollingRef.current || Math.abs(scrollTop - scrollPosRef.current) > 25) {
+      const autoTop = lastAutoWrittenTopRef.current;
+      const isUserScroll =
+        !isAutoScrollingRef.current ||
+        autoTop === null ||
+        Math.abs(scrollTop - autoTop) > 2;
+      if (isUserScroll) {
         scrollPosRef.current = scrollTop;
+        lastAutoWrittenTopRef.current = scrollTop;
         // Reveal dock only on user scroll; auto-scroll should allow idle dimming
         wakeDock();
       }

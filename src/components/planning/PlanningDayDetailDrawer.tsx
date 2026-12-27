@@ -1176,6 +1176,22 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                               />
                             </div>
 
+                            {(() => {
+                              const conflict = planningConflicts.byTargetId.get(activeTarget.id);
+                              const unavailableCount = conflict?.unavailableUids?.size || 0;
+                              const doubleBookedCount = conflict?.doubleBookedByUid?.size || 0;
+                              if (unavailableCount === 0 && doubleBookedCount === 0) return null;
+                              const parts: string[] = [];
+                              if (unavailableCount > 0) parts.push(`${unavailableCount} indisponible${unavailableCount > 1 ? 's' : ''}`);
+                              if (doubleBookedCount > 0) parts.push(`${doubleBookedCount} double-planifié${doubleBookedCount > 1 ? 's' : ''}`);
+                              return (
+                                <div className="flex items-center gap-2 px-2.5 py-2 rounded-md border border-amber-500/40 bg-amber-50/90 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-[11px]">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                  <span>Attention avant enregistrement : <strong>{parts.join(' · ')}</strong>.</span>
+                                </div>
+                              );
+                            })()}
+
                             <div className="flex items-center justify-end gap-2">
                               <button
                                 type="button"
@@ -1251,6 +1267,19 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                               }`}
                             />
                             <span className="truncate">Équipe</span>
+                            {canManagePlanning && (() => {
+                              const conflict = planningConflicts.byTargetId.get(activeTarget.id);
+                              const total = (conflict?.unavailableUids?.size || 0) + (conflict?.doubleBookedByUid?.size || 0);
+                              if (total === 0) return null;
+                              return (
+                                <span
+                                  title={conflict?.summaryTooltip || 'Conflits détectés'}
+                                  className="px-1.5 py-0.5 rounded-md bg-rose-500/15 dark:bg-rose-500/25 border border-rose-500/40 text-rose-700 dark:text-rose-200 text-[10px] font-bold tabular-nums leading-none shrink-0"
+                                >
+                                  {total}
+                                </span>
+                              );
+                            })()}
                           </button>
 
                           <button
@@ -1295,6 +1324,27 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                           hidden={drawerTab !== 'team'}
                         >
                           <div className="divide-y divide-slate-200/80 dark:divide-[#222226]">
+                            {canManagePlanning && (() => {
+                              const conflict = planningConflicts.byTargetId.get(activeTarget.id);
+                              const unavailableCount = conflict?.unavailableUids?.size || 0;
+                              const doubleBookedCount = conflict?.doubleBookedByUid?.size || 0;
+                              if (unavailableCount === 0 && doubleBookedCount === 0) return null;
+                              const parts: string[] = [];
+                              if (unavailableCount > 0) parts.push(`${unavailableCount} indisponible${unavailableCount > 1 ? 's' : ''}`);
+                              if (doubleBookedCount > 0) parts.push(`${doubleBookedCount} double-planifié${doubleBookedCount > 1 ? 's' : ''}`);
+                              return (
+                                <div className="pb-3 pt-1">
+                                  <div
+                                    role="status"
+                                    title={conflict?.summaryTooltip}
+                                    className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-amber-500/40 bg-amber-50/90 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs"
+                                  >
+                                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                                    <span>Conflits sur cet événement : <strong>{parts.join(' · ')}</strong></span>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                             {/* Availability card: personal response + team summary */}
                             {(() => {
                               const myAvail =

@@ -915,7 +915,8 @@ service cloud.firestore {
           ) ||
           // Action 2: Library admin (non-owner) manages library metadata, members, roles or accesses (cannot change visitor mode)
           (
-            (
+            (existing().members is list && request.auth.uid in existing().members)
+            && (
               (existing().memberAccesses is map && request.auth.uid in existing().memberAccesses && existing().memberAccesses[request.auth.uid] is list && 'admin' in existing().memberAccesses[request.auth.uid]) ||
               (existing().memberRoles is map && existing().memberRoles.get(request.auth.uid, 'member') == 'admin')
             )
@@ -1045,6 +1046,7 @@ service cloud.firestore {
           && isValidId(padId)
           && isValidCustomPad(incoming(), groupId);
         allow update: if isLibraryMember(groupId)
+          && (canEditLibrarySongs(groupId) || existing().createdBy == request.auth.uid)
           && isValidId(padId)
           && isValidCustomPad(incoming(), groupId)
           && incoming().groupId == existing().groupId;

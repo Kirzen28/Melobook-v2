@@ -19,6 +19,7 @@ import {
   invalidateOpenGraphCache
 } from './server/openGraphService';
 import {
+  BoundedTtlCache,
   generateMediaId,
   isValidGroupId,
   isValidMediaId,
@@ -144,7 +145,13 @@ async function startServer() {
     if (!isValidGroupId(groupId)) {
       return res.status(400).json({ error: 'Identifiant de groupe invalide ou manquant.' });
     }
-    return res.json({ ok: true, state: presentationStateStore.get(groupId) });
+    const rawKey = req.headers['x-presentation-key'];
+    const sessionKey = typeof rawKey === 'string' ? rawKey.trim() : undefined;
+    const result = presentationStateStore.get(groupId, sessionKey);
+    if ('reason' in result) {
+      return res.status(403).json({ error: 'Clé de session de projection invalide.' });
+    }
+    return res.json({ ok: true, state: result.state });
   });
 
   app.post('/api/presentation-state', requireFirebaseAuth, presentationWriteLimiter, (req, res) => {
@@ -157,12 +164,23 @@ async function startServer() {
     if (!isValidGroupId(rawGroupId)) {
       return res.status(400).json({ error: 'Identifiant de groupe invalide ou manquant.' });
     }
-    const result = presentationStateStore.set(rawGroupId, req.body?.state);
+    const rawKey = req.headers['x-presentation-key'];
+    const sessionKey = typeof rawKey === 'string' ? rawKey.trim() : undefined;
+    const rawNextKey = req.headers['x-presentation-next-key'];
+    const nextSessionKey = typeof rawNextKey === 'string' ? rawNextKey.trim() : undefined;
+    const result = presentationStateStore.set(rawGroupId, req.body?.state, sessionKey, nextSessionKey);
     if ('reason' in result) {
-      const status = result.reason === 'payload_too_large' ? 413 : 400;
+      const status =
+        result.reason === 'payload_too_large'
+          ? 413
+          : result.reason === 'forbidden_key'
+          ? 403
+          : 400;
       const msg =
         result.reason === 'payload_too_large'
           ? 'État de projection trop volumineux.'
+          : result.reason === 'forbidden_key'
+          ? 'Clé de session de projection invalide.'
           : 'État de projection invalide.';
       return res.status(status).json({ error: msg });
     }
@@ -188,7 +206,10 @@ async function startServer() {
         return res.status(400).json({ error: 'Fichier média vide ou invalide' });
       }
       const rawMime = String(req.headers['content-type'] || 'application/octet-stream').split(';')[0].trim().toLowerCase();
-      const allowedPrefix = rawMime.startsWith('image/') || rawMime.startsWith('video/') || rawMime.startsWith('audio/');
+      const allowedPrefix =
+        (rawMime.startsWith('image/') && rawMime !== 'image/svg+xml') ||
+        rawMime.startsWith('video/') ||
+        rawMime.startsWith('audio/');
       const mimeType = allowedPrefix ? rawMime : 'application/octet-stream';
 
       const id = generateMediaId();
@@ -234,14 +255,17 @@ async function startServer() {
       if (buffer.length === 0) {
         return res.status(400).json({ error: 'Fichier Google Drive vide' });
       }
-      if (buffer.length > 120 * 1024 * 1024) {
-        return res.status(413).json({ error: 'Fichier trop volumineux pour le cache de projection (> 120 Mo)' });
+      if (buffer.length > 64 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Fichier trop volumineux pour le cache de projection (max 64 Mo)' });
       }
 
       const headerMime = String(driveRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
       const fallbackMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
       const rawMime = headerMime && headerMime !== 'application/octet-stream' ? headerMime : fallbackMime;
-      const allowedPrefix = rawMime.startsWith('image/') || rawMime.startsWith('video/') || rawMime.startsWith('audio/');
+      const allowedPrefix =
+        (rawMime.startsWith('image/') && rawMime !== 'image/svg+xml') ||
+        rawMime.startsWith('video/') ||
+        rawMime.startsWith('audio/');
       const mimeType = allowedPrefix ? rawMime : 'application/octet-stream';
 
       const id = generateMediaId(fileId);
@@ -301,8 +325,11 @@ async function startServer() {
       .trim();
   }
 
-  // Bible proxy & high-speed in-memory cache
-  const bibleChapterCache = new Map<string, any[]>();
+  // Bible proxy & bounded LRU/TTL cache
+  const bibleChapterCache = new BoundedTtlCache<string, Array<{ verseNumber: number; text: string }>>({
+    maxEntries: 250,
+    ttlMs: 12 * 60 * 60 * 1000
+  });
 
   app.get('/api/bible/chapter', requireFirebaseAuth, proxyLimiter, async (req, res) => {
     try {
@@ -350,8 +377,11 @@ async function startServer() {
     }
   });
 
-  // Fetch YouTube video duration from watch page metadata (in-memory cached)
-  const youtubeDurationCache = new Map<string, number>();
+  // Fetch YouTube video duration from watch page metadata (bounded LRU/TTL cache)
+  const youtubeDurationCache = new BoundedTtlCache<string, number>({
+    maxEntries: 500,
+    ttlMs: 24 * 60 * 60 * 1000
+  });
 
   function parseIso8601DurationSeconds(iso: string): number {
     const match = iso.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
@@ -433,7 +463,10 @@ async function startServer() {
     }
   });
 
-  const youtubeTitleCache = new Map<string, string>();
+  const youtubeTitleCache = new BoundedTtlCache<string, string>({
+    maxEntries: 500,
+    ttlMs: 24 * 60 * 60 * 1000
+  });
 
   app.get('/api/youtube-title', requireFirebaseAuth, proxyLimiter, async (req, res) => {
     try {

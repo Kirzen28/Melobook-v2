@@ -11,11 +11,16 @@ import {
   getSavedPresentationQueueSession,
   savePresentationQueueSession,
   isSamePresentationDisplayState,
+  isNewerPresentationState,
+  buildPresentationDisplayUrl,
   PresentationState,
   groupPupitreSlidesForDisplay,
   DISPLAY_HEARTBEAT_TTL_MS,
   resolveExternalDisplayStatus,
   resolveFrozenBroadcastPayload,
+  getSavedPupitreViewMode,
+  savePupitreViewMode,
+  remapSlideIndexForViewMode,
 } from './presentationUtils';
 
 assert.deepEqual(
@@ -452,5 +457,114 @@ assert.equal(resyncWhileFrozen.shouldEmit, true);
 assert.equal(resyncWhileFrozen.payloadToEmit?.songTitle, 'Chant A');
 assert.equal(resyncWhileFrozen.payloadToEmit?.slideIndex, 0);
 assert.equal(resyncWhileFrozen.payloadToEmit?.updatedAt, 5555);
+
+// PupitreViewMode defaults to 'structure' and persists safely
+const prevStorageForMode = (globalThis as { localStorage?: Storage }).localStorage;
+if (!prevStorageForMode) {
+  const memStore = new Map<string, string>();
+  (globalThis as { localStorage: Storage }).localStorage = {
+    get length() { return memStore.size; },
+    clear() { memStore.clear(); },
+    getItem(k: string) { return memStore.has(k) ? memStore.get(k)! : null; },
+    key(i: number) { return Array.from(memStore.keys())[i] ?? null; },
+    removeItem(k: string) { memStore.delete(k); },
+    setItem(k: string, v: string) { memStore.set(k, String(v)); },
+  };
+}
+assert.equal(getSavedPupitreViewMode(), 'structure');
+savePupitreViewMode('sections');
+assert.equal(getSavedPupitreViewMode(), 'sections');
+savePupitreViewMode('structure');
+assert.equal(getSavedPupitreViewMode(), 'structure');
+if (!prevStorageForMode) {
+  delete (globalThis as { localStorage?: Storage }).localStorage;
+}
+
+// Simple 'sections' mode strips recalls, duplicates, manual duplicate blocks, and xN repeat badges
+const songWithRecallsAndRepeats = `
+{title: Chant Complet}
+{start_of_verse: label="Couplet 1"}
+Ligne couplet A
+Ligne couplet B
+{end_of_verse}
+{start_of_chorus: label="Refrain"}
+{repeat: 2}
+Ligne refrain 1
+Ligne refrain 2
+Ligne refrain 3
+Ligne refrain 4
+Ligne refrain 5
+{end_of_chorus}
+{chorus}
+{start_of_verse: label="Couplet 1 bis"}
+Ligne couplet A
+Ligne couplet B
+{end_of_verse}
+{start_of_bridge: label="Pont"}
+{repeat: 3}
+Ligne pont 1
+Ligne pont 2
+{end_of_bridge}
+`;
+const structureWithOverride = [
+  { id: 'o_0', sourceIndex: 0, kind: 'original' as const },
+  { id: 'o_1', sourceIndex: 1, kind: 'original' as const },
+  { id: 'd_1', sourceIndex: 1, kind: 'duplicate' as const },
+  { id: 'o_2', sourceIndex: 2, kind: 'original' as const },
+  { id: 'o_3', sourceIndex: 3, kind: 'original' as const },
+  { id: 'r_4', sourceIndex: 4, kind: 'recall' as const },
+  { id: 'o_4', sourceIndex: 4, kind: 'original' as const },
+];
+const structSlides = buildPresentationSlides(songWithRecallsAndRepeats, 'Chant Complet', 4, {
+  autoLayout: false,
+  sectionStructureOverride: structureWithOverride,
+  viewMode: 'structure',
+});
+const simpleSlides = buildPresentationSlides(songWithRecallsAndRepeats, 'Chant Complet', 4, {
+  autoLayout: false,
+  sectionStructureOverride: structureWithOverride,
+  viewMode: 'sections',
+});
+
+assert.ok(structSlides.length > simpleSlides.length);
+assert.ok(structSlides.some(s => (s.sectionRepeat ?? 1) > 1));
+assert.equal(simpleSlides.every(s => s.sectionRepeat === undefined), true);
+// Unique sections kept: Couplet 1 (1), Refrain (2 slides), Pont (1) => 4 slides total
+assert.equal(simpleSlides.length, 4);
+assert.deepEqual(
+  simpleSlides.map(s => s.sectionSourceIndex),
+  [0, 1, 1, 4]
+);
+
+// Remapping from duplicate/recall Refrain slide 2 back to original Refrain keeps relative sub-slide offset
+const dupChorusSecondSlideIdx = structSlides.findIndex(
+  (s, idx) => s.sectionSourceIndex === 1 && idx > 2 && s.sectionTitle.includes('(2/2)')
+);
+assert.ok(dupChorusSecondSlideIdx >= 0);
+assert.equal(remapSlideIndexForViewMode(dupChorusSecondSlideIdx, structSlides, simpleSlides), 2);
+
+// Remapping from simple Pont back to structure jumps to first visible Pont occurrence
+const simpleBridgeIdx = simpleSlides.findIndex(s => s.sectionSourceIndex === 4);
+assert.equal(simpleBridgeIdx, 3);
+const remappedBridgeIdx = remapSlideIndexForViewMode(simpleBridgeIdx, simpleSlides, structSlides);
+assert.equal(structSlides[remappedBridgeIdx].sectionSourceIndex, 4);
+
+// Monotonic seq wins over skewed device/server clocks
+assert.equal(isNewerPresentationState(5, 2000, { seq: 6, updatedAt: 1000 }), true);
+assert.equal(isNewerPresentationState(5, 1000, { seq: 4, updatedAt: 9999 }), false);
+assert.equal(isNewerPresentationState(0, 2000, { seq: 1, updatedAt: 1000 }), true);
+assert.equal(isNewerPresentationState(0, 2000, { updatedAt: 1000 }), false);
+assert.equal(isNewerPresentationState(0, 2000, { updatedAt: 2500 }), true);
+
+// Pairing URL keeps presKey in the fragment hash (never query string)
+const pairingUrl = buildPresentationDisplayUrl({
+  origin: 'https://melobook.app',
+  pathname: '/',
+  groupId: 'grp_1',
+  songId: 'song_9',
+  sessionKey: 'abcdef1234567890abcd',
+});
+assert.ok(pairingUrl.includes('?mode=presentation&songId=song_9&groupId=grp_1#presKey=abcdef1234567890abcd'));
+assert.ok(!pairingUrl.split('#')[0].includes('presKey'));
 
 console.log('presentationUtils tests passed!');

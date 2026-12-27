@@ -12,8 +12,6 @@ import {
 } from 'firebase/auth';
 import { 
   initializeFirestore, 
-  persistentLocalCache, 
-  persistentMultipleTabManager,
   memoryLocalCache,
   getFirestore, 
   setLogLevel,
@@ -84,21 +82,13 @@ const targetDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).fi
 
 let firestoreInstance;
 try {
+  // memoryLocalCache avoids IndexedDbTransactionError when the browser/iframe drops IndexedDB connections
   firestoreInstance = initializeFirestore(app, {
     experimentalForceLongPolling: true,
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager()
-    })
+    localCache: memoryLocalCache()
   }, targetDatabaseId);
 } catch {
-  try {
-    firestoreInstance = initializeFirestore(app, {
-      experimentalForceLongPolling: true,
-      localCache: memoryLocalCache()
-    }, targetDatabaseId);
-  } catch {
-    firestoreInstance = getFirestore(app, targetDatabaseId);
-  }
+  firestoreInstance = getFirestore(app, targetDatabaseId);
 }
 
 export const db = firestoreInstance;
@@ -132,8 +122,8 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
-  const errInfo: FirestoreErrorInfo = {
+function buildFirestoreErrorInfo(error: unknown, operationType: OperationType, path: string | null): FirestoreErrorInfo {
+  return {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
@@ -149,6 +139,15 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     operationType,
     path
   };
+}
+
+export function logFirestoreError(error: unknown, operationType: OperationType, path: string | null): void {
+  const errInfo = buildFirestoreErrorInfo(error, operationType, path);
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const errInfo = buildFirestoreErrorInfo(error, operationType, path);
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }

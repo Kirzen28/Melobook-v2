@@ -30,6 +30,7 @@ import { useModalEscape } from '../hooks/useModalEscape';
 import { useApp } from '../context/AppContext';
 import { filterExcludedCategoryTags } from '../utils/categoryUtils';
 import { AppSelect } from './AppSelect';
+import { ChordProFormattedPreview } from './ChordProFormattedPreview';
 
 interface SongImportModalProps {
   isOpen: boolean;
@@ -62,7 +63,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
   onImportAndEdit,
   initialSource = 'search'
 }) => {
-  const { songCategoriesConfig } = useApp();
+  const { songCategoriesConfig, showNotification } = useApp();
   const excludedTags = songCategoriesConfig.excludedTags;
 
   const [activeTab, setActiveTab] = useState<'search' | 'file' | 'chordpro'>(
@@ -269,9 +270,12 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
           setOnlineResults(prev => prev.map(s => s.id === songItem.id ? enriched : s));
           return enriched;
         }
+      } else {
+        showNotification('Impossible de charger le contenu complet du chant.', 'error', 4500);
       }
     } catch (e) {
       console.warn('Impossible de charger les détails du chant:', e);
+      showNotification('Impossible de charger le contenu complet du chant.', 'error', 4500);
     }
     return songItem;
   };
@@ -356,9 +360,12 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
 
       if (createdId) {
         setImportedIds(prev => [...prev, songItem.id]);
+      } else {
+        showNotification("Le chant n'a pas pu être importé.", 'error', 5000);
       }
     } catch (err) {
       console.error('Erreur importation chant:', err);
+      showNotification("Erreur lors de l'importation du chant.", 'error', 5000);
     } finally {
       setImportingId(null);
     }
@@ -390,6 +397,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
       }
     } catch (err) {
       console.error(err);
+      showNotification("Erreur lors de l'importation du chant.", 'error', 5000);
     } finally {
       setImportingId(null);
     }
@@ -407,6 +415,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
     });
 
     let count = 0;
+    const failedFiles: string[] = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
 
@@ -455,7 +464,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
           }
         });
 
-        await onImportSongRef.current({
+        const createdId = await onImportSongRef.current({
           title,
           artist,
           album,
@@ -466,9 +475,14 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
           copyright,
           contentChordPro: finalChordPro
         });
-        count++;
+        if (!createdId) {
+          failedFiles.push(file.name);
+        } else {
+          count++;
+        }
       } catch (err) {
         console.error('Erreur import fichier:', file.name, err);
+        failedFiles.push(file.name);
       }
 
       // Small pause to allow smooth progress bar update and browser painting
@@ -483,6 +497,15 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
     }
 
     setImportedFileCount(count);
+    if (failedFiles.length > 0) {
+      showNotification(
+        `Échec de l'import pour ${failedFiles.length} fichier${failedFiles.length > 1 ? 's' : ''} (${failedFiles.slice(0, 2).join(', ')}).`,
+        'error',
+        6000
+      );
+      setImportProgress(null);
+      return;
+    }
     setTimeout(() => {
       onClose();
       setImportProgress(null);
@@ -536,22 +559,31 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
       }
     });
 
-    await onImportSongRef.current({
-      title: detectedTitle,
-      artist: detectedArtist,
-      album: detectedAlbum,
-      key: detectedKey,
-      tempo: detectedTempo,
-      duration: detectedDuration,
-      ccli: detectedCcli,
-      copyright: detectedCopyright,
-      contentChordPro: finalContent
-    });
+    try {
+      const createdId = await onImportSongRef.current({
+        title: detectedTitle,
+        artist: detectedArtist,
+        album: detectedAlbum,
+        key: detectedKey,
+        tempo: detectedTempo,
+        duration: detectedDuration,
+        ccli: detectedCcli,
+        copyright: detectedCopyright,
+        contentChordPro: finalContent
+      });
+      if (!createdId) {
+        showNotification("Le chant n'a pas pu être importé.", 'error', 5000);
+        return;
+      }
 
-    setManualText('');
-    setManualTitle('');
-    setManualArtist('');
-    onClose();
+      setManualText('');
+      setManualTitle('');
+      setManualArtist('');
+      onClose();
+    } catch (err) {
+      console.error('Erreur import manuel:', err);
+      showNotification("Erreur lors de l'importation du texte ChordPro.", 'error', 5000);
+    }
   };
 
   useModalEscape(
@@ -578,14 +610,18 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
       <div className="bg-white dark:bg-[#111112] border border-slate-300 dark:border-[#2A2A2D] rounded-xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         
         {/* Header Bar */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200 dark:border-[#222224] bg-slate-50 dark:bg-[#141416]">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200 dark:border-[#222224] bg-slate-50 dark:bg-[#141416] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2 rounded-lg bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 shrink-0">
               <FileUp className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <h2 id="song-import-modal-title" className="text-base font-bold text-slate-900 dark:text-white truncate">
-                Importer des Chants
+                {activeTab === 'search'
+                  ? 'Recherche en ligne'
+                  : activeTab === 'file'
+                    ? 'Importer un fichier'
+                    : 'Écrire / Coller ChordPro'}
               </h2>
             </div>
           </div>
@@ -596,48 +632,6 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
             className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Main Mode Tabs Switcher */}
-        <div className="flex items-center justify-center border-b border-slate-200 dark:border-[#222224] bg-[#F4F6F9] dark:bg-[#0A0A0B] px-3 sm:px-6 overflow-x-auto scrollbar-none">
-          <button
-            id="tab-search-online"
-            onClick={() => setActiveTab('search')}
-            className={`flex items-center justify-center gap-2 py-3 px-3 sm:px-5 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'search'
-                ? 'border-blue-500 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/10'
-                : 'border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-            }`}
-          >
-            <Search className="w-4 h-4" />
-            <span>Recherche en ligne</span>
-          </button>
-
-          <button
-            id="tab-import-file"
-            onClick={() => setActiveTab('file')}
-            className={`flex items-center justify-center gap-2 py-3 px-3 sm:px-5 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'file'
-                ? 'border-blue-500 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/10'
-                : 'border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-            }`}
-          >
-            <Upload className="w-4 h-4" />
-            <span>Importer un fichier</span>
-          </button>
-
-          <button
-            id="tab-write-chordpro"
-            onClick={() => setActiveTab('chordpro')}
-            className={`flex items-center justify-center gap-2 py-3 px-3 sm:px-5 text-xs sm:text-sm font-semibold border-b-2 transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'chordpro'
-                ? 'border-blue-500 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/10'
-                : 'border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-            }`}
-          >
-            <FileCode className="w-4 h-4" />
-            <span>Écrire / Coller ChordPro</span>
           </button>
         </div>
 
@@ -655,11 +649,12 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                     e.preventDefault();
                     handlePerformOnlineSearch();
                   }}
-                  className="flex gap-2"
+                  className="flex flex-wrap sm:flex-nowrap gap-2"
                 >
-                  <div className="relative flex-1 flex items-stretch bg-slate-50 dark:bg-[#18181A] border border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] focus-within:border-blue-500 rounded-lg shadow-inner transition-colors">
+                  {/* On mobile use display:contents so input takes row 1 full width and source + submit share row 2 */}
+                  <div className="contents sm:flex sm:flex-1 sm:items-stretch sm:min-w-0 sm:bg-slate-50 sm:dark:bg-[#18181A] sm:border sm:border-slate-300 sm:dark:border-[#333] sm:hover:border-slate-400 sm:dark:hover:border-[#444] sm:focus-within:border-blue-500 sm:rounded-lg sm:shadow-inner transition-colors">
                     {/* Source Sites Dropdown at the left */}
-                    <div className="relative flex items-center shrink-0 border-r border-slate-300 dark:border-[#2E2E33] bg-slate-50 dark:bg-[#141416] rounded-l-lg hover:bg-slate-200/70 dark:hover:bg-[#1C1C20] transition-colors">
+                    <div className="relative order-2 sm:order-1 flex-1 sm:flex-none min-w-0 flex items-center sm:shrink-0 border border-slate-300 dark:border-[#333] sm:border-0 sm:border-r sm:border-slate-300 sm:dark:border-[#2E2E33] bg-slate-50 dark:bg-[#141416] rounded-lg sm:rounded-none sm:rounded-l-lg hover:bg-slate-200/70 dark:hover:bg-[#1C1C20] transition-colors">
                       <AppSelect
                         id="song-import-source-select"
                         value={selectedSource}
@@ -671,7 +666,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                         }}
                         title="Sélectionner le site source"
                         ariaLabel="Sélectionner le site source"
-                        className="max-w-[140px] sm:max-w-[180px]"
+                        className="w-full sm:w-auto sm:max-w-[180px]"
                         menuMinWidth={190}
                         options={SOURCE_OPTIONS.map((src) => ({
                           value: src.id,
@@ -682,7 +677,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                     </div>
 
                     {/* Search Input */}
-                    <div className="relative flex-1 flex items-center">
+                    <div className="relative order-1 sm:order-2 basis-full sm:basis-auto sm:flex-1 min-w-0 flex items-center bg-slate-50 dark:bg-[#18181A] sm:bg-transparent border border-slate-300 dark:border-[#333] sm:border-0 focus-within:border-blue-500 rounded-lg sm:rounded-none shadow-inner sm:shadow-none transition-colors">
                       <Search className="w-4 h-4 text-slate-600 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         id="song-import-search-input"
@@ -690,7 +685,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                         placeholder="Rechercher par titre, artiste, paroles..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full bg-transparent pl-9 pr-9 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none"
+                        className="w-full min-w-0 bg-transparent pl-9 pr-9 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none"
                         autoFocus
                       />
                       {searchQuery && (
@@ -713,7 +708,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                   <button
                     type="submit"
                     disabled={isSearchingOnline || !searchQuery.trim()}
-                    className="flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg font-semibold text-xs sm:text-sm shadow-md transition-colors whitespace-nowrap cursor-pointer"
+                    className="order-3 shrink-0 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg font-semibold text-xs sm:text-sm shadow-md transition-colors whitespace-nowrap cursor-pointer"
                   >
                     {isSearchingOnline ? (
                       <>
@@ -1228,9 +1223,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
 
             {/* Preview Body */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#F4F6F9] dark:bg-[#0A0A0B]">
-              <pre className="font-mono text-xs text-slate-800 dark:text-gray-200 whitespace-pre-wrap leading-relaxed">
-                {previewSong.contentChordPro}
-              </pre>
+              <ChordProFormattedPreview chordPro={previewSong.contentChordPro || ''} clean />
             </div>
 
             {/* Preview Footer Actions */}

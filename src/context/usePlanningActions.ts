@@ -1,10 +1,10 @@
 import React, { useCallback } from 'react';
-import { OperationType, db, deleteDoc, doc, handleFirestoreError, serverTimestamp, setDoc, updateDoc } from '../firebase';
+import { OperationType, db, deleteDoc, doc, logFirestoreError, serverTimestamp, setDoc, updateDoc } from '../firebase';
 import { AvailabilityRequest, AvailabilityRequestScope, Group, NotificationType, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningLocation, PlanningPole, PlanningSlotStatus, PlanningTeam, Setlist, UserProfile } from '../types';
 import { normalizeMemberGroupColor } from '../utils/memberGroupsUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { appendSetlistToDerouleMoments, buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, getTodayIsoDate, isValidIsoDate, makeAvailabilityDocId, normalizePlanningEventType, removeSetlistFromDerouleMoments, resolveAssignmentTeamIds, resolvePrimarySetlistFromDeroule, sanitizeDerouleSetlistMoments, sanitizePlanningSlots, sanitizePlanningTeamIds, sanitizePlanningTeamMembers, sanitizePlanningTeamNames } from '../utils/planningUtils';
-import { stripUndefined } from './appContextShared';
+import { getFirestoreWriteErrorMessage, stripUndefined } from './appContextShared';
 
 interface UsePlanningActionsDeps {
   allUsers: UserProfile[];
@@ -92,8 +92,10 @@ export function usePlanningActions({
         updatedAt: serverTimestamp()
       }));
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.CREATE, `groups/${groupId}/planning_teams/${newId}`);
+        logFirestoreError(e, OperationType.CREATE, `groups/${groupId}/planning_teams/${newId}`);
       }
       console.warn('Saved planning team locally:', e);
     }
@@ -141,8 +143,10 @@ export function usePlanningActions({
         updatedAt: serverTimestamp()
       }));
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_teams/${id}`);
+        logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_teams/${id}`);
       }
       console.warn('Updated planning team locally:', e);
     }
@@ -158,8 +162,10 @@ export function usePlanningActions({
     try {
       await deleteDoc(doc(db, 'groups', groupId, 'planning_teams', id));
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_teams/${id}`);
+        logFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_teams/${id}`);
       }
       console.warn('Deleted planning team locally:', e);
     }
@@ -209,8 +215,10 @@ export function usePlanningActions({
         updatedAt: serverTimestamp()
       }));
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.CREATE, `groups/${groupId}/planning_locations/${newId}`);
+        logFirestoreError(e, OperationType.CREATE, `groups/${groupId}/planning_locations/${newId}`);
       }
       console.warn('Saved planning location locally:', e);
     }
@@ -285,8 +293,10 @@ export function usePlanningActions({
         updatedAt: serverTimestamp()
       });
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_locations/${id}`);
+        logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_locations/${id}`);
       }
       console.warn('Updated planning location locally:', e);
     }
@@ -302,8 +312,10 @@ export function usePlanningActions({
     try {
       await deleteDoc(doc(db, 'groups', groupId, 'planning_locations', id));
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_locations/${id}`);
+        logFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_locations/${id}`);
       }
       console.warn('Deleted planning location locally:', e);
     }
@@ -379,14 +391,20 @@ export function usePlanningActions({
             updatedAt: serverTimestamp()
           }));
         } catch (err: any) {
+          const msg = getFirestoreWriteErrorMessage(err);
+          if (msg) showNotification(msg, 'error', 5500);
           if (err?.code === 'permission-denied') {
-            handleFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_availabilities/${docId}`);
+            logFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_availabilities/${docId}`);
           }
         }
-      } else if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.WRITE, `groups/${groupId}/planning_availabilities/${docId}`);
       } else {
-        console.warn('Saved planning availability locally:', e);
+        const msg = getFirestoreWriteErrorMessage(e);
+        if (msg) showNotification(msg, 'error', 5500);
+        if (e?.code === 'permission-denied') {
+          logFirestoreError(e, OperationType.WRITE, `groups/${groupId}/planning_availabilities/${docId}`);
+        } else {
+          console.warn('Saved planning availability locally:', e);
+        }
       }
     }
   }, [blockIfGuest, currentGroup?.id, currentUser?.uid, currentUser?.displayName, allUsers, planningAvailabilities, showNotification]);
@@ -401,8 +419,10 @@ export function usePlanningActions({
     try {
       await deleteDoc(doc(db, 'groups', groupId, 'planning_availabilities', id));
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_availabilities/${id}`);
+        logFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_availabilities/${id}`);
       }
       console.warn('Deleted planning availability locally:', e);
     }
@@ -545,14 +565,20 @@ export function usePlanningActions({
             updatedAt: serverTimestamp()
           });
         } catch (err: any) {
+          const msg = getFirestoreWriteErrorMessage(err);
+          if (msg) showNotification(msg, 'error', 5500);
           if (err?.code === 'permission-denied') {
-            handleFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_assignments/${resolvedId}`);
+            logFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_assignments/${resolvedId}`);
           }
         }
-      } else if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.WRITE, `groups/${groupId}/planning_assignments/${resolvedId}`);
       } else {
-        console.warn('Saved planning assignment locally:', e);
+        const msg = getFirestoreWriteErrorMessage(e);
+        if (msg) showNotification(msg, 'error', 5500);
+        if (e?.code === 'permission-denied') {
+          logFirestoreError(e, OperationType.WRITE, `groups/${groupId}/planning_assignments/${resolvedId}`);
+        } else {
+          console.warn('Saved planning assignment locally:', e);
+        }
       }
     }
 
@@ -565,8 +591,10 @@ export function usePlanningActions({
           updatedByName: payload.updatedByName,
           updatedAt: serverTimestamp()
         }).catch((err: any) => {
+          const msg = getFirestoreWriteErrorMessage(err);
+          if (msg) showNotification(msg, 'error', 5500);
           if (err?.code === 'permission-denied') {
-            handleFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_assignments/${child.id}`);
+            logFirestoreError(err, OperationType.WRITE, `groups/${groupId}/planning_assignments/${child.id}`);
           } else {
             console.warn('Synced linked rehearsal locally:', err);
           }
@@ -595,8 +623,10 @@ export function usePlanningActions({
       try {
         await deleteDoc(doc(db, 'groups', groupId, 'planning_assignments', delId));
       } catch (e: any) {
+        const msg = getFirestoreWriteErrorMessage(e);
+        if (msg) showNotification(msg, 'error', 5500);
         if (e?.code === 'permission-denied') {
-          handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_assignments/${delId}`);
+          logFirestoreError(e, OperationType.DELETE, `groups/${groupId}/planning_assignments/${delId}`);
         }
         console.warn('Deleted planning assignment locally:', e);
       }
@@ -728,8 +758,10 @@ export function usePlanningActions({
         updatedAt: serverTimestamp()
       });
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.WRITE, `groups/${groupId}/availability_requests/${reqId}`);
+        logFirestoreError(e, OperationType.WRITE, `groups/${groupId}/availability_requests/${reqId}`);
       }
       console.warn('Create availability request notice:', e);
     }
@@ -747,8 +779,10 @@ export function usePlanningActions({
     try {
       await deleteDoc(doc(db, 'groups', groupId, 'availability_requests', id));
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.DELETE, `groups/${groupId}/availability_requests/${id}`);
+        logFirestoreError(e, OperationType.DELETE, `groups/${groupId}/availability_requests/${id}`);
       }
       console.warn('Delete availability request notice:', e);
     }
@@ -790,8 +824,10 @@ export function usePlanningActions({
         updatedAt: serverTimestamp()
       });
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_assignments/${assignmentId}`);
+        logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_assignments/${assignmentId}`);
       }
       console.warn('Respond to planning slot notice:', e);
     }

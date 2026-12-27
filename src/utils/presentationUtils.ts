@@ -23,8 +23,11 @@ export interface PresentationSlide {
   secondaryLanguage?: string;
   sectionType?: string;
   sectionOccurrenceIndex?: number;
+  sectionSourceIndex?: number;
   sectionRepeat?: number;
 }
+
+export type PupitreViewMode = 'structure' | 'sections';
 
 export interface PresentationQueueItem {
   uid: string;
@@ -191,6 +194,7 @@ export interface PresentationState {
   secondaryLines?: string[];
   textAnimation?: PresentationTextAnimationConfig;
   updatedAt: number;
+  seq?: number;
 }
 
 export type TextAnimationGranularity = 'letter' | 'word' | 'line' | 'block';
@@ -311,6 +315,7 @@ export const MIN_RESPONSIVE_FONT_PX = 20;
 export const BACKGROUND_IMAGE_KEY = 'melobook_presentation_bg_image';
 export const BACKGROUND_OVERLAY_KEY = 'melobook_presentation_bg_overlay';
 export const AUTO_LAYOUT_KEY = 'melobook_presentation_auto_layout';
+export const PUPITRE_VIEW_MODE_KEY = 'melobook_presentation_pupitre_view_mode';
 export const QUEUE_SESSION_STORAGE_KEY = 'melobook_presentation_queue_session_v1';
 const MAX_LINES_PER_SLIDE = 4; // Découpage automatique adapté pour lisibilité projection
 
@@ -372,6 +377,20 @@ export function getSavedAutoLayout(): boolean {
 export function saveAutoLayout(enabled: boolean): void {
   try {
     localStorage.setItem(AUTO_LAYOUT_KEY, enabled ? 'true' : 'false');
+  } catch {}
+}
+
+export function getSavedPupitreViewMode(): PupitreViewMode {
+  try {
+    const raw = localStorage.getItem(PUPITRE_VIEW_MODE_KEY);
+    if (raw === 'sections' || raw === 'structure') return raw;
+  } catch {}
+  return 'structure';
+}
+
+export function savePupitreViewMode(mode: PupitreViewMode): void {
+  try {
+    localStorage.setItem(PUPITRE_VIEW_MODE_KEY, mode);
   } catch {}
 }
 
@@ -675,12 +694,26 @@ function partitionLinesBalanced(lines: string[], budget: LayoutBudget): string[]
   return result;
 }
 
+function normalizeSectionLyricsSignature(stanzas: string[][]): string {
+  return stanzas
+    .map(stanza => stanza.join(' '))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
 function extractSongSectionsForProjection(
   parsed: ParsedSongData,
   sectionRepeatsOverride?: Record<number, number>,
-  sectionStructureOverride?: SetlistSectionEntry[] | null
-): { secTitle: string; secType: string; stanzas: string[][]; sectionRepeat: number }[] {
-  const sectionsOut: { secTitle: string; secType: string; stanzas: string[][]; sectionRepeat: number }[] = [];
+  sectionStructureOverride?: SetlistSectionEntry[] | null,
+  viewMode: PupitreViewMode = 'structure'
+): { secTitle: string; secType: string; stanzas: string[][]; sectionRepeat: number; sourceIndex: number }[] {
+  const isSimpleSections = viewMode === 'sections';
+  const sectionsOut: { secTitle: string; secType: string; stanzas: string[][]; sectionRepeat: number; sourceIndex: number }[] = [];
+  const fallbackCandidates: { secTitle: string; secType: string; stanzas: string[][]; sectionRepeat: number; sourceIndex: number }[] = [];
+  const seenSourceIndices = new Set<number>();
+  const seenLyricsSigs = new Set<string>();
   const effectiveRepeats = buildEffectiveSectionRepeats(parsed.sections, sectionRepeatsOverride);
   const resolvedList = resolveEffectiveSections(parsed.sections, sectionStructureOverride ?? undefined);
 
@@ -730,8 +763,38 @@ function extractSongSectionsForProjection(
     }
 
     if (stanzas.length === 0) continue;
+
+    if (isSimpleSections) {
+      const sig = normalizeSectionLyricsSignature(stanzas);
+      const isUniqueSource = !seenSourceIndices.has(origIdx);
+      const isUniqueLyrics = !sig || !seenLyricsSigs.has(sig);
+
+      if (resolved.isRecall || resolved.isDuplicate) {
+        if (isUniqueSource && isUniqueLyrics) {
+          fallbackCandidates.push({ secTitle, secType: typeLower, stanzas, sectionRepeat: 1, sourceIndex: origIdx });
+        }
+        continue;
+      }
+      if (!isUniqueSource || !isUniqueLyrics) continue;
+      seenSourceIndices.add(origIdx);
+      if (sig) seenLyricsSigs.add(sig);
+      sectionsOut.push({ secTitle, secType: typeLower, stanzas, sectionRepeat: 1, sourceIndex: origIdx });
+      continue;
+    }
+
     const sectionRepeat = effectiveRepeats[origIdx]?.effectiveRepeat ?? clampSectionRepeat(section.repeat || 1);
-    sectionsOut.push({ secTitle, secType: typeLower, stanzas, sectionRepeat });
+    sectionsOut.push({ secTitle, secType: typeLower, stanzas, sectionRepeat, sourceIndex: origIdx });
+  }
+
+  // Fallback if every visible section was a recall with no original visible copy
+  if (isSimpleSections && sectionsOut.length === 0 && fallbackCandidates.length > 0) {
+    for (const candidate of fallbackCandidates) {
+      const sig = normalizeSectionLyricsSignature(candidate.stanzas);
+      if (seenSourceIndices.has(candidate.sourceIndex) || (sig && seenLyricsSigs.has(sig))) continue;
+      seenSourceIndices.add(candidate.sourceIndex);
+      if (sig) seenLyricsSigs.add(sig);
+      sectionsOut.push(candidate);
+    }
   }
 
   return sectionsOut;
@@ -745,7 +808,7 @@ export function buildPresentationSlides(
   chordProText: string,
   explicitTitle?: string,
   maxLines: number = MAX_LINES_PER_SLIDE,
-  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number>; sectionStructureOverride?: SetlistSectionEntry[] | null }
+  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number>; sectionStructureOverride?: SetlistSectionEntry[] | null; viewMode?: PupitreViewMode }
 ): PresentationSlide[] {
   const parsed: ParsedSongData = parseChordPro(chordProText || '');
   const rawTitle = explicitTitle || parsed.title || 'Sans titre';
@@ -755,14 +818,15 @@ export function buildPresentationSlides(
   const sections = extractSongSectionsForProjection(
     parsed,
     options?.sectionRepeatsOverride,
-    options?.sectionStructureOverride
+    options?.sectionStructureOverride,
+    options?.viewMode ?? 'structure'
   );
   const allLyricLines = sections.flatMap(sec => sec.stanzas.flatMap(st => st));
   const budget = useAutoLayout
     ? computeSongLayoutBudget(allLyricLines, maxLines)
     : { effectiveMaxLines: maxLines, charBudget: Infinity };
 
-  const rawSlides: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; sectionRepeat?: number; lines: string[] }[] = [];
+  const rawSlides: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; sectionSourceIndex?: number; sectionRepeat?: number; lines: string[] }[] = [];
 
   sections.forEach((section, secIdx) => {
     const chunks: string[][] = [];
@@ -787,6 +851,7 @@ export function buildPresentationSlides(
         sectionTitle: subTitle,
         sectionType: section.secType || undefined,
         sectionOccurrenceIndex: secIdx,
+        sectionSourceIndex: section.sourceIndex,
         sectionRepeat: section.sectionRepeat > 1 ? section.sectionRepeat : undefined,
         lines: chunkLines
       });
@@ -829,6 +894,7 @@ export function buildPresentationSlides(
     sectionTitle: s.sectionTitle,
     sectionType: s.sectionType,
     sectionOccurrenceIndex: s.sectionOccurrenceIndex,
+    sectionSourceIndex: s.sectionSourceIndex,
     sectionRepeat: s.sectionRepeat,
     lines: s.lines,
     slideIndex: idx,
@@ -848,9 +914,10 @@ export function buildBilingualPresentationSlides(
   secondaryLang: string = 'Anglais',
   format: 'stacked' | 'columns' = 'stacked',
   maxLines: number = format === 'stacked' ? 3 : 4,
-  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number>; sectionStructureOverride?: SetlistSectionEntry[] | null }
+  options?: { autoLayout?: boolean; sectionRepeatsOverride?: Record<number, number>; sectionStructureOverride?: SetlistSectionEntry[] | null; viewMode?: PupitreViewMode }
 ): PresentationSlide[] {
   const useAutoLayout = Boolean(options?.autoLayout);
+  const viewMode = options?.viewMode ?? 'structure';
   const { alignedSecondaryChordPro } = alignChordProStructures(
     primaryChordPro,
     secondaryChordPro,
@@ -865,9 +932,10 @@ export function buildBilingualPresentationSlides(
   const pSections = extractSongSectionsForProjection(
     pParsed,
     options?.sectionRepeatsOverride,
-    options?.sectionStructureOverride
+    options?.sectionStructureOverride,
+    viewMode
   );
-  const sSections = extractSongSectionsForProjection(sParsed);
+  const sSections = extractSongSectionsForProjection(sParsed, undefined, undefined, viewMode);
 
   const sameStructure =
     pSections.length > 0 &&
@@ -889,7 +957,7 @@ export function buildBilingualPresentationSlides(
     const sharedBudget = useAutoLayout
       ? computeSongLayoutBudget(combinedMaxLines, maxLines)
       : { effectiveMaxLines: maxLines, charBudget: Infinity };
-    const rawPaired: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; sectionRepeat?: number; lines: string[]; secondaryLines: string[] }[] = [];
+    const rawPaired: { sectionTitle: string; sectionType?: string; sectionOccurrenceIndex?: number; sectionSourceIndex?: number; sectionRepeat?: number; lines: string[]; secondaryLines: string[] }[] = [];
 
     pSections.forEach((ps, sIdx) => {
       const secChunksP: string[][] = [];
@@ -924,6 +992,7 @@ export function buildBilingualPresentationSlides(
           sectionTitle: subTitle,
           sectionType: ps.secType || undefined,
           sectionOccurrenceIndex: sIdx,
+          sectionSourceIndex: ps.sourceIndex,
           sectionRepeat: ps.sectionRepeat > 1 ? ps.sectionRepeat : undefined,
           lines: chunkP,
           secondaryLines: secChunksS[cIdx] || []
@@ -939,6 +1008,7 @@ export function buildBilingualPresentationSlides(
         sectionTitle: item.sectionTitle,
         sectionType: item.sectionType,
         sectionOccurrenceIndex: item.sectionOccurrenceIndex,
+        sectionSourceIndex: item.sectionSourceIndex,
         sectionRepeat: item.sectionRepeat,
         lines: item.lines,
         slideIndex: i,
@@ -957,9 +1027,13 @@ export function buildBilingualPresentationSlides(
   const pSlides = buildPresentationSlides(primaryChordPro, primaryTitle, maxLines, {
     autoLayout: useAutoLayout,
     sectionRepeatsOverride: options?.sectionRepeatsOverride,
-    sectionStructureOverride: options?.sectionStructureOverride
+    sectionStructureOverride: options?.sectionStructureOverride,
+    viewMode
   });
-  const sSlides = buildPresentationSlides(effectiveSecondaryChordPro, secondaryTitle, maxLines, { autoLayout: useAutoLayout });
+  const sSlides = buildPresentationSlides(effectiveSecondaryChordPro, secondaryTitle, maxLines, {
+    autoLayout: useAutoLayout,
+    viewMode
+  });
 
   if (pSlides.length === 0 && sSlides.length === 0) return [];
   if (pSlides.length === 0) return sSlides;
@@ -978,6 +1052,7 @@ export function buildBilingualPresentationSlides(
       sectionTitle: pSlide?.sectionTitle || sSlide?.sectionTitle || '',
       sectionType: pSlide?.sectionType || sSlide?.sectionType,
       sectionOccurrenceIndex: pSlide?.sectionOccurrenceIndex ?? sSlide?.sectionOccurrenceIndex,
+      sectionSourceIndex: pSlide?.sectionSourceIndex ?? sSlide?.sectionSourceIndex,
       sectionRepeat: pSlide?.sectionRepeat,
       lines: pSlide?.lines || [],
       slideIndex: i,
@@ -993,6 +1068,73 @@ export function buildBilingualPresentationSlides(
   }
 
   return result;
+}
+
+function stripSlidePaginationSuffix(title: string | undefined): string {
+  return (title || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim().toLowerCase();
+}
+
+export function remapSlideIndexForViewMode(
+  currentIndex: number,
+  fromSlides: PresentationSlide[],
+  toSlides: PresentationSlide[]
+): number {
+  if (toSlides.length === 0) return 0;
+  if (fromSlides.length === 0) return Math.max(0, Math.min(toSlides.length - 1, currentIndex));
+
+  const clampedIdx = Math.max(0, Math.min(fromSlides.length - 1, currentIndex));
+  const active = fromSlides[clampedIdx];
+  if (!active || active.itemType === 'bible') {
+    return Math.max(0, Math.min(toSlides.length - 1, clampedIdx));
+  }
+
+  const occurrenceIdx = active.sectionOccurrenceIndex;
+  let offsetInSection = 0;
+  if (typeof occurrenceIdx === 'number') {
+    for (let i = clampedIdx - 1; i >= 0; i--) {
+      if (fromSlides[i].sectionOccurrenceIndex !== occurrenceIdx) break;
+      offsetInSection++;
+    }
+  }
+
+  // Primary match: same original section index in parsed song
+  if (typeof active.sectionSourceIndex === 'number') {
+    const firstMatchIdx = toSlides.findIndex(s => s.sectionSourceIndex === active.sectionSourceIndex);
+    if (firstMatchIdx !== -1) {
+      let targetIdx = firstMatchIdx;
+      const targetOcc = toSlides[firstMatchIdx].sectionOccurrenceIndex;
+      while (
+        targetIdx - firstMatchIdx < offsetInSection &&
+        targetIdx + 1 < toSlides.length &&
+        (typeof targetOcc !== 'number' || toSlides[targetIdx + 1].sectionOccurrenceIndex === targetOcc) &&
+        toSlides[targetIdx + 1].sectionSourceIndex === active.sectionSourceIndex
+      ) {
+        targetIdx++;
+      }
+      return targetIdx;
+    }
+  }
+
+  // Fallback: match by normalized base section title (for duplicated manual sections)
+  const targetTitle = stripSlidePaginationSuffix(active.sectionTitle);
+  if (targetTitle) {
+    const titleMatchIdx = toSlides.findIndex(s => stripSlidePaginationSuffix(s.sectionTitle) === targetTitle);
+    if (titleMatchIdx !== -1) {
+      const targetOcc = toSlides[titleMatchIdx].sectionOccurrenceIndex;
+      let targetIdx = titleMatchIdx;
+      while (
+        targetIdx - titleMatchIdx < offsetInSection &&
+        targetIdx + 1 < toSlides.length &&
+        typeof targetOcc === 'number' &&
+        toSlides[targetIdx + 1].sectionOccurrenceIndex === targetOcc
+      ) {
+        targetIdx++;
+      }
+      return targetIdx;
+    }
+  }
+
+  return 0;
 }
 
 export interface PupitreSlideEntry {
@@ -1442,52 +1584,167 @@ export function applyRemotePresentationState(state: PresentationState): void {
   } catch {}
 }
 
+const PRESENTATION_SESSION_KEY_PREFIX = 'melobook_pres_key_';
+let localBroadcastSeq = 0;
+
+function randomSessionKey(): string {
+  const bytes = new Uint8Array(18);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function getPresentationSessionKey(groupId?: string): string | undefined {
+  if (!groupId || typeof window === 'undefined') return undefined;
+  try {
+    const val = window.localStorage.getItem(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`)?.trim();
+    return val && /^[a-zA-Z0-9_-]{16,128}$/.test(val) ? val : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function ensurePresentationSessionKey(groupId?: string): string | undefined {
+  if (!groupId || typeof window === 'undefined') return undefined;
+  const existing = getPresentationSessionKey(groupId);
+  if (existing) return existing;
+  const created = randomSessionKey();
+  try {
+    window.localStorage.setItem(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`, created);
+  } catch {}
+  return created;
+}
+
+export function savePresentationSessionKey(groupId: string | undefined, key: string | null | undefined): void {
+  if (!groupId || !key || typeof window === 'undefined') return;
+  if (!/^[a-zA-Z0-9_-]{16,128}$/.test(key)) return;
+  try {
+    window.localStorage.setItem(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`, key);
+  } catch {}
+}
+
+export function rotatePresentationSessionKey(groupId?: string): { previousKey?: string; nextKey?: string } {
+  if (!groupId || typeof window === 'undefined') return {};
+  const previousKey = getPresentationSessionKey(groupId);
+  const nextKey = randomSessionKey();
+  try {
+    window.localStorage.setItem(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`, nextKey);
+  } catch {}
+  return { previousKey, nextKey };
+}
+
+export function buildPresentationDisplayUrl(params: {
+  origin: string;
+  pathname?: string;
+  groupId?: string;
+  songId?: string;
+  sessionKey?: string;
+}): string {
+  const qs = new URLSearchParams({ mode: 'presentation' });
+  if (params.songId) qs.set('songId', params.songId);
+  if (params.groupId) qs.set('groupId', params.groupId);
+  const hash = params.sessionKey ? `#presKey=${encodeURIComponent(params.sessionKey)}` : '';
+  return `${params.origin}${params.pathname || '/' }?${qs.toString()}${hash}`;
+}
+
+/**
+ * Détermine si un état entrant doit remplacer l'état courant.
+ * Utilise le compteur monotone `seq` si présent (immunisé contre la dérive d'horloge), sinon `updatedAt`.
+ */
+export function isNewerPresentationState(
+  currentSeq: number,
+  currentTimestamp: number,
+  incoming: Pick<PresentationState, 'updatedAt' | 'seq'> | null | undefined
+): boolean {
+  if (!incoming || typeof incoming.updatedAt !== 'number') return false;
+  if (typeof incoming.seq === 'number' && Number.isFinite(incoming.seq) && currentSeq > 0) {
+    if (incoming.seq > currentSeq) return true;
+    if (incoming.seq < currentSeq) return false;
+    return incoming.updatedAt >= currentTimestamp;
+  }
+  if (typeof incoming.seq === 'number' && Number.isFinite(incoming.seq) && currentSeq <= 0) {
+    return true;
+  }
+  return incoming.updatedAt >= currentTimestamp;
+}
+
 /**
  * Envoie l'état au récepteur de projection (BroadcastChannel + localStorage + serveur HTTP + relais P2P local)
  */
 export function broadcastPresentationState(state: PresentationState): void {
-  applyRemotePresentationState(state);
+  localBroadcastSeq += 1;
+  const stamped: PresentationState = {
+    ...state,
+    seq: typeof state.seq === 'number' && state.seq >= localBroadcastSeq ? state.seq : localBroadcastSeq
+  };
+  localBroadcastSeq = stamped.seq!;
+
+  applyRemotePresentationState(stamped);
 
   if (localPresentationRelayHook) {
     try {
-      localPresentationRelayHook(state);
+      localPresentationRelayHook(stamped);
     } catch {}
   }
 
   // Envoi asynchrone au serveur pour contourner tout blocage navigateur/partitionnement
-  pushPresentationStateToServer(state);
+  pushPresentationStateToServer(stamped);
 }
 
 /**
- * Envoi au serveur Express (isolé par groupId et authentifié)
+ * Envoi au serveur Express (isolé par groupId, clé de session et authentifié)
  */
-export async function pushPresentationStateToServer(state: PresentationState, groupIdOverride?: string): Promise<void> {
+export async function pushPresentationStateToServer(
+  state: PresentationState,
+  groupIdOverride?: string,
+  rotation?: { previousKey?: string; nextKey?: string }
+): Promise<void> {
   const groupId = groupIdOverride || state.groupId;
   if (!groupId) return;
   try {
     const { authFetch } = await import('./authFetch');
+    const sessionKey = rotation?.previousKey || ensurePresentationSessionKey(groupId);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (sessionKey) headers['X-Presentation-Key'] = sessionKey;
+    if (rotation?.nextKey) headers['X-Presentation-Next-Key'] = rotation.nextKey;
     await authFetch('/api/presentation-state', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ groupId, state: { ...state, groupId } })
     });
   } catch {}
 }
 
 /**
- * Récupération depuis le serveur Express (isolé par groupId et authentifié)
+ * Récupération depuis le serveur Express avec statut HTTP (permet de détecter un 403 de session verrouillée)
  */
-export async function fetchPresentationStateFromServer(groupId?: string): Promise<PresentationState | null> {
-  if (!groupId) return null;
+export async function fetchPresentationStateWithStatus(
+  groupId?: string
+): Promise<{ state: PresentationState | null; status: number }> {
+  if (!groupId) return { state: null, status: 0 };
   try {
     const { authFetch } = await import('./authFetch');
-    const res = await authFetch(`/api/presentation-state?groupId=${encodeURIComponent(groupId)}`);
-    if (!res.ok) return null;
+    const sessionKey = getPresentationSessionKey(groupId);
+    const res = await authFetch(`/api/presentation-state?groupId=${encodeURIComponent(groupId)}`, {
+      headers: sessionKey ? { 'X-Presentation-Key': sessionKey } : undefined
+    });
+    if (!res.ok) return { state: null, status: res.status };
     const data = await res.json();
-    return data.state || null;
+    return { state: data.state || null, status: res.status };
   } catch {
-    return null;
+    return { state: null, status: 0 };
   }
+}
+
+/**
+ * Récupération depuis le serveur Express (isolé par groupId, clé de session et authentifié)
+ */
+export async function fetchPresentationStateFromServer(groupId?: string): Promise<PresentationState | null> {
+  const result = await fetchPresentationStateWithStatus(groupId);
+  return result.state;
 }
 
 /**
@@ -1615,7 +1872,7 @@ export function sendDisplayPresence(status: 'alive' | 'closed'): void {
 
   try {
     if (typeof window !== 'undefined' && window.opener && !window.opener.closed) {
-      window.opener.postMessage({ type: openerMsgType, timestamp }, '*');
+      window.opener.postMessage({ type: openerMsgType, timestamp }, window.location.origin);
     }
   } catch {}
 }

@@ -4,6 +4,31 @@ import { User as FirebaseUser } from 'firebase/auth';
 
 export const EMPTY_NOTIFICATIONS: AppNotification[] = [];
 
+export const SYNC_SOFT_CAPS = {
+  songs: 1500,
+  setlists: 500,
+  members: 500,
+  customPads: 100,
+} as const;
+
+export const getFirestoreWriteErrorMessage = (
+  error: unknown,
+  isOnline = typeof navigator === 'undefined' ? true : navigator.onLine
+): string | null => {
+  const code = (error as { code?: string } | null)?.code;
+  if (!isOnline || code === 'unavailable' || code === 'cancelled') return null;
+  if (code === 'permission-denied' || code === 'unauthenticated') {
+    return 'Permission refusée — modification non enregistrée sur le serveur.';
+  }
+  if (code === 'resource-exhausted') {
+    return 'Quota Firestore atteint — modification non enregistrée sur le serveur.';
+  }
+  if (code === 'invalid-argument' || code === 'failed-precondition') {
+    return 'Données refusées par le serveur — modification non synchronisée.';
+  }
+  return 'Échec de la synchronisation serveur — vérifiez votre connexion et réessayez.';
+};
+
 export const stripUndefined = <T extends Record<string, any>>(obj: T): T => {
   const result: Record<string, any> = {};
   for (const [k, v] of Object.entries(obj)) {

@@ -14,7 +14,7 @@ import {
   Music,
   ShieldCheck,
   AlertTriangle,
-  ExternalLink,
+  Copy,
   RefreshCw,
   Radio,
   Lock,
@@ -248,6 +248,7 @@ export const Tuner: React.FC = () => {
   const [isRequestingPermission, setIsRequestingPermission] = useState<boolean>(false);
   const [errorDetails, setErrorDetails] = useState<TunerErrorInfo | null>(null);
   const [hasAttemptedMic, setHasAttemptedMic] = useState<boolean>(false);
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
@@ -789,11 +790,25 @@ export const Tuner: React.FC = () => {
                 {isInIframe && (
                   <button
                     type="button"
-                    onClick={() => window.open(window.location.href, '_blank')}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(window.location.href).then(() => {
+                        setCopiedLink(true);
+                        window.setTimeout(() => setCopiedLink(false), 2000);
+                      }).catch(() => {});
+                    }}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C24] hover:bg-slate-200 dark:hover:bg-[#252530] text-slate-900 dark:text-white border border-slate-300 dark:border-[#30303E] text-xs font-medium transition-all cursor-pointer"
                   >
-                    <ExternalLink className="w-3 h-3 text-blue-600 dark:text-blue-400" />
-                    <span>Plein écran</span>
+                    {copiedLink ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                        <span>Lien copié</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                        <span>Copier le lien</span>
+                      </>
+                    )}
                   </button>
                 )}
 

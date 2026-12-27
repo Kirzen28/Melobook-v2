@@ -1,11 +1,11 @@
 import React from 'react';
 import { BiblePassageData, Song } from '../../types';
 import { getLanguageMeta } from '../../utils/languageUtils';
-import { CountdownThemeId, MediaPresentationState, PresentationQueueItem, PresentationSlide } from '../../utils/presentationUtils';
+import { CountdownThemeId, MediaPresentationState, PresentationQueueItem, PresentationSlide, PupitreViewMode } from '../../utils/presentationUtils';
 import { AppSelect } from '../AppSelect';
 import { BibleProjectionHandle, BibleProjectionModule } from '../BibleProjectionModule';
 import { MediaProjectionHandle, MediaProjectionModule } from '../MediaProjectionModule';
-import { BookOpen, ChevronDown, Columns, Edit3, Film, Globe, Languages, LayoutGrid, ListPlus, Loader2, Music, Play, Repeat, RotateCcw, Sparkles } from 'lucide-react';
+import { BookOpen, ChevronDown, Columns, Edit3, Film, Globe, Languages, LayoutGrid, List, ListPlus, ListTree, Loader2, Music, Play, Repeat, RotateCcw, Sparkles } from 'lucide-react';
 
 export interface PresentationModulePanelProps {
   activeAiTranslation: any;
@@ -45,6 +45,8 @@ export interface PresentationModulePanelProps {
   handleStopMedia: any;
   handleToggleAutoLayout: any;
   handleToggleBilingualMode: any;
+  pupitreViewMode: PupitreViewMode;
+  onChangePupitreViewMode: (mode: PupitreViewMode) => void;
   isAligningLinked: boolean;
   isBilingualMode: boolean;
   isPupitreSongView: boolean;
@@ -119,6 +121,8 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
   handleStopMedia,
   handleToggleAutoLayout,
   handleToggleBilingualMode,
+  pupitreViewMode,
+  onChangePupitreViewMode,
   isAligningLinked,
   isBilingualMode,
   isPupitreSongView,
@@ -158,71 +162,72 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
     <>
         <div className={`w-full flex flex-col min-h-0 ${activePupitreTab === 'songs' ? 'lg:flex-1 lg:min-w-0 lg:h-full' : 'lg:flex-1 lg:min-w-0'}`}>
           <div className={`bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222228] rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col gap-4 w-full min-h-0 ${activePupitreTab === 'songs' ? 'lg:h-full' : ''}`}>
-            {/* Single-row toolbar: module tabs left, contextual actions right */}
-            <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-slate-200 dark:border-[#202028] shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#16161D] p-1 border border-slate-200 dark:border-[#262632] rounded-xl shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setActivePupitreTab('songs')}
-                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                      activePupitreTab === 'songs'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
-                    }`}
-                  >
-                    <Music className="w-3.5 h-3.5 shrink-0" />
-                    <span>Pupitre</span>
-                    {visibleQueueCount > 0 && (
-                      <span
-                        className={`text-[10px] font-mono tabular-nums ${
-                          activePupitreTab === 'songs' ? 'text-blue-100' : 'text-slate-500 dark:text-gray-500'
-                        }`}
-                      >
-                        {visibleQueueCount}
-                      </span>
-                    )}
-                  </button>
+            {/* Two-row toolbar: full-width module tabs top, contextual info & actions bottom */}
+            <div className="flex flex-col gap-3 pb-3 border-b border-slate-200 dark:border-[#202028] shrink-0">
+              <div className="grid grid-cols-3 gap-1 w-full bg-slate-100 dark:bg-[#16161D] p-1 border border-slate-200 dark:border-[#262632] rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setActivePupitreTab('songs')}
+                  className={`h-9 w-full px-2 sm:px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    activePupitreTab === 'songs'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
+                  }`}
+                >
+                  <Music className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Pupitre</span>
+                  {visibleQueueCount > 0 && (
+                    <span
+                      className={`text-[10px] font-mono tabular-nums shrink-0 ${
+                        activePupitreTab === 'songs' ? 'text-blue-100' : 'text-slate-500 dark:text-gray-500'
+                      }`}
+                    >
+                      {visibleQueueCount}
+                    </span>
+                  )}
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setActivePupitreTab('bible')}
-                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-                      activePupitreTab === 'bible'
-                        ? 'bg-amber-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
-                    }`}
-                  >
-                    <BookOpen className={`w-3.5 h-3.5 shrink-0 ${activePupitreTab === 'bible' ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`} />
-                    <span>Bible</span>
-                    {liveDirectBible && (
-                      <span className="text-[10px] font-bold uppercase text-amber-200">
-                        · Live
-                      </span>
-                    )}
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePupitreTab('bible')}
+                  className={`h-9 w-full px-2 sm:px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                    activePupitreTab === 'bible'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
+                  }`}
+                >
+                  <BookOpen className={`w-3.5 h-3.5 shrink-0 ${activePupitreTab === 'bible' ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`} />
+                  <span className="truncate">Bible</span>
+                  {liveDirectBible && (
+                    <span className={`text-[10px] font-bold uppercase shrink-0 ${activePupitreTab === 'bible' ? 'text-amber-100' : 'text-amber-600 dark:text-amber-400'}`}>
+                      · Live
+                    </span>
+                  )}
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setActivePupitreTab('media')}
-                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
-                      activePupitreTab === 'media'
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
-                    }`}
-                  >
-                    <Film className={`w-3.5 h-3.5 shrink-0 ${activePupitreTab === 'media' ? 'text-white' : 'text-purple-600 dark:text-purple-400'}`} />
-                    <span>Média</span>
-                    {liveDirectMedia?.isActive && (
-                      <span className="text-[10px] font-bold uppercase text-purple-200">
-                        · Live
-                      </span>
-                    )}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActivePupitreTab('media')}
+                  className={`h-9 w-full px-2 sm:px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
+                    activePupitreTab === 'media'
+                      ? 'bg-purple-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
+                  }`}
+                >
+                  <Film className={`w-3.5 h-3.5 shrink-0 ${activePupitreTab === 'media' ? 'text-white' : 'text-purple-600 dark:text-purple-400'}`} />
+                  <span className="truncate">Média</span>
+                  {liveDirectMedia?.isActive && (
+                    <span className={`text-[10px] font-bold uppercase shrink-0 ${activePupitreTab === 'media' ? 'text-purple-100' : 'text-purple-600 dark:text-purple-400'}`}>
+                      · Live
+                    </span>
+                  )}
+                </button>
+              </div>
 
+              {/* Row 2: left slide/reference info, right contextual actions */}
+              <div className="flex items-center justify-between flex-wrap gap-2 min-w-0">
                 {activePupitreTab === 'songs' && (
-                  <div className="hidden xl:flex items-center gap-1.5 text-xs text-slate-500 dark:text-gray-400 font-medium whitespace-nowrap min-w-0 truncate">
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-gray-400 font-medium whitespace-nowrap min-w-0 truncate">
                     {currentQueueItem?.type === 'bible' && currentQueueItem.bibleData ? (
                       <span className="truncate text-amber-700 dark:text-amber-300">
                         {currentQueueItem.bibleData.referenceText} · {currentSlides.length} diapo{currentSlides.length > 1 ? 's' : ''}
@@ -239,13 +244,49 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                     )}
                   </div>
                 )}
-              </div>
 
-              {/* Right contextual actions */}
-              <div className="flex items-center gap-1.5 flex-wrap ml-auto">
+                {/* Right contextual actions */}
+                <div className="flex items-center gap-1.5 flex-wrap ml-auto">
+                {activePupitreTab === 'songs' && (
+                  <div
+                    role="group"
+                    aria-label="Mode d'affichage des sections"
+                    className="flex items-center gap-0.5 bg-slate-100 dark:bg-[#16161D] p-0.5 border border-slate-200 dark:border-[#262632] rounded-xl shrink-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onChangePupitreViewMode('structure')}
+                      aria-pressed={pupitreViewMode === 'structure'}
+                      className={`h-7 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        pupitreViewMode === 'structure'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
+                      }`}
+                      title="Vue Structure : ordre complet du chant avec répétitions et rappels"
+                    >
+                      <ListTree className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Structure</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangePupitreViewMode('sections')}
+                      aria-pressed={pupitreViewMode === 'sections'}
+                      className={`h-7 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        pupitreViewMode === 'sections'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#20202A]'
+                      }`}
+                      title="Vue Sections : liste simple sans duplications, rappels ni répétitions"
+                    >
+                      <List className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Sections</span>
+                    </button>
+                  </div>
+                )}
+
                 {activePupitreTab === 'songs' && currentSong && currentQueueItem?.type !== 'bible' && (
                   <div className="flex items-center gap-1.5">
-                    <div className="flex items-center relative">
+                    <div className="flex items-center gap-1.5 relative">
                       <div className="relative">
                         <button
                           type="button"
@@ -615,6 +656,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                   <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                   <span>Projeter</span>
                 </button>
+                </div>
               </div>
             </div>
 

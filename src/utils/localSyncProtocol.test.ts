@@ -110,6 +110,20 @@ async function runTests() {
   assert.equal(merged.upsertedSongs.length, 0); // local is newer
   assert.equal(merged.conflicts.length, 1); // within 5 min window & different devices
 
+  // Even when remote is newer within the conflict window, local song is preserved until user resolves
+  const songARemoteNewer: Song = {
+    ...songA,
+    key: 'D',
+    contentChordPro: '[D]Modif distante plus récente',
+    updatedAt: '2026-12-26T10:02:00.000Z'
+  };
+  const opsRemoteNewer = computeDeltaOps([songARemoteNewer], [], [], digestEmpty, 'dev_remote');
+  const mergedConflict = mergeDeltaOps([songALocalNewer], [], [], opsRemoteNewer, 'dev_local', 'grp_1');
+  assert.equal(mergedConflict.upsertedSongs.length, 0);
+  assert.equal(mergedConflict.conflicts.length, 1);
+  assert.equal(mergedConflict.conflicts[0].localSong.key, 'A');
+  assert.equal(mergedConflict.conflicts[0].remoteSong.key, 'D');
+
   // Tombstone deletes older live song
   const deleteResult = mergeDeltaOps(
     [songALocalNewer],

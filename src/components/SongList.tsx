@@ -796,11 +796,13 @@ export const SongList: React.FC = () => {
         notes: '',
         targetDuration: 25
       });
+      if (!createdId) return;
       setSelectedSetlistIds(prev => [...prev, createdId]);
       setNewSetlistName('');
       setIsCreatingNewSetlist(false);
     } catch (e) {
       console.error('Error creating setlist:', e);
+      showNotification('Impossible de créer la setlist.', 'error', 5000);
     }
   };
 
@@ -826,6 +828,7 @@ export const SongList: React.FC = () => {
       }
     } catch (e) {
       console.error('Error updating setlists:', e);
+      showNotification('Impossible de mettre à jour les setlists.', 'error', 5000);
     } finally {
       setIsSavingSetlists(false);
       setAddToSetlistSong(null);
@@ -1068,6 +1071,7 @@ export const SongList: React.FC = () => {
       setIsAssignCategoryModalOpen(false);
     } catch (e) {
       console.error('Error saving batch categories:', e);
+      showNotification('Impossible de mettre à jour les catégories.', 'error', 5000);
     } finally {
       setIsSavingBatchCategories(false);
     }
@@ -1167,6 +1171,7 @@ export const SongList: React.FC = () => {
       setBatchLanguageSearch('');
     } catch (e) {
       console.error('Error saving batch language:', e);
+      showNotification('Impossible de mettre à jour la langue des chants.', 'error', 5000);
     } finally {
       setIsSavingBatchLanguages(false);
     }
@@ -1213,6 +1218,7 @@ export const SongList: React.FC = () => {
         notes: '',
         targetDuration: 25
       });
+      if (!createdId) return;
 
       setSelectedBatchSetlistIds(prev => [...prev, createdId]);
       setInitialBatchSetlistIds(prev => [...prev, createdId]);
@@ -1221,6 +1227,7 @@ export const SongList: React.FC = () => {
       setIsBatchCreatingSetlist(false);
     } catch (e) {
       console.error('Error creating setlist in batch modal:', e);
+      showNotification('Impossible de créer la setlist.', 'error', 5000);
     }
   };
 
@@ -1277,6 +1284,7 @@ export const SongList: React.FC = () => {
       setIsAssignSetlistModalOpen(false);
     } catch (e) {
       console.error('Error saving batch setlists:', e);
+      showNotification('Impossible de mettre à jour les setlists.', 'error', 5000);
     } finally {
       setIsSavingBatchSetlists(false);
     }
@@ -1295,6 +1303,7 @@ export const SongList: React.FC = () => {
       setIsMultiDeleteModalOpen(false);
     } catch (e) {
       console.error('Error deleting selected songs:', e);
+      showNotification('Impossible de supprimer la sélection.', 'error', 5000);
     } finally {
       setIsDeletingMultiple(false);
     }
@@ -1330,6 +1339,7 @@ export const SongList: React.FC = () => {
     } catch (err) {
       console.error('Error exporting songs to PDF:', err);
       setExportNotification('Erreur lors de la création du PDF.');
+      showNotification('Erreur lors de la création du PDF.', 'error', 5000);
       setTimeout(() => setExportNotification(null), 3500);
     } finally {
       setIsExportingPdf(false);

@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { OperationType, auth, db, deleteDoc, doc, handleFirestoreError, serverTimestamp, setDoc, updateDoc } from '../firebase';
+import { OperationType, auth, db, deleteDoc, doc, logFirestoreError, serverTimestamp, setDoc, updateDoc } from '../firebase';
 import { SongCategoriesConfig, NotificationType, Group, PlanningAssignment, Setlist, SetlistHistoryRecord, SetlistSongOverride, Song, UserProfile } from '../types';
 import { filterExcludedCategoryTags } from '../utils/categoryUtils';
 import { fetchYouTubeDuration, getYouTubeVideoId } from '../utils/chordUtils';
@@ -7,7 +7,7 @@ import { deleteSetlistFromIndexedDB, deleteSongFromIndexedDB } from '../utils/in
 import { detectSongLanguage } from '../utils/languageUtils';
 import { getPersonalSongStorageKey, normalizePersonalKeyValue } from '../utils/personalMusicSettings';
 import { buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, normalizePlanningEventType, removeSetlistFromDerouleMoments, resolvePrimarySetlistFromDeroule } from '../utils/planningUtils';
-import { stripUndefined } from './appContextShared';
+import { getFirestoreWriteErrorMessage, stripUndefined } from './appContextShared';
 import { notifyLocalEntityMutation } from '../utils/localSyncBridge';
 
 interface UseSongAndSetlistActionsDeps {
@@ -164,6 +164,8 @@ export function useSongAndSetlistActions({
         }).catch(() => {});
       }
     } catch (e) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       console.warn('Saved song locally (Firestore offline/error):', e);
     }
 
@@ -242,8 +244,10 @@ export function useSongAndSetlistActions({
           if (existing) {
             setSelectedSong(prev => (prev && prev.id === id) ? existing : prev);
           }
-          showNotification("Erreur lors de l'enregistrement", 'error');
-          handleFirestoreError(fallbackErr, OperationType.UPDATE, `groups/${groupId}/songs/${id}`);
+          const msg = getFirestoreWriteErrorMessage(fallbackErr) || "Erreur lors de l'enregistrement";
+          showNotification(msg, 'error', 5500);
+          logFirestoreError(fallbackErr, OperationType.UPDATE, `groups/${groupId}/songs/${id}`);
+          return;
         }
       }
       if (e?.code === 'unavailable') {
@@ -255,8 +259,9 @@ export function useSongAndSetlistActions({
       if (existing) {
         setSelectedSong(prev => (prev && prev.id === id) ? existing : prev);
       }
-      showNotification("Erreur lors de l'enregistrement", 'error');
-      handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/songs/${id}`);
+      const msg = getFirestoreWriteErrorMessage(e) || "Erreur lors de l'enregistrement";
+      showNotification(msg, 'error', 5500);
+      logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/songs/${id}`);
     }
   }, [songs, currentGroup?.id, showNotification]);
 
@@ -297,6 +302,8 @@ export function useSongAndSetlistActions({
         const docRef = doc(db, 'groups', u.groupId, 'songs', u.id);
         await updateDoc(docRef, { language: u.language, updatedAt: serverTimestamp() });
       } catch (e) {
+        const msg = getFirestoreWriteErrorMessage(e);
+        if (msg) showNotification(msg, 'error', 5500);
         console.warn('Updated song language locally (Firestore offline/error):', e);
       }
     }
@@ -351,6 +358,8 @@ export function useSongAndSetlistActions({
       try {
         await deleteDoc(doc(db, 'groups', groupId, 'songs', id));
       } catch (e) {
+        const msg = getFirestoreWriteErrorMessage(e);
+        if (msg) showNotification(msg, 'error', 5500);
         console.warn('Deleted song locally:', e);
       }
 
@@ -359,6 +368,8 @@ export function useSongAndSetlistActions({
         try {
           await updateDoc(doc(db, 'groups', st.groupId || groupId, 'setlists', st.id), { songIds: cleanedSongIds });
         } catch (e) {
+          const msg = getFirestoreWriteErrorMessage(e);
+          if (msg) showNotification(msg, 'error', 5500);
           console.warn('Cleaned deleted song from setlist locally:', st.id, e);
         }
       }
@@ -417,6 +428,12 @@ export function useSongAndSetlistActions({
         }
       }
     } catch (e) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) {
+        showNotification(msg, 'error', 5500);
+        console.warn('Updated links locally:', e);
+        return;
+      }
       console.warn('Updated links locally:', e);
     }
 
@@ -491,6 +508,12 @@ export function useSongAndSetlistActions({
         }
       }
     } catch (e) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) {
+        showNotification(msg, 'error', 5500);
+        console.warn('Unlinked songs locally:', e);
+        return;
+      }
       console.warn('Unlinked songs locally:', e);
     }
 
@@ -569,6 +592,8 @@ export function useSongAndSetlistActions({
     try {
       await setDoc(doc(db, 'groups', groupId, 'setlists', newId), stripUndefined({ ...newSetlist, createdAt: serverTimestamp() }));
     } catch (e) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       console.warn('Saved setlist locally:', e);
     }
 
@@ -662,7 +687,13 @@ export function useSongAndSetlistActions({
             updatedBy,
             updatedByName,
             updatedAt: serverTimestamp()
-          }).catch(() => {});
+          }).catch((err: any) => {
+            const msg = getFirestoreWriteErrorMessage(err);
+            if (msg) showNotification(msg, 'error', 5500);
+            if (err?.code === 'permission-denied') {
+              logFirestoreError(err, OperationType.UPDATE, `groups/${groupId}/planning_assignments/${a.id}`);
+            }
+          });
         } else if (childIdSet.has(a.id)) {
           const parent = planningAssignments.find(p => p.id === a.parentAssignmentId || (louangeIdSet.has(p.id) && p.setlistId === id));
           const nextParentTitle = parent
@@ -679,7 +710,13 @@ export function useSongAndSetlistActions({
             updatedBy,
             updatedByName,
             updatedAt: serverTimestamp()
-          }).catch(() => {});
+          }).catch((err: any) => {
+            const msg = getFirestoreWriteErrorMessage(err);
+            if (msg) showNotification(msg, 'error', 5500);
+            if (err?.code === 'permission-denied') {
+              logFirestoreError(err, OperationType.UPDATE, `groups/${groupId}/planning_assignments/${a.id}`);
+            }
+          });
         }
       }
     }
@@ -691,8 +728,14 @@ export function useSongAndSetlistActions({
     try {
       const docRef = doc(db, 'groups', groupId, 'setlists', id);
       await updateDoc(docRef, stripUndefined(cleanSetlistData));
-    } catch (e) {
-      console.warn('Updated setlist locally:', e);
+    } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
+      if (e?.code === 'permission-denied') {
+        logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${id}`);
+      } else {
+        console.warn('Updated setlist locally:', e);
+      }
     }
   }, [setlists, currentGroup?.id, planningAssignments, currentUser?.uid, currentUser?.displayName, showNotification]);
 
@@ -771,6 +814,8 @@ export function useSongAndSetlistActions({
       try {
         await deleteDoc(doc(db, 'groups', groupId, 'setlists', id));
       } catch (e) {
+        const msg = getFirestoreWriteErrorMessage(e);
+        if (msg) showNotification(msg, 'error', 5500);
         console.warn('Deleted setlist locally:', e);
       }
     }
@@ -875,13 +920,15 @@ export function useSongAndSetlistActions({
       const docRef = doc(db, 'groups', groupId, 'setlists', setlistId);
       await updateDoc(docRef, { songOverrides: stripUndefined(updatedOverrides) });
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
         setlistsRef.current = prevSetlistsSnapshot;
         setSetlists(prevSetlistsSnapshot);
         if (selectedSetlist?.id === setlistId && latestSetlist) {
           setSelectedSetlist(latestSetlist);
         }
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${setlistId}`);
+        logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${setlistId}`);
         return;
       }
       console.warn('Updated setlist song override locally:', e);
@@ -941,13 +988,15 @@ export function useSongAndSetlistActions({
       const docRef = doc(db, 'groups', groupId, 'setlists', setlistId);
       await updateDoc(docRef, { songOverrides: stripUndefined(updatedOverrides) });
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
         setlistsRef.current = prevSetlistsSnapshot;
         setSetlists(prevSetlistsSnapshot);
         if (selectedSetlist?.id === setlistId && latestSetlist) {
           setSelectedSetlist(latestSetlist);
         }
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${setlistId}`);
+        logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${setlistId}`);
         return;
       }
       console.warn('Removed setlist song override locally:', e);
@@ -972,11 +1021,13 @@ export function useSongAndSetlistActions({
     try {
       await setDoc(doc(db, 'groups', groupId, 'setlist_history', newId), stripUndefined({ ...newRecord, createdAt: serverTimestamp() }));
     } catch (e) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       console.warn('Saved setlist history locally:', e);
     }
 
     return newId;
-  }, [currentGroup?.id]);
+  }, [currentGroup?.id, showNotification]);
 
   const updateSetlistHistory = useCallback(async (id: string, recordData: Partial<SetlistHistoryRecord>) => {
     if (blockIfGuest()) return;
@@ -989,9 +1040,11 @@ export function useSongAndSetlistActions({
       const docRef = doc(db, 'groups', groupId, 'setlist_history', id);
       await updateDoc(docRef, stripUndefined(recordData));
     } catch (e) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       console.warn('Updated setlist history locally:', e);
     }
-  }, [setlistHistory, currentGroup?.id]);
+  }, [setlistHistory, currentGroup?.id, showNotification]);
 
   const deleteSetlistHistory = useCallback(async (id: string) => {
     if (blockIfGuest()) return;
@@ -1009,10 +1062,12 @@ export function useSongAndSetlistActions({
       try {
         await deleteDoc(doc(db, 'groups', groupId, 'setlist_history', id));
       } catch (e) {
+        const msg = getFirestoreWriteErrorMessage(e);
+        if (msg) showNotification(msg, 'error', 5500);
         console.warn('Deleted setlist history locally:', e);
       }
     }
-  }, [setlistHistory, currentGroup?.id]);
+  }, [setlistHistory, currentGroup?.id, showNotification]);
 
   return {
     createSong,

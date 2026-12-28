@@ -137,7 +137,7 @@ export const PresentationPairingModal: React.FC<PresentationPairingModalProps> =
           <button
             type="button"
             onClick={handleRotate}
-            className="w-full h-9 px-3 rounded-xl border border-slate-200 dark:border-[#262632] bg-transparent hover:bg-slate-100 dark:hover:bg-[#1C1C24] text-slate-600 dark:text-gray-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="w-full h-9 px-3 rounded-xl border border-slate-300 dark:border-[#2E2E3A] bg-slate-50 dark:bg-[#191921] hover:bg-slate-100 dark:hover:bg-[#22222D] text-slate-700 dark:text-gray-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${rotated ? 'text-emerald-500' : ''}`} />
             <span>{rotated ? 'Clé régénérée' : 'Régénérer la clé (révoquer anciens écrans)'}</span>

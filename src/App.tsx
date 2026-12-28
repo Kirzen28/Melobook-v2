@@ -20,6 +20,7 @@ import { loadFontsForTypography } from './utils/googleFonts';
 import { MediaPlayerProvider } from './context/MediaPlayerContext';
 import { LocalSyncProvider } from './context/LocalSyncContext';
 import { LocalSyncModal } from './components/LocalSyncModal';
+import { LinkedBpmConflictModal } from './components/LinkedBpmConflictModal';
 
 const SongList = lazyWithRetry(() => import('./components/SongList').then(m => ({ default: m.SongList })));
 const SetlistsView = lazyWithRetry(() => import('./components/SetlistsView').then(m => ({ default: m.SetlistsView })));
@@ -252,6 +253,7 @@ const AppContent: React.FC = () => {
         <IOSInstallGuideModal />
         <PWAInstallBanner />
         <PendingJoinGroupModal />
+        <LinkedBpmConflictModal />
         <EdgeSwipeBack />
       </div>
     </div>

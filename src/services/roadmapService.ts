@@ -15,8 +15,9 @@ import {
   writeBatch,
   db,
   OperationType,
-  handleFirestoreError
+  logFirestoreError
 } from '../firebase';
+import { getFirestoreWriteErrorMessage } from '../context/appContextShared';
 import { RoadmapCategory, RoadmapComment, RoadmapFeature, RoadmapItem, RoadmapStatus } from '../types';
 import {
   DEFAULT_ROADMAP_FEATURES,
@@ -65,10 +66,9 @@ export const subscribeRoadmapItems = (
       onUpdate(items);
     },
     (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        if (onError) onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      logFirestoreError(error, OperationType.LIST, path);
+      if (onError) {
+        onError(new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de charger la Roadmap.'));
       }
     }
   );
@@ -105,7 +105,8 @@ export const fetchLiveRoadmapItems = async (maxItems = 60): Promise<RoadmapItem[
       return bMs - aMs;
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    logFirestoreError(error, OperationType.LIST, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de charger les nouveautés.');
   }
 };
 
@@ -161,10 +162,9 @@ export const subscribeUserRoadmapLikes = (
       onUpdate(liked);
     },
     (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, 'roadmap_items/*/likes');
-      } catch (wrapped) {
-        if (onError) onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      logFirestoreError(error, OperationType.LIST, 'roadmap_items/*/likes');
+      if (onError) {
+        onError(new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de charger vos votes.'));
       }
     }
   );
@@ -194,10 +194,9 @@ export const subscribeRoadmapComments = (
       onUpdate(list);
     },
     (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        if (onError) onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      logFirestoreError(error, OperationType.LIST, path);
+      if (onError) {
+        onError(new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de charger les commentaires.'));
       }
     }
   );
@@ -234,7 +233,8 @@ export const createRoadmapItem = async (params: {
     });
     return id;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    logFirestoreError(error, OperationType.CREATE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || "Impossible d'ajouter cette publication.");
   }
 };
 
@@ -262,7 +262,8 @@ export const updateRoadmapItemContent = async (
       updatedAt: serverTimestamp()
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    logFirestoreError(error, OperationType.UPDATE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de mettre à jour cette publication.');
   }
 };
 
@@ -277,7 +278,8 @@ export const updateRoadmapItemStatus = async (
       updatedAt: serverTimestamp()
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    logFirestoreError(error, OperationType.UPDATE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de mettre à jour le statut.');
   }
 };
 
@@ -286,7 +288,8 @@ export const deleteRoadmapItem = async (itemId: string): Promise<void> => {
   try {
     await deleteDoc(doc(db, 'roadmap_items', itemId));
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    logFirestoreError(error, OperationType.DELETE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de supprimer cette publication.');
   }
 };
 
@@ -318,7 +321,8 @@ export const toggleRoadmapLike = async (
 
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    logFirestoreError(error, OperationType.WRITE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || "Impossible d'enregistrer votre vote.");
   }
 };
 
@@ -353,7 +357,8 @@ export const addRoadmapComment = async (
     await batch.commit();
     return commentId;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    logFirestoreError(error, OperationType.CREATE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || "Impossible d'ajouter ce commentaire.");
   }
 };
 
@@ -376,7 +381,8 @@ export const deleteRoadmapComment = async (
 
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    logFirestoreError(error, OperationType.DELETE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de supprimer ce commentaire.');
   }
 };
 
@@ -403,10 +409,9 @@ export const subscribeRoadmapFeatures = (
       onUpdate(features);
     },
     (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        if (onError) onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      logFirestoreError(error, OperationType.LIST, path);
+      if (onError) {
+        onError(new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de charger les fonctionnalités.'));
       }
     }
   );
@@ -428,7 +433,8 @@ export const seedDefaultRoadmapFeatures = async (authorId: string): Promise<void
     });
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    logFirestoreError(error, OperationType.WRITE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || "Impossible d'initialiser les fonctionnalités.");
   }
 };
 
@@ -451,7 +457,8 @@ export const createRoadmapFeature = async (params: {
     });
     return id;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    logFirestoreError(error, OperationType.CREATE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de créer cette fonctionnalité.');
   }
 };
 
@@ -471,7 +478,8 @@ export const updateRoadmapFeature = async (
   try {
     await updateDoc(doc(db, 'roadmap_features', featureId), patch);
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    logFirestoreError(error, OperationType.UPDATE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de mettre à jour cette fonctionnalité.');
   }
 };
 
@@ -480,6 +488,7 @@ export const deleteRoadmapFeature = async (featureId: string): Promise<void> => 
   try {
     await deleteDoc(doc(db, 'roadmap_features', featureId));
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    logFirestoreError(error, OperationType.DELETE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de supprimer cette fonctionnalité.');
   }
 };

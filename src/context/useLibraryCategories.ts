@@ -1,7 +1,8 @@
 import React, { useCallback, useMemo } from 'react';
-import { OperationType, db, doc, handleFirestoreError, serverTimestamp, updateDoc, writeBatch } from '../firebase';
+import { OperationType, db, doc, logFirestoreError, serverTimestamp, updateDoc, writeBatch } from '../firebase';
 import { Group, NotificationType, Song, SongCategoriesConfig } from '../types';
 import { DEFAULT_CATEGORY_SUGGESTIONS, MAX_CUSTOM_CATEGORIES, MAX_HIDDEN_CATEGORIES, collectExcludedTagUsage, normalizeCategoryKey, renameTagInList, sanitizeCategoryList } from '../utils/categoryUtils';
+import { getFirestoreWriteErrorMessage } from './appContextShared';
 
 interface UseLibraryCategoriesDeps {
   blockIfGuest: () => boolean;
@@ -69,7 +70,9 @@ export function useLibraryCategories({
       ));
       return true;
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${groupId}`);
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) showNotification(msg, 'error', 5500);
+      logFirestoreError(error, OperationType.UPDATE, `groups/${groupId}`);
       return false;
     }
   }, [blockIfGuest, currentGroup?.id, showNotification]);
@@ -156,10 +159,12 @@ export function useLibraryCategories({
       const updatedSongs = await commitSongTagPatches(patches);
       return { updatedSongs, ok: true };
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${groupId}/songs`);
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) showNotification(msg, 'error', 5500);
+      logFirestoreError(error, OperationType.UPDATE, `groups/${groupId}/songs`);
       return { updatedSongs: 0, ok: false };
     }
-  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, libraryCustomCategories, libraryHiddenCategories, persistGroupCategories, songs]);
+  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, libraryCustomCategories, libraryHiddenCategories, persistGroupCategories, showNotification, songs]);
 
   const deleteLibraryCategory = useCallback(async (
     name: string,
@@ -193,10 +198,12 @@ export function useLibraryCategories({
       const updatedSongs = await commitSongTagPatches(patches);
       return { updatedSongs, ok: true };
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${groupId}/songs`);
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) showNotification(msg, 'error', 5500);
+      logFirestoreError(error, OperationType.UPDATE, `groups/${groupId}/songs`);
       return { updatedSongs: 0, ok: false };
     }
-  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, libraryCustomCategories, libraryHiddenCategories, persistGroupCategories, songs]);
+  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, libraryCustomCategories, libraryHiddenCategories, persistGroupCategories, showNotification, songs]);
 
   const restoreDefaultLibraryCategories = useCallback(async (): Promise<void> => {
     await persistGroupCategories(libraryCustomCategories, []);
@@ -215,10 +222,12 @@ export function useLibraryCategories({
       const cleanedSongs = await commitSongTagPatches(patches);
       return { cleanedSongs, removedOccurrences: usage.totalRemovedOccurrences };
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${currentGroup.id}/songs`);
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) showNotification(msg, 'error', 5500);
+      logFirestoreError(error, OperationType.UPDATE, `groups/${currentGroup.id}/songs`);
       return { cleanedSongs: 0, removedOccurrences: 0 };
     }
-  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, songCategoriesConfig.excludedTags, songs]);
+  }, [blockIfGuest, commitSongTagPatches, currentGroup?.id, showNotification, songCategoriesConfig.excludedTags, songs]);
 
   return {
     libraryCustomCategories,

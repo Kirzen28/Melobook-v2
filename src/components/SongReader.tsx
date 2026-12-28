@@ -668,10 +668,12 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const handleLinkExistingAsTranslation = useCallback(async (targetSongId: string) => {
     if (!song) return;
     try {
-      await linkSongs(song.id, targetSongId);
-      setSelectedTranslatedSongId(targetSongId);
-      setShowAddTranslationModal(false);
-      showFeedbackToast('Version traduite liée avec succès !');
+      const linked = await linkSongs(song.id, targetSongId);
+      if (linked !== false) {
+        setSelectedTranslatedSongId(targetSongId);
+        setShowAddTranslationModal(false);
+        showFeedbackToast('Version traduite liée avec succès !');
+      }
     } catch (e) {
       console.error(e);
     }
@@ -973,7 +975,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
     }
     setIsSavingSpotify(true);
     try {
-      await updateSong(song.id, { spotifyUrl: clean });
+      const ok = await updateSong(song.id, { spotifyUrl: clean });
+      if (!ok) {
+        showFeedbackToast('Impossible de sauvegarder le lien Spotify.');
+        return;
+      }
       if (selectedSong && selectedSong.id === song.id) {
         setSelectedSong({ ...selectedSong, spotifyUrl: clean });
       }
@@ -1026,7 +1032,11 @@ export const SongReader: React.FC<SongReaderProps> = ({
       } else if (!clean && song.durationMode === 'auto') {
         updates.duration = '';
       }
-      await updateSong(song.id, updates);
+      const ok = await updateSong(song.id, updates);
+      if (!ok) {
+        setYoutubeConfigError("Impossible d'enregistrer le lien YouTube. Vérifiez votre connexion ou vos droits.");
+        return;
+      }
       setYoutubeInputUrl(clean);
       setShowYoutubeConfig(false);
       if (clean) {
@@ -1605,11 +1615,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
     if (isSetlistMode && currentSetlist) {
       await updateSetlistSongOverride(currentSetlist.id, song.id, { tempo: clamped });
-    } else {
-      await updateSong(song.id, { tempo: clamped });
-      if (selectedSong && selectedSong.id === song.id) {
-        setSelectedSong({ ...selectedSong, tempo: clamped });
-      }
+    }
+    await updateSong(song.id, { bpm: clamped, tempo: clamped });
+    if (selectedSong && selectedSong.id === song.id) {
+      setSelectedSong({ ...selectedSong, bpm: clamped, tempo: clamped });
     }
 
     metronome.setBpm(clamped);
@@ -2786,6 +2795,8 @@ export const SongReader: React.FC<SongReaderProps> = ({
       tempoInputRef={tempoInputRef}
       tempoInputValue={tempoInputValue}
       tempoPopoverStyle={tempoPopoverStyle}
+      songTitle={song?.title || ''}
+      songArtist={song?.artist || ''}
     />
   );
 

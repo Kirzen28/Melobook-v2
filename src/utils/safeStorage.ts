@@ -2,19 +2,31 @@
  * Helpers localStorage tolérants aux erreurs (QuotaExceededError, navigation privée iOS, SSR).
  */
 
-export function safeStorageGet(key: string): string | null {
-  if (typeof window === 'undefined') return null;
+function getStorage(): Storage | null {
   try {
-    return window.localStorage.getItem(key);
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+    if (typeof localStorage !== 'undefined') return localStorage;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function safeStorageGet(key: string): string | null {
+  const storage = getStorage();
+  if (!storage) return null;
+  try {
+    return storage.getItem(key);
   } catch {
     return null;
   }
 }
 
 export function safeStorageSet(key: string, value: string): boolean {
-  if (typeof window === 'undefined') return false;
+  const storage = getStorage();
+  if (!storage) return false;
   try {
-    window.localStorage.setItem(key, value);
+    storage.setItem(key, value);
     return true;
   } catch {
     return false;
@@ -22,9 +34,10 @@ export function safeStorageSet(key: string, value: string): boolean {
 }
 
 export function safeStorageRemove(key: string): void {
-  if (typeof window === 'undefined') return;
+  const storage = getStorage();
+  if (!storage) return;
   try {
-    window.localStorage.removeItem(key);
+    storage.removeItem(key);
   } catch {
     // Ignore storage denial/private mode errors
   }

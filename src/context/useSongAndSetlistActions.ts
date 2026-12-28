@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { OperationType, auth, db, deleteDoc, doc, logFirestoreError, serverTimestamp, setDoc, updateDoc } from '../firebase';
 import { SongCategoriesConfig, NotificationType, Group, PlanningAssignment, Setlist, SetlistHistoryRecord, SetlistSongOverride, Song, UserProfile } from '../types';
 import { filterExcludedCategoryTags } from '../utils/categoryUtils';
@@ -9,6 +9,13 @@ import { getPersonalSongStorageKey, normalizePersonalKeyValue } from '../utils/p
 import { buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, normalizePlanningEventType, removeSetlistFromDerouleMoments, resolvePrimarySetlistFromDeroule } from '../utils/planningUtils';
 import { getFirestoreWriteErrorMessage, stripUndefined } from './appContextShared';
 import { notifyLocalEntityMutation } from '../utils/localSyncBridge';
+import {
+  analyzeLinkedBpmMerge,
+  collectLinkedGroupIds,
+  extractValidBpmFromPatch,
+  getValidSongBpm,
+  type PendingLinkedBpmConflict,
+} from '../utils/linkedBpmUtils';
 
 interface UseSongAndSetlistActionsDeps {
   blockIfGuest: () => boolean;
@@ -177,11 +184,11 @@ export function useSongAndSetlistActions({
     return await createSong({ ...songData, tags: cleanedTags });
   }, [createSong, songCategoriesConfig.excludedTags]);
 
-  const updateSong = useCallback(async (id: string, songData: Partial<Song>) => {
-    if (blockIfGuest()) return;
+  const updateSong = useCallback(async (id: string, songData: Partial<Song>): Promise<boolean> => {
+    if (blockIfGuest()) return false;
     const existing = songsRef.current.find(s => s.id === id) || songs.find(s => s.id === id);
     const groupId = existing?.groupId || currentGroup?.id;
-    if (!groupId) return;
+    if (!groupId) return false;
 
     const resolvedData: Partial<Song> = { ...songData };
     if ('language' in songData && (!songData.language || !songData.language.trim())) {
@@ -190,11 +197,39 @@ export function useSongAndSetlistActions({
       resolvedData.language = detectSongLanguage(titleToUse, contentToUse) || '';
     }
 
+    const syncedBpm = extractValidBpmFromPatch(resolvedData);
+    if (syncedBpm !== null) {
+      resolvedData.bpm = syncedBpm;
+      resolvedData.tempo = syncedBpm;
+    }
+
+    const linkedPeerIds = syncedBpm !== null
+      ? collectLinkedGroupIds(songsRef.current, [id]).filter((peerId) => peerId !== id)
+      : [];
+    const peerIdsNeedingBpm = linkedPeerIds.filter((peerId) => {
+      const peer = songsRef.current.find((s) => s.id === peerId);
+      return peer ? getValidSongBpm(peer) !== syncedBpm : false;
+    });
+
     const prevSongs = songsRef.current;
     const nextUpdatedAt = new Date().toISOString();
-    songsRef.current = prevSongs.map(s => s.id === id ? { ...s, ...resolvedData, updatedAt: nextUpdatedAt } : s);
-    setSongs(prev => prev.map(s => s.id === id ? { ...s, ...resolvedData, updatedAt: nextUpdatedAt } : s));
-    setSelectedSong(prev => (prev && prev.id === id) ? { ...prev, ...resolvedData, updatedAt: nextUpdatedAt } : prev);
+    const peerSet = new Set(peerIdsNeedingBpm);
+    songsRef.current = prevSongs.map((s) => {
+      if (s.id === id) return { ...s, ...resolvedData, updatedAt: nextUpdatedAt };
+      if (syncedBpm !== null && peerSet.has(s.id)) {
+        return { ...s, bpm: syncedBpm, tempo: syncedBpm, updatedAt: nextUpdatedAt };
+      }
+      return s;
+    });
+    setSongs(songsRef.current);
+    setSelectedSong(prev => {
+      if (!prev) return prev;
+      if (prev.id === id) return { ...prev, ...resolvedData, updatedAt: nextUpdatedAt };
+      if (syncedBpm !== null && peerSet.has(prev.id)) {
+        return { ...prev, bpm: syncedBpm, tempo: syncedBpm, updatedAt: nextUpdatedAt };
+      }
+      return prev;
+    });
     const updatedSongSnapshot = songsRef.current.find(s => s.id === id);
     if (updatedSongSnapshot) {
       notifyLocalEntityMutation({
@@ -206,6 +241,38 @@ export function useSongAndSetlistActions({
         timestamp: Date.parse(nextUpdatedAt) || Date.now()
       });
     }
+    if (syncedBpm !== null) {
+      for (const peerId of peerIdsNeedingBpm) {
+        const peerSnap = songsRef.current.find((s) => s.id === peerId);
+        if (peerSnap) {
+          notifyLocalEntityMutation({
+            entityType: 'song',
+            action: 'upsert',
+            id: peerId,
+            groupId: peerSnap.groupId || groupId,
+            song: peerSnap,
+            timestamp: Date.parse(nextUpdatedAt) || Date.now()
+          });
+        }
+      }
+    }
+
+    const syncPeersBpmToFirestore = async () => {
+      if (syncedBpm === null || peerIdsNeedingBpm.length === 0) return;
+      for (const peerId of peerIdsNeedingBpm) {
+        const peer = prevSongs.find((s) => s.id === peerId);
+        const peerGroupId = peer?.groupId || groupId;
+        try {
+          await updateDoc(doc(db, 'groups', peerGroupId, 'songs', peerId), {
+            bpm: syncedBpm,
+            tempo: syncedBpm,
+            updatedAt: serverTimestamp()
+          });
+        } catch (peerErr) {
+          console.warn('Synced linked song BPM locally:', peerId, peerErr);
+        }
+      }
+    };
 
     const docRef = doc(db, 'groups', groupId, 'songs', id);
     const baseRepairFields: Partial<Song> = {
@@ -219,7 +286,13 @@ export function useSongAndSetlistActions({
 
     try {
       await updateDoc(docRef, stripUndefined({ ...resolvedData, ...baseRepairFields, updatedAt: serverTimestamp() }));
-      showNotification('Enregistré');
+      await syncPeersBpmToFirestore();
+      showNotification(
+        peerIdsNeedingBpm.length > 0 && syncedBpm !== null
+          ? `BPM ${syncedBpm} synchronisé (${peerIdsNeedingBpm.length + 1} versions)`
+          : 'Enregistré'
+      );
+      return true;
     } catch (e: any) {
       if (e?.code === 'not-found' && existing) {
         try {
@@ -232,12 +305,17 @@ export function useSongAndSetlistActions({
             contentChordPro: resolvedData.contentChordPro ?? existing.contentChordPro ?? existing.content ?? '',
             updatedAt: serverTimestamp()
           }), { merge: true });
-          showNotification('Enregistré');
-          return;
+          await syncPeersBpmToFirestore();
+          showNotification(
+            peerIdsNeedingBpm.length > 0 && syncedBpm !== null
+              ? `BPM ${syncedBpm} synchronisé (${peerIdsNeedingBpm.length + 1} versions)`
+              : 'Enregistré'
+          );
+          return true;
         } catch (fallbackErr: any) {
           if (fallbackErr?.code === 'unavailable') {
             showNotification('Enregistré');
-            return;
+            return true;
           }
           songsRef.current = prevSongs;
           setSongs(prevSongs);
@@ -247,12 +325,12 @@ export function useSongAndSetlistActions({
           const msg = getFirestoreWriteErrorMessage(fallbackErr) || "Erreur lors de l'enregistrement";
           showNotification(msg, 'error', 5500);
           logFirestoreError(fallbackErr, OperationType.UPDATE, `groups/${groupId}/songs/${id}`);
-          return;
+          return false;
         }
       }
       if (e?.code === 'unavailable') {
         showNotification('Enregistré');
-        return;
+        return true;
       }
       songsRef.current = prevSongs;
       setSongs(prevSongs);
@@ -262,6 +340,7 @@ export function useSongAndSetlistActions({
       const msg = getFirestoreWriteErrorMessage(e) || "Erreur lors de l'enregistrement";
       showNotification(msg, 'error', 5500);
       logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/songs/${id}`);
+      return false;
     }
   }, [songs, currentGroup?.id, showNotification]);
 
@@ -376,56 +455,60 @@ export function useSongAndSetlistActions({
     }
   }, [selectedSong?.id, songs, currentGroup?.id, showNotification]);
 
-  const linkSongs = useCallback(async (songId1: string, songId2: string) => {
-    if (blockIfGuest()) return;
-    if (!songId1 || !songId2 || songId1 === songId2) return;
+  const [pendingLinkedBpmConflict, setPendingLinkedBpmConflict] = useState<PendingLinkedBpmConflict | null>(null);
 
-    setSongs(prev => {
-      const song1 = prev.find(s => s.id === songId1);
-      const song2 = prev.find(s => s.id === songId2);
-      if (!song1 || !song2) return prev;
+  const commitLinkSongs = useCallback(async (allMerged: string[], resolvedBpm: number | null) => {
+    const mergedSet = new Set(allMerged);
+    const nextUpdatedAt = new Date().toISOString();
+    const bpmPatch = resolvedBpm !== null ? { bpm: resolvedBpm, tempo: resolvedBpm } : {};
 
-      const group1 = new Set<string>([songId1, ...(song1.linkedSongIds || [])]);
-      const group2 = new Set<string>([songId2, ...(song2.linkedSongIds || [])]);
-      const allMerged = Array.from(new Set([...group1, ...group2]));
+    const nextSongs = songsRef.current.map((s) => {
+      if (!mergedSet.has(s.id)) return s;
+      return {
+        ...s,
+        linkedSongIds: allMerged.filter((id) => id !== s.id),
+        ...bpmPatch,
+        updatedAt: nextUpdatedAt
+      };
+    });
+    songsRef.current = nextSongs;
+    setSongs(nextSongs);
 
-      return prev.map(s => {
-        if (allMerged.includes(s.id)) {
-          return {
-            ...s,
-            linkedSongIds: allMerged.filter(id => id !== s.id)
-          };
-        }
-        return s;
-      });
+    setSelectedSong((prev) => {
+      if (!prev || !mergedSet.has(prev.id)) return prev;
+      return {
+        ...prev,
+        linkedSongIds: allMerged.filter((id) => id !== prev.id),
+        ...bpmPatch,
+        updatedAt: nextUpdatedAt
+      };
     });
 
-    setSelectedSong(prev => {
-      if (!prev) return null;
-      const song1 = songs.find(s => s.id === songId1);
-      const song2 = songs.find(s => s.id === songId2);
-      const group1 = new Set<string>([songId1, ...(song1?.linkedSongIds || [])]);
-      const group2 = new Set<string>([songId2, ...(song2?.linkedSongIds || [])]);
-      const allMerged = Array.from(new Set([...group1, ...group2]));
-      if (allMerged.includes(prev.id)) {
-        return { ...prev, linkedSongIds: allMerged.filter(id => id !== prev.id) };
-      }
-      return prev;
-    });
+    const fallbackGroupId =
+      allMerged.map((id) => nextSongs.find((s) => s.id === id)?.groupId).find(Boolean) ||
+      currentGroup?.id;
 
     try {
-      const song1 = songs.find(s => s.id === songId1);
-      const song2 = songs.find(s => s.id === songId2);
-      const groupId = song1?.groupId || song2?.groupId || currentGroup?.id;
-      if (song1 && song2 && groupId) {
-        const group1 = new Set<string>([songId1, ...(song1.linkedSongIds || [])]);
-        const group2 = new Set<string>([songId2, ...(song2.linkedSongIds || [])]);
-        const allMerged = Array.from(new Set([...group1, ...group2]));
-
-        for (const sId of allMerged) {
-          const linksForSong = allMerged.filter(id => id !== sId);
-          await updateDoc(doc(db, 'groups', groupId, 'songs', sId), { linkedSongIds: linksForSong, updatedAt: serverTimestamp() });
+      for (const sId of allMerged) {
+        const songSnap = nextSongs.find((s) => s.id === sId);
+        const targetGroupId = songSnap?.groupId || fallbackGroupId;
+        if (!targetGroupId) continue;
+        const linksForSong = allMerged.filter((id) => id !== sId);
+        if (songSnap) {
+          notifyLocalEntityMutation({
+            entityType: 'song',
+            action: 'upsert',
+            id: sId,
+            groupId: targetGroupId,
+            song: songSnap,
+            timestamp: Date.parse(nextUpdatedAt) || Date.now()
+          });
         }
+        await updateDoc(doc(db, 'groups', targetGroupId, 'songs', sId), {
+          linkedSongIds: linksForSong,
+          ...bpmPatch,
+          updatedAt: serverTimestamp()
+        });
       }
     } catch (e) {
       const msg = getFirestoreWriteErrorMessage(e);
@@ -437,8 +520,51 @@ export function useSongAndSetlistActions({
       console.warn('Updated links locally:', e);
     }
 
-    showNotification('Enregistré');
-  }, [songs, currentGroup?.id, showNotification]);
+    showNotification(
+      resolvedBpm !== null
+        ? `Chants liés · BPM ${resolvedBpm} appliqué`
+        : 'Enregistré'
+    );
+  }, [currentGroup?.id, showNotification]);
+
+  const linkSongs = useCallback(async (songId1: string, songId2: string): Promise<boolean> => {
+    if (blockIfGuest()) return false;
+    if (!songId1 || !songId2 || songId1 === songId2) return false;
+
+    const currentSongs = songsRef.current;
+    const song1 = currentSongs.find((s) => s.id === songId1);
+    const song2 = currentSongs.find((s) => s.id === songId2);
+    if (!song1 || !song2) return false;
+
+    const allMerged = collectLinkedGroupIds(currentSongs, [songId1, songId2]);
+    const resolution = analyzeLinkedBpmMerge(currentSongs, allMerged);
+
+    if (resolution.status === 'conflict') {
+      setPendingLinkedBpmConflict({
+        songId1,
+        songId2,
+        mergedIds: allMerged,
+        options: resolution.options
+      });
+      return false;
+    }
+
+    await commitLinkSongs(allMerged, resolution.status === 'auto' ? resolution.bpm : null);
+    return true;
+  }, [blockIfGuest, songsRef, commitLinkSongs]);
+
+  const resolveLinkedBpmConflict = useCallback(async (selectedBpm: number) => {
+    if (blockIfGuest()) return;
+    if (!pendingLinkedBpmConflict) return;
+    const clamped = Math.max(30, Math.min(260, Math.round(selectedBpm)));
+    const { mergedIds } = pendingLinkedBpmConflict;
+    setPendingLinkedBpmConflict(null);
+    await commitLinkSongs(mergedIds, clamped);
+  }, [blockIfGuest, pendingLinkedBpmConflict, commitLinkSongs]);
+
+  const cancelLinkedBpmConflict = useCallback(() => {
+    setPendingLinkedBpmConflict(null);
+  }, []);
 
   const unlinkSongs = useCallback(async (songId1: string, songId2: string) => {
     if (blockIfGuest()) return;
@@ -602,7 +728,9 @@ export function useSongAndSetlistActions({
 
   const updateSetlist = useCallback(async (id: string, setlistData: Partial<Setlist>, options?: { silent?: boolean }) => {
     if (blockIfGuest()) return;
-    const prevSetlist = setlistsRef.current.find(st => st.id === id) || setlists.find(st => st.id === id);
+    const prevSetlistsSnapshot = setlistsRef.current;
+    const prevSetlist = prevSetlistsSnapshot.find(st => st.id === id) || setlists.find(st => st.id === id);
+    const prevAssignmentsSnapshot = planningAssignments;
     const groupId = prevSetlist?.groupId || currentGroup?.id;
     if (!groupId) return;
 
@@ -618,7 +746,7 @@ export function useSongAndSetlistActions({
         : null;
     }
 
-    const nextSetlists = setlistsRef.current.map(st => st.id === id ? { ...st, ...cleanSetlistData } : st);
+    const nextSetlists = prevSetlistsSnapshot.map(st => st.id === id ? { ...st, ...cleanSetlistData } : st);
     setlistsRef.current = nextSetlists;
     setSetlists(prev => prev.map(st => st.id === id ? { ...st, ...cleanSetlistData } : st));
     setSelectedSetlist(prev => prev?.id === id ? { ...prev, ...cleanSetlistData } : prev);
@@ -730,7 +858,18 @@ export function useSongAndSetlistActions({
       await updateDoc(docRef, stripUndefined(cleanSetlistData));
     } catch (e: any) {
       const msg = getFirestoreWriteErrorMessage(e);
-      if (msg) showNotification(msg, 'error', 5500);
+      if (msg) {
+        // Keep optimistic edits only while offline/unavailable; revert on real server errors.
+        setlistsRef.current = prevSetlistsSnapshot;
+        setSetlists(prevSetlistsSnapshot);
+        if (prevSetlist) {
+          setSelectedSetlist(prev => (prev?.id === id ? prevSetlist : prev));
+        }
+        if (renamedTitle && (linkedLouangeIds.length > 0 || childRehearsals.length > 0)) {
+          setPlanningAssignments(prevAssignmentsSnapshot);
+        }
+        showNotification(msg, 'error', 5500);
+      }
       if (e?.code === 'permission-denied') {
         logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/setlists/${id}`);
       } else {
@@ -1077,6 +1216,9 @@ export function useSongAndSetlistActions({
     deleteSong,
     linkSongs,
     unlinkSongs,
+    pendingLinkedBpmConflict,
+    resolveLinkedBpmConflict,
+    cancelLinkedBpmConflict,
     createLanguageVersion,
     createSetlist,
     updateSetlist,

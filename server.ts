@@ -9,6 +9,7 @@ import { searchUltimateGuitar, getUltimateGuitarSongDetail } from './server/ulti
 import { searchWorshipTogether, getWorshipTogetherSongDetail } from './server/worshipTogetherService';
 import { searchLaCuerda, getLaCuerdaSongDetail } from './server/laCuerdaService';
 import { searchCifraClub, getCifraClubSongDetail } from './server/cifraClubService';
+import { lookupSongBpm, type BpmLookupCandidate } from './server/bpmLookupService';
 import { decodeHtmlEntities } from './src/utils/htmlEntities';
 import { getYouTubeVideoId, formatDurationToMMSS } from './src/utils/chordUtils';
 import { PresentationMediaCache } from './server/mediaStore';
@@ -525,6 +526,38 @@ async function startServer() {
       return res.json({ ok: true, videoId, title });
     } catch (err: any) {
       return res.status(500).json({ ok: false, error: err?.message || 'Erreur récupération titre YouTube' });
+    }
+  });
+
+  // Multi-source free BPM lookup (Deezer, MusicBrainz/AcousticBrainz, WorshipTogether, Shir.fr)
+  const bpmLookupCache = new BoundedTtlCache<string, BpmLookupCandidate[]>({
+    maxEntries: 400,
+    ttlMs: 24 * 60 * 60 * 1000
+  });
+
+  app.get('/api/lookup-bpm', requireFirebaseAuth, externalSearchLimiter, async (req, res) => {
+    try {
+      const title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+      const artist = typeof req.query.artist === 'string' ? req.query.artist.trim() : '';
+
+      if (!title) {
+        return res.status(400).json({ ok: false, error: 'Le titre du chant est requis.' });
+      }
+      if (title.length > 160 || artist.length > 120) {
+        return res.status(400).json({ ok: false, error: 'Titre ou artiste trop long.' });
+      }
+
+      const cacheKey = `v2|${title.toLowerCase()}||${artist.toLowerCase()}`;
+      if (bpmLookupCache.has(cacheKey)) {
+        return res.json({ ok: true, results: bpmLookupCache.get(cacheKey), cached: true });
+      }
+
+      const results = await lookupSongBpm(title, artist);
+      bpmLookupCache.set(cacheKey, results);
+      return res.json({ ok: true, results });
+    } catch (err: any) {
+      console.error('Erreur /api/lookup-bpm:', err);
+      return res.status(500).json({ ok: false, error: 'Erreur lors de la recherche du BPM.' });
     }
   });
 

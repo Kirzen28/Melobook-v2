@@ -1,6 +1,7 @@
 import { AccessPermission, AppBrandingConfig, AppNotification, AvailabilityRequest, AvailabilityRequestScope, CustomPad, DisplaySettings, Group, MemberNotificationItem, MemberNotificationPreferences, MemberSkillsConfig, MemberSkillsMutation, NavigationMenuConfig, NotificationType, OpenGraphConfig, PianoNoteDisplayMode, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningEventTypesConfig, PlanningLocation, PlanningPole, PlanningSlotStatus, PlanningTeam, SectionBorders, SectionColors, Setlist, SetlistHistoryRecord, SetlistSongOverride, Song, SongCardMetadataSettings, SongCategoriesConfig, SongMetadataVisibility, SongTypographySettings, StageSettings, SyncStatus, UserProfile, UserRole, VocalProfile } from '../types';
 import { AppBuildInfo } from '../utils/pwaCache';
 import { User as FirebaseUser } from 'firebase/auth';
+import type { PendingLinkedBpmConflict } from '../utils/linkedBpmUtils';
 
 export const EMPTY_NOTIFICATIONS: AppNotification[] = [];
 
@@ -224,10 +225,13 @@ export interface AppContextType {
   // Actions
   createSong: (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
   importSong: (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  updateSong: (id: string, songData: Partial<Song>) => Promise<void>;
+  updateSong: (id: string, songData: Partial<Song>) => Promise<boolean>;
   deleteSong: (id: string) => Promise<void>;
-  linkSongs: (songId1: string, songId2: string) => Promise<void>;
+  linkSongs: (songId1: string, songId2: string) => Promise<boolean | void>;
   unlinkSongs: (songId1: string, songId2: string) => Promise<void>;
+  pendingLinkedBpmConflict: PendingLinkedBpmConflict | null;
+  resolveLinkedBpmConflict: (selectedBpm: number) => Promise<void>;
+  cancelLinkedBpmConflict: () => void;
   createLanguageVersion: (sourceSongId: string, targetLanguage: string, customTitle?: string, customArtist?: string) => Promise<string>;
   autoDetectSongLanguages: (songIds?: string[]) => Promise<number>;
   

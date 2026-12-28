@@ -1,4 +1,4 @@
-import { OperationType, auth, collection, db, deleteField, doc, getDocs, handleFirestoreError, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from '../firebase';
+import { OperationType, auth, collection, db, deleteField, doc, getDocs, logFirestoreError, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from '../firebase';
 import { authFetch } from '../utils/authFetch';
 import { AppBrandingConfig, AppNotification, Group, MemberSkillsConfig, MemberSkillsMutation, NavigationMenuConfig, NotificationType, OpenGraphConfig, PlanningEventTypesConfig, SongCategoriesConfig, UserProfile } from '../types';
 import { resolveMemberAccesses } from '../utils/accessUtils';
@@ -9,6 +9,7 @@ import { DEFAULT_NAVIGATION_MENU_CONFIG, readCachedNavigationMenuConfig, sanitiz
 import { DEFAULT_OPEN_GRAPH_CONFIG, applyOpenGraphToDocument, sanitizeOpenGraphConfig } from '../utils/openGraphUtils';
 import { DEFAULT_PLANNING_EVENT_TYPES_CONFIG, readCachedPlanningEventTypesConfig, sanitizePlanningEventTypesConfig, writeCachedPlanningEventTypesConfig } from '../utils/planningUtils';
 import { sanitizeVocalProfile } from '../utils/vocalRangeUtils';
+import { getFirestoreWriteErrorMessage } from './appContextShared';
 import React, { useCallback, useEffect, useState } from 'react';
 
 interface UseAppConfigsDeps {
@@ -19,7 +20,7 @@ interface UseAppConfigsDeps {
   setAllGroups: React.Dispatch<React.SetStateAction<Group[]>>;
   setAllUsers: React.Dispatch<React.SetStateAction<UserProfile[]>>;
   setCurrentGroup: React.Dispatch<React.SetStateAction<Group | null>>;
-  showNotification: (notification: string | { title?: string; message: string; type?: NotificationType }, type?: NotificationType) => void;
+  showNotification: (notification: string | { title?: string; message?: string; type?: NotificationType; duration?: number }, type?: NotificationType, duration?: number) => void;
 }
 
 export function useAppConfigs({
@@ -61,6 +62,7 @@ export function useAppConfigs({
       showNotification("Seul l'Admin Suprême peut modifier la configuration globale de l'application", 'error');
       throw new Error('Unauthorized');
     }
+    const prevBranding = appBranding;
     const clean = sanitizeBrandingConfig(nextConfig);
     setAppBranding(clean);
     applyAppBrandingToDocument(clean);
@@ -85,9 +87,15 @@ export function useAppConfigs({
         type: 'success'
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/branding');
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) {
+        setAppBranding(prevBranding);
+        applyAppBrandingToDocument(prevBranding);
+        showNotification(msg, 'error', 5500);
+      }
+      logFirestoreError(error, OperationType.WRITE, 'app_config/branding');
     }
-  }, [isSuperAdmin, showNotification]);
+  }, [appBranding, isSuperAdmin, showNotification]);
 
   const resetAppBranding = useCallback(async (): Promise<void> => {
     await saveAppBranding(DEFAULT_APP_BRANDING);
@@ -122,6 +130,7 @@ export function useAppConfigs({
       showNotification("Seul l'Admin Suprême peut modifier la configuration Open Graph", 'error');
       throw new Error('Unauthorized');
     }
+    const prevOg = openGraphConfig;
     const clean = sanitizeOpenGraphConfig(nextConfig);
     setOpenGraphConfig(clean);
     applyOpenGraphToDocument(clean);
@@ -147,9 +156,15 @@ export function useAppConfigs({
         type: 'success'
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/open_graph');
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) {
+        setOpenGraphConfig(prevOg);
+        applyOpenGraphToDocument(prevOg);
+        showNotification(msg, 'error', 5500);
+      }
+      logFirestoreError(error, OperationType.WRITE, 'app_config/open_graph');
     }
-  }, [isSuperAdmin, showNotification]);
+  }, [isSuperAdmin, openGraphConfig, showNotification]);
 
   const resetOpenGraphConfig = useCallback(async (): Promise<void> => {
     await saveOpenGraphConfig({
@@ -188,6 +203,7 @@ export function useAppConfigs({
       showNotification("Seul l'Admin Suprême peut modifier les instruments et voix par défaut", 'error');
       throw new Error('Unauthorized');
     }
+    const prevSkills = memberSkillsConfig;
     const clean = sanitizeMemberSkillsConfig(nextConfig);
     setMemberSkillsConfig(clean);
     writeCachedMemberSkillsConfig(clean);
@@ -203,7 +219,15 @@ export function useAppConfigs({
         updatedAt: serverTimestamp()
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/member_skills');
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) {
+        setMemberSkillsConfig(prevSkills);
+        writeCachedMemberSkillsConfig(prevSkills);
+        showNotification(msg, 'error', 5500);
+        logFirestoreError(error, OperationType.WRITE, 'app_config/member_skills');
+        return 0;
+      }
+      logFirestoreError(error, OperationType.WRITE, 'app_config/member_skills');
     }
 
     const hasMutations = Boolean(
@@ -303,7 +327,7 @@ export function useAppConfigs({
     });
 
     return updatedProfilesCount;
-  }, [isSuperAdmin, currentGroup?.regieRoles, showNotification]);
+  }, [isSuperAdmin, memberSkillsConfig, currentGroup?.regieRoles, showNotification]);
 
   const saveGroupRegieRolesConfig = useCallback(async (
     regieRoles: string[] | null,
@@ -332,7 +356,13 @@ export function useAppConfigs({
         updatedAt: serverTimestamp()
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `groups/${currentGroup.id}`);
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) {
+        showNotification(msg, 'error', 5500);
+        logFirestoreError(error, OperationType.UPDATE, `groups/${currentGroup.id}`);
+        return 0;
+      }
+      logFirestoreError(error, OperationType.UPDATE, `groups/${currentGroup.id}`);
     }
 
     setAllGroups(prev => prev.map(g => (g.id === currentGroup.id ? { ...g, regieRoles: nextRegieRoles } : g)));
@@ -437,6 +467,7 @@ export function useAppConfigs({
       showNotification("Seul l'Admin Suprême peut modifier les types d'événements", 'error');
       throw new Error('Unauthorized');
     }
+    const prevEventTypes = planningEventTypesConfig;
     const clean = sanitizePlanningEventTypesConfig({ id: 'event_types', eventTypes: nextEventTypes });
     setPlanningEventTypesConfig(clean);
     writeCachedPlanningEventTypesConfig(clean);
@@ -449,7 +480,15 @@ export function useAppConfigs({
         updatedAt: serverTimestamp()
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/event_types');
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) {
+        setPlanningEventTypesConfig(prevEventTypes);
+        writeCachedPlanningEventTypesConfig(prevEventTypes);
+        showNotification(msg, 'error', 5500);
+        logFirestoreError(error, OperationType.WRITE, 'app_config/event_types');
+        return;
+      }
+      logFirestoreError(error, OperationType.WRITE, 'app_config/event_types');
     }
 
     showNotification({
@@ -457,7 +496,7 @@ export function useAppConfigs({
       message: 'La liste globale des types d’événements a été mise à jour.',
       type: 'success'
     });
-  }, [isSuperAdmin, showNotification]);
+  }, [isSuperAdmin, planningEventTypesConfig, showNotification]);
 
   const resetPlanningEventTypesConfig = useCallback(async (): Promise<void> => {
     await savePlanningEventTypesConfig(DEFAULT_PLANNING_EVENT_TYPES_CONFIG.eventTypes);
@@ -492,6 +531,7 @@ export function useAppConfigs({
       showNotification("Seul l'Admin Suprême peut modifier l'organisation globale des menus", 'error');
       throw new Error('Unauthorized');
     }
+    const prevNav = navigationMenuConfig;
     const clean = sanitizeNavigationMenuConfig(nextConfig);
     setNavigationMenuConfig(clean);
     writeCachedNavigationMenuConfig(clean);
@@ -514,9 +554,15 @@ export function useAppConfigs({
         type: 'success'
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/navigation_menu');
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) {
+        setNavigationMenuConfig(prevNav);
+        writeCachedNavigationMenuConfig(prevNav);
+        showNotification(msg, 'error', 5500);
+      }
+      logFirestoreError(error, OperationType.WRITE, 'app_config/navigation_menu');
     }
-  }, [isSuperAdmin, showNotification]);
+  }, [isSuperAdmin, navigationMenuConfig, showNotification]);
 
   const resetNavigationMenuConfig = useCallback(async (): Promise<void> => {
     await saveNavigationMenuConfig(DEFAULT_NAVIGATION_MENU_CONFIG);
@@ -551,6 +597,7 @@ export function useAppConfigs({
       showNotification("Seul l'Admin Suprême peut modifier la liste globale d'exclusion", 'error');
       throw new Error('Unauthorized');
     }
+    const prevCategories = songCategoriesConfig;
     const clean = sanitizeSongCategoriesConfig({ id: 'song_categories', excludedTags: nextExcludedTags });
     setSongCategoriesConfig(clean);
     saveCachedSongCategoriesConfig(clean);
@@ -568,9 +615,15 @@ export function useAppConfigs({
         type: 'success'
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'app_config/song_categories');
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) {
+        setSongCategoriesConfig(prevCategories);
+        saveCachedSongCategoriesConfig(prevCategories);
+        showNotification(msg, 'error', 5500);
+      }
+      logFirestoreError(error, OperationType.WRITE, 'app_config/song_categories');
     }
-  }, [isSuperAdmin, showNotification]);
+  }, [isSuperAdmin, showNotification, songCategoriesConfig]);
 
   const resetSongCategoriesConfig = useCallback(async (): Promise<void> => {
     await saveSongCategoriesConfig(DEFAULT_SONG_CATEGORIES_CONFIG.excludedTags);

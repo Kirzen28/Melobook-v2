@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Reorder, useDragControls } from 'motion/react';
+import { canAutoFocusSearch } from '../../../utils/autoFocusUtils';
 import {
   ChevronDown,
   Clock,
@@ -312,7 +313,7 @@ export const PlanningDerouleSetlistsEditor: React.FC<PlanningDerouleSetlistsEdit
               <div className="absolute right-0 mt-1.5 w-72 max-w-[85vw] bg-white dark:bg-[#141417] border border-slate-200 dark:border-[#2A2A2D] rounded-lg shadow-xl p-2 z-50 space-y-2">
                 <input
                   type="text"
-                  autoFocus
+                  autoFocus={canAutoFocusSearch()}
                   value={compactSearch}
                   onChange={(e) => setCompactSearch(e.target.value)}
                   placeholder="Filtrer les setlists..."

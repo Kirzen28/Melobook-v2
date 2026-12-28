@@ -2,7 +2,9 @@ import React from 'react';
 import { SetlistSongOverride, Song } from '../../types';
 import { KeySelectorKeypad } from '../KeySelectorKeypad';
 import { ResponsivePopoverSheet } from '../ResponsivePopoverSheet';
-import { Check, Gauge, Minus, Pause, Play, Plus, RotateCcw, SlidersHorizontal, User, Users, Zap } from 'lucide-react';
+import { Check, Gauge, Loader2, Minus, Pause, Play, Plus, RotateCcw, Search, SlidersHorizontal, User, Users, Zap } from 'lucide-react';
+import { BpmLookupList } from '../BpmLookupList';
+import { lookupBpmOnline, type BpmLookupItem } from '../../services/bpmLookupClient';
 
 export interface SongReaderKeyMenuSheetProps {
   baseKey: any;
@@ -171,6 +173,8 @@ export interface SongReaderTempoMenuSheetProps {
   tempoInputRef: React.RefObject<HTMLInputElement>;
   tempoInputValue: any;
   tempoPopoverStyle: React.CSSProperties;
+  songTitle?: string;
+  songArtist?: string;
 }
 
 export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> = ({
@@ -190,7 +194,56 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
   tempoInputRef,
   tempoInputValue,
   tempoPopoverStyle,
+  songTitle = '',
+  songArtist = '',
 }) => {
+  const [bpmResults, setBpmResults] = React.useState<BpmLookupItem[]>([]);
+  const [isLookingUpBpm, setIsLookingUpBpm] = React.useState(false);
+  const [bpmLookupError, setBpmLookupError] = React.useState<string | null>(null);
+  const [hasSearchedBpm, setHasSearchedBpm] = React.useState(false);
+  const bpmAbortRef = React.useRef<AbortController | null>(null);
+  const bpmReqIdRef = React.useRef(0);
+
+  React.useEffect(() => {
+    bpmReqIdRef.current += 1;
+    bpmAbortRef.current?.abort();
+    bpmAbortRef.current = null;
+    setBpmResults([]);
+    setBpmLookupError(null);
+    setHasSearchedBpm(false);
+    setIsLookingUpBpm(false);
+  }, [songTitle, songArtist]);
+
+  React.useEffect(() => {
+    if (!showTempoMenu) {
+      bpmAbortRef.current?.abort();
+    }
+  }, [showTempoMenu]);
+
+  const handleSearchBpm = async () => {
+    const cleanTitle = songTitle.trim();
+    if (!cleanTitle) {
+      setBpmLookupError('Titre du chant manquant pour la recherche.');
+      setHasSearchedBpm(true);
+      return;
+    }
+    bpmAbortRef.current?.abort();
+    const controller = new AbortController();
+    bpmAbortRef.current = controller;
+    const reqId = ++bpmReqIdRef.current;
+
+    setIsLookingUpBpm(true);
+    setBpmLookupError(null);
+    setHasSearchedBpm(true);
+
+    const res = await lookupBpmOnline(cleanTitle, songArtist.trim(), controller.signal);
+    if (reqId !== bpmReqIdRef.current) return;
+
+    setIsLookingUpBpm(false);
+    setBpmResults(res.results);
+    setBpmLookupError(res.error || null);
+  };
+
   return (
     showTempoMenu ? (
       <ResponsivePopoverSheet
@@ -371,6 +424,45 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
           <Gauge className="w-3.5 h-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>Tapez le tempo (Tap)</span>
         </button>
+
+        {/* Free Web BPM Search (zero AI credit) */}
+        <button
+          type="button"
+          onClick={handleSearchBpm}
+          disabled={isLookingUpBpm}
+          className="mt-2 w-full min-h-[44px] sm:min-h-0 py-1.5 px-3 rounded-xl sm:rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 disabled:opacity-70 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 hover:border-emerald-500/60 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer disabled:cursor-wait"
+          title="Rechercher le BPM sur des sources musicales gratuites (sans crédit IA)"
+        >
+          {isLookingUpBpm ? (
+            <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+          ) : (
+            <Search className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span>{isLookingUpBpm ? 'Recherche…' : 'Rechercher le BPM'}</span>
+        </button>
+
+        <BpmLookupList
+          className="mt-2"
+          results={bpmResults}
+          isLoading={isLookingUpBpm}
+          error={bpmLookupError}
+          hasSearched={hasSearchedBpm}
+          currentBpm={effectiveTempo}
+          queryTitle={songTitle}
+          queryArtist={songArtist}
+          onSelect={(bpm) => {
+            handleUpdateTempo(bpm);
+            setHasSearchedBpm(false);
+            setBpmLookupError(null);
+          }}
+          onRetry={handleSearchBpm}
+          onClose={() => {
+            bpmAbortRef.current?.abort();
+            setHasSearchedBpm(false);
+            setBpmLookupError(null);
+            setIsLookingUpBpm(false);
+          }}
+        />
       </ResponsivePopoverSheet>
     ) : null
   );

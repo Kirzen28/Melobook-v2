@@ -10,8 +10,9 @@ import {
   updateDoc,
   db,
   OperationType,
-  handleFirestoreError
+  logFirestoreError
 } from '../firebase';
+import { getFirestoreWriteErrorMessage } from '../context/appContextShared';
 import { ChangelogEntry } from '../types';
 import { buildChangelogEntryId, sanitizeChangelogInput } from '../utils/changelogUtils';
 
@@ -45,10 +46,9 @@ export const subscribeChangelogEntries = (
       onUpdate(list);
     },
     (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, COLLECTION_PATH);
-      } catch (wrapped) {
-        if (onError) onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      logFirestoreError(error, OperationType.LIST, COLLECTION_PATH);
+      if (onError) {
+        onError(new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de charger le changelog.'));
       }
     }
   );
@@ -86,7 +86,8 @@ export const saveChangelogEntry = async (
       });
       return existingEntry.id;
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `${COLLECTION_PATH}/${existingEntry.id}`);
+      logFirestoreError(error, OperationType.UPDATE, `${COLLECTION_PATH}/${existingEntry.id}`);
+      throw new Error(getFirestoreWriteErrorMessage(error) || "Impossible de mettre à jour cette version.");
     }
   }
 
@@ -108,7 +109,8 @@ export const saveChangelogEntry = async (
     });
     return id;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `${COLLECTION_PATH}/${id}`);
+    logFirestoreError(error, OperationType.CREATE, `${COLLECTION_PATH}/${id}`);
+    throw new Error(getFirestoreWriteErrorMessage(error) || "Impossible de publier cette version.");
   }
 };
 
@@ -117,6 +119,7 @@ export const deleteChangelogEntry = async (id: string): Promise<void> => {
   try {
     await deleteDoc(doc(db, COLLECTION_PATH, id));
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    logFirestoreError(error, OperationType.DELETE, path);
+    throw new Error(getFirestoreWriteErrorMessage(error) || "Impossible de supprimer cette version.");
   }
 };

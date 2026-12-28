@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
 import { Song } from '../types';
 import { NAV_SPRING } from '../utils/motionPresets';
+import { canAutoFocusSearch } from '../utils/autoFocusUtils';
 import { useEscapeKey } from '../utils/useEscapeKey';
 import { bypassEditorLeaveGuard, setEditorLeaveGuard } from '../utils/editorLeaveGuard';
 import { DEFAULT_CATEGORY_SUGGESTIONS, normalizeCategoryKey } from '../utils/categoryUtils';
@@ -62,6 +63,8 @@ import {
   saveCustomArtists
 } from '../utils/artistUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
+import { BpmLookupList } from './BpmLookupList';
+import { lookupBpmOnline, type BpmLookupItem } from '../services/bpmLookupClient';
 import { 
   Save, 
   ChevronLeft, 
@@ -218,6 +221,14 @@ export const SongEditor: React.FC = () => {
   const ytDurationRequestIdRef = useRef<number>(0);
   const [isFetchingYtDuration, setIsFetchingYtDuration] = useState(false);
   const [ytDurationError, setYtDurationError] = useState<string | null>(null);
+  const bpmLookupWrapperRef = useRef<HTMLDivElement>(null);
+  const bpmLookupAbortRef = useRef<AbortController | null>(null);
+  const bpmLookupReqIdRef = useRef<number>(0);
+  const [isBpmLookupOpen, setIsBpmLookupOpen] = useState(false);
+  const [isLookingUpBpm, setIsLookingUpBpm] = useState(false);
+  const [bpmLookupResults, setBpmLookupResults] = useState<BpmLookupItem[]>([]);
+  const [bpmLookupError, setBpmLookupError] = useState<string | null>(null);
+  const [hasSearchedBpm, setHasSearchedBpm] = useState(false);
   const [capo, setCapo] = useState<number>(selectedSong?.capo || 0);
   const [language, setLanguage] = useState<string>(() => {
     if (selectedSong?.language) return selectedSong.language;
@@ -887,6 +898,13 @@ export const SongEditor: React.FC = () => {
       ytDurationRequestIdRef.current += 1;
       setIsFetchingYtDuration(false);
       setYtDurationError(null);
+      bpmLookupReqIdRef.current += 1;
+      bpmLookupAbortRef.current?.abort();
+      setIsBpmLookupOpen(false);
+      setIsLookingUpBpm(false);
+      setBpmLookupResults([]);
+      setBpmLookupError(null);
+      setHasSearchedBpm(false);
       setAudioUrl(selectedSong.audioUrl || parsedMeta.audioUrl || '');
       setSpotifyUrl(selectedSong.spotifyUrl || parsedMeta.spotifyUrl || '');
 
@@ -944,6 +962,13 @@ export const SongEditor: React.FC = () => {
       ytDurationRequestIdRef.current += 1;
       setIsFetchingYtDuration(false);
       setYtDurationError(null);
+      bpmLookupReqIdRef.current += 1;
+      bpmLookupAbortRef.current?.abort();
+      setIsBpmLookupOpen(false);
+      setIsLookingUpBpm(false);
+      setBpmLookupResults([]);
+      setBpmLookupError(null);
+      setHasSearchedBpm(false);
       setCapo(0);
       setCcli('');
       setCopyright('');
@@ -962,6 +987,65 @@ export const SongEditor: React.FC = () => {
       setVisualSections(chordProToVisualSections(SAMPLE_TEMPLATE));
     }
   }, [selectedSong]);
+
+  // Close BPM lookup popover on outside click or Escape
+  useEffect(() => {
+    if (!isBpmLookupOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (bpmLookupWrapperRef.current && !bpmLookupWrapperRef.current.contains(e.target as Node)) {
+        setIsBpmLookupOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsBpmLookupOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isBpmLookupOpen]);
+
+  // Invalidate stale BPM lookup results when title or artist changes
+  const resolvedEditorArtist = artist.trim() || selectedArtists.join(', ').trim();
+
+  useEffect(() => {
+    bpmLookupReqIdRef.current += 1;
+    bpmLookupAbortRef.current?.abort();
+    setBpmLookupResults([]);
+    setBpmLookupError(null);
+    setHasSearchedBpm(false);
+    setIsLookingUpBpm(false);
+    setIsBpmLookupOpen(false);
+  }, [title, resolvedEditorArtist]);
+
+  const handleEditorBpmLookup = async () => {
+    const cleanTitle = title.trim();
+    setIsBpmLookupOpen(true);
+    if (!cleanTitle) {
+      setBpmLookupError('Saisissez un titre de chant pour rechercher le BPM.');
+      setBpmLookupResults([]);
+      setHasSearchedBpm(true);
+      setIsLookingUpBpm(false);
+      return;
+    }
+    bpmLookupAbortRef.current?.abort();
+    const controller = new AbortController();
+    bpmLookupAbortRef.current = controller;
+    const reqId = ++bpmLookupReqIdRef.current;
+
+    setIsLookingUpBpm(true);
+    setBpmLookupError(null);
+    setHasSearchedBpm(true);
+
+    const res = await lookupBpmOnline(cleanTitle, resolvedEditorArtist, controller.signal);
+    if (reqId !== bpmLookupReqIdRef.current) return;
+
+    setIsLookingUpBpm(false);
+    setBpmLookupResults(res.results);
+    setBpmLookupError(res.error || null);
+  };
 
   // Auto-resolve duration from YouTube link when present and in auto mode
   useEffect(() => {
@@ -1799,7 +1883,7 @@ export const SongEditor: React.FC = () => {
                             }
                           }}
                           className="w-full bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#33333A] rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-purple-500"
-                          autoFocus
+                          autoFocus={canAutoFocusSearch()}
                         />
                       </div>
                       {artistSearchQuery.trim() && (
@@ -1944,7 +2028,7 @@ export const SongEditor: React.FC = () => {
                             }
                           }}
                           className="w-full bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#33333A] rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-amber-500"
-                          autoFocus
+                          autoFocus={canAutoFocusSearch()}
                         />
                       </div>
                       {albumSearchQuery.trim() && (
@@ -2065,10 +2149,32 @@ export const SongEditor: React.FC = () => {
               </div>
 
               {/* BPM */}
-              <div>
-                <label className="block text-xs sm:text-[13px] font-semibold text-slate-700 dark:text-gray-300 mb-1.5 text-center">
-                  BPM
-                </label>
+              <div ref={bpmLookupWrapperRef} className="relative">
+                <div className="flex items-center justify-center gap-1.5 mb-1.5">
+                  <label className="text-xs sm:text-[13px] font-semibold text-slate-700 dark:text-gray-300">
+                    BPM
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isLookingUpBpm}
+                    onClick={handleEditorBpmLookup}
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border transition-colors ${
+                      isLookingUpBpm
+                        ? 'opacity-70 cursor-wait bg-[#EDF1F5] dark:bg-[#1A1A1E] border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                        : isBpmLookupOpen
+                          ? 'cursor-pointer bg-emerald-500/20 border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                          : 'cursor-pointer bg-[#EDF1F5] dark:bg-[#1A1A1E] border-slate-300 dark:border-[#33333A] text-slate-600 dark:text-gray-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:border-emerald-500/40'
+                    }`}
+                    title="Rechercher le BPM sur des sources musicales gratuites (sans crédit IA)"
+                  >
+                    {isLookingUpBpm ? (
+                      <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
+                    ) : (
+                      <Search className="w-2.5 h-2.5 shrink-0" />
+                    )}
+                    <span>Chercher</span>
+                  </button>
+                </div>
                 <input
                   type="number"
                   min={30}
@@ -2091,6 +2197,30 @@ export const SongEditor: React.FC = () => {
                   title="Battements par minute (BPM)"
                   placeholder="—"
                 />
+                {isBpmLookupOpen && (
+                  <div className="absolute left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0 top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] shadow-2xl rounded-xl">
+                    <BpmLookupList
+                      results={bpmLookupResults}
+                      isLoading={isLookingUpBpm}
+                      error={bpmLookupError}
+                      hasSearched={hasSearchedBpm}
+                      currentBpm={bpm}
+                      queryTitle={title}
+                      queryArtist={resolvedEditorArtist}
+                      onSelect={(selectedBpm) => {
+                        setBpm(selectedBpm);
+                        setTempo(selectedBpm);
+                        setIsBpmLookupOpen(false);
+                      }}
+                      onRetry={handleEditorBpmLookup}
+                      onClose={() => {
+                        bpmLookupAbortRef.current?.abort();
+                        setIsLookingUpBpm(false);
+                        setIsBpmLookupOpen(false);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Mesure */}
@@ -2359,7 +2489,7 @@ export const SongEditor: React.FC = () => {
                           }
                         }}
                         className="flex-1 bg-[#EDF1F5] dark:bg-[#1A1A1E] border border-slate-300 dark:border-[#33333A] rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                        autoFocus
+                        autoFocus={canAutoFocusSearch()}
                       />
                       {categorySearchQuery.trim() && (
                         <button

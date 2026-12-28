@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { canAutoFocusSearch } from '../../../utils/autoFocusUtils';
 import {
   Check,
   ChevronDown,
@@ -186,7 +187,7 @@ export const PlanningEventTypeSelector: React.FC<PlanningEventTypeSelectorProps>
                 }
               }}
               maxLength={80}
-              autoFocus
+              autoFocus={canAutoFocusSearch()}
               className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
             />
             {canQuickCreate && (

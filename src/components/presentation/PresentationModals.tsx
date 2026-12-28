@@ -6,6 +6,7 @@ import { includesIgnoreAccents } from '../../utils/songSearchUtils';
 import { AiTranslationModal } from '../AiTranslationModal';
 import { KeyboardShortcutsModal } from '../KeyboardShortcutsModal';
 import { PresentationBackgroundModal } from '../PresentationBackgroundModal';
+import { SongSearchBar } from '../SongSearchBar';
 import { Columns, Music, Plus, Search, Sparkles, X } from 'lucide-react';
 
 export interface PresentationModalsProps {
@@ -27,7 +28,7 @@ export interface PresentationModalsProps {
   isAddSongModalOpen: boolean;
   isAiTranslateModalOpen: boolean;
   isBackgroundModalOpen: boolean;
-  linkSongs: (songId1: string, songId2: string) => Promise<void>;
+  linkSongs: (songId1: string, songId2: string) => Promise<boolean | void>;
   linkedAlignmentMeta: any;
   rawSecondarySong: Song;
   secondarySong: Song;
@@ -260,7 +261,8 @@ export const PresentationModals: React.FC<PresentationModalsProps> = ({
                             let linkFailed = false;
                             if (linkSongs) {
                               try {
-                                await linkSongs(currentSong.id, songItem.id);
+                                const linked = await linkSongs(currentSong.id, songItem.id);
+                                if (linked === false) return;
                               } catch (err) {
                                 linkFailed = true;
                                 console.error('Failed to link translation song:', err);
@@ -332,17 +334,16 @@ export const PresentationModals: React.FC<PresentationModalsProps> = ({
 
             {/* Barre de recherche */}
             <div className="pt-3 pb-2">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-600 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={songModalSearch}
-                  onChange={(e) => setSongModalSearch(e.target.value)}
-                  placeholder="Rechercher par titre, artiste, paroles..."
-                  className="w-full bg-[#EDF1F5] dark:bg-[#1A1A24] border border-slate-300 dark:border-[#303042] rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-emerald-500"
-                  autoFocus
-                />
-              </div>
+              <SongSearchBar
+                className="w-full"
+                value={songModalSearch}
+                onChange={setSongModalSearch}
+                placeholder="Rechercher par titre, artiste, paroles..."
+                autoFocus
+                songs={songs}
+                onSelectSong={handleAddIndividualSong}
+                onClearFilters={() => setSongModalSearch('')}
+              />
             </div>
 
             {/* Liste des chants */}

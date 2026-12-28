@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Song } from '../types';
 import { PRESET_LANGUAGES, getLanguageMeta, getLinkedSongVersions, getSuggestedVersionMatches } from '../utils/languageUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
+import { canAutoFocusSearch } from '../utils/autoFocusUtils';
 import { useModalEscape } from '../hooks/useModalEscape';
 import { AppSelect } from './AppSelect';
 import { 
@@ -104,9 +105,11 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
   const handleLink = async (targetSongId: string) => {
     setIsProcessing(true);
     try {
-      await linkSongs(currentSong.id, targetSongId);
-      setSuccessMessage('Chant lié avec succès');
-      setTimeout(() => setSuccessMessage(null), 2000);
+      const linked = await linkSongs(currentSong.id, targetSongId);
+      if (linked !== false) {
+        setSuccessMessage('Chant lié avec succès');
+        setTimeout(() => setSuccessMessage(null), 2000);
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -423,7 +426,7 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
                   value={searchSongQuery}
                   onChange={(e) => setSearchSongQuery(e.target.value)}
                   className="w-full bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E32] rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                  autoFocus
+                  autoFocus={canAutoFocusSearch()}
                 />
               </div>
 

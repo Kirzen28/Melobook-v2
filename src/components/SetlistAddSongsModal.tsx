@@ -7,7 +7,8 @@ import {
 import { parseArtistsString } from '../utils/artistUtils';
 import { getSongSearchScore, includesIgnoreAccents } from '../utils/songSearchUtils';
 import { PRESET_LANGUAGES } from '../utils/languageUtils';
-import { VoiceSearchControl } from './VoiceSearchControl';
+import { canAutoFocusSearch } from '../utils/autoFocusUtils';
+import { SongSearchBar } from './SongSearchBar';
 import { SongImportModal } from './SongImportModal';
 import { useApp } from '../context/AppContext';
 import { useModalEscape } from '../hooks/useModalEscape';
@@ -460,41 +461,19 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
           <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-lg p-2.5 flex flex-col md:flex-row items-center gap-2.5">
             {/* Search Input + Nouveau Chant Dropdown Button */}
             <div className="flex items-center gap-2 w-full md:flex-1">
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Rechercher par titre, artiste, paroles ou catégorie..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-9 pr-16 py-1.5 text-xs text-slate-900 dark:text-gray-100 placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-all"
-                />
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                  {searchQuery && (
-                    <button 
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      className="w-5 h-5 flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
-                      title="Effacer la recherche"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  <VoiceSearchControl
-                    songs={songs}
-                    searchQuery={searchQuery}
-                    onSearchChange={setSearchQuery}
-                    onSelectSong={(song) => onToggleSong(song.id)}
-                    onClearFilters={() => {
-                      setSearchQuery('');
-                      setSelectedCategories([]);
-                      setSelectedAuthors([]);
-                      setSelectedKeys([]);
-                      setSelectedLanguages([]);
-                    }}
-                  />
-                </div>
-              </div>
+              <SongSearchBar
+                value={searchQuery}
+                onChange={setSearchQuery}
+                songs={songs}
+                onSelectSong={(song) => onToggleSong(song.id)}
+                onClearFilters={() => {
+                  setSearchQuery('');
+                  setSelectedCategories([]);
+                  setSelectedAuthors([]);
+                  setSelectedKeys([]);
+                  setSelectedLanguages([]);
+                }}
+              />
 
               {canManageSongs && (
                 <div className="relative shrink-0" ref={newSongDropdownRef}>
@@ -659,7 +638,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
                           }
                         }}
                         className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                        autoFocus
+                        autoFocus={canAutoFocusSearch()}
                       />
                       {categoryFilterSearch.trim() && (
                         <button
@@ -798,7 +777,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
                         value={authorFilterSearch}
                         onChange={(e) => setAuthorFilterSearch(e.target.value)}
                         className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                        autoFocus
+                        autoFocus={canAutoFocusSearch()}
                       />
                       {authorFilterSearch && (
                         <button
@@ -923,7 +902,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
                         value={keyFilterSearch}
                         onChange={(e) => setKeyFilterSearch(e.target.value)}
                         className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-amber-500"
-                        autoFocus
+                        autoFocus={canAutoFocusSearch()}
                       />
                       {keyFilterSearch && (
                         <button
@@ -1048,7 +1027,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
                         value={languageFilterSearch}
                         onChange={(e) => setLanguageFilterSearch(e.target.value)}
                         className="flex-1 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-indigo-500"
-                        autoFocus
+                        autoFocus={canAutoFocusSearch()}
                       />
                       {languageFilterSearch && (
                         <button

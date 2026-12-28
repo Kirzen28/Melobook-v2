@@ -33,7 +33,7 @@ import { computeLegacyGroupToTeamMigrations, computePlanningTeamMembershipUpdate
 import { formatMemberDisplayName, splitMemberNameParts } from '../utils/memberNameUtils';
 import { ALL_ACCESSES, accessesToLegacyRole, isRegieOnlyAccesses, normalizeAccessList, normalizeJoinableAccessList, resolveMemberAccesses } from '../utils/accessUtils';
 import { DEFAULT_DISPLAY_SETTINGS, DEFAULT_SONG_METADATA_VISIBILITY } from '../utils/displayDefaults';
-import { auth, db, storage, storageRef, uploadBytes, getDownloadURL, collection, doc, getDoc, getDocs, limit, orderBy, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, signOut, serverTimestamp, arrayUnion, deleteField, OperationType, handleFirestoreError, logFirestoreError } from '../firebase';
+import { auth, db, storage, storageRef, uploadBytes, getDownloadURL, collection, doc, getDoc, getDocs, limit, orderBy, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, signOut, serverTimestamp, arrayUnion, deleteField, OperationType, logFirestoreError } from '../firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { detectSongLanguage } from '../utils/languageUtils';
 import { registerServiceWorker, checkForAppUpdateDetailed, refreshAppCachePreservingOfflineData, formatBuildInfo, canAutoReloadForBuild, markAutoReloadForBuild, isDevEnvironmentHost, detectPWAEnvironment, cacheSongInWorker, cacheSetlistInWorker, cacheAllDataInWorker, getAllCachedSongs, getAllCachedSetlists, clearAllLocalCaches, getOfflineStorageStats } from '../utils/pwaCache';
@@ -271,7 +271,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const getDeletedSongIds = (): Set<string> => {
     if (typeof window === 'undefined') return new Set();
     try {
-      const raw = localStorage.getItem('songbook_deleted_song_ids');
+      const raw = safeStorageGet('songbook_deleted_song_ids');
       return new Set(raw ? JSON.parse(raw) : []);
     } catch {
       return new Set();
@@ -281,7 +281,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const getDeletedSetlistIds = (): Set<string> => {
     if (typeof window === 'undefined') return new Set();
     try {
-      const raw = localStorage.getItem('songbook_deleted_setlist_ids');
+      const raw = safeStorageGet('songbook_deleted_setlist_ids');
       return new Set(raw ? JSON.parse(raw) : []);
     } catch {
       return new Set();
@@ -291,7 +291,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   const getDeletedHistoryIds = (): Set<string> => {
     if (typeof window === 'undefined') return new Set();
     try {
-      const raw = localStorage.getItem('songbook_deleted_history_ids');
+      const raw = safeStorageGet('songbook_deleted_history_ids');
       return new Set(raw ? JSON.parse(raw) : []);
     } catch {
       return new Set();
@@ -444,7 +444,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   useEffect(() => {
     if (typeof window !== 'undefined' && currentGroup?.id && !isGuest) {
       try {
-        localStorage.setItem(`songbook_cached_custom_pads_${currentGroup.id}`, JSON.stringify(customPads));
+        safeStorageSet(`songbook_cached_custom_pads_${currentGroup.id}`, JSON.stringify(customPads));
       } catch (e) {}
     }
   }, [customPads, currentGroup?.id, isGuest]);
@@ -466,7 +466,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   // Stage view custom settings
   const [stageSettings, setStageSettings] = useState<StageSettings>(() => {
-    const saved = localStorage.getItem('songbook_stage_settings');
+    const saved = safeStorageGet('songbook_stage_settings');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -500,6 +500,11 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   useEffect(() => {
     pianoNoteDisplayRef.current = pianoNoteDisplay;
   }, [pianoNoteDisplay]);
+  const personalSettingSeqRef = useRef<{ capo: Record<string, number>; key: Record<string, number>; piano: number }>({
+    capo: {},
+    key: {},
+    piano: 0
+  });
 
   const seenKeyVersionsRef = useRef<Record<string, number>>({});
 
@@ -509,7 +514,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       try {
         const uid = !isGuest ? (uidOverride ?? currentUser?.uid ?? auth.currentUser?.uid) : null;
         const seenCacheKey = getSeenSetlistKeyVersionsCacheKey(uid, isGuest, currentGroup?.id);
-        localStorage.setItem(seenCacheKey, JSON.stringify(nextSeen));
+        safeStorageSet(seenCacheKey, JSON.stringify(nextSeen));
       } catch {}
     }
   }, [isGuest, currentUser?.uid, currentGroup?.id]);
@@ -541,7 +546,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     const seenCacheKey = getSeenSetlistKeyVersionsCacheKey(uid, isGuest, currentGroup?.id);
     if (typeof window !== 'undefined') {
       try {
-        const cachedRaw = localStorage.getItem(cacheKey);
+        const cachedRaw = safeStorageGet(cacheKey);
         const initial = cachedRaw
           ? sanitizePersonalCapos(JSON.parse(cachedRaw))
           : sanitizePersonalCapos(currentUser?.personalCapos);
@@ -554,8 +559,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
 
       try {
-        const cachedKeysRaw = localStorage.getItem(keysCacheKey);
-        const legacyKeysRaw = !cachedKeysRaw ? localStorage.getItem('melobook_personal_keys') : null;
+        const cachedKeysRaw = safeStorageGet(keysCacheKey);
+        const legacyKeysRaw = !cachedKeysRaw ? safeStorageGet('melobook_personal_keys') : null;
         const initialKeys = cachedKeysRaw
           ? sanitizePersonalKeys(JSON.parse(cachedKeysRaw))
           : (currentUser?.personalKeys && Object.keys(currentUser.personalKeys).length > 0)
@@ -572,7 +577,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
 
       try {
-        const cachedSeenRaw = localStorage.getItem(seenCacheKey);
+        const cachedSeenRaw = safeStorageGet(seenCacheKey);
         seenKeyVersionsRef.current = cachedSeenRaw
           ? sanitizeSeenSetlistKeyVersions(JSON.parse(cachedSeenRaw))
           : {};
@@ -581,7 +586,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       }
 
       try {
-        const cachedPianoDisplay = localStorage.getItem(pianoDisplayCacheKey);
+        const cachedPianoDisplay = safeStorageGet(pianoDisplayCacheKey);
         const initialPianoDisplay = cachedPianoDisplay
           ? sanitizePianoNoteDisplay(cachedPianoDisplay)
           : sanitizePianoNoteDisplay(currentUser?.pianoNoteDisplay);
@@ -607,7 +612,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         setPersonalCapos(remoteCapos);
         if (typeof window !== 'undefined') {
           try {
-            localStorage.setItem(cacheKey, JSON.stringify(remoteCapos));
+            safeStorageSet(cacheKey, JSON.stringify(remoteCapos));
           } catch {}
         }
 
@@ -617,7 +622,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           setPersonalKeys(remoteKeys);
           if (typeof window !== 'undefined') {
             try {
-              localStorage.setItem(keysCacheKey, JSON.stringify(remoteKeys));
+              safeStorageSet(keysCacheKey, JSON.stringify(remoteKeys));
             } catch {}
           }
         }
@@ -628,7 +633,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           setPianoNoteDisplayState(remotePianoDisplay);
           if (typeof window !== 'undefined') {
             try {
-              localStorage.setItem(pianoDisplayCacheKey, remotePianoDisplay);
+              safeStorageSet(pianoDisplayCacheKey, remotePianoDisplay);
             } catch {}
           }
         }
@@ -643,6 +648,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   const setPersonalCapo = useCallback(async (capoKey: string, fret: number): Promise<void> => {
     if (!capoKey || capoKey.length > 260) return;
+    const prevValue = personalCaposRef.current[capoKey];
+    const reqSeq = (personalSettingSeqRef.current.capo[capoKey] || 0) + 1;
+    personalSettingSeqRef.current.capo[capoKey] = reqSeq;
     const normalizedFret = Math.max(0, Math.min(7, Math.trunc(Number(fret) || 0)));
     const nextMap = { ...personalCaposRef.current };
     if (normalizedFret <= 0) {
@@ -659,13 +667,31 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     const cacheKey = getPersonalCaposCacheKey(uid, isGuest, currentGroup?.id);
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem(cacheKey, JSON.stringify(nextMap));
+        safeStorageSet(cacheKey, JSON.stringify(nextMap));
       } catch {}
     }
 
     if (!uid || isGuest) return;
 
     setCurrentUser(prev => prev && prev.uid === uid ? { ...prev, personalCapos: nextMap } : prev);
+
+    const rollbackCapos = () => {
+      if (personalSettingSeqRef.current.capo[capoKey] !== reqSeq) return;
+      const reverted = { ...personalCaposRef.current };
+      if (prevValue === undefined) {
+        delete reverted[capoKey];
+      } else {
+        reverted[capoKey] = prevValue;
+      }
+      personalCaposRef.current = reverted;
+      setPersonalCapos(reverted);
+      setCurrentUser(prev => prev && prev.uid === uid ? { ...prev, personalCapos: reverted } : prev);
+      if (typeof window !== 'undefined') {
+        try {
+          safeStorageSet(cacheKey, JSON.stringify(reverted));
+        } catch {}
+      }
+    };
 
     const userRef = doc(db, 'users', uid);
     try {
@@ -692,7 +718,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           }, { merge: true });
         } catch (setErr: any) {
           const msg = getFirestoreWriteErrorMessage(setErr);
-          if (msg) showNotification(msg, 'error', 5500);
+          if (msg) {
+            rollbackCapos();
+            showNotification(msg, 'error', 5500);
+          }
           if (setErr?.code === 'permission-denied') {
             logFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
           } else {
@@ -701,7 +730,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         }
       } else {
         const msg = getFirestoreWriteErrorMessage(err);
-        if (msg) showNotification(msg, 'error', 5500);
+        if (msg) {
+          rollbackCapos();
+          showNotification(msg, 'error', 5500);
+        }
         if (err?.code === 'permission-denied') {
           logFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
         } else {
@@ -713,6 +745,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   const setPersonalKey = useCallback(async (storageKey: string, keyValue: string | null): Promise<void> => {
     if (!storageKey || storageKey.length > 260) return;
+    const prevValue = personalKeysRef.current[storageKey];
+    const reqSeq = (personalSettingSeqRef.current.key[storageKey] || 0) + 1;
+    personalSettingSeqRef.current.key[storageKey] = reqSeq;
     const normalizedKey = keyValue ? normalizePersonalKeyValue(keyValue) : null;
     const nextMap = { ...personalKeysRef.current };
     if (!normalizedKey) {
@@ -729,13 +764,31 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     const cacheKey = getPersonalKeysCacheKey(uid, isGuest, currentGroup?.id);
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem(cacheKey, JSON.stringify(nextMap));
+        safeStorageSet(cacheKey, JSON.stringify(nextMap));
       } catch {}
     }
 
     if (!uid || isGuest) return;
 
     setCurrentUser(prev => prev && prev.uid === uid ? { ...prev, personalKeys: nextMap } : prev);
+
+    const rollbackKeys = () => {
+      if (personalSettingSeqRef.current.key[storageKey] !== reqSeq) return;
+      const reverted = { ...personalKeysRef.current };
+      if (prevValue === undefined) {
+        delete reverted[storageKey];
+      } else {
+        reverted[storageKey] = prevValue;
+      }
+      personalKeysRef.current = reverted;
+      setPersonalKeys(reverted);
+      setCurrentUser(prev => prev && prev.uid === uid ? { ...prev, personalKeys: reverted } : prev);
+      if (typeof window !== 'undefined') {
+        try {
+          safeStorageSet(cacheKey, JSON.stringify(reverted));
+        } catch {}
+      }
+    };
 
     const userRef = doc(db, 'users', uid);
     try {
@@ -762,7 +815,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           }, { merge: true });
         } catch (setErr: any) {
           const msg = getFirestoreWriteErrorMessage(setErr);
-          if (msg) showNotification(msg, 'error', 5500);
+          if (msg) {
+            rollbackKeys();
+            showNotification(msg, 'error', 5500);
+          }
           if (setErr?.code === 'permission-denied') {
             logFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
           } else {
@@ -771,7 +827,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         }
       } else {
         const msg = getFirestoreWriteErrorMessage(err);
-        if (msg) showNotification(msg, 'error', 5500);
+        if (msg) {
+          rollbackKeys();
+          showNotification(msg, 'error', 5500);
+        }
         if (err?.code === 'permission-denied') {
           logFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
         } else {
@@ -782,6 +841,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
   }, [isGuest, currentUser?.uid, currentUser?.email, currentUser?.displayName, currentUser?.currentGroupId, currentUser?.role, currentGroup?.id, recordSeenKeyVersion, showNotification]);
 
   const setPianoNoteDisplay = useCallback(async (mode: PianoNoteDisplayMode): Promise<void> => {
+    const prevMode = pianoNoteDisplayRef.current;
+    const reqSeq = personalSettingSeqRef.current.piano + 1;
+    personalSettingSeqRef.current.piano = reqSeq;
     const normalized = sanitizePianoNoteDisplay(mode);
     pianoNoteDisplayRef.current = normalized;
     setPianoNoteDisplayState(normalized);
@@ -790,13 +852,25 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     const cacheKey = getPianoNoteDisplayCacheKey(uid, isGuest, currentGroup?.id);
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem(cacheKey, normalized);
+        safeStorageSet(cacheKey, normalized);
       } catch {}
     }
 
     if (!uid || isGuest) return;
 
     setCurrentUser(prev => prev && prev.uid === uid ? { ...prev, pianoNoteDisplay: normalized } : prev);
+
+    const rollbackPianoDisplay = () => {
+      if (personalSettingSeqRef.current.piano !== reqSeq) return;
+      pianoNoteDisplayRef.current = prevMode;
+      setPianoNoteDisplayState(prevMode);
+      setCurrentUser(prev => prev && prev.uid === uid ? { ...prev, pianoNoteDisplay: prevMode } : prev);
+      if (typeof window !== 'undefined') {
+        try {
+          safeStorageSet(cacheKey, prevMode);
+        } catch {}
+      }
+    };
 
     const userRef = doc(db, 'users', uid);
     try {
@@ -824,7 +898,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           }, { merge: true });
         } catch (setErr: any) {
           const msg = getFirestoreWriteErrorMessage(setErr);
-          if (msg) showNotification(msg, 'error', 5500);
+          if (msg) {
+            rollbackPianoDisplay();
+            showNotification(msg, 'error', 5500);
+          }
           if (setErr?.code === 'permission-denied') {
             logFirestoreError(setErr, OperationType.WRITE, `users/${uid}`);
           } else {
@@ -833,7 +910,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         }
       } else {
         const msg = getFirestoreWriteErrorMessage(err);
-        if (msg) showNotification(msg, 'error', 5500);
+        if (msg) {
+          rollbackPianoDisplay();
+          showNotification(msg, 'error', 5500);
+        }
         if (err?.code === 'permission-denied') {
           logFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
         } else {
@@ -845,8 +925,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   const resetPersonalModulationsForKeys = useCallback(async (storageKeys: string[]): Promise<void> => {
     if (!storageKeys || storageKeys.length === 0) return;
-    const nextCapos = { ...personalCaposRef.current };
-    const nextKeys = { ...personalKeysRef.current };
+    const prevCapos = personalCaposRef.current;
+    const prevKeys = personalKeysRef.current;
+    const nextCapos = { ...prevCapos };
+    const nextKeys = { ...prevKeys };
     let caposChanged = false;
     let keysChanged = false;
 
@@ -870,7 +952,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setPersonalCapos(nextCapos);
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem(getPersonalCaposCacheKey(uid, isGuest, currentGroup?.id), JSON.stringify(nextCapos));
+          safeStorageSet(getPersonalCaposCacheKey(uid, isGuest, currentGroup?.id), JSON.stringify(nextCapos));
         } catch {}
       }
     }
@@ -879,7 +961,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setPersonalKeys(nextKeys);
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem(getPersonalKeysCacheKey(uid, isGuest, currentGroup?.id), JSON.stringify(nextKeys));
+          safeStorageSet(getPersonalKeysCacheKey(uid, isGuest, currentGroup?.id), JSON.stringify(nextKeys));
         } catch {}
       }
     }
@@ -902,7 +984,34 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       await updateDoc(userRef, updatePayload);
     } catch (err: any) {
       const msg = getFirestoreWriteErrorMessage(err);
-      if (msg) showNotification(msg, 'error', 5500);
+      if (msg) {
+        if (caposChanged) {
+          personalCaposRef.current = prevCapos;
+          setPersonalCapos(prevCapos);
+          if (typeof window !== 'undefined') {
+            try {
+              safeStorageSet(getPersonalCaposCacheKey(uid, isGuest, currentGroup?.id), JSON.stringify(prevCapos));
+            } catch {}
+          }
+        }
+        if (keysChanged) {
+          personalKeysRef.current = prevKeys;
+          setPersonalKeys(prevKeys);
+          if (typeof window !== 'undefined') {
+            try {
+              safeStorageSet(getPersonalKeysCacheKey(uid, isGuest, currentGroup?.id), JSON.stringify(prevKeys));
+            } catch {}
+          }
+        }
+        setCurrentUser(prev => prev && prev.uid === uid
+          ? {
+              ...prev,
+              ...(caposChanged ? { personalCapos: prevCapos } : {}),
+              ...(keysChanged ? { personalKeys: prevKeys } : {})
+            }
+          : prev);
+        showNotification(msg, 'error', 5500);
+      }
       if (err?.code === 'permission-denied') {
         logFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       } else {
@@ -913,7 +1022,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   // Display Typography, Section Colors & Section Borders (synced with localStorage)
   const [displaySettings, setDisplaySettings] = useState<DisplaySettings>(() => {
-    const saved = localStorage.getItem('songbook_display_settings');
+    const saved = safeStorageGet('songbook_display_settings');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -979,7 +1088,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
   const [songCardMetadata, setSongCardMetadata] = useState<SongCardMetadataSettings>(() => {
     if (typeof window === 'undefined') return DEFAULT_SONG_CARD_METADATA;
-    const saved = localStorage.getItem('songbook_song_card_metadata');
+    const saved = safeStorageGet('songbook_song_card_metadata');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -1129,7 +1238,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           const k = localStorage.key(i);
           if (k && k.startsWith('melobook_editor_draft_')) draftKeys.push(k);
         }
-        draftKeys.forEach(k => localStorage.removeItem(k));
+        draftKeys.forEach(k => safeStorageRemove(k));
       } catch {
         // Ignore storage access errors
       }
@@ -1612,8 +1721,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           let restored = false;
           if (typeof window !== 'undefined') {
             try {
-              const cachedUserRaw = localStorage.getItem('songbook_user');
-              const cachedGroupId = localStorage.getItem('songbook_current_group_id');
+              const cachedUserRaw = safeStorageGet('songbook_user');
+              const cachedGroupId = safeStorageGet('songbook_current_group_id');
               if (cachedUserRaw) {
                 const parsedUser = JSON.parse(cachedUserRaw) as UserProfile;
                 if (parsedUser?.uid === user.uid) {
@@ -1776,7 +1885,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         updatedAt: serverTimestamp()
       }, { merge: true });
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `groups/${newId}`);
+      logFirestoreError(error, OperationType.CREATE, `groups/${newId}`);
+      throw new Error(getFirestoreWriteErrorMessage(error) || "Impossible de créer cet espace.");
     }
 
     setSongs([]);
@@ -2000,7 +2110,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
       return matchedGroup;
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `groups/${matchedGroup.id}`);
+      logFirestoreError(error, OperationType.WRITE, `groups/${matchedGroup.id}`);
+      throw new Error(getFirestoreWriteErrorMessage(error) || 'Impossible de rejoindre cet espace.');
     }
   }, [setActiveTab, showNotification]);
 
@@ -2807,7 +2918,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
 
     if (typeof window !== 'undefined') {
       try {
-        const cached = localStorage.getItem(`melobook_read_notifs_${uid}`);
+        const cached = safeStorageGet(`melobook_read_notifs_${uid}`);
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed)) {
@@ -2830,7 +2941,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           setReadNotificationIds(ids);
           if (typeof window !== 'undefined') {
             try {
-              localStorage.setItem(`melobook_read_notifs_${uid}`, JSON.stringify(ids));
+              safeStorageSet(`melobook_read_notifs_${uid}`, JSON.stringify(ids));
             } catch {}
           }
           if (data?.preferences) {
@@ -3011,6 +3122,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     deleteSong,
     linkSongs,
     unlinkSongs,
+    pendingLinkedBpmConflict,
+    resolveLinkedBpmConflict,
+    cancelLinkedBpmConflict,
     createLanguageVersion,
     createSetlist,
     updateSetlist,
@@ -3178,7 +3292,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setReadNotificationIds(nextReadIds);
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem(`melobook_read_notifs_${uid}`, JSON.stringify(nextReadIds));
+          safeStorageSet(`melobook_read_notifs_${uid}`, JSON.stringify(nextReadIds));
         } catch {}
       }
     }
@@ -3214,11 +3328,11 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           setHasNotificationStateDoc(true);
         } catch (err: any) {
           if (err?.code === 'permission-denied') {
-            handleFirestoreError(err, OperationType.WRITE, `users/${uid}/notification_state/inbox`);
+            logFirestoreError(err, OperationType.WRITE, `users/${uid}/notification_state/inbox`);
           }
         }
       } else if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.WRITE, `users/${uid}/notification_state/inbox`);
+        logFirestoreError(e, OperationType.WRITE, `users/${uid}/notification_state/inbox`);
       } else {
         console.warn('Notification state sync notice:', e);
       }
@@ -3556,7 +3670,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     setCustomPads(prev => {
       const updated = [newPad, ...prev.filter(p => p.id !== newId)];
       try {
-        localStorage.setItem(`songbook_cached_custom_pads_${groupId}`, JSON.stringify(updated));
+        safeStorageSet(`songbook_cached_custom_pads_${groupId}`, JSON.stringify(updated));
       } catch (e) {}
       return updated;
     });
@@ -3771,8 +3885,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         )
       );
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_teams`);
+        logFirestoreError(e, OperationType.UPDATE, `groups/${groupId}/planning_teams`);
       }
       console.warn('Sync planning team memberships note:', e);
     }
@@ -3872,7 +3988,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           migratingMemberGroupsRef.current.delete(`${groupId}:${mg.id}`);
         }
         if (e?.code === 'permission-denied') {
-          handleFirestoreError(e, OperationType.WRITE, `groups/${groupId}/planning_teams`);
+          logFirestoreError(e, OperationType.WRITE, `groups/${groupId}/planning_teams`);
         } else {
           console.warn('Legacy member_groups migration note:', e);
         }
@@ -4069,6 +4185,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       deleteSong,
       linkSongs,
       unlinkSongs,
+      pendingLinkedBpmConflict,
+      resolveLinkedBpmConflict,
+      cancelLinkedBpmConflict,
       createLanguageVersion,
       autoDetectSongLanguages,
       createSetlist,
@@ -4280,6 +4399,9 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       deleteSong,
       linkSongs,
       unlinkSongs,
+      pendingLinkedBpmConflict,
+      resolveLinkedBpmConflict,
+      cancelLinkedBpmConflict,
       createLanguageVersion,
       autoDetectSongLanguages,
       createSetlist,

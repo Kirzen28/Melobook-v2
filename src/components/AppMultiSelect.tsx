@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { canAutoFocusSearch } from '../utils/autoFocusUtils';
 
 export interface AppMultiSelectOption {
   value: string;
@@ -182,7 +183,7 @@ export const AppMultiSelect: React.FC<AppMultiSelectProps> = ({
       setSearchQuery('');
       return;
     }
-    if (shouldShowSearch) {
+    if (shouldShowSearch && canAutoFocusSearch()) {
       const raf = requestAnimationFrame(() => {
         searchInputRef.current?.focus({ preventScroll: true });
       });

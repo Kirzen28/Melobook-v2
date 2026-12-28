@@ -1,14 +1,15 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DisplaySettings, NotationSystem, Song, StageSettings } from '../../types';
 import { WakeLockState } from '../../hooks/useWakeLock';
 import { NOTATION_SYSTEM_OPTIONS, stripParentheses } from '../../utils/chordUtils';
 import { getSectionColor } from '../../utils/displayDefaults';
 import { CHROMATIC_NOTES } from '../../utils/padAudio';
+import { useEscapeKey } from '../../utils/useEscapeKey';
 import { AppSelect } from '../AppSelect';
 import { PadControl } from '../PadControl';
 import { ResponsivePopoverSheet } from '../ResponsivePopoverSheet';
 import { SectionStructureSheet } from './SectionStructureSheet';
-import { ChevronDown, ChevronUp, Columns, CornerDownLeft, ExternalLink, Eye, EyeOff, FileEdit, Layers, ListTree, Maximize2, Minimize2, Minus, Music, Pencil, Play, Plus, Radio, RotateCcw, Settings2, Share2, SlidersHorizontal, Sun, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Columns, CornerDownLeft, ExternalLink, Eye, EyeOff, FileEdit, Layers, ListTree, Maximize2, Minimize2, Minus, MoreVertical, Music, Pencil, Play, Plus, Radio, RotateCcw, Settings2, Share2, SlidersHorizontal, Sun, X } from 'lucide-react';
 
 export interface SongReaderJumpAndSettingsProps {
   activePadSemitone: number;
@@ -154,6 +155,21 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
   const longPressTimerRef = useRef<number | null>(null);
   const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef<boolean>(false);
+  const [isJumpMenuOpen, setIsJumpMenuOpen] = useState(false);
+  const jumpMenuRef = useRef<HTMLDivElement>(null);
+
+  useEscapeKey(isJumpMenuOpen, () => setIsJumpMenuOpen(false));
+
+  useEffect(() => {
+    if (!isJumpMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (jumpMenuRef.current && !jumpMenuRef.current.contains(e.target as Node)) {
+        setIsJumpMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isJumpMenuOpen]);
 
   const clearLongPress = useCallback(() => {
     if (longPressTimerRef.current !== null) {
@@ -204,7 +220,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
     <>
       {/* Quick Section Jump Bar (minimal, glanceable, repeat badges, long-press / button structure actions) */}
       {shouldShowJumpBar && (
-        <div className="no-print shrink-0 flex items-center gap-1.5 px-2 sm:px-4 py-1.5 bg-slate-50/95 dark:bg-[#111115]/95 border-b border-slate-200 dark:border-[#222228] backdrop-blur-md">
+        <div className={`no-print shrink-0 relative ${isJumpMenuOpen ? 'z-30' : ''} flex items-center gap-1.5 px-2 sm:px-4 py-1.5 bg-slate-50/95 dark:bg-[#111115]/95 border-b border-slate-200 dark:border-[#222228] backdrop-blur-md`}>
           <div
             ref={sectionJumpBarRef}
             role="tablist"
@@ -283,30 +299,90 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
               );
             })}
           </div>
-          {canEditStructure && setShowSectionStructureSheet && setSectionStructureTargetIdx && (
+          {/* Mobile (< sm): single 3-dots button with compact anchored menu */}
+          <div ref={jumpMenuRef} className="relative sm:hidden shrink-0">
             <button
               type="button"
-              onClick={() => openStructureSheetFor(null)}
-              aria-label="Actions de structure des sections"
-              title="Modifier la structure (rappel, dupliquer, masquer, supprimer)"
-              className={`w-11 h-11 sm:w-7 sm:h-7 rounded-xl sm:rounded-lg border flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
-                showSectionStructureSheet || hasSectionStructureOverride || hasHiddenItems
+              onClick={() => setIsJumpMenuOpen((prev) => !prev)}
+              aria-expanded={isJumpMenuOpen}
+              aria-haspopup="menu"
+              aria-label="Actions de la barre de sections"
+              title="Actions de la barre de sections"
+              className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                isJumpMenuOpen || showSectionStructureSheet || hasSectionStructureOverride || hasHiddenItems
                   ? 'bg-blue-50 dark:bg-blue-950/45 border-blue-500/50 text-blue-700 dark:text-blue-300'
-                  : 'bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border-slate-300/80 dark:border-[#2C2C34] text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-300'
+                  : 'bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border-slate-300/80 dark:border-[#2C2C34] text-slate-700 dark:text-gray-300'
               }`}
             >
-              <ListTree className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <MoreVertical className="w-4 h-4" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => toggleSectionJumpBar(false)}
-            aria-label="Masquer la barre de sections"
-            title="Masquer la barre de sections (réactivable dans Réglages)"
-            className="w-11 h-11 sm:w-7 sm:h-7 rounded-xl sm:rounded-lg bg-white dark:bg-[#18181D] hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-slate-300/80 dark:border-[#2C2C34] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+
+            {isJumpMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E38] shadow-2xl p-1.5 space-y-1 z-50 text-xs"
+              >
+                {canEditStructure && setShowSectionStructureSheet && setSectionStructureTargetIdx && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsJumpMenuOpen(false);
+                      openStructureSheetFor(null);
+                    }}
+                    className={`w-full min-h-[40px] px-2.5 py-2 rounded-lg border text-left font-medium flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
+                      hasSectionStructureOverride || hasHiddenItems
+                        ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-400/60 dark:border-blue-500/50 text-blue-800 dark:text-blue-200'
+                        : 'bg-white dark:bg-[#101014] border-slate-200/80 dark:border-[#262630] text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442]'
+                    }`}
+                  >
+                    <ListTree className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span>Structure des sections</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsJumpMenuOpen(false);
+                    toggleSectionJumpBar(false);
+                  }}
+                  className="w-full min-h-[40px] px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                  <span>Masquer la barre</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Desktop (>= sm): inline Structure & Hide buttons */}
+          <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+            {canEditStructure && setShowSectionStructureSheet && setSectionStructureTargetIdx && (
+              <button
+                type="button"
+                onClick={() => openStructureSheetFor(null)}
+                aria-label="Actions de structure des sections"
+                title="Modifier la structure (rappel, dupliquer, masquer, supprimer)"
+                className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                  showSectionStructureSheet || hasSectionStructureOverride || hasHiddenItems
+                    ? 'bg-blue-50 dark:bg-blue-950/45 border-blue-500/50 text-blue-700 dark:text-blue-300'
+                    : 'bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border-slate-300/80 dark:border-[#2C2C34] text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-300'
+                }`}
+              >
+                <ListTree className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => toggleSectionJumpBar(false)}
+              aria-label="Masquer la barre de sections"
+              title="Masquer la barre de sections (réactivable dans Réglages)"
+              className="w-7 h-7 rounded-lg bg-white dark:bg-[#18181D] hover:bg-slate-200/70 dark:hover:bg-[#22222A] border border-slate-300/80 dark:border-[#2C2C34] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 

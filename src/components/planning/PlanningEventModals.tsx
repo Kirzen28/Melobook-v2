@@ -2,6 +2,7 @@ import React from 'react';
 import { NotificationType, PlanningAssignment, PlanningEventTypesConfig, PlanningLocation, PlanningMoment, PlanningRecurrenceFrequency, PlanningSlot, PlanningTeam, Setlist, Song } from '../../types';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../../utils/motionPresets';
 import { useEscapeKey } from '../../utils/useEscapeKey';
+import { canAutoFocusSearch } from '../../utils/autoFocusUtils';
 import { PlanningRecurrenceDurationPreset, RECURRENCE_FREQUENCY_LABELS, appendSetlistToDerouleMoments, buildDefaultPlanningEventTitle, formatPlanningDateFr, isValidIsoDate, normalizePlanningEventType, normalizePlanningTimeFromEight, resolveDerouleSetlistEntries, resolveLocationRehearsalDefaults, resolvePrimarySetlistFromDeroule, resolveTeamDefaultLocationPatch, sanitizeDerouleSetlistMoments } from '../../utils/planningUtils';
 import { AppSelect } from '../AppSelect';
 import { LiveSetlistPlayer } from '../LiveSetlistPlayer';
@@ -1161,7 +1162,7 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
                   onChange={(e) => setLinkSetlistSearch(e.target.value)}
                   placeholder="Rechercher une setlist..."
                   className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                  autoFocus
+                  autoFocus={canAutoFocusSearch()}
                 />
               </div>
 

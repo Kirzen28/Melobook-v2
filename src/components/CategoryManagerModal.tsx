@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
+import { canAutoFocusSearch } from '../utils/autoFocusUtils';
 import {
   X,
   Plus,
@@ -431,7 +432,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                       }
                     }}
                     className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-9 pr-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors"
-                    autoFocus
+                    autoFocus={canAutoFocusSearch()}
                   />
                 </div>
                 <button

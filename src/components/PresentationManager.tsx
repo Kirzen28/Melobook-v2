@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { X } from 'lucide-react';
+import { safeStorageGet, safeStorageRemove, safeStorageSet } from '../utils/safeStorage';
 import { useApp } from '../context/AppContext';
 import { Song } from '../types';
 import { buildPresentationSlides, buildBilingualPresentationSlides, buildBiblePresentationSlides, buildBilingualBiblePresentationSlides, broadcastPresentationState, buildPresentationDisplayUrl, ensurePresentationSessionKey, pushPresentationStateToServer, rotatePresentationSessionKey, PresentationSlide, PresentationState, PresentationQueueItem, PersistedPresentationSession, getSavedPresentationQueueSession, savePresentationQueueSession, groupPupitreSlidesForDisplay, getSavedFontScale, saveFontScale, getSavedBaseFontSize, saveBaseFontSize, DEFAULT_BASE_FONT_SIZE_PX, MIN_BASE_FONT_SIZE_PX, MAX_BASE_FONT_SIZE_PX, getSavedAutoLayout, saveAutoLayout, PupitreViewMode, getSavedPupitreViewMode, savePupitreViewMode, remapSlideIndexForViewMode, getSavedBackgroundImage, saveBackgroundImage, getSavedBackgroundOverlay, saveBackgroundOverlay, getTargetTimestampFromTime, formatRemainingTime, CountdownState, CountdownThemeId, COUNTDOWN_THEMES, MediaPresentationState, DEFAULT_TEXT_ANIMATION, PresentationTextAnimationConfig, getSavedTextAnimation, saveTextAnimation, areTextAnimationsEqual, SectionJumpTarget, getSectionStartSlideIndices, resolveNextSectionSlideIndex, resolveDirectSlideIndex, ExternalDisplayStatus, resolveExternalDisplayStatus, subscribeToDisplayPresence, resolveFrozenBroadcastPayload } from '../utils/presentationUtils';
@@ -279,7 +280,7 @@ export const PresentationManager: React.FC = () => {
   // Projection directe de Médias (Vidéos, Images, Audio)
   const [liveDirectMedia, setLiveDirectMedia] = useState<MediaPresentationState | null>(() => {
     try {
-      const saved = localStorage.getItem('presentation_media_active');
+      const saved = safeStorageGet('presentation_media_active');
       if (saved) return JSON.parse(saved);
     } catch {}
     return null;
@@ -367,7 +368,7 @@ export const PresentationManager: React.FC = () => {
   // Mode Bilingue en projection (chant original + version traduite)
   const [isBilingualMode, setIsBilingualMode] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('melobook_presentation_bilingual_mode') === 'true';
+      return safeStorageGet('melobook_presentation_bilingual_mode') === 'true';
     } catch {
       return false;
     }
@@ -375,7 +376,7 @@ export const PresentationManager: React.FC = () => {
 
   const [bilingualFormat, setBilingualFormat] = useState<'stacked' | 'columns'>(() => {
     try {
-      const saved = localStorage.getItem('melobook_presentation_bilingual_format');
+      const saved = safeStorageGet('melobook_presentation_bilingual_format');
       if (saved === 'columns' || saved === 'stacked') return saved;
     } catch {}
     return 'stacked';
@@ -424,7 +425,7 @@ export const PresentationManager: React.FC = () => {
     setIsBilingualMode(prev => {
       const next = !prev;
       try {
-        localStorage.setItem('melobook_presentation_bilingual_mode', String(next));
+        safeStorageSet('melobook_presentation_bilingual_mode', String(next));
       } catch {}
       return next;
     });
@@ -433,7 +434,7 @@ export const PresentationManager: React.FC = () => {
   const handleSetBilingualFormat = useCallback((format: 'stacked' | 'columns') => {
     setBilingualFormat(format);
     try {
-      localStorage.setItem('melobook_presentation_bilingual_format', format);
+      safeStorageSet('melobook_presentation_bilingual_format', format);
     } catch {}
   }, []);
 
@@ -540,7 +541,7 @@ export const PresentationManager: React.FC = () => {
   // État pliable de la file de projection
   const [isQueueCollapsed, setIsQueueCollapsed] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('presentation_queue_collapsed');
+      const saved = safeStorageGet('presentation_queue_collapsed');
       return saved === 'true';
     } catch {
       return false;
@@ -550,7 +551,7 @@ export const PresentationManager: React.FC = () => {
   const toggleQueueCollapse = useCallback(() => {
     setIsQueueCollapsed(prev => {
       const next = !prev;
-      try { localStorage.setItem('presentation_queue_collapsed', String(next)); } catch {}
+      try { safeStorageSet('presentation_queue_collapsed', String(next)); } catch {}
       return next;
     });
   }, []);
@@ -558,7 +559,7 @@ export const PresentationManager: React.FC = () => {
   // Décompte avant événement
   const [countdownActive, setCountdownActive] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('presentation_countdown_active') === 'true';
+      return safeStorageGet('presentation_countdown_active') === 'true';
     } catch {
       return false;
     }
@@ -566,7 +567,7 @@ export const PresentationManager: React.FC = () => {
 
   const [countdownTime, setCountdownTime] = useState<string>(() => {
     try {
-      const saved = localStorage.getItem('presentation_countdown_time');
+      const saved = safeStorageGet('presentation_countdown_time');
       if (saved) return saved;
     } catch {}
     const now = new Date();
@@ -578,7 +579,7 @@ export const PresentationManager: React.FC = () => {
 
   const [countdownTitle, setCountdownTitle] = useState<string>(() => {
     try {
-      const saved = localStorage.getItem('presentation_countdown_title');
+      const saved = safeStorageGet('presentation_countdown_title');
       if (saved) return saved;
     } catch {}
     return 'Le culte commence dans';
@@ -587,7 +588,7 @@ export const PresentationManager: React.FC = () => {
   // Thème visuel / style du décompte
   const [countdownThemeId, setCountdownThemeId] = useState<CountdownThemeId>(() => {
     try {
-      const saved = localStorage.getItem('presentation_countdown_theme');
+      const saved = safeStorageGet('presentation_countdown_theme');
       if (saved && COUNTDOWN_THEMES.some(t => t.id === saved)) {
         return saved as CountdownThemeId;
       }
@@ -597,7 +598,7 @@ export const PresentationManager: React.FC = () => {
 
   const handleSelectCountdownTheme = useCallback((themeId: CountdownThemeId) => {
     setCountdownThemeId(themeId);
-    try { localStorage.setItem('presentation_countdown_theme', themeId); } catch {}
+    try { safeStorageSet('presentation_countdown_theme', themeId); } catch {}
   }, []);
 
   // Horloge locale régie pour rafraîchir l'affichage du décompte chaque seconde
@@ -610,7 +611,7 @@ export const PresentationManager: React.FC = () => {
   const handleToggleCountdown = useCallback(() => {
     const next = !countdownActive;
     setCountdownActive(next);
-    try { localStorage.setItem('presentation_countdown_active', String(next)); } catch {}
+    try { safeStorageSet('presentation_countdown_active', String(next)); } catch {}
     if (next) {
       showNotification?.({
         title: 'Décompte diffusé sur l\'écran',
@@ -628,7 +629,7 @@ export const PresentationManager: React.FC = () => {
 
   const handleSetCountdownTime = useCallback((time: string) => {
     setCountdownTime(time);
-    try { localStorage.setItem('presentation_countdown_time', time); } catch {}
+    try { safeStorageSet('presentation_countdown_time', time); } catch {}
   }, []);
 
   const handleAddMinutes = useCallback((mins: number) => {
@@ -637,12 +638,12 @@ export const PresentationManager: React.FC = () => {
     const mm = String(target.getMinutes()).padStart(2, '0');
     const formatted = `${hh}:${mm}`;
     setCountdownTime(formatted);
-    try { localStorage.setItem('presentation_countdown_time', formatted); } catch {}
+    try { safeStorageSet('presentation_countdown_time', formatted); } catch {}
   }, []);
 
   const handleSetCountdownTitle = useCallback((title: string) => {
     setCountdownTitle(title);
-    try { localStorage.setItem('presentation_countdown_title', title); } catch {}
+    try { safeStorageSet('presentation_countdown_title', title); } catch {}
   }, []);
 
   // Référence et présence de la pop-up / fenêtre de projection externe
@@ -903,7 +904,7 @@ export const PresentationManager: React.FC = () => {
     setSelectedSecondarySongId(`ai_${translation.sourceSongId}`);
     setIsBilingualMode(true);
     try {
-      localStorage.setItem('melobook_presentation_bilingual_mode', 'true');
+      safeStorageSet('melobook_presentation_bilingual_mode', 'true');
     } catch {}
     showNotification?.({
       title: 'Traduction appliquée en projection',
@@ -945,7 +946,7 @@ export const PresentationManager: React.FC = () => {
     setSelectedSecondarySongId(existingLinkedId);
     setIsBilingualMode(true);
     try {
-      localStorage.setItem('melobook_presentation_bilingual_mode', 'true');
+      safeStorageSet('melobook_presentation_bilingual_mode', 'true');
     } catch {}
     showNotification?.({
       title: 'Chant lié mis à jour',
@@ -1660,10 +1661,10 @@ export const PresentationManager: React.FC = () => {
       if (nextItem.type === 'media' && nextItem.mediaData) {
         const activeMedia: MediaPresentationState = { ...nextItem.mediaData, isActive: true };
         setLiveDirectMedia(activeMedia);
-        try { localStorage.setItem('presentation_media_active', JSON.stringify(activeMedia)); } catch {}
+        try { safeStorageSet('presentation_media_active', JSON.stringify(activeMedia)); } catch {}
       } else if (liveDirectMedia) {
         setLiveDirectMedia(null);
-        try { localStorage.removeItem('presentation_media_active'); } catch {}
+        try { safeStorageRemove('presentation_media_active'); } catch {}
       }
       setActiveSongIndex(nextIdx);
       setActiveSlideIndex(0);
@@ -1689,11 +1690,11 @@ export const PresentationManager: React.FC = () => {
       if (prevItem.type === 'media' && prevItem.mediaData) {
         const activeMedia: MediaPresentationState = { ...prevItem.mediaData, isActive: true };
         setLiveDirectMedia(activeMedia);
-        try { localStorage.setItem('presentation_media_active', JSON.stringify(activeMedia)); } catch {}
+        try { safeStorageSet('presentation_media_active', JSON.stringify(activeMedia)); } catch {}
       } else {
         if (liveDirectMedia) {
           setLiveDirectMedia(null);
-          try { localStorage.removeItem('presentation_media_active'); } catch {}
+          try { safeStorageRemove('presentation_media_active'); } catch {}
         }
         if (prevItem.type === 'bible' && prevItem.bibleData) {
           prevSlidesCount = prevItem.secondaryBibleData
@@ -1941,7 +1942,7 @@ export const PresentationManager: React.FC = () => {
     setLiveDirectMedia(media);
     setIsBlackout(false);
     setIsTextHidden(false);
-    try { localStorage.setItem('presentation_media_active', JSON.stringify(media)); } catch {}
+    try { safeStorageSet('presentation_media_active', JSON.stringify(media)); } catch {}
     showNotification?.({
       title: 'Média diffusé sur l\'écran',
       message: `${media.title} (${media.type.toUpperCase()})`,
@@ -1951,7 +1952,7 @@ export const PresentationManager: React.FC = () => {
 
   const handleStopMedia = useCallback(() => {
     setLiveDirectMedia(null);
-    try { localStorage.removeItem('presentation_media_active'); } catch {}
+    try { safeStorageRemove('presentation_media_active'); } catch {}
     showNotification?.({
       title: 'Diffusion du média arrêtée',
       message: 'Retour à l\'affichage standard',
@@ -2009,11 +2010,30 @@ export const PresentationManager: React.FC = () => {
     } else {
       setIsScreenBlocked(true);
       setIsClosedAlertDismissed(false);
-      showNotification?.({
-        title: 'Fenêtre de projection bloquée',
-        message: 'Autorisez les pop-ups pour ce site puis cliquez sur « Rouvrir l\'écran ».',
-        type: 'error',
-      });
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(targetUrl).then(
+          () => {
+            showNotification?.({
+              title: 'Pop-up bloquée — lien copié',
+              message: "Collez le lien de projection dans un nouvel onglet ou autorisez les pop-ups puis cliquez sur « Rouvrir l'écran ».",
+              type: 'warning',
+            });
+          },
+          () => {
+            showNotification?.({
+              title: 'Fenêtre de projection bloquée',
+              message: "Autorisez les pop-ups ou utilisez le QR code d'appairage pour ouvrir l'écran.",
+              type: 'error',
+            });
+          }
+        );
+      } else {
+        showNotification?.({
+          title: 'Fenêtre de projection bloquée',
+          message: "Autorisez les pop-ups ou utilisez le QR code d'appairage pour ouvrir l'écran.",
+          type: 'error',
+        });
+      }
     }
   };
 
@@ -2058,16 +2078,27 @@ export const PresentationManager: React.FC = () => {
     }
   };
 
-  // Liste filtrée pour le modal d'ajout de chant séparé
+  // Liste filtrée et triée par pertinence pour le modal d'ajout de chant séparé
   const filteredModalSongs = useMemo(() => {
     const q = songModalSearch.trim();
     if (!q) return songs;
-    return songs.filter(s =>
-      getSongSearchScore(s, q) > 0 ||
-      includesIgnoreAccents(s.title, q) ||
-      includesIgnoreAccents(s.artist, q) ||
-      includesIgnoreAccents(s.content, q)
-    );
+    return songs
+      .map(song => ({
+        song,
+        score: getSongSearchScore(song, q) || (
+          includesIgnoreAccents(song.title, q) ||
+          includesIgnoreAccents(song.artist, q) ||
+          includesIgnoreAccents(song.content, q)
+            ? 1
+            : 0
+        )
+      }))
+      .filter(entry => entry.score > 0)
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return (a.song.title || '').localeCompare(b.song.title || '', 'fr', { sensitivity: 'base' });
+      })
+      .map(entry => entry.song);
   }, [songs, songModalSearch]);
 
   // Ajouter un chant individuel séparé (hors-setlist)

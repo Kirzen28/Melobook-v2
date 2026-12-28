@@ -10,6 +10,7 @@ import React, {
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { useModalEscape } from '../hooks/useModalEscape';
+import { canAutoFocusSearch } from '../utils/autoFocusUtils';
 
 export interface AppSelectOption {
   value: string;
@@ -196,7 +197,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
     );
     setHighlightedIdx(selectedVisibleIdx);
 
-    if (shouldShowSearch) {
+    if (shouldShowSearch && canAutoFocusSearch()) {
       const raf = requestAnimationFrame(() => {
         searchInputRef.current?.focus({ preventScroll: true });
       });

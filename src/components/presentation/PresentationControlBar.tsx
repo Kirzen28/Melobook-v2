@@ -194,7 +194,7 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
               className={`h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                 isBlackout
                   ? 'bg-amber-600 hover:bg-amber-500 border-amber-500 text-white shadow-xs'
-                  : 'bg-transparent border-transparent text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#23232E] hover:border-slate-200 dark:hover:border-[#323240]'
+                  : 'bg-white/90 dark:bg-[#20202A] border-slate-200 dark:border-[#323240] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#282834] hover:border-slate-300 dark:hover:border-[#3C3C4A]'
               }`}
               title="Masquer l'écran externe en noir (Touche B)"
             >
@@ -218,7 +218,7 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
               className={`h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
                 isTextHidden
                   ? 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500 text-white shadow-xs'
-                  : 'bg-transparent border-transparent text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#23232E] hover:border-slate-200 dark:hover:border-[#323240]'
+                  : 'bg-white/90 dark:bg-[#20202A] border-slate-200 dark:border-[#323240] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#282834] hover:border-slate-300 dark:hover:border-[#3C3C4A]'
               }`}
               title="Fond seul : masquer paroles et versets (Touche C)"
             >
@@ -242,7 +242,7 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
               className={`h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
                 isFrozen
                   ? 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500 text-white shadow-xs'
-                  : 'bg-transparent border-transparent text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-[#23232E] hover:border-slate-200 dark:hover:border-[#323240]'
+                  : 'bg-white/90 dark:bg-[#20202A] border-slate-200 dark:border-[#323240] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#282834] hover:border-slate-300 dark:hover:border-[#3C3C4A]'
               }`}
               title="Figer l'écran salle pour préparer la suite sans coupure (Touche G)"
             >
@@ -269,7 +269,7 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
               className={`lg:hidden h-9 px-3 rounded-xl border text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 isMobileMonitorOpen
                   ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
-                  : 'bg-transparent border-slate-200 dark:border-[#262632] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C24]'
+                  : 'bg-white dark:bg-[#17171F] border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222D]'
               }`}
               title="Afficher le moniteur en direct"
             >
@@ -286,7 +286,7 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
                   ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
                   : countdownActive
                   ? 'bg-blue-600/10 hover:bg-blue-600/20 border-blue-500/40 text-blue-700 dark:text-blue-300'
-                  : 'bg-transparent border-slate-200 dark:border-[#262632] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C24]'
+                  : 'bg-white dark:bg-[#17171F] border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222D]'
               }`}
               title="Ouvrir les réglages (Texte, Fond, Décompte, Animation)"
             >
@@ -304,7 +304,7 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
             <button
               type="button"
               onClick={() => setShowShortcutsModal(true)}
-              className="h-9 px-2.5 rounded-xl bg-transparent border border-slate-200 dark:border-[#262632] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C24] font-medium text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="h-9 px-2.5 rounded-xl bg-white dark:bg-[#17171F] border border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222D] font-medium text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               title="Raccourcis clavier de la régie (?)"
               aria-label="Afficher les raccourcis clavier de la régie"
             >

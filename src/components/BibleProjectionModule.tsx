@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, useImperativeHandle } from 'react';
 import { BiblePassageData, BibleVerseItem } from '../types';
 import { PresentationSlide, cleanBibleVerseText } from '../utils/presentationUtils';
+import { canAutoFocusSearch } from '../utils/autoFocusUtils';
 import {
   BIBLE_BOOKS,
   BibleBookInfo,
@@ -1124,7 +1125,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
                         onChange={(e) => setTranslationSearchQuery(e.target.value)}
                         placeholder="Filtrer (ex: LSG, KJV, Segond, Español)..."
                         className="w-full bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2D2D3D] focus:border-amber-500 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-all shadow-inner font-sans"
-                        autoFocus
+                        autoFocus={canAutoFocusSearch()}
                       />
                       {translationSearchQuery && (
                         <button
@@ -1304,7 +1305,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
                             onChange={(e) => setSecondarySearchQuery(e.target.value)}
                             placeholder="Filtrer (ex: KJV, RVR, Segond)..."
                             className="w-full bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2D2D3D] focus:border-cyan-500 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-all font-sans"
-                            autoFocus
+                            autoFocus={canAutoFocusSearch()}
                           />
                           {secondarySearchQuery && (
                             <button

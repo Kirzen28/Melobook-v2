@@ -4,6 +4,7 @@ import { decodeHtmlEntities } from './htmlEntities';
 import { alignChordProStructures } from '../services/songAlignmentService';
 import { buildEffectiveSectionRepeats, clampSectionRepeat, resolveSongSectionTitle } from './sectionRepeatUtils';
 import { resolveEffectiveSections } from './sectionStructureUtils';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export interface PresentationSlide {
   id: string;
@@ -321,7 +322,7 @@ const MAX_LINES_PER_SLIDE = 4; // Découpage automatique adapté pour lisibilit�
 
 export function getSavedPresentationQueueSession(expectedDate?: string): PersistedPresentationSession | null {
   try {
-    const raw = localStorage.getItem(QUEUE_SESSION_STORAGE_KEY);
+    const raw = safeStorageGet(QUEUE_SESSION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PersistedPresentationSession> | null;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.queueItems)) {
@@ -361,13 +362,13 @@ export function savePresentationQueueSession(session: PersistedPresentationSessi
       lastSyncedTodaySig: session.lastSyncedTodaySig || '',
       savedDate: session.savedDate || '',
     };
-    localStorage.setItem(QUEUE_SESSION_STORAGE_KEY, JSON.stringify(normalized));
+    safeStorageSet(QUEUE_SESSION_STORAGE_KEY, JSON.stringify(normalized));
   } catch {}
 }
 
 export function getSavedAutoLayout(): boolean {
   try {
-    const raw = localStorage.getItem(AUTO_LAYOUT_KEY);
+    const raw = safeStorageGet(AUTO_LAYOUT_KEY);
     if (raw === 'false') return false;
     if (raw === 'true') return true;
   } catch {}
@@ -376,13 +377,13 @@ export function getSavedAutoLayout(): boolean {
 
 export function saveAutoLayout(enabled: boolean): void {
   try {
-    localStorage.setItem(AUTO_LAYOUT_KEY, enabled ? 'true' : 'false');
+    safeStorageSet(AUTO_LAYOUT_KEY, enabled ? 'true' : 'false');
   } catch {}
 }
 
 export function getSavedPupitreViewMode(): PupitreViewMode {
   try {
-    const raw = localStorage.getItem(PUPITRE_VIEW_MODE_KEY);
+    const raw = safeStorageGet(PUPITRE_VIEW_MODE_KEY);
     if (raw === 'sections' || raw === 'structure') return raw;
   } catch {}
   return 'structure';
@@ -390,13 +391,13 @@ export function getSavedPupitreViewMode(): PupitreViewMode {
 
 export function savePupitreViewMode(mode: PupitreViewMode): void {
   try {
-    localStorage.setItem(PUPITRE_VIEW_MODE_KEY, mode);
+    safeStorageSet(PUPITRE_VIEW_MODE_KEY, mode);
   } catch {}
 }
 
 export function getSavedFontScale(): number {
   try {
-    const raw = localStorage.getItem(FONT_SCALE_KEY);
+    const raw = safeStorageGet(FONT_SCALE_KEY);
     if (raw) {
       const val = parseFloat(raw);
       if (!isNaN(val) && val >= 0.5 && val <= 2.5) return val;
@@ -407,13 +408,13 @@ export function getSavedFontScale(): number {
 
 export function saveFontScale(scale: number): void {
   try {
-    localStorage.setItem(FONT_SCALE_KEY, scale.toString());
+    safeStorageSet(FONT_SCALE_KEY, scale.toString());
   } catch {}
 }
 
 export function getSavedBaseFontSize(): number {
   try {
-    const raw = localStorage.getItem(BASE_FONT_SIZE_KEY);
+    const raw = safeStorageGet(BASE_FONT_SIZE_KEY);
     if (raw) {
       const val = parseFloat(raw);
       if (!isNaN(val) && val >= MIN_BASE_FONT_SIZE_PX && val <= MAX_BASE_FONT_SIZE_PX) {
@@ -427,13 +428,13 @@ export function getSavedBaseFontSize(): number {
 export function saveBaseFontSize(sizePx: number): void {
   try {
     const clamped = Math.max(MIN_BASE_FONT_SIZE_PX, Math.min(MAX_BASE_FONT_SIZE_PX, Math.round(sizePx)));
-    localStorage.setItem(BASE_FONT_SIZE_KEY, clamped.toString());
+    safeStorageSet(BASE_FONT_SIZE_KEY, clamped.toString());
   } catch {}
 }
 
 export function getSavedBackgroundImage(): string {
   try {
-    return localStorage.getItem(BACKGROUND_IMAGE_KEY) || '';
+    return safeStorageGet(BACKGROUND_IMAGE_KEY) || '';
   } catch {
     return '';
   }
@@ -441,13 +442,13 @@ export function getSavedBackgroundImage(): string {
 
 export function saveBackgroundImage(url: string): void {
   try {
-    localStorage.setItem(BACKGROUND_IMAGE_KEY, url);
+    safeStorageSet(BACKGROUND_IMAGE_KEY, url);
   } catch {}
 }
 
 export function getSavedBackgroundOverlay(): number {
   try {
-    const raw = localStorage.getItem(BACKGROUND_OVERLAY_KEY);
+    const raw = safeStorageGet(BACKGROUND_OVERLAY_KEY);
     if (raw) {
       const val = parseFloat(raw);
       if (!isNaN(val) && val >= 0.1 && val <= 0.95) return val;
@@ -458,7 +459,7 @@ export function getSavedBackgroundOverlay(): number {
 
 export function saveBackgroundOverlay(overlay: number): void {
   try {
-    localStorage.setItem(BACKGROUND_OVERLAY_KEY, overlay.toString());
+    safeStorageSet(BACKGROUND_OVERLAY_KEY, overlay.toString());
   } catch {}
 }
 
@@ -523,7 +524,7 @@ export function normalizeTextAnimationConfig(
 
 export function getSavedTextAnimation(): PresentationTextAnimationConfig {
   try {
-    const raw = localStorage.getItem(TEXT_ANIMATION_KEY);
+    const raw = safeStorageGet(TEXT_ANIMATION_KEY);
     if (raw) {
       return normalizeTextAnimationConfig(JSON.parse(raw));
     }
@@ -533,7 +534,7 @@ export function getSavedTextAnimation(): PresentationTextAnimationConfig {
 
 export function saveTextAnimation(config: PresentationTextAnimationConfig): void {
   try {
-    localStorage.setItem(TEXT_ANIMATION_KEY, JSON.stringify(normalizeTextAnimationConfig(config)));
+    safeStorageSet(TEXT_ANIMATION_KEY, JSON.stringify(normalizeTextAnimationConfig(config)));
   } catch {}
 }
 
@@ -1573,7 +1574,7 @@ export function applyRemotePresentationState(state: PresentationState): void {
     if (typeof state.backgroundOverlay === 'number') {
       saveBackgroundOverlay(state.backgroundOverlay);
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    safeStorageSet(STORAGE_KEY, JSON.stringify(state));
   } catch {}
 
   try {
@@ -1600,7 +1601,7 @@ function randomSessionKey(): string {
 export function getPresentationSessionKey(groupId?: string): string | undefined {
   if (!groupId || typeof window === 'undefined') return undefined;
   try {
-    const val = window.localStorage.getItem(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`)?.trim();
+    const val = safeStorageGet(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`)?.trim();
     return val && /^[a-zA-Z0-9_-]{16,128}$/.test(val) ? val : undefined;
   } catch {
     return undefined;
@@ -1613,7 +1614,7 @@ export function ensurePresentationSessionKey(groupId?: string): string | undefin
   if (existing) return existing;
   const created = randomSessionKey();
   try {
-    window.localStorage.setItem(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`, created);
+    safeStorageSet(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`, created);
   } catch {}
   return created;
 }
@@ -1622,7 +1623,7 @@ export function savePresentationSessionKey(groupId: string | undefined, key: str
   if (!groupId || !key || typeof window === 'undefined') return;
   if (!/^[a-zA-Z0-9_-]{16,128}$/.test(key)) return;
   try {
-    window.localStorage.setItem(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`, key);
+    safeStorageSet(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`, key);
   } catch {}
 }
 
@@ -1631,7 +1632,7 @@ export function rotatePresentationSessionKey(groupId?: string): { previousKey?: 
   const previousKey = getPresentationSessionKey(groupId);
   const nextKey = randomSessionKey();
   try {
-    window.localStorage.setItem(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`, nextKey);
+    safeStorageSet(`${PRESENTATION_SESSION_KEY_PREFIX}${groupId}`, nextKey);
   } catch {}
   return { previousKey, nextKey };
 }
@@ -1752,7 +1753,7 @@ export async function fetchPresentationStateFromServer(groupId?: string): Promis
  */
 export function getSavedPresentationState(): PresentationState | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeStorageGet(STORAGE_KEY);
     if (!raw) return null;
     return JSON.parse(raw) as PresentationState;
   } catch {

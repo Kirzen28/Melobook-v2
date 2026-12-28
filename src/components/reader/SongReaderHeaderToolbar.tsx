@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { DisplaySettings, Song } from '../../types';
 import { WakeLockState } from '../../hooks/useWakeLock';
-import { stripParentheses } from '../../utils/chordUtils';
+import { formatDurationToMMSS, parseDurationToSeconds, stripParentheses } from '../../utils/chordUtils';
+import { estimateSongDurationSeconds } from '../../utils/durationEstimator';
+import { canAutoFocusSearch } from '../../utils/autoFocusUtils';
 import { PRESET_LANGUAGES, getLanguageMeta } from '../../utils/languageUtils';
 import { AppSelect } from '../AppSelect';
 import { ResponsivePopoverSheet } from '../ResponsivePopoverSheet';
-import { ChevronDown, Clock, Disc, Gauge, Globe, Keyboard, Music, Play, Plus, Settings2, SlidersHorizontal, X } from 'lucide-react';
+import { Check, ChevronDown, Clock, Disc, Gauge, Globe, Keyboard, Music, Play, Plus, Settings2, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 
 export interface SongReaderHeaderToolbarProps {
   baseKeyDisplay: any;
@@ -134,6 +136,76 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
   updateSong,
   wakeLock,
 }) => {
+  const [showDurationMenu, setShowDurationMenu] = useState(false);
+  const [durationInput, setDurationInput] = useState('');
+  const [durationError, setDurationError] = useState<string | null>(null);
+  const [durationEstimated, setDurationEstimated] = useState(false);
+  const [isSavingDuration, setIsSavingDuration] = useState(false);
+
+  const openDurationEditor = () => {
+    setDurationInput(isDefaultDuration ? '' : effectiveDuration || '');
+    setDurationError(null);
+    setDurationEstimated(false);
+    setShowDurationMenu((prev) => !prev);
+  };
+
+  const handleEstimateDuration = () => {
+    if (!song) return;
+    const secs = estimateSongDurationSeconds({
+      contentChordPro: song.contentChordPro || song.content,
+      tempo: effectiveTempo,
+    });
+    if (secs <= 0) {
+      setDurationError('Paroles ou accords requis pour estimer la durée.');
+      setDurationEstimated(false);
+      return;
+    }
+    setDurationInput(formatDurationToMMSS(secs));
+    setDurationError(null);
+    setDurationEstimated(true);
+  };
+
+  const handleSaveDuration = async () => {
+    if (!song) return;
+    const trimmed = durationInput.trim();
+    if (!trimmed) {
+      await handleClearDuration();
+      return;
+    }
+    const secs = parseDurationToSeconds(trimmed);
+    if (!secs || secs <= 0) {
+      setDurationError('Format invalide (ex. 04:15, 4m30 ou 255s).');
+      return;
+    }
+    const formatted = formatDurationToMMSS(secs);
+    setIsSavingDuration(true);
+    try {
+      await updateSong(song.id, { duration: formatted, durationMode: 'custom' });
+      setShowDurationMenu(false);
+      setDurationError(null);
+      setDurationEstimated(false);
+    } catch (err) {
+      setDurationError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde.');
+    } finally {
+      setIsSavingDuration(false);
+    }
+  };
+
+  const handleClearDuration = async () => {
+    if (!song) return;
+    setIsSavingDuration(true);
+    try {
+      await updateSong(song.id, { duration: '', durationMode: 'auto' });
+      setShowDurationMenu(false);
+      setDurationError(null);
+      setDurationEstimated(false);
+    } catch (err) {
+      setDurationError(err instanceof Error ? err.message : 'Erreur lors de la suppression.');
+    } finally {
+      setIsSavingDuration(false);
+    }
+  };
+
   return (
     <>
           {/* Song Sheet Header : Mode Ultra-Compact ou Déplié */}
@@ -501,18 +573,132 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                   );
                 })()}
 
-                  {/* Durée : icône + valeur (sans libellé texte) */}
+                  {/* Durée : icône + valeur, cliquable pour édition/estimation rapide si autorisé */}
                   {metaVis.duration && (
-                    <div
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border shadow-xs shrink-0 bg-slate-50 dark:bg-[#18181C] border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300"
-                      style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
-                      title={isDefaultDuration ? 'Durée non renseignée' : `Durée : ${effectiveDuration}`}
-                    >
-                      <Clock className={`w-3 h-3 shrink-0 ${isDefaultDuration ? 'text-slate-400 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-400'}`} />
-                      <span className={`font-bold font-mono tabular-nums text-[11px] leading-none ${isDefaultDuration ? 'text-slate-500 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-300'}`}>
-                        {isDefaultDuration ? '—' : effectiveDuration}
-                      </span>
-                    </div>
+                    canManageSongs && !isGuest && song ? (
+                      <div className="relative inline-block shrink-0">
+                        <button
+                          type="button"
+                          onClick={openDurationEditor}
+                          aria-expanded={showDurationMenu}
+                          aria-haspopup="dialog"
+                          aria-label={isDefaultDuration ? 'Définir la durée du chant' : `Modifier la durée : ${effectiveDuration}`}
+                          title={isDefaultDuration ? 'Cliquer pour définir ou estimer la durée' : `Durée : ${effectiveDuration} (cliquer pour modifier)`}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border shadow-xs shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/60 cursor-pointer ${
+                            showDurationMenu
+                              ? 'bg-cyan-50 dark:bg-cyan-950/40 border-cyan-500/60 text-cyan-800 dark:text-cyan-200'
+                              : 'bg-slate-50 dark:bg-[#18181C] border-slate-300 dark:border-[#2A2A30] hover:border-cyan-500/50 text-slate-700 dark:text-gray-300'
+                          }`}
+                          style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
+                        >
+                          <Clock className={`w-3 h-3 shrink-0 ${isDefaultDuration ? 'text-slate-400 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                          <span className={`font-bold font-mono tabular-nums text-[11px] leading-none ${isDefaultDuration ? 'text-slate-500 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-300'}`}>
+                            {isDefaultDuration ? '—' : effectiveDuration}
+                          </span>
+                        </button>
+
+                        {showDurationMenu && (
+                          <ResponsivePopoverSheet
+                            onClose={() => setShowDurationMenu(false)}
+                            ariaLabel="Modifier la durée du chant"
+                            mobileTitle="Durée du chant"
+                            desktopClassName="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-3 backdrop-blur-md text-xs"
+                          >
+                            <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-200 dark:border-[#282830]">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-gray-400 flex items-center gap-1.5">
+                                <Clock className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                                <span>Durée du chant</span>
+                              </span>
+                              {!isDefaultDuration && (
+                                <span className="text-[10px] font-mono font-bold tabular-nums text-cyan-700 dark:text-cyan-300 px-1.5 py-0.5 rounded bg-cyan-50 dark:bg-cyan-950/50 border border-cyan-500/30">
+                                  {effectiveDuration}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                inputMode="text"
+                                value={durationInput}
+                                onChange={(e) => {
+                                  setDurationInput(e.target.value);
+                                  setDurationError(null);
+                                  setDurationEstimated(false);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void handleSaveDuration();
+                                  }
+                                }}
+                                placeholder="MM:SS (ex. 04:15)"
+                                aria-label="Durée du chant en minutes et secondes"
+                                autoFocus={canAutoFocusSearch()}
+                                className="flex-1 min-w-0 h-9 sm:h-8 bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-lg px-2.5 text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-cyan-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={handleEstimateDuration}
+                                disabled={isSavingDuration}
+                                title="Estimer depuis les paroles et le tempo"
+                                className="h-9 sm:h-8 px-2.5 rounded-lg border border-cyan-500/40 bg-cyan-50 dark:bg-cyan-950/35 hover:bg-cyan-100 dark:hover:bg-cyan-900/50 text-cyan-800 dark:text-cyan-200 font-semibold text-xs inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-60"
+                              >
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span>Estimer</span>
+                              </button>
+                            </div>
+
+                            {durationEstimated && !durationError && (
+                              <p className="mt-1.5 text-[10px] text-cyan-700 dark:text-cyan-300">
+                                Estimation depuis paroles &amp; tempo{effectiveTempo ? ` (${effectiveTempo} BPM)` : ''} — validez pour enregistrer.
+                              </p>
+                            )}
+                            {durationError && (
+                              <p role="alert" className="mt-1.5 text-[10px] font-medium text-rose-600 dark:text-rose-400">
+                                {durationError}
+                              </p>
+                            )}
+
+                            <div className="flex items-center justify-between gap-2 mt-3 pt-2 border-t border-slate-200 dark:border-[#282830]">
+                              {!isDefaultDuration ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleClearDuration()}
+                                  disabled={isSavingDuration}
+                                  className="h-8 px-2.5 rounded-lg border border-slate-300 dark:border-[#333] bg-white dark:bg-[#141417] hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-300 dark:hover:border-rose-800/60 hover:text-rose-700 dark:hover:text-rose-300 text-slate-700 dark:text-gray-300 text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60"
+                                >
+                                  <Trash2 className="w-3 h-3 shrink-0" />
+                                  <span>Effacer</span>
+                                </button>
+                              ) : (
+                                <span />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveDuration()}
+                                disabled={isSavingDuration}
+                                className="h-8 px-3 rounded-lg border border-blue-500 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60"
+                              >
+                                <Check className="w-3.5 h-3.5 shrink-0" />
+                                <span>{isSavingDuration ? 'Enregistrement...' : 'Enregistrer'}</span>
+                              </button>
+                            </div>
+                          </ResponsivePopoverSheet>
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border shadow-xs shrink-0 bg-slate-50 dark:bg-[#18181C] border-slate-300 dark:border-[#2A2A30] text-slate-700 dark:text-gray-300"
+                        style={{ fontSize: `${displaySettings.typography.metadataSize}px` }}
+                        title={isDefaultDuration ? 'Durée non renseignée' : `Durée : ${effectiveDuration}`}
+                      >
+                        <Clock className={`w-3 h-3 shrink-0 ${isDefaultDuration ? 'text-slate-400 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                        <span className={`font-bold font-mono tabular-nums text-[11px] leading-none ${isDefaultDuration ? 'text-slate-500 dark:text-gray-500' : 'text-cyan-700 dark:text-cyan-300'}`}>
+                          {isDefaultDuration ? '—' : effectiveDuration}
+                        </span>
+                      </div>
+                    )
                   )}
                 </div>
               </div>

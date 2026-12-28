@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { OperationType, arrayUnion, auth, collection, db, deleteDoc, deleteField, doc, getDoc, getDocs, handleFirestoreError, serverTimestamp, setDoc, updateDoc } from '../firebase';
+import { OperationType, arrayUnion, auth, collection, db, deleteDoc, deleteField, doc, getDoc, getDocs, logFirestoreError, serverTimestamp, setDoc, updateDoc } from '../firebase';
 import { AccessPermission, CustomPad, Group, MemberGroup, NotificationType, PlanningAssignment, PlanningAvailability, PlanningTeam, Setlist, SetlistHistoryRecord, Song, UserProfile, UserRole, VocalProfile } from '../types';
 import { ALL_ACCESSES, accessesToLegacyRole, formatAccessSummary, legacyRoleToAccesses, normalizeAccessList, normalizeJoinableAccessList, resolveMemberAccesses } from '../utils/accessUtils';
 import { formatFirstLastDisplayName, formatMemberDisplayName } from '../utils/memberNameUtils';
@@ -7,7 +7,7 @@ import { sanitizePhoneInput, validatePhoneInput } from '../utils/memberPhoneUtil
 import { MAX_MEMBER_REGIE_ROLES, sanitizeSkillList } from '../utils/memberSkillsUtils';
 import { sanitizePlanningTeamMembers } from '../utils/planningUtils';
 import { splitLegacyVocalRolesAndTessitura } from '../utils/vocalRangeUtils';
-import { generateInviteCode, stripUndefined } from './appContextShared';
+import { generateInviteCode, getFirestoreWriteErrorMessage, stripUndefined } from './appContextShared';
 import { safeStorageRemove, safeStorageSet } from '../utils/safeStorage';
 import { updateProfile } from 'firebase/auth';
 
@@ -633,9 +633,12 @@ export function useGroupAndMemberActions({
       );
       return enriched;
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `groups/${groupId}/members`);
+      const msg = getFirestoreWriteErrorMessage(error);
+      if (msg) showNotification(msg, 'error', 5500);
+      logFirestoreError(error, OperationType.GET, `groups/${groupId}/members`);
+      return [];
     }
-  }, [isSuperAdmin, allGroups, currentUser, reconcileLibraryMembers]);
+  }, [isSuperAdmin, allGroups, currentUser, reconcileLibraryMembers, showNotification]);
 
   const updateGroupMemberAccessesForSuperAdmin = useCallback(async (
     groupId: string,
@@ -674,7 +677,9 @@ export function useGroupAndMemberActions({
       }
       showNotification(`Accès mis à jour : ${formatAccessSummary(normalized)}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `groups/${groupId}`);
+      const msg = getFirestoreWriteErrorMessage(err);
+      if (msg) showNotification(msg, 'error', 5500);
+      logFirestoreError(err, OperationType.UPDATE, `groups/${groupId}`);
     }
   }, [blockIfGuest, isSuperAdmin, allGroups, currentGroup?.id, showNotification]);
 
@@ -1051,9 +1056,11 @@ export function useGroupAndMemberActions({
       );
       showNotification('Fiche membre enregistrée.', 'success');
     } catch (e: any) {
+      const msg = getFirestoreWriteErrorMessage(e);
+      if (msg) showNotification(msg, 'error', 5500);
       if (e?.code === 'permission-denied') {
-        handleFirestoreError(e, OperationType.UPDATE, `groups/${currentGroup.id}/members/${memberUid}`);
-      } else {
+        logFirestoreError(e, OperationType.UPDATE, `groups/${currentGroup.id}/members/${memberUid}`);
+      } else if (!msg) {
         showNotification('Erreur lors de la sauvegarde de la fiche.', 'error');
       }
     }

@@ -10,6 +10,7 @@ import {
   isChordGridToken
 } from './chordUtils';
 import { resolveSetlistSongLead } from './planningUtils';
+import { isSetlistSeparatorId, normalizeSetlistSeparator } from './setlistUtils';
 
 export interface PdfExportOptions {
   includeCover: boolean;
@@ -196,12 +197,60 @@ export async function generateSetlistPdf(
 
     currentY += 9;
 
-    // Table rows
-    setlistSongs.forEach((song, idx) => {
+    // Table rows (songs + separators in order; separators excluded from song numbering)
+    const songsById = new Map(songs.map(s => [s.id, s]));
+    let songIdx = 0;
+
+    (setlist.songIds || []).forEach((itemId) => {
+      if (isSetlistSeparatorId(itemId)) {
+        const sep = normalizeSetlistSeparator(setlist.separators?.[itemId]);
+        const rowHeight = 9;
+        if (currentY + rowHeight > pageHeight - marginY - 12) {
+          doc.addPage();
+          renderPageBackground();
+          currentY = marginY + 4;
+        }
+
+        doc.setFillColor(colors.cardBg[0], colors.cardBg[1], colors.cardBg[2]);
+        doc.setDrawColor(colors.border[0], colors.border[1], colors.border[2]);
+        doc.setLineWidth(0.25);
+        doc.roundedRect(marginX, currentY + 0.5, contentWidth, rowHeight - 1.5, 1, 1, 'FD');
+
+        doc.setFillColor(colors.primary[0], colors.primary[1], colors.primary[2]);
+        doc.rect(marginX, currentY + 0.5, 1.5, rowHeight - 1.5, 'F');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.2);
+        doc.setTextColor(colors.text[0], colors.text[1], colors.text[2]);
+        const maxLabelW = sep.duration ? contentWidth - 40 : contentWidth - 12;
+        const labelLines = doc.splitTextToSize(sep.label.toUpperCase(), maxLabelW);
+        doc.text(labelLines[0] || sep.label.toUpperCase(), marginX + 5, currentY + 5.7);
+
+        if (sep.duration) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(colors.textMuted[0], colors.textMuted[1], colors.textMuted[2]);
+          doc.text(sep.duration, marginX + contentWidth - 3, currentY + 5.7, { align: 'right' });
+        }
+
+        currentY += rowHeight;
+        return;
+      }
+
+      const song = songsById.get(itemId);
+      if (!song) return;
+
+      const idx = songIdx++;
       const offset = options.transposeOffsets?.[song.id] || 0;
       const effectiveKey = offset !== 0 ? transposeChord(song.key, offset, options.notation) : (options.notation === 'latin' ? transposeChord(song.key, 0, 'latin') : song.key);
       const rowHeight = 12;
       const songLeadName = resolveSetlistSongLead(setlist, song.id).name || '-';
+
+      if (currentY + rowHeight > pageHeight - marginY - 12) {
+        doc.addPage();
+        renderPageBackground();
+        currentY = marginY + 4;
+      }
 
       // Alternating row background
       if (idx % 2 === 1) {

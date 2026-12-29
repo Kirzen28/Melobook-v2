@@ -120,6 +120,11 @@ service cloud.firestore {
       return exists(groupPath(groupId)) && groupData(groupId).guestEnabled == true;
     }
 
+    function isNonAnonymousMember(groupId) {
+      return isLibraryMember(groupId)
+        && (!('firebase' in request.auth.token) || request.auth.token.firebase.sign_in_provider != 'anonymous');
+    }
+
     // Validation Blueprints
     function isValidHexColor(val) {
       return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
@@ -427,10 +432,44 @@ service cloud.firestore {
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 5000));
     }
 
+    function isValidSongTranslationBlock(block) {
+      return block is map
+        && block.keys().hasAll(['sectionTitle', 'originalLines', 'translatedLines'])
+        && block.keys().hasOnly(['sectionTitle', 'originalLines', 'translatedLines', 'sameSectionAsPrevious'])
+        && block.sectionTitle is string && block.sectionTitle.size() >= 1 && block.sectionTitle.size() <= 100
+        && block.originalLines is list && block.originalLines.size() <= 120
+        && (block.originalLines.size() == 0 || (block.originalLines[0] is string && block.originalLines[0].size() <= 500))
+        && block.translatedLines is list && block.translatedLines.size() <= 120
+        && (block.translatedLines.size() == 0 || (block.translatedLines[0] is string && block.translatedLines[0].size() <= 500))
+        && (!('sameSectionAsPrevious' in block) || block.sameSectionAsPrevious is bool);
+    }
+
+    function isValidSongTranslation(data, groupId, translationId) {
+      return data.keys().hasAll([
+          'id', 'groupId', 'sourceSongId', 'targetLanguage', 'targetLangCode',
+          'translatedTitle', 'blocks', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'groupId', 'sourceSongId', 'targetLanguage', 'targetLangCode',
+          'translatedTitle', 'blocks', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == translationId
+        && data.groupId is string && data.groupId == groupId
+        && isValidId(data.sourceSongId)
+        && data.targetLanguage is string && data.targetLanguage.size() >= 1 && data.targetLanguage.size() <= 60
+        && data.targetLangCode is string && data.targetLangCode.size() >= 1 && data.targetLangCode.size() <= 10 && data.targetLangCode.matches('^[A-Z0-9]+$')
+        && data.translatedTitle is string && data.translatedTitle.size() >= 1 && data.translatedTitle.size() <= 240
+        && data.blocks is list && data.blocks.size() >= 1 && data.blocks.size() <= 40
+        && isValidSongTranslationBlock(data.blocks[0])
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSetlist(data, groupId) {
       return data.keys().hasAll(['id', 'groupId', 'name', 'songIds'])
         && data.keys().hasOnly([
-          'id', 'groupId', 'name', 'date', 'songIds', 'songOverrides',
+          'id', 'groupId', 'name', 'date', 'songIds', 'songOverrides', 'separators',
           'notes', 'targetDuration', 'directorUid', 'directorName', 'createdAt'
         ])
         && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
@@ -439,6 +478,7 @@ service cloud.firestore {
         && (!('date' in data) || data.date == null || (data.date is string && data.date.size() <= 64))
         && data.songIds is list && data.songIds.size() <= 200
         && (!('songOverrides' in data) || data.songOverrides == null || data.songOverrides is map)
+        && (!('separators' in data) || data.separators == null || (data.separators is map && data.separators.size() <= 100))
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 5000))
         && (!('targetDuration' in data) || data.targetDuration == null || data.targetDuration is number)
         && (!('directorUid' in data) || data.directorUid == null || (data.directorUid is string && data.directorUid.size() <= 128))
@@ -1002,6 +1042,37 @@ service cloud.firestore {
           && isValidSong(incoming(), groupId)
           && (!('groupId' in existing()) || incoming().groupId == existing().groupId);
         allow delete: if canEditLibrarySongs(groupId) && isValidId(songId);
+      }
+
+      // Per-library projection-only song translations (read-only visitor access allowed only if owner enabled guestEnabled)
+      match /song_translations/{translationId} {
+        allow get: if isValidId(translationId) && (isLibraryMember(groupId) || isGuestReadableLibrary(groupId));
+        allow list: if isLibraryMember(groupId) || isGuestReadableLibrary(groupId);
+        allow create: if isSignedIn()
+          && isValidId(translationId)
+          && isValidSongTranslation(incoming(), groupId, translationId)
+          && incoming().updatedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isNonAnonymousMember(groupId)
+          && exists(/databases/$(database)/documents/groups/$(groupId)/songs/$(incoming().sourceSongId));
+        allow update: if isSignedIn()
+          && isValidId(translationId)
+          && isValidSongTranslation(incoming(), groupId, translationId)
+          && incoming().id == existing().id
+          && incoming().groupId == existing().groupId
+          && incoming().sourceSongId == existing().sourceSongId
+          && incoming().targetLangCode == existing().targetLangCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'targetLanguage', 'translatedTitle', 'blocks', 'updatedBy', 'updatedAt'
+          ])
+          && isNonAnonymousMember(groupId);
+        allow delete: if isSignedIn()
+          && isValidId(translationId)
+          && isNonAnonymousMember(groupId);
       }
 
       // Per-library setlists database (read-only visitor access allowed only if owner enabled guestEnabled)

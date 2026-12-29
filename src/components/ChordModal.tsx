@@ -1,20 +1,29 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { 
-  X, 
-  Volume2, 
-  ChevronLeft, 
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
+import {
+  X,
+  Volume2,
+  ChevronLeft,
   ChevronRight
 } from 'lucide-react';
-import { 
-  getChordData, 
-  chordSynth, 
-  GuitarVoicing, 
+import {
+  getChordData,
+  chordSynth,
+  GuitarVoicing,
   PianoVoicing,
   getNotePitchClass
 } from '../utils/chordDictionary';
 import { LATIN_NOTES, transposeChord } from '../utils/chordUtils';
 import { NotationSystem } from '../types';
 import { useModalEscape } from '../hooks/useModalEscape';
+
+export interface AnchorRect {
+  top: number;
+  left: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
 
 interface ChordModalProps {
   isOpen: boolean;
@@ -24,11 +33,12 @@ interface ChordModalProps {
   notation?: NotationSystem;
   onSelectChord?: (chord: string) => void;
   capo?: number;
+  anchorRect?: AnchorRect | null;
+  defaultInstrument?: 'guitar' | 'piano';
 }
 
 const STRING_NAMES = ['E', 'A', 'D', 'G', 'B', 'e'];
 
-// White keys notes for 2-octave piano keyboard (C3 to B4)
 const PIANO_WHITE_KEYS = [
   { note: 'C', offset: 0 },
   { note: 'D', offset: 2 },
@@ -59,18 +69,36 @@ const PIANO_BLACK_KEYS = [
   { note: 'A#', offset: 22, leftRatio: 13 / 14 },
 ];
 
+const VIEWPORT_MARGIN = 8;
+const ANCHOR_GAP = 8;
+
 export const ChordModal: React.FC<ChordModalProps> = ({
   isOpen,
   onClose,
   initialChord = 'C',
   notation = 'standard' as NotationSystem,
-  capo = 0
+  capo = 0,
+  anchorRect = null,
+  defaultInstrument = 'guitar'
 }) => {
   const [currentChordStr, setCurrentChordStr] = useState<string>(initialChord || 'C');
-  const [instrument, setInstrument] = useState<'guitar' | 'piano'>('guitar');
+  const [instrument, setInstrument] = useState<'guitar' | 'piano'>(defaultInstrument);
   const [guitarVoicingIndex, setGuitarVoicingIndex] = useState<number>(0);
   const [pianoVoicingIndex, setPianoVoicingIndex] = useState<number>(0);
   const [isPlayingAudio, setIsPlayingAudio] = useState<boolean>(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<{
+    top: number;
+    left: number;
+    placement: 'bottom' | 'top' | 'center';
+    arrowLeft: number;
+  }>({ top: 16, left: 16, placement: 'bottom', arrowLeft: 120 });
+
+  useEffect(() => {
+    if (isOpen) {
+      setInstrument(defaultInstrument);
+    }
+  }, [isOpen, defaultInstrument]);
 
   useEffect(() => {
     if (initialChord) {
@@ -80,11 +108,8 @@ export const ChordModal: React.FC<ChordModalProps> = ({
     }
   }, [initialChord, isOpen]);
 
-  const chordData = useMemo(() => {
-    return getChordData(currentChordStr);
-  }, [currentChordStr]);
+  const chordData = useMemo(() => getChordData(currentChordStr), [currentChordStr]);
 
-  // Real sounding chord when a capo is active (+capo semitones)
   const soundedChord = useMemo(() => {
     if (!capo || capo === 0) return null;
     return transposeChord(currentChordStr, capo, notation);
@@ -108,6 +133,52 @@ export const ChordModal: React.FC<ChordModalProps> = ({
     return voicings[idx];
   }, [chordData.pianoVoicings, pianoVoicingIndex]);
 
+  const computePosition = useCallback(() => {
+    const el = popoverRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const popRect = el.getBoundingClientRect();
+    const popW = popRect.width || (instrument === 'piano' ? 268 : 216);
+    const popH = popRect.height || 240;
+
+    if (!anchorRect) {
+      setPosition({
+        top: Math.max(VIEWPORT_MARGIN, (vh - popH) / 2),
+        left: Math.max(VIEWPORT_MARGIN, (vw - popW) / 2),
+        placement: 'center',
+        arrowLeft: popW / 2
+      });
+      return;
+    }
+
+    const anchorCenterX = anchorRect.left + anchorRect.width / 2;
+    const spaceBelow = vh - anchorRect.bottom - VIEWPORT_MARGIN;
+    const spaceAbove = anchorRect.top - VIEWPORT_MARGIN;
+
+    let placement: 'bottom' | 'top' = 'bottom';
+    let top = anchorRect.bottom + ANCHOR_GAP;
+
+    if (spaceBelow < popH + ANCHOR_GAP && spaceAbove > spaceBelow) {
+      placement = 'top';
+      top = anchorRect.top - popH - ANCHOR_GAP;
+    }
+
+    // Clamp vertically inside viewport even on very short screens
+    top = Math.max(VIEWPORT_MARGIN, Math.min(top, vh - popH - VIEWPORT_MARGIN));
+
+    let left = anchorCenterX - popW / 2;
+    left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - popW - VIEWPORT_MARGIN));
+
+    const arrowLeft = Math.max(16, Math.min(anchorCenterX - left, popW - 16));
+    setPosition({ top, left, placement, arrowLeft });
+  }, [anchorRect, instrument]);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    computePosition();
+  }, [isOpen, computePosition, currentChordStr, guitarVoicingIndex, pianoVoicingIndex, capo]);
+
   const handlePlaySound = useCallback(() => {
     setIsPlayingAudio(true);
     if (instrument === 'guitar') {
@@ -117,14 +188,46 @@ export const ChordModal: React.FC<ChordModalProps> = ({
     }
     setTimeout(() => {
       setIsPlayingAudio(false);
-    }, 1200);
+    }, 1000);
   }, [instrument, activeGuitarVoicing, activePianoVoicing, chordData.root, capo]);
 
   useModalEscape(isOpen, onClose);
 
+  // Close on outside click, viewport resize, or external scroll
   useEffect(() => {
     if (!isOpen) return;
 
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      // Clicking another chord trigger lets SongReader swap the bubble smoothly
+      if (target.closest('[data-chord-trigger="true"]')) return;
+      onClose();
+    };
+
+    const handleScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && popoverRef.current?.contains(target)) return;
+      onClose();
+    };
+
+    const handleResize = () => computePosition();
+
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside, { passive: true });
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [isOpen, onClose, computePosition]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === ' ' && !['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) {
         e.preventDefault();
@@ -135,183 +238,192 @@ export const ChordModal: React.FC<ChordModalProps> = ({
         setGuitarVoicingIndex(prev => Math.min(chordData.guitarVoicings.length - 1, prev + 1));
       }
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, handlePlaySound, instrument, chordData.guitarVoicings.length]);
 
   if (!isOpen) return null;
 
+  const isPiano = instrument === 'piano';
+
   return (
     <div
+      ref={popoverRef}
       role="dialog"
-      aria-modal="true"
+      aria-modal="false"
       aria-label={`Diagramme de l'accord ${chordData.formattedName}`}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/75 backdrop-blur-xs select-none animate-in fade-in duration-150"
+      style={{ top: `${position.top}px`, left: `${position.left}px` }}
+      className={`no-print fixed z-50 ${
+        isPiano ? 'w-[272px]' : 'w-[216px]'
+      } max-w-[calc(100vw-16px)] flex flex-col bg-white dark:bg-[#141418] border border-slate-300 dark:border-[#2C2C36] rounded-xl shadow-2xl text-slate-800 dark:text-gray-200 select-none animate-in fade-in zoom-in-95 duration-150`}
     >
-      <div 
-        className="fixed inset-0" 
-        onClick={onClose} 
-      />
+      {/* Subtle anchor pointer arrow */}
+      {position.placement === 'bottom' && anchorRect && (
+        <span
+          aria-hidden="true"
+          style={{ left: `${position.arrowLeft}px` }}
+          className="absolute -top-1.5 -translate-x-1/2 w-2.5 h-2.5 rotate-45 bg-slate-50 dark:bg-[#1A1A20] border-l border-t border-slate-300 dark:border-[#2C2C36]"
+        />
+      )}
+      {position.placement === 'top' && anchorRect && (
+        <span
+          aria-hidden="true"
+          style={{ left: `${position.arrowLeft}px` }}
+          className="absolute -bottom-1.5 -translate-x-1/2 w-2.5 h-2.5 rotate-45 bg-white dark:bg-[#141418] border-r border-b border-slate-300 dark:border-[#2C2C36]"
+        />
+      )}
 
-      <div className="relative w-full max-w-sm flex flex-col bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#26262B] rounded-2xl shadow-2xl overflow-hidden z-10 text-slate-800 dark:text-gray-200 animate-in zoom-in-95 duration-150">
-        
-        {/* Minimalist Top Header: Chord Name, Sound & Close Button */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-[#202025] bg-slate-50 dark:bg-[#17171B]">
-          <div className="flex items-center gap-2 flex-wrap min-w-0">
-            <span className="text-xl font-black font-mono text-slate-900 dark:text-white tracking-tight">
-              {chordData.formattedName}
+      {/* Compact Header */}
+      <div className="relative flex items-center justify-between gap-1.5 px-2.5 py-2 border-b border-slate-200 dark:border-[#23232C] bg-slate-50 dark:bg-[#1A1A20] rounded-t-xl">
+        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+          <span className="text-base font-black font-mono text-slate-900 dark:text-white tracking-tight leading-none">
+            {chordData.formattedName}
+          </span>
+          {notation === 'latin' && chordData.latinName && (
+            <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 leading-none">
+              {chordData.latinName}
             </span>
-            {notation === 'latin' && chordData.latinName && (
-              <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                {chordData.latinName}
-              </span>
-            )}
-
-            {/* Capo Real Sound Badge */}
-            {capo > 0 && soundedChord && (
-              <span 
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-500/15 border border-purple-500/30 text-[11px] font-mono font-bold text-purple-700 dark:text-purple-300 shadow-xs"
-                title={`Accord joué : ${chordData.formattedName} • Capo ${capo} • Son réel : ${soundedChord}`}
-              >
-                <span className="text-purple-600 dark:text-purple-400/80 font-sans font-normal text-[10px]">Sonne :</span>
-                <span className="text-slate-900 dark:text-white underline decoration-purple-400/50">{soundedChord}</span>
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={handlePlaySound}
-              className={`p-1.5 rounded-lg text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/40 transition-all cursor-pointer ${
-                isPlayingAudio ? 'scale-110 text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60' : ''
-              }`}
-              title={capo > 0 && soundedChord
-                ? `Écouter l'accord (Capo ${capo} : sonne ${soundedChord})`
-                : "Écouter l'accord"}
-            >
-              <Volume2 className="w-4 h-4" />
-            </button>
-          </div>
-
+          )}
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Fermer le dictionnaire d'accords"
-            className="min-h-[44px] min-w-[44px] -mr-2 rounded-xl bg-[#EDF1F5] dark:bg-[#202025] hover:bg-slate-200 dark:hover:bg-[#2C2C33] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="Fermer"
+            onClick={handlePlaySound}
+            className={`p-1 rounded-md border transition-colors cursor-pointer shrink-0 ${
+              isPlayingAudio
+                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                : 'bg-[#EDF1F5] dark:bg-[#22222A] border-slate-300 dark:border-[#32323E] text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15'
+            }`}
+            title={capo > 0 && soundedChord
+              ? `Écouter (Capo ${capo} : sonne ${soundedChord})`
+              : "Écouter l'accord"}
+            aria-label="Écouter l'accord"
           >
-            <X className="w-4 h-4" />
+            <Volume2 className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Minimalist Instrument Switcher directly on top of the diagram */}
-        <div className="px-4 pt-3 pb-1 flex items-center justify-center">
-          <div className="inline-flex items-center p-1 rounded-xl bg-[#F4F6F9] dark:bg-[#0B0B0D] border border-slate-200 dark:border-[#222227] shadow-inner">
-            <button
-              type="button"
-              onClick={() => setInstrument('guitar')}
-              className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                instrument === 'guitar'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-              }`}
-            >
-              <span>🎸 Guitare</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setInstrument('piano')}
-              className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                instrument === 'piano'
-                  ? 'bg-cyan-600 text-white shadow-xs'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-              }`}
-            >
-              <span>🎹 Piano</span>
-            </button>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Fermer"
+          className="p-1 rounded-md bg-[#EDF1F5] dark:bg-[#22222A] hover:bg-slate-200 dark:hover:bg-[#2E2E38] border border-slate-300 dark:border-[#32323E] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+          title="Fermer"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {capo > 0 && soundedChord && (
+        <div className="px-2.5 pt-1.5 flex items-center justify-center">
+          <span className="text-[10px] font-medium text-blue-700 dark:text-blue-300">
+            Capo {capo} · Sonne <strong className="font-mono">{soundedChord}</strong>
+          </span>
+        </div>
+      )}
+
+      {/* Segmented Instrument Switcher */}
+      <div className="px-2.5 pt-2">
+        <div className="grid grid-cols-2 p-0.5 rounded-lg bg-[#F4F6F9] dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] shadow-inner gap-0.5">
+          <button
+            type="button"
+            onClick={() => setInstrument('guitar')}
+            className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+              instrument === 'guitar'
+                ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40 shadow-xs font-bold'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+            }`}
+          >
+            Guitare
+          </button>
+          <button
+            type="button"
+            onClick={() => setInstrument('piano')}
+            className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+              instrument === 'piano'
+                ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40 shadow-xs font-bold'
+                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+            }`}
+          >
+            Piano
+          </button>
+        </div>
+      </div>
+
+      {/* Compact Diagram Area */}
+      <div className="p-2.5 flex flex-col items-center">
+        {instrument === 'guitar' ? (
+          <div className="flex flex-col items-center w-full gap-1.5">
+            {chordData.guitarVoicings.length > 1 && (
+              <div className="flex items-center justify-between w-full px-0.5">
+                <span className="text-[10px] font-mono tabular-nums text-slate-600 dark:text-gray-400">
+                  Pos. {guitarVoicingIndex + 1}/{chordData.guitarVoicings.length}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={guitarVoicingIndex === 0}
+                    onClick={() => setGuitarVoicingIndex(prev => Math.max(0, prev - 1))}
+                    className="p-0.5 rounded-md bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A34] border border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-300 disabled:opacity-30 transition-colors cursor-pointer"
+                    title="Position précédente"
+                    aria-label="Position précédente"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={guitarVoicingIndex === chordData.guitarVoicings.length - 1}
+                    onClick={() => setGuitarVoicingIndex(prev => Math.min(chordData.guitarVoicings.length - 1, prev + 1))}
+                    className="p-0.5 rounded-md bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A34] border border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-300 disabled:opacity-30 transition-colors cursor-pointer"
+                    title="Position suivante"
+                    aria-label="Position suivante"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="p-2 bg-[#F4F6F9] dark:bg-[#0B0B0E] border border-slate-200 dark:border-[#22222A] rounded-lg flex items-center justify-center w-full shadow-inner">
+              <GuitarDiagram voicing={activeGuitarVoicing} compact />
+            </div>
           </div>
-        </div>
-
-        {/* Diagram Area */}
-        <div className="p-4 flex flex-col items-center">
-          {instrument === 'guitar' ? (
-            <div className="flex flex-col items-center w-full">
-              {/* Position selector if multiple positions exist */}
-              {chordData.guitarVoicings.length > 1 && (
-                <div className="flex items-center justify-between w-full px-2 mb-2">
-                  <span className="text-[11px] font-mono text-slate-600 dark:text-gray-400">
-                    Position {guitarVoicingIndex + 1} / {chordData.guitarVoicings.length}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={guitarVoicingIndex === 0}
-                      onClick={() => setGuitarVoicingIndex(prev => Math.max(0, prev - 1))}
-                      className="p-1 rounded bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#2A2A32] text-slate-700 dark:text-gray-300 disabled:opacity-25 transition-colors cursor-pointer"
-                      title="Position précédente"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={guitarVoicingIndex === chordData.guitarVoicings.length - 1}
-                      onClick={() => setGuitarVoicingIndex(prev => Math.min(chordData.guitarVoicings.length - 1, prev + 1))}
-                      className="p-1 rounded bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#2A2A32] text-slate-700 dark:text-gray-300 disabled:opacity-25 transition-colors cursor-pointer"
-                      title="Position suivante"
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Guitar SVG Diagram */}
-              <div className="p-3 bg-[#F4F6F9] dark:bg-[#0A0A0C] border border-slate-200 dark:border-[#1E1E23] rounded-xl flex items-center justify-center shadow-inner">
-                <GuitarDiagram voicing={activeGuitarVoicing} rootNote={chordData.root} />
+        ) : (
+          <div className="flex flex-col items-center w-full gap-1.5">
+            {chordData.pianoVoicings.length > 1 && (
+              <div className="flex items-center justify-center gap-1 flex-wrap">
+                {chordData.pianoVoicings.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setPianoVoicingIndex(idx)}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-all cursor-pointer whitespace-nowrap ${
+                      pianoVoicingIndex === idx
+                        ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border-cyan-500/40'
+                        : 'bg-[#EDF1F5] dark:bg-[#1E1E26] text-slate-600 dark:text-gray-400 border-slate-300 dark:border-[#2E2E3A] hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {idx === 0 ? 'Fond.' : `Renv. ${idx}`}
+                  </button>
+                ))}
               </div>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center w-full">
-              {/* Inversion selector if multiple inversions exist */}
-              {chordData.pianoVoicings.length > 1 && (
-                <div className="flex items-center justify-center gap-1 mb-2.5">
-                  {chordData.pianoVoicings.map((_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setPianoVoicingIndex(idx)}
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-                        pianoVoicingIndex === idx
-                          ? 'bg-cyan-600 text-white'
-                          : 'bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {idx === 0 ? 'Fondamentale' : `Renv. ${idx}`}
-                    </button>
-                  ))}
-                </div>
-              )}
+            )}
 
-              {/* Piano SVG Keyboard */}
-              <div className="p-3 bg-[#F4F6F9] dark:bg-[#0A0A0C] border border-slate-200 dark:border-[#1E1E23] rounded-xl flex items-center justify-center w-full shadow-inner">
-                <PianoDiagram voicing={activePianoVoicing} notation={notation} />
-              </div>
+            <div className="p-1.5 bg-[#F4F6F9] dark:bg-[#0B0B0E] border border-slate-200 dark:border-[#22222A] rounded-lg flex items-center justify-center w-full shadow-inner">
+              <PianoDiagram voicing={activePianoVoicing} notation={notation} />
             </div>
-          )}
-        </div>
-
+          </div>
+        )}
       </div>
     </div>
   );
 };
 
-// SVG Guitar Diagram Component
-interface GuitarDiagramProps {
+export interface GuitarDiagramProps {
   voicing: GuitarVoicing;
-  rootNote: string;
+  compact?: boolean;
+  mini?: boolean;
 }
 
-const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
+export const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing, compact = false, mini = false }) => {
   const width = 210;
   const height = 240;
   const numFrets = 5;
@@ -326,21 +438,24 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
   const fretSpacing = gridHeight / numFrets;
 
   const isNut = voicing.baseFret === 1;
+  const sizeClass = mini
+    ? 'w-[76px] h-[86px]'
+    : compact
+      ? 'w-[144px] h-[164px]'
+      : 'w-[210px] h-[240px]';
 
   return (
-    <svg 
-      width={width} 
-      height={height} 
-      viewBox={`0 0 ${width} ${height}`} 
-      className="drop-shadow-md select-none"
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className={`${sizeClass} select-none shrink-0`}
+      aria-hidden="true"
     >
-      {/* Starting Fret Indicator on left if not open */}
       {!isNut && (
         <text
           x={marginX - 10}
           y={marginTop + fretSpacing * 0.7}
           fill="#F59E0B"
-          fontSize="11"
+          fontSize={mini ? '15' : '11'}
           fontWeight="bold"
           fontFamily="monospace"
           textAnchor="end"
@@ -349,7 +464,6 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
         </text>
       )}
 
-      {/* String Status Markers (Top X and O) */}
       {voicing.frets.map((fret, stringIdx) => {
         const x = marginX + stringIdx * stringSpacing;
         const y = marginTop - 12;
@@ -361,7 +475,7 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
               x={x}
               y={y}
               fill="#EF4444"
-              fontSize="12"
+              fontSize={mini ? '15' : '12'}
               fontWeight="bold"
               fontFamily="sans-serif"
               textAnchor="middle"
@@ -376,17 +490,16 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
               key={stringIdx}
               cx={x}
               cy={y}
-              r="4"
+              r={mini ? '5' : '4'}
               fill="none"
               stroke="#10B981"
-              strokeWidth="1.8"
+              strokeWidth={mini ? '2.2' : '1.8'}
             />
           );
         }
         return null;
       })}
 
-      {/* Fret Grid Background */}
       <rect
         x={marginX}
         y={marginTop}
@@ -398,7 +511,6 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
         rx="2"
       />
 
-      {/* Nut (Thick Bar if open position) */}
       {isNut ? (
         <rect
           x={marginX - 1}
@@ -419,7 +531,6 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
         />
       )}
 
-      {/* Horizontal Frets Lines */}
       {Array.from({ length: numFrets }).map((_, fIdx) => {
         const y = marginTop + (fIdx + 1) * fretSpacing;
         return (
@@ -435,7 +546,6 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
         );
       })}
 
-      {/* Vertical Strings Lines */}
       {Array.from({ length: numStrings }).map((_, sIdx) => {
         const x = marginX + sIdx * stringSpacing;
         const strokeWidth = 2.0 - sIdx * 0.22;
@@ -452,7 +562,6 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
         );
       })}
 
-      {/* Barre Chords rendering */}
       {voicing.barres && voicing.barres.map((barre, bIdx) => {
         const leftStringIdx = 6 - barre.fromString;
         const rightStringIdx = 6 - barre.toString;
@@ -461,7 +570,6 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
 
         const x1 = marginX + minIdx * stringSpacing;
         const x2 = marginX + maxIdx * stringSpacing;
-        
         const relFret = barre.fret - (voicing.baseFret - 1);
         if (relFret < 1 || relFret > numFrets) return null;
 
@@ -476,30 +584,30 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
               height={14}
               rx="7"
               fill="#2563EB"
-              fillOpacity="0.9"
+              fillOpacity="0.95"
               stroke="#60A5FA"
               strokeWidth="1.2"
             />
-            <text
-              x={(x1 + x2) / 2}
-              y={y}
-              fill="#FFFFFF"
-              fontSize="9"
-              fontWeight="bold"
-              fontFamily="sans-serif"
-              textAnchor="middle"
-              dominantBaseline="middle"
-            >
-              1
-            </text>
+            {!mini && (
+              <text
+                x={(x1 + x2) / 2}
+                y={y}
+                fill="#FFFFFF"
+                fontSize="9"
+                fontWeight="bold"
+                fontFamily="sans-serif"
+                textAnchor="middle"
+                dominantBaseline="middle"
+              >
+                1
+              </text>
+            )}
           </g>
         );
       })}
 
-      {/* Fingered Dots */}
       {voicing.frets.map((fret, stringIdx) => {
         if (fret <= 0) return null;
-
         const relFret = fret - (voicing.baseFret - 1);
         if (relFret < 1 || relFret > numFrets) return null;
 
@@ -508,21 +616,19 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
         const finger = voicing.fingers ? voicing.fingers[stringIdx] : '';
 
         const isBarred = voicing.barres?.some(b => b.fret === fret);
-        if (isBarred && finger === '1') {
-          return null;
-        }
+        if (isBarred && finger === '1') return null;
 
         return (
           <g key={stringIdx}>
             <circle
               cx={x}
               cy={y}
-              r="8"
+              r={mini ? '9.5' : '8'}
               fill="#2563EB"
               stroke="#60A5FA"
               strokeWidth="1.2"
             />
-            {finger && (
+            {!mini && finger && (
               <text
                 x={x}
                 y={y}
@@ -540,8 +646,7 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
         );
       })}
 
-      {/* String Names at Bottom */}
-      {STRING_NAMES.map((name, sIdx) => {
+      {!mini && STRING_NAMES.map((name, sIdx) => {
         const x = marginX + sIdx * stringSpacing;
         const y = marginTop + gridHeight + 14;
         return (
@@ -563,44 +668,33 @@ const GuitarDiagram: React.FC<GuitarDiagramProps> = ({ voicing }) => {
   );
 };
 
-// SVG Piano Diagram Component
-interface PianoDiagramProps {
+export interface PianoDiagramProps {
   voicing: PianoVoicing;
   notation?: NotationSystem;
+  mini?: boolean;
 }
 
-const PianoDiagram: React.FC<PianoDiagramProps> = ({ voicing, notation = 'standard' }) => {
+export const PianoDiagram: React.FC<PianoDiagramProps> = ({ voicing, notation = 'standard', mini = false }) => {
   const width = 340;
-  const height = 120;
-  
+  const height = 114;
+
   const whiteKeyWidth = width / 14;
-  const whiteKeyHeight = 112;
+  const whiteKeyHeight = 110;
   const blackKeyWidth = whiteKeyWidth * 0.62;
   const blackKeyHeight = whiteKeyHeight * 0.62;
 
   return (
-    <svg 
-      width="100%" 
-      height="100%" 
-      viewBox={`0 0 ${width} ${height}`} 
-      className="drop-shadow-lg select-none"
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className={mini ? 'w-[140px] h-[47px] select-none shrink-0' : 'w-full h-auto select-none'}
+      aria-hidden="true"
     >
-      {/* Piano Base Border */}
-      <rect
-        x="0"
-        y="0"
-        width={width}
-        height={whiteKeyHeight}
-        fill="#09090B"
-        rx="5"
-      />
+      <rect x="0" y="0" width={width} height={whiteKeyHeight} fill="#09090B" rx="5" />
 
-      {/* 1. White Keys */}
       {PIANO_WHITE_KEYS.map((wk, idx) => {
         const isPressed = voicing.keys.includes(wk.offset);
         const isRoot = voicing.rootKey === wk.offset;
         const isBass = voicing.bassKey === wk.offset;
-
         const x = idx * whiteKeyWidth;
 
         let fill = '#F3F4F6';
@@ -631,11 +725,11 @@ const PianoDiagram: React.FC<PianoDiagramProps> = ({ voicing, notation = 'standa
               stroke={stroke}
               strokeWidth="1"
             />
-            {isPressed && (
+            {isPressed && !mini && (
               <text
                 x={x + whiteKeyWidth / 2}
                 y={whiteKeyHeight - 10}
-                fill={isRoot || isPressed ? '#09090B' : '#6B7280'}
+                fill="#09090B"
                 fontSize="9.5"
                 fontWeight="bold"
                 fontFamily="sans-serif"
@@ -648,12 +742,10 @@ const PianoDiagram: React.FC<PianoDiagramProps> = ({ voicing, notation = 'standa
         );
       })}
 
-      {/* 2. Black Keys */}
       {PIANO_BLACK_KEYS.map((bk, idx) => {
         const isPressed = voicing.keys.includes(bk.offset);
         const isRoot = voicing.rootKey === bk.offset;
         const isBass = voicing.bassKey === bk.offset;
-
         const x = bk.leftRatio * width - blackKeyWidth / 2;
 
         let fill = '#1F2937';
@@ -688,21 +780,23 @@ const PianoDiagram: React.FC<PianoDiagramProps> = ({ voicing, notation = 'standa
               <>
                 <circle
                   cx={x + blackKeyWidth / 2}
-                  cy={blackKeyHeight - 12}
-                  r="3.5"
+                  cy={blackKeyHeight - (mini ? 14 : 12)}
+                  r={mini ? '5' : '3.5'}
                   fill="#FFFFFF"
                 />
-                <text
-                  x={x + blackKeyWidth / 2}
-                  y={blackKeyHeight - 18}
-                  fill="#FFFFFF"
-                  fontSize="8"
-                  fontWeight="bold"
-                  fontFamily="sans-serif"
-                  textAnchor="middle"
-                >
-                  {notation === 'latin' ? (LATIN_NOTES[bk.note] || bk.note) : bk.note}
-                </text>
+                {!mini && (
+                  <text
+                    x={x + blackKeyWidth / 2}
+                    y={blackKeyHeight - 18}
+                    fill="#FFFFFF"
+                    fontSize="8"
+                    fontWeight="bold"
+                    fontFamily="sans-serif"
+                    textAnchor="middle"
+                  >
+                    {notation === 'latin' ? (LATIN_NOTES[bk.note] || bk.note) : bk.note}
+                  </text>
+                )}
               </>
             )}
           </g>

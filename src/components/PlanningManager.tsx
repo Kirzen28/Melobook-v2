@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { AccessPermission, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningMoment, PlanningPole, PlanningRecurrenceFrequency, PlanningSlot, PlanningTeam, PlanningTeamMember, Setlist, Song, UserProfile } from '../types';
 import { AVAILABILITY_STATUS_META, DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS, PlanningRecurrenceDurationPreset, appendSetlistToDerouleMoments, buildAssignedRolesByUid, buildDefaultPlanningEventTitle, buildDerouleSetlistEntry, buildLinkedRehearsalSyncPatch, buildPlanningPoleMetaMap, computeRecurrenceEndDate, countAvailableMembers, countAvailableMembersForSkill, extractPoleSkillOptions, extractPoleTessituraOptions, filterMembersForChosenSkill, findLegacyRehearsalsToMigrate, findLinkedRehearsalAssignments, findPlanningLocationByName, findSeriesTargetsToAffect, formatLinkedRehearsalTitle, formatPlanningDateFr, generateRecurringDates, getAssignmentForSetlist, getNextAvailabilityStatus, getTodayIsoDate, groupRehearsalsByDate, isSkillLabelMatch, isValidIsoDate, mergeTeamMembersIntoSlots, normalizePlanningEventType, normalizePlanningTimeFromEight, resolveAssignmentTeams, resolveDerouleSetlistEntries, resolveLocationRehearsalDefaults, resolveMembersForTeamScope, resolvePlanningLocationAddress, resolvePrimarySetlistFromDeroule, resolveTeamDefaultLocationPatch, sanitizeDerouleSetlistMoments, sortMembersByAvailability, suggestRoleLabelForMemberInPole } from '../utils/planningUtils';
 import { isStandardTessitura } from '../utils/vocalRangeUtils';
+import { isSetlistSeparatorId } from '../utils/setlistUtils';
 import {
   PlanningExportPeriodMode,
   PlanningExportScope,
@@ -523,7 +524,7 @@ export const PlanningManager: React.FC = () => {
   const handleToggleSongInDrawerSetlist = async (songId: string) => {
     const st = addSongTargetSetlist;
     if (!st) return;
-    const validIds = st.songIds.filter(id => existingSongIdsSet.has(id) || id === songId);
+    const validIds = st.songIds.filter(id => isSetlistSeparatorId(id) || existingSongIdsSet.has(id) || id === songId);
     const newSongIds = validIds.includes(songId)
       ? validIds.filter(id => id !== songId)
       : [...validIds, songId];
@@ -534,7 +535,7 @@ export const PlanningManager: React.FC = () => {
     const st = addSongTargetSetlist;
     if (!st) return;
     const addSet = new Set(songIdsToAdd);
-    const newIds = st.songIds.filter(id => existingSongIdsSet.has(id) || addSet.has(id));
+    const newIds = st.songIds.filter(id => isSetlistSeparatorId(id) || existingSongIdsSet.has(id) || addSet.has(id));
     const existing = new Set(newIds);
     songIdsToAdd.forEach(id => {
       if (!existing.has(id)) {
@@ -549,7 +550,7 @@ export const PlanningManager: React.FC = () => {
     const st = addSongTargetSetlist;
     if (!st) return;
     const removeSet = new Set(songIdsToRemove);
-    const newIds = st.songIds.filter(id => !removeSet.has(id) && existingSongIdsSet.has(id));
+    const newIds = st.songIds.filter(id => !removeSet.has(id) && (isSetlistSeparatorId(id) || existingSongIdsSet.has(id)));
     await updateSetlist(st.id, { songIds: newIds });
   };
 

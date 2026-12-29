@@ -53,6 +53,8 @@ import { useWakeLock } from '../hooks/useWakeLock';
 import { shouldIgnoreShortcutEvent } from '../utils/keyboardShortcuts';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { getPersonalSongStorageKey } from '../utils/personalMusicSettings';
+import { AnchorRect } from './ChordModal';
+import { ChordDiagramStrip } from './reader/ChordDiagramStrip';
 
 const QuickSectionEditModal = React.lazy(() =>
   import('./QuickSectionEditModal').then(m => ({ default: m.QuickSectionEditModal }))
@@ -231,14 +233,29 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   const wakeLock = useWakeLock(stageSettings.keepScreenAwake !== false);
 
-  // Interactive Chord Library Modal State
+  // Interactive Chord Diagram Bubble State
   const [chordModalData, setChordModalData] = useState<{
     isOpen: boolean;
     chord: string;
+    anchorRect?: AnchorRect | null;
   }>({
     isOpen: false,
-    chord: 'C'
+    chord: 'C',
+    anchorRect: null
   });
+
+  const handleOpenChordBubble = useCallback((chord: string, rect: AnchorRect) => {
+    setChordModalData(prev => {
+      const sameAnchor =
+        prev.anchorRect &&
+        Math.abs(prev.anchorRect.top - rect.top) < 2 &&
+        Math.abs(prev.anchorRect.left - rect.left) < 2;
+      if (prev.isOpen && prev.chord === chord && sameAnchor) {
+        return { ...prev, isOpen: false };
+      }
+      return { isOpen: true, chord, anchorRect: rect };
+    });
+  }, []);
 
   // Minimalist Metadata Pop-up Modals States
   const [showKeyModal, setShowKeyModal] = useState(false);
@@ -427,14 +444,18 @@ export const SongReader: React.FC<SongReaderProps> = ({
   }, []);
 
   const swipeStartRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const lastTapRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const fullscreenControlRef = useRef<{ isFs: boolean; toggle: () => void }>({ isFs: false, toggle: () => {} });
   const handleStageTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) {
       swipeStartRef.current = null;
+      lastTapRef.current = null;
       return;
     }
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button, a, input, textarea, select, [role="dialog"], [role="menu"], .overflow-x-auto')) {
+    if (target?.closest('button, a, input, textarea, select, [role="dialog"], [role="menu"], [data-chord-trigger="true"], .overflow-x-auto')) {
       swipeStartRef.current = null;
+      lastTapRef.current = null;
       return;
     }
     const touch = e.touches[0];
@@ -444,16 +465,52 @@ export const SongReader: React.FC<SongReaderProps> = ({
     const start = swipeStartRef.current;
     swipeStartRef.current = null;
     if (!start || e.changedTouches.length !== 1) return;
-    if (!(hasPrev && onPrev) && !(hasNext && onNext)) return;
     const touch = e.changedTouches[0];
-    const dir = resolveHorizontalSwipeDirection(
-      touch.clientX - start.x,
-      touch.clientY - start.y,
-      Date.now() - start.t
-    );
-    if (dir === 'next' && hasNext && onNext) onNext();
-    else if (dir === 'prev' && hasPrev && onPrev) onPrev();
-  }, [hasNext, hasPrev, onNext, onPrev]);
+    const now = Date.now();
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    const elapsed = now - start.t;
+
+    if ((hasPrev && onPrev) || (hasNext && onNext)) {
+      const dir = resolveHorizontalSwipeDirection(dx, dy, elapsed);
+      if (dir === 'next' && hasNext && onNext) {
+        lastTapRef.current = null;
+        onNext();
+        return;
+      }
+      if (dir === 'prev' && hasPrev && onPrev) {
+        lastTapRef.current = null;
+        onPrev();
+        return;
+      }
+    }
+
+    // Mobile double-tap toggles fullscreen on empty stage/lyrics canvas
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
+    if (chordModalData.isOpen) {
+      lastTapRef.current = null;
+      return;
+    }
+    const isShortTap = Math.abs(dx) <= 12 && Math.abs(dy) <= 12 && elapsed < 260;
+    if (!isShortTap) {
+      lastTapRef.current = null;
+      return;
+    }
+
+    const prevTap = lastTapRef.current;
+    if (prevTap && now - prevTap.t <= 300 && Math.hypot(touch.clientX - prevTap.x, touch.clientY - prevTap.y) <= 36) {
+      lastTapRef.current = null;
+      const nextFs = !fullscreenControlRef.current.isFs;
+      fullscreenControlRef.current.toggle();
+      showFeedbackToast(nextFs ? 'Plein écran activé' : 'Plein écran quitté');
+      return;
+    }
+    lastTapRef.current = { x: touch.clientX, y: touch.clientY, t: now };
+  }, [chordModalData.isOpen, hasNext, hasPrev, onNext, onPrev, showFeedbackToast]);
+  const handleStageTouchCancel = useCallback(() => {
+    swipeStartRef.current = null;
+    lastTapRef.current = null;
+  }, []);
 
   const [localShowFloatingAutoScroll, setLocalShowFloatingAutoScroll] = useState<boolean>(false);
   const showFloatingAutoScroll = autoScrollPanelOpen !== undefined ? autoScrollPanelOpen : localShowFloatingAutoScroll;
@@ -724,7 +781,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const personalKey = capoStorageKey ? personalKeys[capoStorageKey] : undefined;
   const hasPersonalKey = Boolean(personalKey && personalKey !== defaultBaseKey);
   const effectiveBaseKey = personalKey || defaultBaseKey;
-  const effectiveTempo: number | null = setlistOverride?.bpm || setlistOverride?.tempo || song?.bpm || song?.tempo || parsedData?.tempo || null;
+  const [sessionTempo, setSessionTempo] = useState<number | null>(null);
+  const [sessionTimeSignature, setSessionTimeSignature] = useState<string | null>(null);
+  const [isSavingTempoSession, setIsSavingTempoSession] = useState(false);
+  const [currentMetronomeBeat, setCurrentMetronomeBeat] = useState<number | null>(null);
+  const baseTempo: number | null = setlistOverride?.bpm || setlistOverride?.tempo || song?.bpm || song?.tempo || parsedData?.tempo || null;
+  const baseTimeSignature: string = (song?.timeSignature || parsedData?.timeSignature || '4/4').trim() || '4/4';
+  const effectiveTempo: number | null = sessionTempo ?? baseTempo;
+  const effectiveTimeSignature: string = sessionTimeSignature ?? baseTimeSignature;
+  const isTempoSessionDirty =
+    (sessionTempo !== null && sessionTempo !== baseTempo) ||
+    (sessionTimeSignature !== null && sessionTimeSignature !== baseTimeSignature);
+
+  useEffect(() => {
+    setSessionTempo(null);
+    setSessionTimeSignature(null);
+    setCurrentMetronomeBeat(null);
+  }, [song?.id]);
   const durationInfo = useMemo(
     () => resolveSongDurationInfo(song, setlistOverride?.duration),
     [song, setlistOverride?.duration]
@@ -924,15 +997,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const [isSavingYoutube, setIsSavingYoutube] = useState(false);
   const [youtubeConfigError, setYoutubeConfigError] = useState<string | null>(null);
 
-  // État du métronome et du flash écran
+  // État du métronome et de la vibration au battement
   const [isMetronomePlaying, setIsMetronomePlaying] = useState<boolean>(() => metronome.getIsPlaying());
-  const [enableScreenFlash, setEnableScreenFlash] = useState<boolean>(() => {
-    return readScopedStoragePref('songbook_metronome_flash', prefUid) === 'true';
+  const [enableBeatVibration, setEnableBeatVibration] = useState<boolean>(() => {
+    return readScopedStoragePref('songbook_metronome_vibrate', prefUid) === 'true';
   });
-  const [flashActive, setFlashActive] = useState<'accent' | 'beat' | null>(null);
-  const flashTimeoutRef = useRef<number | null>(null);
-  const enableScreenFlashRef = useRef<boolean>(enableScreenFlash);
-  const loadedFlashPrefsScopeRef = useRef<string>(prefUid || 'guest');
+  const enableBeatVibrationRef = useRef<boolean>(enableBeatVibration);
+  const loadedVibratePrefsScopeRef = useRef<string>(prefUid || 'guest');
 
   // Édition directe du tempo dans le popover "Réglage du tempo"
   const [isEditingTempoPopover, setIsEditingTempoPopover] = useState(false);
@@ -1624,7 +1695,33 @@ export const SongReader: React.FC<SongReaderProps> = ({
     metronome.setBpm(clamped);
   };
 
-  // Tap Tempo logic
+  // Temporary Scene Metronome adjustments (live only until saved)
+  const handleSessionTempoChange = useCallback((newBpm: number) => {
+    const clamped = Math.max(30, Math.min(260, Math.round(newBpm)));
+    setSessionTempo(clamped === baseTempo ? null : clamped);
+    setTempoModalValue(clamped);
+    metronome.setBpm(clamped);
+  }, [baseTempo]);
+
+  const handleSessionSignatureChange = useCallback((newSig: string) => {
+    const clean = newSig.trim() || '4/4';
+    setSessionTimeSignature(clean === baseTimeSignature ? null : clean);
+    const sigInfo = parseTimeSignatureToBeats(clean);
+    metronome.setSignature(sigInfo.beatsPerMeasure, sigInfo.accents);
+  }, [baseTimeSignature]);
+
+  const handleResetTempoSession = useCallback(() => {
+    setSessionTempo(null);
+    setSessionTimeSignature(null);
+    if (baseTempo) {
+      setTempoModalValue(baseTempo);
+      metronome.setBpm(baseTempo);
+    }
+    const sigInfo = parseTimeSignatureToBeats(baseTimeSignature);
+    metronome.setSignature(sigInfo.beatsPerMeasure, sigInfo.accents);
+  }, [baseTempo, baseTimeSignature]);
+
+  // Tap Tempo logic (applies temporarily until saved)
   const handleTapTempo = () => {
     const now = performance.now();
     const recentTaps = tapTimesRef.current.filter(t => now - t < 3000);
@@ -1640,34 +1737,40 @@ export const SongReader: React.FC<SongReaderProps> = ({
       const avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length;
       const calculatedBpm = Math.round(60000 / avgInterval);
       const clampedBpm = Math.max(40, Math.min(240, calculatedBpm));
-      handleUpdateTempo(clampedBpm);
+      handleSessionTempoChange(clampedBpm);
     }
   };
 
-  // Synchronisation avec la préférence du flash écran
+  // Synchronisation avec la préférence de vibration au battement
   useEffect(() => {
     const scope = prefUid || 'guest';
-    if (loadedFlashPrefsScopeRef.current !== scope) {
-      loadedFlashPrefsScopeRef.current = scope;
-      const saved = readScopedStoragePref('songbook_metronome_flash', prefUid) === 'true';
-      enableScreenFlashRef.current = saved;
-      setEnableScreenFlash(saved);
+    if (loadedVibratePrefsScopeRef.current !== scope) {
+      loadedVibratePrefsScopeRef.current = scope;
+      const saved = readScopedStoragePref('songbook_metronome_vibrate', prefUid) === 'true';
+      enableBeatVibrationRef.current = saved;
+      setEnableBeatVibration(saved);
       return;
     }
-    enableScreenFlashRef.current = enableScreenFlash;
-    writeScopedStoragePref('songbook_metronome_flash', prefUid, enableScreenFlash ? 'true' : 'false');
-  }, [prefUid, enableScreenFlash]);
+    enableBeatVibrationRef.current = enableBeatVibration;
+    writeScopedStoragePref('songbook_metronome_vibrate', prefUid, enableBeatVibration ? 'true' : 'false');
+  }, [prefUid, enableBeatVibration]);
 
-  // Déclenchement du flash écran visuel discret
-  const triggerScreenFlash = useCallback((isAccent: boolean) => {
-    if (flashTimeoutRef.current) {
-      window.clearTimeout(flashTimeoutRef.current);
+  const triggerBeatVibration = useCallback((isAccent: boolean) => {
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    try {
+      navigator.vibrate(isAccent ? 45 : 20);
+    } catch {
+      // Blocked or unsupported vibration context
     }
-    setFlashActive(isAccent ? 'accent' : 'beat');
-    flashTimeoutRef.current = window.setTimeout(() => {
-      setFlashActive(null);
-      flashTimeoutRef.current = null;
-    }, 75);
+  }, []);
+
+  const stopBeatVibration = useCallback(() => {
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    try {
+      navigator.vibrate(0);
+    } catch {
+      // Ignore
+    }
   }, []);
 
   // Synchronisation globale du métronome et des pulsations de beat
@@ -1675,8 +1778,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
     const unsubState = metronome.subscribeState((playing) => {
       setIsMetronomePlaying(playing);
       if (!playing) {
-        setFlashActive(null);
+        stopBeatVibration();
         setIsMetronomeBeatPulse(false);
+        setCurrentMetronomeBeat(null);
         if (dockBeatPulseTimerRef.current) {
           window.clearTimeout(dockBeatPulseTimerRef.current);
           dockBeatPulseTimerRef.current = null;
@@ -1684,9 +1788,10 @@ export const SongReader: React.FC<SongReaderProps> = ({
       }
     });
 
-    const unsubBeat = metronome.subscribeBeat((_beat, isAccent) => {
-      if (enableScreenFlashRef.current) {
-        triggerScreenFlash(isAccent);
+    const unsubBeat = metronome.subscribeBeat((beat, isAccent) => {
+      setCurrentMetronomeBeat(beat);
+      if (enableBeatVibrationRef.current) {
+        triggerBeatVibration(isAccent);
       }
       if (dockBeatPulseTimerRef.current) {
         window.clearTimeout(dockBeatPulseTimerRef.current);
@@ -1702,15 +1807,13 @@ export const SongReader: React.FC<SongReaderProps> = ({
       unsubState();
       unsubBeat();
       metronome.stop();
-      if (flashTimeoutRef.current) {
-        window.clearTimeout(flashTimeoutRef.current);
-      }
+      stopBeatVibration();
       if (dockBeatPulseTimerRef.current) {
         window.clearTimeout(dockBeatPulseTimerRef.current);
         dockBeatPulseTimerRef.current = null;
       }
     };
-  }, [triggerScreenFlash]);
+  }, [triggerBeatVibration, stopBeatVibration]);
 
   // Démarrer ou arrêter le métronome
   const handleToggleMetronome = useCallback(() => {
@@ -1727,40 +1830,42 @@ export const SongReader: React.FC<SongReaderProps> = ({
         setTempoInputValue('');
         return;
       }
-      const validBpm = Math.max(30, Math.min(280, effectiveTempo));
-      const sigInfo = parseTimeSignatureToBeats(song?.timeSignature || parsedData?.timeSignature || '4/4');
+      const validBpm = Math.max(30, Math.min(260, effectiveTempo));
+      const sigInfo = parseTimeSignatureToBeats(effectiveTimeSignature || '4/4');
       metronome.start(validBpm, sigInfo.beatsPerMeasure, sigInfo.accents);
     }
-  }, [effectiveTempo, song?.timeSignature, parsedData?.timeSignature]);
+  }, [effectiveTempo, effectiveTimeSignature]);
 
-  // Activer ou désactiver le flash écran avec aperçu instantané
-  const handleToggleScreenFlash = useCallback(() => {
-    const nextVal = !enableScreenFlash;
-    setEnableScreenFlash(nextVal);
-    enableScreenFlashRef.current = nextVal;
-    writeScopedStoragePref('songbook_metronome_flash', prefUid, nextVal ? 'true' : 'false');
-    if (nextVal) {
-      triggerScreenFlash(true);
-    } else {
-      if (flashTimeoutRef.current) {
-        window.clearTimeout(flashTimeoutRef.current);
-      }
-      setFlashActive(null);
+  // Activer ou désactiver la vibration au battement avec impulsion test
+  const handleToggleBeatVibration = useCallback(() => {
+    const canVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+    if (!canVibrate && !enableBeatVibration) {
+      showFeedbackToast('Vibration non prise en charge sur cet appareil');
+      return;
     }
-  }, [enableScreenFlash, prefUid, triggerScreenFlash]);
+    const nextVal = !enableBeatVibration;
+    setEnableBeatVibration(nextVal);
+    enableBeatVibrationRef.current = nextVal;
+    writeScopedStoragePref('songbook_metronome_vibrate', prefUid, nextVal ? 'true' : 'false');
+    if (nextVal) {
+      triggerBeatVibration(true);
+    } else {
+      stopBeatVibration();
+    }
+  }, [enableBeatVibration, prefUid, showFeedbackToast, triggerBeatVibration, stopBeatVibration]);
 
-  // Validation de la saisie libre du tempo
-  const commitTempoInput = useCallback(async () => {
+  // Validation de la saisie libre du tempo (temporaire jusqu'à enregistrement)
+  const commitTempoInput = useCallback(() => {
     const parsed = parseInt(tempoInputValue, 10);
     if (!isNaN(parsed) && parsed > 0) {
-      const clamped = Math.max(30, Math.min(280, parsed));
+      const clamped = Math.max(30, Math.min(260, parsed));
       setTempoInputValue(String(clamped));
-      await handleUpdateTempo(clamped);
+      handleSessionTempoChange(clamped);
     } else {
       setTempoInputValue(effectiveTempo ? String(effectiveTempo) : '');
     }
     setIsEditingTempoPopover(false);
-  }, [tempoInputValue, effectiveTempo, handleUpdateTempo]);
+  }, [tempoInputValue, effectiveTempo, handleSessionTempoChange]);
 
   // Synchronisation de la valeur affichée du tempo tant qu'on n'est pas en train d'écrire
   useEffect(() => {
@@ -1775,6 +1880,29 @@ export const SongReader: React.FC<SongReaderProps> = ({
     await updateSong(song.id, { timeSignature: newSig });
     if (selectedSong && selectedSong.id === song.id) {
       setSelectedSong({ ...selectedSong, timeSignature: newSig });
+    }
+  };
+
+  const handleSaveTempoSession = async () => {
+    if (!song || !isTempoSessionDirty) return;
+    const tempoChanged = sessionTempo !== null && sessionTempo !== baseTempo;
+    const sigChanged = sessionTimeSignature !== null && sessionTimeSignature !== baseTimeSignature;
+    setIsSavingTempoSession(true);
+    try {
+      if (tempoChanged && sessionTempo !== null) {
+        await handleUpdateTempo(sessionTempo);
+      }
+      if (sigChanged && sessionTimeSignature !== null) {
+        await handleUpdateTimeSignature(sessionTimeSignature);
+      }
+      setSessionTempo(null);
+      setSessionTimeSignature(null);
+      const savedParts: string[] = [];
+      if (tempoChanged && sessionTempo !== null) savedParts.push(`${sessionTempo} BPM`);
+      if (sigChanged && sessionTimeSignature !== null) savedParts.push(sessionTimeSignature);
+      showFeedbackToast(`Métronome enregistré (${savedParts.join(' · ')})`);
+    } finally {
+      setIsSavingTempoSession(false);
     }
   };
 
@@ -2071,6 +2199,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       toggleFullscreen(true);
     }
   };
+  fullscreenControlRef.current = { isFs: effectiveIsFullscreen, toggle: handleToggleFullscreenMode };
 
   const numColumns = (typeof stageSettings.columns === 'number' && stageSettings.columns >= 1 && stageSettings.columns <= 5)
     ? stageSettings.columns
@@ -2245,10 +2374,19 @@ export const SongReader: React.FC<SongReaderProps> = ({
                                       <button
                                         key={beatIdx}
                                         type="button"
+                                        data-chord-trigger="true"
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           if (modalBeat) {
-                                            setChordModalData({ isOpen: true, chord: modalBeat });
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            handleOpenChordBubble(modalBeat, {
+                                              top: rect.top,
+                                              left: rect.left,
+                                              right: rect.right,
+                                              bottom: rect.bottom,
+                                              width: rect.width,
+                                              height: rect.height
+                                            });
                                           }
                                         }}
                                         className="font-mono font-bold hover:underline cursor-pointer px-0.5 transition-all active:scale-95 whitespace-nowrap print:cursor-default print:hover:no-underline print:text-blue-800"
@@ -2392,12 +2530,18 @@ export const SongReader: React.FC<SongReaderProps> = ({
                     {stageSettings.showChords && (
                       <button
                         type="button"
+                        data-chord-trigger="true"
                         onClick={(e) => {
                           e.stopPropagation();
                           if (modalChord) {
-                            setChordModalData({
-                              isOpen: true,
-                              chord: modalChord
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            handleOpenChordBubble(modalChord, {
+                              top: rect.top,
+                              left: rect.left,
+                              right: rect.right,
+                              bottom: rect.bottom,
+                              width: rect.width,
+                              height: rect.height
                             });
                           }
                         }}
@@ -2437,6 +2581,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
     displaySettings.typography.chordSize,
     displaySettings.typography.lyricsSize,
     effectiveTheme,
+    handleOpenChordBubble,
     renderStrumGlyph,
     stageSettings.notation,
     stageSettings.showChords
@@ -2779,15 +2924,24 @@ export const SongReader: React.FC<SongReaderProps> = ({
 
   const renderTempoMenuSheet = () => (
     <SongReaderTempoMenuSheet
+      baseTempo={baseTempo}
+      baseTimeSignature={baseTimeSignature}
       commitTempoInput={commitTempoInput}
+      currentBeat={currentMetronomeBeat}
       effectiveTempo={effectiveTempo}
-      enableScreenFlash={enableScreenFlash}
+      effectiveTimeSignature={effectiveTimeSignature}
+      enableBeatVibration={enableBeatVibration}
+      handleResetTempoSession={handleResetTempoSession}
+      handleSaveTempoSession={handleSaveTempoSession}
+      handleSelectTimeSignature={handleSessionSignatureChange}
       handleTapTempo={handleTapTempo}
+      handleToggleBeatVibration={handleToggleBeatVibration}
       handleToggleMetronome={handleToggleMetronome}
-      handleToggleScreenFlash={handleToggleScreenFlash}
-      handleUpdateTempo={handleUpdateTempo}
+      handleUpdateTempo={handleSessionTempoChange}
       isEditingTempoPopover={isEditingTempoPopover}
       isMetronomePlaying={isMetronomePlaying}
+      isSavingTempoSession={isSavingTempoSession}
+      isTempoSessionDirty={isTempoSessionDirty}
       setIsEditingTempoPopover={setIsEditingTempoPopover}
       setShowTempoMenu={setShowTempoMenu}
       setTempoInputValue={setTempoInputValue}
@@ -2819,18 +2973,6 @@ export const SongReader: React.FC<SongReaderProps> = ({
       data-song-reader-root="true"
       className={`${containerClasses} flex flex-col ${themeClasses} select-none transition-colors print:static print:inset-auto print:top-0 print:w-full print:h-auto print:bg-white print:text-black print:overflow-visible`}
     >
-      
-      {/* Flash écran contour rythmé (métronome) */}
-      {flashActive && (
-        <div 
-          id="songreader-screen-flash-overlay"
-          className={`fixed inset-0 pointer-events-none z-[99999] bg-transparent transition-opacity duration-75 ${
-            flashActive === 'accent'
-              ? 'ring-4 sm:ring-8 ring-inset ring-amber-400/90 shadow-[inset_0_0_24px_rgba(251,191,36,0.35)]'
-              : 'ring-2 sm:ring-4 ring-inset ring-emerald-400/70 shadow-[inset_0_0_16px_rgba(52,211,153,0.25)]'
-          }`}
-        />
-      )}
 
       {/* Progress Bar for Auto-Scroll (GPU-composited scaleX, zero React re-renders per frame) */}
       <div className="no-print w-full h-0.5 bg-[#EDF1F5] dark:bg-[#222224] overflow-hidden">
@@ -2918,8 +3060,9 @@ export const SongReader: React.FC<SongReaderProps> = ({
         onScroll={handleScroll}
         onTouchStart={handleStageTouchStart}
         onTouchEnd={handleStageTouchEnd}
+        onTouchCancel={handleStageTouchCancel}
         data-stage-sheet="true"
-        className={`flex-1 overflow-y-auto ${isWideLayout ? 'px-3 sm:px-6 lg:px-8' : 'px-3 sm:px-8 md:px-12'} pt-1.5 sm:pt-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pb-28 ${stageSettings.isAutoScrolling ? 'scroll-auto' : 'scroll-smooth'} print-sheet print:p-0 print:m-0 print:overflow-visible print:h-auto print:w-full print:max-w-none`}
+        className={`flex-1 overflow-y-auto touch-manipulation ${isWideLayout ? 'px-3 sm:px-6 lg:px-8' : 'px-3 sm:px-8 md:px-12'} pt-1.5 sm:pt-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pb-28 ${stageSettings.isAutoScrolling ? 'scroll-auto' : 'scroll-smooth'} print-sheet print:p-0 print:m-0 print:overflow-visible print:h-auto print:w-full print:max-w-none`}
         style={{ 
           lineHeight: displaySettings.typography.lineSpacing,
           scrollBehavior: stageSettings.isAutoScrolling ? 'auto' : undefined
@@ -3080,6 +3223,18 @@ export const SongReader: React.FC<SongReaderProps> = ({
             updateSong={updateSong}
             wakeLock={wakeLock}
           />
+
+          {/* Compact Chord Diagrams Strip (Top) */}
+          {stageSettings.showChordDiagrams && (stageSettings.chordDiagramPosition || 'top') === 'top' && (
+            <ChordDiagramStrip
+              chords={allSongChords}
+              instrument={stageSettings.chordDiagramInstrument || 'guitar'}
+              notation={stageSettings.notation}
+              capo={effectiveCapo}
+              position="top"
+              onOpenChord={handleOpenChordBubble}
+            />
+          )}
 
         {/* Structured ChordPro Sections : Standard ou Mode Bilingue */}
         {!isBilingualMode ? (
@@ -3326,6 +3481,18 @@ export const SongReader: React.FC<SongReaderProps> = ({
             </div>
           </div>
         )}
+
+          {/* Compact Chord Diagrams Strip (Bottom) */}
+          {stageSettings.showChordDiagrams && stageSettings.chordDiagramPosition === 'bottom' && (
+            <ChordDiagramStrip
+              chords={allSongChords}
+              instrument={stageSettings.chordDiagramInstrument || 'guitar'}
+              notation={stageSettings.notation}
+              capo={effectiveCapo}
+              position="bottom"
+              onOpenChord={handleOpenChordBubble}
+            />
+          )}
 
           {/* Song Sheet Legal Footer: CCLI & Copyright */}
           {((metaVis.ccli && effectiveCcli) || (metaVis.copyright && effectiveCopyright)) && (

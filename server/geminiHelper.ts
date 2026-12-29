@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
+import { stripBracketedChords } from '../src/utils/chordUtils';
+
 export const FREE_TIER_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const;
+export const TRANSLATION_MODELS = ['gemini-3.5-flash-lite'] as const;
 
 const CACHE_MAX_ENTRIES = 200;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -18,6 +21,7 @@ export interface GeminiJsonRequest {
   systemInstruction?: string;
   responseSchema?: any;
   bypassCache?: boolean;
+  models?: readonly string[];
 }
 
 export interface FormattedGeminiError {
@@ -102,12 +106,17 @@ export class GeminiFreeTierClient {
     this.retryDelayMs = options?.retryDelayMs ?? TRANSIENT_RETRY_DELAY_MS;
   }
 
+  private getModels(req: GeminiJsonRequest): readonly string[] {
+    return req.models && req.models.length > 0 ? req.models : FREE_TIER_MODELS;
+  }
+
   private buildCacheKey(req: GeminiJsonRequest): string {
     const hash = crypto
       .createHash('sha256')
       .update(
         JSON.stringify({
           taskKey: req.taskKey,
+          models: this.getModels(req),
           prompt: req.prompt,
           systemInstruction: req.systemInstruction || '',
           responseSchema: req.responseSchema || null
@@ -179,7 +188,7 @@ export class GeminiFreeTierClient {
   private async executeWithFallback(req: GeminiJsonRequest): Promise<string> {
     let lastErr: any = null;
 
-    for (const modelName of FREE_TIER_MODELS) {
+    for (const modelName of this.getModels(req)) {
       const config: any = {
         responseMimeType: 'application/json'
       };
@@ -228,3 +237,88 @@ export class GeminiFreeTierClient {
 
 export const createGeminiFreeTierClient = (ai: GoogleGenAI): GeminiFreeTierClient =>
   new GeminiFreeTierClient((params) => ai.models.generateContent(params));
+
+export interface TranslationSourceBlock {
+  index: number;
+  sectionTitle: string;
+  lines: string[];
+}
+
+export interface CompactTranslationBlock {
+  index: number;
+  sectionTitle: string;
+  lines: string[];
+  originalLineIndices: number[];
+}
+
+export function compactBlocksForTranslation(
+  blocks: TranslationSourceBlock[]
+): CompactTranslationBlock[] {
+  const compacted: CompactTranslationBlock[] = [];
+
+  for (const block of blocks) {
+    const lines: string[] = [];
+    const originalLineIndices: number[] = [];
+
+    block.lines.forEach((rawLine, lineIdx) => {
+      const cleanLine = stripBracketedChords(rawLine);
+      if (cleanLine) {
+        lines.push(cleanLine);
+        originalLineIndices.push(lineIdx);
+      }
+    });
+
+    if (lines.length > 0) {
+      compacted.push({
+        index: block.index,
+        sectionTitle: stripBracketedChords(block.sectionTitle) || block.sectionTitle,
+        lines,
+        originalLineIndices
+      });
+    }
+  }
+
+  return compacted;
+}
+
+export function realignTranslatedBlocks(
+  originalBlocks: TranslationSourceBlock[],
+  compactedBlocks: CompactTranslationBlock[],
+  modelBlocks: unknown
+): Array<{ sectionTitle: string; originalLines: string[]; translatedLines: string[] }> {
+  const parsedBlocks = Array.isArray(modelBlocks) ? modelBlocks : [];
+  const compactPositionByIndex = new Map<number, number>();
+  compactedBlocks.forEach((block, pos) => compactPositionByIndex.set(block.index, pos));
+
+  return originalBlocks.map((orig) => {
+    const alignedLines = orig.lines.map(() => '');
+    const compactPos = compactPositionByIndex.get(orig.index);
+    if (compactPos === undefined) {
+      return {
+        sectionTitle: orig.sectionTitle,
+        originalLines: orig.lines,
+        translatedLines: alignedLines
+      };
+    }
+
+    const compactBlock = compactedBlocks[compactPos];
+    const candidate =
+      (parsedBlocks.find((b: any) => b?.index === orig.index) || parsedBlocks[compactPos] || {}) as {
+        sectionTitle?: unknown;
+        lines?: unknown;
+      };
+    const rawLines = Array.isArray(candidate.lines)
+      ? candidate.lines.map((l) => stripBracketedChords(String(l ?? '')))
+      : [];
+
+    compactBlock.originalLineIndices.forEach((origLineIdx, compactLineIdx) => {
+      alignedLines[origLineIdx] = rawLines[compactLineIdx] ?? '';
+    });
+
+    return {
+      sectionTitle: String(candidate.sectionTitle || orig.sectionTitle),
+      originalLines: orig.lines,
+      translatedLines: alignedLines
+    };
+  });
+}

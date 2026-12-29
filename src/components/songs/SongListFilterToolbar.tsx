@@ -5,7 +5,7 @@ import { PersistedSongSort, resolveSongSortPref } from '../../utils/viewPrefsUti
 import { canAutoFocusSearch } from '../../utils/autoFocusUtils';
 import { AppSelect } from '../AppSelect';
 import { SongSearchBar } from '../SongSearchBar';
-import { ArrowUpDown, Check, CheckSquare, ChevronDown, FileCode, Globe, Music, Pen, Plus, Search, Sparkles, Tag, Upload, User, X } from 'lucide-react';
+import { ArrowUpDown, Check, CheckSquare, ChevronDown, FileCode, FileText, Globe, Music, Pen, Plus, Search, Sparkles, Tag, Upload, User, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
 export interface SongListFilterToolbarProps {
@@ -24,7 +24,7 @@ export interface SongListFilterToolbarProps {
   filteredSongs: any;
   handleCreateCategory: (nameToCreate?: string) => Promise<void>;
   handleCreateNewSong: () => void;
-  handleOpenImport: (source?: "search" | "file" | "chordpro" | "shir" | "webchords") => void;
+  handleOpenImport: (source?: "search" | "file" | "pdf" | "chordpro" | "shir" | "webchords") => void;
   handleOpenStage: any;
   handleSetSortBy: any;
   importDropdownRef: React.RefObject<HTMLDivElement>;
@@ -262,7 +262,27 @@ export const SongListFilterToolbar: React.FC<SongListFilterToolbarProps> = ({
                         Importer un fichier
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-gray-400 mt-0.5">
-                        Fichiers locaux (.cho, .pro, .txt, .crd) par glisser-déposer
+                        Fichiers locaux (.cho, .pro, .txt, .crd, .pdf) par glisser-déposer
+                      </p>
+                    </div>
+                  </button>
+
+                  {/* Option 4: PDF to Melobook */}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleOpenImport('pdf')}
+                    className="w-full text-left px-3.5 py-2.5 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] flex items-start gap-2.5 transition-colors group border-b border-slate-200 dark:border-[#222224] cursor-pointer"
+                  >
+                    <div className="p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-blue-600 dark:text-blue-400 mt-0.5 group-hover:border-blue-500">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="font-semibold text-slate-900 dark:text-white group-hover:text-blue-800 dark:group-hover:text-blue-400">
+                        Convertir un PDF
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-gray-400 mt-0.5">
+                        Extraction locale (sans IA) ou IA Gemini avec comparaison côte à côte
                       </p>
                     </div>
                   </button>

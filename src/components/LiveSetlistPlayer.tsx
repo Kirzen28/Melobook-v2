@@ -6,6 +6,7 @@ import { SongReader } from './SongReader';
 import { SetlistAddSongsModal } from './SetlistAddSongsModal';
 import { useMidi } from '../context/MidiContext';
 import { resolveSetlistSongLead } from '../utils/planningUtils';
+import { isSetlistSeparatorId } from '../utils/setlistUtils';
 import { 
   requestFullscreenSafe, 
   exitFullscreenSafe, 
@@ -87,7 +88,7 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
   const handleToggleSongInSetlist = async (songId: string) => {
     if (!liveSetlist) return;
     const latest = setlistsRef.current.find(s => s.id === liveSetlist.id) || liveSetlist;
-    const validIds = latest.songIds.filter(id => existingSongIdsSet.has(id) || id === songId);
+    const validIds = latest.songIds.filter(id => isSetlistSeparatorId(id) || existingSongIdsSet.has(id) || id === songId);
     const isPresent = validIds.includes(songId);
     const newSongIds = isPresent
       ? validIds.filter(id => id !== songId)
@@ -100,7 +101,7 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
     if (!liveSetlist) return;
     const latest = setlistsRef.current.find(s => s.id === liveSetlist.id) || liveSetlist;
     const addSet = new Set(songIdsToAdd);
-    const newIds = latest.songIds.filter(id => existingSongIdsSet.has(id) || addSet.has(id));
+    const newIds = latest.songIds.filter(id => isSetlistSeparatorId(id) || existingSongIdsSet.has(id) || addSet.has(id));
     const existing = new Set(newIds);
     songIdsToAdd.forEach(id => {
       if (!existing.has(id)) {
@@ -116,7 +117,7 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
     if (!liveSetlist) return;
     const latest = setlistsRef.current.find(s => s.id === liveSetlist.id) || liveSetlist;
     const toRemove = new Set(songIdsToRemove);
-    const newSongIds = latest.songIds.filter(id => !toRemove.has(id) && existingSongIdsSet.has(id));
+    const newSongIds = latest.songIds.filter(id => !toRemove.has(id) && (isSetlistSeparatorId(id) || existingSongIdsSet.has(id)));
     setlistsRef.current = setlistsRef.current.map(s => s.id === latest.id ? { ...s, songIds: newSongIds } : s);
     await updateSetlist(latest.id, { songIds: newSongIds });
   };

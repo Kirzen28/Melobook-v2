@@ -1,10 +1,72 @@
-import { PlanningAssignment, PlanningMoment, PlanningSlot, Setlist, Song } from '../types';
+import { PlanningAssignment, PlanningMoment, PlanningSlot, Setlist, SetlistSeparator, Song } from '../types';
 import { computeSetlistDurationSummary } from './chordUtils';
 import {
   isValidIsoDate,
   normalizePlanningEventType,
   removeSetlistFromDerouleMoments
 } from './planningUtils';
+
+export const SETLIST_SEPARATOR_PREFIX = 'sep:';
+export const SETLIST_SEPARATOR_LABEL_MAX = 120;
+export const SETLIST_SEPARATOR_DURATION_MAX = 32;
+
+export function isSetlistSeparatorId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && id.startsWith(SETLIST_SEPARATOR_PREFIX);
+}
+
+export function createSetlistSeparatorId(): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${SETLIST_SEPARATOR_PREFIX}${Date.now().toString(36)}_${rand}`;
+}
+
+export function normalizeSetlistSeparator(raw: Partial<SetlistSeparator> | null | undefined): SetlistSeparator {
+  const label = String(raw?.label ?? '').trim().slice(0, SETLIST_SEPARATOR_LABEL_MAX) || 'Séparateur';
+  const duration = String(raw?.duration ?? '').trim().slice(0, SETLIST_SEPARATOR_DURATION_MAX);
+  return duration ? { label, duration } : { label };
+}
+
+export function insertSeparatorInSetlist(
+  setlist: Pick<Setlist, 'songIds' | 'separators'>,
+  options?: { label?: string; duration?: string; afterIndex?: number }
+): { songIds: string[]; separators: Record<string, SetlistSeparator>; createdId: string } {
+  const createdId = createSetlistSeparatorId();
+  const nextSongIds = [...(setlist.songIds || [])];
+  if (typeof options?.afterIndex === 'number' && options.afterIndex >= 0 && options.afterIndex < nextSongIds.length) {
+    nextSongIds.splice(options.afterIndex + 1, 0, createdId);
+  } else {
+    nextSongIds.push(createdId);
+  }
+  const nextSeparators: Record<string, SetlistSeparator> = {
+    ...(setlist.separators || {}),
+    [createdId]: normalizeSetlistSeparator({ label: options?.label, duration: options?.duration })
+  };
+  return { songIds: nextSongIds, separators: nextSeparators, createdId };
+}
+
+export function updateSeparatorInSetlist(
+  setlist: Pick<Setlist, 'separators'>,
+  separatorId: string,
+  patch: Partial<SetlistSeparator>
+): Record<string, SetlistSeparator> {
+  const existing = setlist.separators?.[separatorId];
+  return {
+    ...(setlist.separators || {}),
+    [separatorId]: normalizeSetlistSeparator({
+      label: patch.label !== undefined ? patch.label : existing?.label,
+      duration: patch.duration !== undefined ? patch.duration : existing?.duration
+    })
+  };
+}
+
+export function removeSeparatorFromSetlist(
+  setlist: Pick<Setlist, 'songIds' | 'separators'>,
+  separatorId: string
+): { songIds: string[]; separators: Record<string, SetlistSeparator> } {
+  const nextSongIds = (setlist.songIds || []).filter((id) => id !== separatorId);
+  const nextSeparators: Record<string, SetlistSeparator> = { ...(setlist.separators || {}) };
+  delete nextSeparators[separatorId];
+  return { songIds: nextSongIds, separators: nextSeparators };
+}
 
 export type SetlistListFilter = 'assigned' | 'all_admin';
 export type SetlistTimeScope = 'upcoming' | 'past';

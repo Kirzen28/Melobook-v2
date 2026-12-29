@@ -22,6 +22,7 @@ export interface PresentationModulePanelProps {
   broadcastCurrentState: any;
   canAddBibleToQueue: boolean;
   canProjectMedia: boolean;
+  canTranslateWithAi: boolean;
   clampedSlideIndex: number;
   countdownActive: boolean;
   countdownThemeId: CountdownThemeId;
@@ -30,6 +31,7 @@ export interface PresentationModulePanelProps {
   currentQueueItem: PresentationQueueItem;
   currentSlides: PresentationSlide[];
   currentSong: Song;
+  currentSongAiTranslations: any[];
   fontScale: number;
   handleAddBibleToQueue: any;
   handleAddMediaToQueue: (media: MediaPresentationState) => void;
@@ -98,6 +100,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
   broadcastCurrentState,
   canAddBibleToQueue,
   canProjectMedia,
+  canTranslateWithAi,
   clampedSlideIndex,
   countdownActive,
   countdownThemeId,
@@ -106,6 +109,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
   currentQueueItem,
   currentSlides,
   currentSong,
+  currentSongAiTranslations,
   fontScale,
   handleAddBibleToQueue,
   handleAddMediaToQueue,
@@ -322,25 +326,66 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                             </div>
 
                             <div className="space-y-1.5">
-                              {/* Traduire par IA */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setIsTranslationMenuOpen(false);
-                                  setAiTranslateInitialEdit(false);
-                                  setIsAiTranslateModalOpen(true);
-                                }}
-                                className="w-full text-left px-3 py-2 rounded-xl bg-cyan-50 dark:bg-cyan-950/20 hover:bg-cyan-100 dark:hover:bg-cyan-950/40 border border-cyan-500/30 text-cyan-700 dark:text-cyan-200 text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors"
-                              >
-                                <div className="flex items-center gap-2">
-                                  <Sparkles className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
-                                  <span>Traduire par IA</span>
+                              {/* Traduire par IA (membres connectés uniquement) */}
+                              {canTranslateWithAi ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsTranslationMenuOpen(false);
+                                    setAiTranslateInitialEdit(false);
+                                    setIsAiTranslateModalOpen(true);
+                                  }}
+                                  className="w-full text-left px-3 py-2 rounded-xl bg-cyan-50 dark:bg-cyan-950/20 hover:bg-cyan-100 dark:hover:bg-cyan-950/40 border border-cyan-500/30 text-cyan-700 dark:text-cyan-200 text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors"
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <Sparkles className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
+                                    <span>Traduire par IA</span>
+                                  </div>
+                                  <span className="text-[10px] text-cyan-700 dark:text-cyan-400 font-mono">Projection</span>
+                                </button>
+                              ) : (
+                                <div className="w-full px-3 py-2 rounded-xl bg-[#EDF1F5] dark:bg-[#1E1E28] border border-slate-300 dark:border-[#2C2C3A] text-slate-600 dark:text-gray-400 text-[11px] font-medium">
+                                  Traduction IA réservée aux membres connectés
                                 </div>
-                                <span className="text-[10px] text-cyan-700 dark:text-cyan-400 font-mono">Gratuit</span>
-                              </button>
+                              )}
 
-                              {/* Éditer trad. */}
-                              {(activeAiTranslation || (isBilingualMode && secondarySong)) && (
+                              {/* Traductions enregistrées pour la projection (lisibles par membres et invités) */}
+                              {currentSongAiTranslations.length > 0 && (
+                                <div className="space-y-1 pt-1">
+                                  <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-gray-500 px-1 block">
+                                    Traductions enregistrées
+                                  </span>
+                                  {currentSongAiTranslations.map((tr) => {
+                                    const tMeta = getLanguageMeta(tr.targetLanguage);
+                                    const trId = tr.id || `${tr.sourceSongId}__${tMeta.code}`;
+                                    const isSelected = secondarySong?.id === `ai_${trId}`;
+                                    return (
+                                      <button
+                                        key={trId}
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedSecondarySongId(`ai_${trId}`);
+                                          if (!isBilingualMode) handleToggleBilingualMode();
+                                          setIsTranslationMenuOpen(false);
+                                        }}
+                                        className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                          isSelected
+                                            ? 'bg-cyan-600/15 border-cyan-500/50 text-cyan-700 dark:text-cyan-200'
+                                            : 'bg-[#EDF1F5] dark:bg-[#1E1E28] border-slate-300 dark:border-[#2E2E3E] text-slate-700 dark:text-gray-200 hover:border-cyan-500/40'
+                                        }`}
+                                      >
+                                        <span className="truncate">{tr.targetLanguage}</span>
+                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${tMeta.badgeClass}`}>
+                                          {tMeta.code}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              {/* Éditer trad. (membres connectés uniquement) */}
+                              {canTranslateWithAi && (activeAiTranslation || (isBilingualMode && secondarySong)) && (
                                 <button
                                   type="button"
                                   onClick={() => {

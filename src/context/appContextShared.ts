@@ -90,7 +90,10 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   showMetronome: false,
   soundMetronome: false,
   reduceMotion: false,
-  keepScreenAwake: true
+  keepScreenAwake: true,
+  showChordDiagrams: false,
+  chordDiagramInstrument: 'guitar',
+  chordDiagramPosition: 'top'
 };
 
 export interface AppContextType {

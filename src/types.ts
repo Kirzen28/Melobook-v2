@@ -118,6 +118,11 @@ export interface SetlistSongOverride {
   keyUpdatedByName?: string | null;
 }
 
+export interface SetlistSeparator {
+  label: string;
+  duration?: string;
+}
+
 export interface Setlist {
   id: string;
   groupId: string;
@@ -125,6 +130,7 @@ export interface Setlist {
   date: string;
   songIds: string[];
   songOverrides?: Record<string, SetlistSongOverride>;
+  separators?: Record<string, SetlistSeparator>;
   notes?: string;
   targetDuration?: number;
   directorUid?: string | null;
@@ -174,6 +180,9 @@ export interface StageSettings {
   soundMetronome: boolean;
   reduceMotion?: boolean;
   keepScreenAwake?: boolean;
+  showChordDiagrams?: boolean;
+  chordDiagramInstrument?: 'guitar' | 'piano';
+  chordDiagramPosition?: 'top' | 'bottom';
 }
 
 export interface SongTypographySettings {

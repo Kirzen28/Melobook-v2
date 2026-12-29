@@ -3,7 +3,14 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
-import { createGeminiFreeTierClient, formatGeminiError, GeminiFreeTierClient } from './server/geminiHelper';
+import {
+  compactBlocksForTranslation,
+  createGeminiFreeTierClient,
+  formatGeminiError,
+  GeminiFreeTierClient,
+  realignTranslatedBlocks,
+  TRANSLATION_MODELS
+} from './server/geminiHelper';
 import { searchShirSongs, getShirSongDetail } from './server/shirService';
 import { searchUltimateGuitar, getUltimateGuitarSongDetail } from './server/ultimateGuitarService';
 import { searchWorshipTogether, getWorshipTogetherSongDetail } from './server/worshipTogetherService';
@@ -11,7 +18,7 @@ import { searchLaCuerda, getLaCuerdaSongDetail } from './server/laCuerdaService'
 import { searchCifraClub, getCifraClubSongDetail } from './server/cifraClubService';
 import { lookupSongBpm, type BpmLookupCandidate } from './server/bpmLookupService';
 import { decodeHtmlEntities } from './src/utils/htmlEntities';
-import { getYouTubeVideoId, formatDurationToMMSS } from './src/utils/chordUtils';
+import { getYouTubeVideoId, formatDurationToMMSS, stripBracketedChords } from './src/utils/chordUtils';
 import { PresentationMediaCache } from './server/mediaStore';
 import {
   decodeOpenGraphImageBuffer,
@@ -37,7 +44,7 @@ dotenv.config();
 
 let aiClient: GoogleGenAI | null = null;
 let geminiFreeClient: GeminiFreeTierClient | null = null;
-function getGeminiFreeClient(): GeminiFreeTierClient | null {
+function getRawAiClient(): GoogleGenAI | null {
   if (!aiClient && process.env.GEMINI_API_KEY) {
     aiClient = new GoogleGenAI({
       apiKey: process.env.GEMINI_API_KEY,
@@ -48,8 +55,12 @@ function getGeminiFreeClient(): GeminiFreeTierClient | null {
       },
     });
   }
-  if (aiClient && !geminiFreeClient) {
-    geminiFreeClient = createGeminiFreeTierClient(aiClient);
+  return aiClient;
+}
+function getGeminiFreeClient(): GeminiFreeTierClient | null {
+  const client = getRawAiClient();
+  if (client && !geminiFreeClient) {
+    geminiFreeClient = createGeminiFreeTierClient(client);
   }
   return geminiFreeClient;
 }
@@ -77,6 +88,10 @@ async function startServer() {
   const aiChangelogLimiter = createRateLimitMiddleware(
     new SlidingWindowRateLimiter({ maxRequests: 10, windowMs: ONE_MIN_MS }),
     'Limite de génération de changelog atteinte. Patientez une minute.'
+  );
+  const aiPdfLimiter = createRateLimitMiddleware(
+    new SlidingWindowRateLimiter({ maxRequests: 8, windowMs: ONE_MIN_MS }),
+    'Limite de conversions PDF par IA atteinte. Patientez une minute avant de réessayer.'
   );
   const externalSearchLimiter = createRateLimitMiddleware(
     new SlidingWindowRateLimiter({ maxRequests: 30, windowMs: ONE_MIN_MS }),
@@ -729,6 +744,11 @@ Ne JAMAIS inventer de faux titres. Réponds uniquement avec un tableau JSON vali
   // Traduction automatique de paroles de chants pour le mode projection (tokens gratuits Gemini)
   app.post('/api/translate-lyrics', requireFirebaseAuth, aiLyricsLimiter, async (req, res) => {
     try {
+      if ((req as { authSignInProvider?: string }).authSignInProvider === 'anonymous') {
+        return res.status(403).json({
+          error: 'Seuls les membres connectés peuvent lancer une nouvelle traduction IA.'
+        });
+      }
       const { title, sourceLanguage, targetLanguage, blocks } = req.body || {};
 
       if (!targetLanguage || typeof targetLanguage !== 'string' || !targetLanguage.trim() || targetLanguage.trim().length > 60) {
@@ -745,21 +765,32 @@ Ne JAMAIS inventer de faux titres. Réponds uniquement avec un tableau JSON vali
       }
 
       const sanitizedBlocks = checkedBlocks.blocks;
+      const compactedBlocks = compactBlocksForTranslation(sanitizedBlocks);
+      if (compactedBlocks.length === 0) {
+        return res.status(400).json({ error: 'Aucune parole à traduire après retrait des accords.' });
+      }
+      const cleanTitle = stripBracketedChords(String(title || '')) || 'Sans titre';
+      const promptBlocks = compactedBlocks.map(({ index, sectionTitle, lines }) => ({
+        index,
+        sectionTitle,
+        lines
+      }));
 
       const prompt = `Traduis ce chant en ${targetLanguage.trim()}${sourceLanguage ? ` (langue source : ${sourceLanguage})` : ''}.
-Titre original : ${String(title || 'Sans titre')}
+Titre original : ${cleanTitle}
 
 Règles strictes :
 1. Conserve le sens spirituel, poétique et chantable des paroles.
-2. Pour chaque bloc (index 0 à ${sanitizedBlocks.length - 1}), renvoie EXACTEMENT le même nombre de lignes dans "lines" que dans le bloc d'entrée, dans le même ordre, pour que les sous-titres restent synchronisés ligne par ligne.
+2. Pour chaque bloc d'entrée, conserve son "index" exact et renvoie EXACTEMENT le même nombre de lignes dans "lines" que dans le bloc d'entrée, dans le même ordre, pour que les sous-titres restent synchronisés ligne par ligne.
 3. Ne mets aucun accord entre crochets [C] dans les paroles traduites.
 4. Traduis aussi le titre dans "translatedTitle" et les noms de section (ex: Couplet 1 -> Verse 1, Refrain -> Chorus) dans la langue cible.
 
 Blocs à traduire :
-${JSON.stringify(sanitizedBlocks)}`;
+${JSON.stringify(promptBlocks)}`;
 
       const rawText = await gemini.generateJsonText({
         taskKey: 'translate-lyrics',
+        models: TRANSLATION_MODELS,
         prompt,
         systemInstruction:
           'Tu es un traducteur spécialisé en chants chrétiens, louange et cantiques. Tu réponds uniquement en JSON conforme au schéma demandé, en respectant exactement le nombre de blocs et le nombre de lignes par bloc.',
@@ -801,25 +832,15 @@ ${JSON.stringify(sanitizedBlocks)}`;
         parsed = JSON.parse(match[0]);
       }
 
-      const translatedBlocks = sanitizedBlocks.map((orig: any, idx: number) => {
-        const candidate =
-          (Array.isArray(parsed?.blocks)
-            ? parsed.blocks.find((b: any) => b?.index === idx) || parsed.blocks[idx]
-            : null) || {};
-        const rawLines: string[] = Array.isArray(candidate.lines)
-          ? candidate.lines.map((l: any) => String(l ?? '').trim())
-          : [];
-        const alignedLines = orig.lines.map((_: string, lineIdx: number) => rawLines[lineIdx] ?? '');
-        return {
-          sectionTitle: String(candidate.sectionTitle || orig.sectionTitle),
-          originalLines: orig.lines,
-          translatedLines: alignedLines
-        };
-      });
+      const translatedBlocks = realignTranslatedBlocks(
+        sanitizedBlocks,
+        compactedBlocks,
+        parsed?.blocks
+      );
 
       return res.json({
         ok: true,
-        translatedTitle: String(parsed?.translatedTitle || title || ''),
+        translatedTitle: stripBracketedChords(String(parsed?.translatedTitle || '')) || cleanTitle,
         blocks: translatedBlocks
       });
     } catch (err: any) {
@@ -1062,6 +1083,154 @@ Consignes strictes :
       });
     } catch (err: any) {
       console.error('Erreur /api/generate-changelog:', err);
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Conversion multimodale d'un PDF (texte ou scan) vers un chant Melobook au format ChordPro via Gemini
+  app.post('/api/convert-pdf-to-song', requireFirebaseAuth, aiPdfLimiter, async (req, res) => {
+    const MAX_PDF_BYTES = 7 * 1024 * 1024;
+    try {
+      const { fileName, pdfBase64 } = req.body || {};
+      const cleanFileName = typeof fileName === 'string' ? fileName.trim().slice(0, 180) : 'document.pdf';
+      const rawBase64 = typeof pdfBase64 === 'string'
+        ? pdfBase64.trim().replace(/^data:application\/pdf;base64,/i, '')
+        : '';
+
+      if (!rawBase64 || !/^[A-Za-z0-9+/=\s]+$/.test(rawBase64)) {
+        return res.status(400).json({ error: 'Contenu PDF invalide ou manquant.' });
+      }
+
+      const compactBase64 = rawBase64.replace(/\s+/g, '');
+      const pdfBuffer = Buffer.from(compactBase64, 'base64');
+      if (pdfBuffer.length === 0) {
+        return res.status(400).json({ error: 'Le fichier PDF est vide.' });
+      }
+      if (pdfBuffer.length > MAX_PDF_BYTES) {
+        return res.status(413).json({
+          error: 'Le fichier PDF dépasse la limite de 7 Mo pour la conversion IA. Essayez le mode Local ou compressez le PDF.'
+        });
+      }
+      if (pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+        return res.status(400).json({ error: 'Le fichier transmis n’est pas un document PDF valide.' });
+      }
+
+      const ai = getRawAiClient();
+      if (!ai) {
+        return res.status(500).json({ error: 'Clé API Gemini non configurée dans Settings > Secrets.' });
+      }
+
+      const prompt = `Convertis cette partition / feuille de chant PDF (nom du fichier : "${cleanFileName}") en chant Melobook au format ChordPro strict.
+
+Règles impératives :
+1. Extrais les métadonnées visibles : "title", "artist", "key" (notation anglaise ex: C, G, Eb, Am, F#m ; "C" si introuvable), "tempo" (nombre entier BPM ou null si absent), "timeSignature" (ex: "4/4", "3/4", "6/8" ; "4/4" si absent), "language" (code ISO majuscule parmi FR, EN, ES, PT, DE, IT, HE, HT, OTHER), "ccli" (chaîne vide si absent), "copyright" (chaîne vide si absent).
+2. Reconstruis l'intégralité du chant dans "contentChordPro" dans l'ordre exact de lecture (en gérant correctement les colonnes, répétitions lisibles et sauts de page).
+3. Place chaque accord entre crochets directement à sa position syllabique dans la ligne de paroles : ex. "[G]Voici la pre[C]mière ligne" (ne laisse pas de ligne d'accords flottante au-dessus des paroles). Pour les passages instrumentaux sans paroles, écris les accords entre crochets espacés : ex. "[G] [C] [Em] [D]".
+4. Convertis les accords en notation anglaise (Do=C, Ré=D, Mi=E, Fa=F, Sol=G, La=A, Si=B) tout en conservant les extensions/basses (m, 7, maj7, sus4, /F#, etc.).
+5. Structure chaque section avec les directives ChordPro Melobook :
+   - Intro / Outro / Instrumental / Interlude / Tag / Pré-refrain / Couplet : "{c: Nom de la section}" (ex: "{c: Couplet 1}", "{c: Intro}").
+   - Refrain / Chorus : "{soc}" (ou "{soc: Refrain}" s'il est numéroté) puis les lignes puis "{eoc}".
+   - Pont / Bridge : "{sob}" (ou "{sob: Pont}") puis les lignes puis "{eob}".
+6. N'inclus PAS les balises {title:...}, {artist:...}, {key:...}, {tempo:...}, {time:...}, {ccli:...}, {copyright:...} dans "contentChordPro" (elles sont renvoyées dans les champs JSON dédiés).
+7. N'invente jamais de paroles ou d'accords absents du document. Si le PDF contient un seul avertissement utile (ex: page partiellement illisible, partition sans accords, plusieurs chants détectés), ajoute-le dans "warnings".`;
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        input: [
+          {
+            type: 'document',
+            mime_type: 'application/pdf',
+            data: compactBase64
+          },
+          {
+            type: 'text',
+            text: prompt
+          }
+        ],
+        system_instruction:
+          'Tu es un expert en transcription musicale et en syntaxe ChordPro pour Melobook. Tu réponds exclusivement en JSON valide conforme au schéma fourni.',
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              artist: { type: 'string' },
+              key: { type: 'string' },
+              tempo: { type: ['integer', 'null'] },
+              timeSignature: { type: 'string' },
+              language: { type: 'string' },
+              ccli: { type: 'string' },
+              copyright: { type: 'string' },
+              contentChordPro: { type: 'string' },
+              warnings: {
+                type: 'array',
+                items: { type: 'string' }
+              }
+            },
+            required: ['title', 'artist', 'key', 'tempo', 'timeSignature', 'language', 'ccli', 'copyright', 'contentChordPro', 'warnings']
+          }
+        }
+      });
+
+      const rawText = (interaction.output_text || '').trim();
+      if (!rawText) {
+        return res.status(502).json({ error: 'Réponse vide du modèle Gemini.' });
+      }
+
+      let parsed: any;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        const match = rawText.match(/\{[\s\S]*\}/);
+        if (!match) {
+          return res.status(502).json({ error: 'Réponse JSON invalide du modèle Gemini.' });
+        }
+        parsed = JSON.parse(match[0]);
+      }
+
+      const contentChordPro = String(parsed?.contentChordPro || '').trim();
+      if (!contentChordPro) {
+        return res.status(422).json({
+          error: 'Aucun contenu de chant exploitable n’a été extrait de ce PDF.'
+        });
+      }
+
+      const rawTempo = parsed?.tempo;
+      const tempo =
+        typeof rawTempo === 'number' && Number.isFinite(rawTempo) && rawTempo >= 30 && rawTempo <= 300
+          ? Math.round(rawTempo)
+          : null;
+
+      const allowedLangs = new Set(['FR', 'EN', 'ES', 'PT', 'DE', 'IT', 'HE', 'HT', 'OTHER']);
+      const rawLang = String(parsed?.language || 'FR').trim().toUpperCase();
+      const language = allowedLangs.has(rawLang) ? rawLang : 'FR';
+
+      const warnings = (Array.isArray(parsed?.warnings) ? parsed.warnings : [])
+        .map((w: any) => String(w || '').trim().slice(0, 240))
+        .filter(Boolean)
+        .slice(0, 5);
+
+      return res.json({
+        ok: true,
+        song: {
+          title: String(parsed?.title || cleanFileName.replace(/\.pdf$/i, '')).trim().slice(0, 180) || 'Nouveau Chant',
+          artist: String(parsed?.artist || '').trim().slice(0, 180),
+          key: String(parsed?.key || 'C').trim().slice(0, 16) || 'C',
+          tempo,
+          timeSignature: String(parsed?.timeSignature || '4/4').trim().slice(0, 12) || '4/4',
+          language,
+          ccli: String(parsed?.ccli || '').trim().slice(0, 40),
+          copyright: String(parsed?.copyright || '').trim().slice(0, 240),
+          contentChordPro: contentChordPro.slice(0, 60000),
+          warnings
+        }
+      });
+    } catch (err: any) {
+      console.error('Erreur /api/convert-pdf-to-song:', err);
       const formatted = formatGeminiError(err);
       return res.status(formatted.status).json({ error: formatted.message });
     }

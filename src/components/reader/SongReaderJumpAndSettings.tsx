@@ -9,7 +9,7 @@ import { AppSelect } from '../AppSelect';
 import { PadControl } from '../PadControl';
 import { ResponsivePopoverSheet } from '../ResponsivePopoverSheet';
 import { SectionStructureSheet } from './SectionStructureSheet';
-import { ChevronDown, ChevronUp, Columns, CornerDownLeft, ExternalLink, Eye, EyeOff, FileEdit, Layers, ListTree, Maximize2, Minimize2, Minus, MoreVertical, Music, Pencil, Play, Plus, Radio, RotateCcw, Settings2, Share2, SlidersHorizontal, Sun, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Columns, CornerDownLeft, ExternalLink, Eye, EyeOff, FileEdit, Layers, LayoutGrid, ListTree, Maximize2, Minimize2, Minus, MoreVertical, Music, Pencil, Play, Plus, Radio, RotateCcw, Settings2, Share2, SlidersHorizontal, Sun, X } from 'lucide-react';
 
 export interface SongReaderJumpAndSettingsProps {
   activePadSemitone: number;
@@ -579,6 +579,120 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                       <span>Masqués</span>
                     </button>
                   </div>
+                </div>
+
+                {/* Diagrammes d'accords */}
+                <div className="p-2 rounded-xl bg-slate-50 dark:bg-[#141418] border border-slate-200 dark:border-[#23232C] hover:border-slate-400 dark:hover:border-[#2E2E3A] transition-colors space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                        stageSettings.showChordDiagrams
+                          ? (stageSettings.chordDiagramInstrument === 'piano'
+                              ? 'bg-cyan-500/15 border border-cyan-500/35 text-cyan-600 dark:text-cyan-400'
+                              : 'bg-amber-500/15 border border-amber-500/35 text-amber-600 dark:text-amber-400')
+                          : 'bg-slate-200/70 dark:bg-[#1F1F28] border border-slate-300 dark:border-[#30303C] text-slate-700 dark:text-gray-300'
+                      }`}>
+                        <LayoutGrid className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="text-xs font-bold text-slate-800 dark:text-gray-200 truncate">Diagrammes</span>
+                    </div>
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] shadow-inner shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => updateStageSettings({ showChordDiagrams: true })}
+                        aria-pressed={Boolean(stageSettings.showChordDiagrams)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                          stageSettings.showChordDiagrams
+                            ? 'bg-blue-600 text-white shadow-xs font-bold'
+                            : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        Affichés
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateStageSettings({ showChordDiagrams: false })}
+                        aria-pressed={!stageSettings.showChordDiagrams}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                          !stageSettings.showChordDiagrams
+                            ? 'bg-[#EDF1F5] dark:bg-[#24242E] text-slate-900 dark:text-white shadow-xs font-bold'
+                            : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        Masqués
+                      </button>
+                    </div>
+                  </div>
+
+                  {stageSettings.showChordDiagrams && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-[#23232C] space-y-2">
+                      {/* Instrument */}
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400">
+                          Instrument
+                        </div>
+                        <div className="grid grid-cols-2 p-0.5 rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] shadow-inner gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => updateStageSettings({ chordDiagramInstrument: 'guitar' })}
+                            aria-pressed={(stageSettings.chordDiagramInstrument || 'guitar') === 'guitar'}
+                            className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                              (stageSettings.chordDiagramInstrument || 'guitar') === 'guitar'
+                                ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40 shadow-xs font-bold'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                            }`}
+                          >
+                            Guitare
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateStageSettings({ chordDiagramInstrument: 'piano' })}
+                            aria-pressed={stageSettings.chordDiagramInstrument === 'piano'}
+                            className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                              stageSettings.chordDiagramInstrument === 'piano'
+                                ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40 shadow-xs font-bold'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                            }`}
+                          >
+                            Piano
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Position */}
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400">
+                          Position
+                        </div>
+                        <div className="grid grid-cols-2 p-0.5 rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] shadow-inner gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => updateStageSettings({ chordDiagramPosition: 'top' })}
+                            aria-pressed={(stageSettings.chordDiagramPosition || 'top') === 'top'}
+                            className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                              (stageSettings.chordDiagramPosition || 'top') === 'top'
+                                ? 'bg-blue-600 text-white shadow-xs font-bold'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Début
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateStageSettings({ chordDiagramPosition: 'bottom' })}
+                            aria-pressed={stageSettings.chordDiagramPosition === 'bottom'}
+                            className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                              stageSettings.chordDiagramPosition === 'bottom'
+                                ? 'bg-blue-600 text-white shadow-xs font-bold'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Fin
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Barre de sections (Accès rapide) */}

@@ -29,7 +29,8 @@ import {
   Square,
   Pen,
   Upload,
-  FileCode
+  FileCode,
+  FileText
 } from 'lucide-react';
 
 interface SetlistAddSongsModalProps {
@@ -87,7 +88,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
   // Nouveau Chant dropdown & import modal state
   const [isNewSongDropdownOpen, setIsNewSongDropdownOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [importSource, setImportSource] = useState<'search' | 'file' | 'chordpro' | 'shir' | 'webchords'>('search');
+  const [importSource, setImportSource] = useState<'search' | 'file' | 'pdf' | 'chordpro' | 'shir' | 'webchords'>('search');
 
   const categoryFilterRef = useRef<HTMLDivElement>(null);
   const authorFilterRef = useRef<HTMLDivElement>(null);
@@ -399,7 +400,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleOpenImport = (source: 'search' | 'file' | 'chordpro' | 'shir' | 'webchords' = 'search') => {
+  const handleOpenImport = (source: 'search' | 'file' | 'pdf' | 'chordpro' | 'shir' | 'webchords' = 'search') => {
     setImportSource(source);
     setIsNewSongDropdownOpen(false);
     setIsImportModalOpen(true);
@@ -552,7 +553,26 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
                             Importer un fichier
                           </div>
                           <p className="text-[11px] text-slate-600 dark:text-gray-400 mt-0.5">
-                            Fichiers locaux (.cho, .pro, .txt, .crd) par glisser-déposer
+                            Fichiers locaux (.cho, .pro, .txt, .crd, .pdf) par glisser-déposer
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleOpenImport('pdf')}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-slate-200/70 dark:hover:bg-[#1C1C1E] flex items-start gap-2.5 transition-colors group border-b border-slate-200 dark:border-[#222224] cursor-pointer"
+                      >
+                        <div className="p-1.5 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] text-blue-600 dark:text-blue-400 mt-0.5 group-hover:border-blue-500">
+                          <FileText className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="font-semibold text-slate-900 dark:text-white group-hover:text-blue-800 dark:group-hover:text-blue-400">
+                            Convertir un PDF
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-gray-400 mt-0.5">
+                            Extraction locale (sans IA) ou IA Gemini avec comparaison
                           </p>
                         </div>
                       </button>

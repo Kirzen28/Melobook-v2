@@ -4,7 +4,7 @@ import { useEscapeKey } from '../../utils/useEscapeKey';
 import { getSpotifyEmbedUrl, getYouTubeEmbedUrl, isDirectAudioUrl } from '../../utils/chordUtils';
 import { PRESET_LANGUAGES, getLanguageMeta, getLinkedSongVersions } from '../../utils/languageUtils';
 import { AppSelect } from '../AppSelect';
-import { ChordModal } from '../ChordModal';
+import { AnchorRect, ChordModal } from '../ChordModal';
 import { ChordProFormattedPreview } from '../ChordProFormattedPreview';
 import { LanguageVersionModal } from '../LanguageVersionModal';
 import { SetlistPdfModal } from '../SetlistPdfModal';
@@ -21,6 +21,7 @@ export interface SongReaderModalsAndPlayerProps {
   chordModalData: {
     isOpen: boolean;
     chord: string;
+    anchorRect?: AnchorRect | null;
   };
   currentSetlist: any;
   effectiveAudioUrl: any;
@@ -45,6 +46,7 @@ export interface SongReaderModalsAndPlayerProps {
   setChordModalData: React.Dispatch<React.SetStateAction<{
     isOpen: boolean;
     chord: string;
+    anchorRect?: AnchorRect | null;
   }>>;
   setIsAudioPlayerMinimized: React.Dispatch<React.SetStateAction<boolean>>;
   setIsBilingualMode: React.Dispatch<React.SetStateAction<boolean>>;
@@ -143,7 +145,7 @@ export const SongReaderModalsAndPlayer: React.FC<SongReaderModalsAndPlayerProps>
 
 
 
-      {/* Chord Library Modal */}
+      {/* Chord Diagram Floating Bubble */}
       <ChordModal
         isOpen={chordModalData.isOpen}
         onClose={() => setChordModalData(prev => ({ ...prev, isOpen: false }))}
@@ -152,6 +154,8 @@ export const SongReaderModalsAndPlayer: React.FC<SongReaderModalsAndPlayerProps>
         notation={stageSettings.notation}
         onSelectChord={(ch) => setChordModalData(prev => ({ ...prev, chord: ch }))}
         capo={effectiveCapo}
+        anchorRect={chordModalData.anchorRect}
+        defaultInstrument={stageSettings.chordDiagramInstrument || 'guitar'}
       />
 
       {/* Language Version & Relations Modal */}

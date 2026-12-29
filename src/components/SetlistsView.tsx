@@ -15,7 +15,9 @@ import {
   Pencil,
   Plus,
   Search,
+  SeparatorHorizontal,
   Share2,
+  SlidersHorizontal,
   Trash2,
   X
 } from 'lucide-react';
@@ -51,8 +53,10 @@ import {
   buildSetlistEventSummary,
   buildSetlistRowMetadataSegments,
   compareSetlistSummariesByDate,
+  insertSeparatorInSetlist,
   isSetlistInTimeScope,
   isSetlistPast,
+  isSetlistSeparatorId,
   isSetlistVisibleInTab
 } from '../utils/setlistUtils';
 import { getDateBadgePartsFr } from '../utils/dashboardUtils';
@@ -226,6 +230,8 @@ export const SetlistsView: React.FC = () => {
   }, [uid, canManageSetlists, filterMode, sortMode]);
   const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
   const sortMenuRef = useRef<HTMLDivElement>(null);
+  const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
+  const filterMenuRef = useRef<HTMLDivElement>(null);
   const [expandedSetlistId, setExpandedSetlistId] = useState<string | null>(() =>
     selectedSetlist && selectedPlanningTargetId === selectedSetlist.id
       ? selectedSetlist.id
@@ -307,14 +313,21 @@ export const SetlistsView: React.FC = () => {
   }, [openMoreMenuSetlistId]);
 
   useEffect(() => {
-    if (!isSortMenuOpen) return;
+    if (!isSortMenuOpen && !isFilterMenuOpen) return;
     const handlePointerDown = (e: MouseEvent) => {
-      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (isSortMenuOpen && sortMenuRef.current && !sortMenuRef.current.contains(target)) {
         setIsSortMenuOpen(false);
+      }
+      if (isFilterMenuOpen && filterMenuRef.current && !filterMenuRef.current.contains(target)) {
+        setIsFilterMenuOpen(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsSortMenuOpen(false);
+      if (e.key === 'Escape') {
+        setIsSortMenuOpen(false);
+        setIsFilterMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKey);
@@ -322,7 +335,7 @@ export const SetlistsView: React.FC = () => {
       document.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [isSortMenuOpen]);
+  }, [isSortMenuOpen, isFilterMenuOpen]);
 
   const summaries = useMemo<SetlistEventSummary[]>(() => {
     return setlists.map((setlist) =>
@@ -549,7 +562,7 @@ export const SetlistsView: React.FC = () => {
   const handleToggleSongInModal = async (songId: string) => {
     if (!addSongsTargetSetlist) return;
     const validIds = (addSongsTargetSetlist.songIds || []).filter(
-      (id) => songsById.has(id) || id === songId
+      (id) => isSetlistSeparatorId(id) || songsById.has(id) || id === songId
     );
     const exists = validIds.includes(songId);
     const nextIds = exists ? validIds.filter((id) => id !== songId) : [...validIds, songId];
@@ -558,7 +571,9 @@ export const SetlistsView: React.FC = () => {
 
   const handleAddMultipleInModal = async (songIdsToAdd: string[]) => {
     if (!addSongsTargetSetlist || songIdsToAdd.length === 0) return;
-    const currentValid = (addSongsTargetSetlist.songIds || []).filter((id) => songsById.has(id));
+    const currentValid = (addSongsTargetSetlist.songIds || []).filter(
+      (id) => isSetlistSeparatorId(id) || songsById.has(id)
+    );
     const currentSet = new Set(currentValid);
     const appended = songIdsToAdd.filter((id) => !currentSet.has(id));
     if (appended.length === 0) return;
@@ -569,9 +584,15 @@ export const SetlistsView: React.FC = () => {
     if (!addSongsTargetSetlist || songIdsToRemove.length === 0) return;
     const removeSet = new Set(songIdsToRemove);
     const nextIds = (addSongsTargetSetlist.songIds || []).filter(
-      (id) => songsById.has(id) && !removeSet.has(id)
+      (id) => (isSetlistSeparatorId(id) || songsById.has(id)) && !removeSet.has(id)
     );
     await updateSetlist(addSongsTargetSetlist.id, { songIds: nextIds });
+  };
+
+  const handleQuickAddSeparator = async (target: Setlist) => {
+    const { songIds, separators } = insertSeparatorInSetlist(target, { label: 'Séparateur' });
+    setExpandedSetlistId(target.id);
+    await updateSetlist(target.id, { songIds, separators });
   };
 
   const handleOpenLinkEventModal = (st: Setlist) => {
@@ -706,22 +727,22 @@ export const SetlistsView: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 sm:py-5 pb-12 text-slate-900 dark:text-[#E0E0E0]">
-      {/* Page Header — universal À venir / Passées tabs + manager create button */}
-      <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3">
+      {/* Page Header — single-row Period tabs + mobile compact filter dropdown + create button */}
+      <div className="flex items-center gap-2 mb-2.5 sm:mb-3">
         <div
           role="tablist"
           aria-label="Période des setlists"
-          className="inline-flex items-center gap-1 p-1 rounded-xl sm:rounded-lg bg-slate-200/70 dark:bg-[#18181C] border border-slate-200/80 dark:border-[#24242C]"
+          className="inline-flex items-center gap-1 p-1 h-11 sm:h-[34px] rounded-xl sm:rounded-lg bg-slate-200/70 dark:bg-[#18181C] border border-slate-200/80 dark:border-[#24242C] shrink-0"
         >
           <button
             type="button"
             role="tab"
             aria-selected={timeScope === 'upcoming'}
             onClick={() => setTimeScope('upcoming')}
-            className={`h-9 sm:h-7 px-3 sm:px-2.5 rounded-lg sm:rounded-md text-xs whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
+            className={`h-9 sm:h-[26px] px-2 sm:px-2.5 rounded-lg sm:rounded-md text-[11.5px] sm:text-xs whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
               timeScope === 'upcoming'
-                ? 'bg-white dark:bg-[#0F0F12] text-blue-700 dark:text-blue-300 font-semibold shadow-xs'
-                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white font-medium'
+                ? 'bg-white dark:bg-[#0F0F12] text-slate-900 dark:text-white font-semibold shadow-xs border border-slate-200/80 dark:border-[#2E2E38]'
+                : 'border border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white font-medium'
             }`}
           >
             À venir ({counts.upcoming})
@@ -731,57 +752,100 @@ export const SetlistsView: React.FC = () => {
             role="tab"
             aria-selected={timeScope === 'past'}
             onClick={() => setTimeScope('past')}
-            className={`h-9 sm:h-7 px-3 sm:px-2.5 rounded-lg sm:rounded-md text-xs whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
+            className={`h-9 sm:h-[26px] px-2 sm:px-2.5 rounded-lg sm:rounded-md text-[11.5px] sm:text-xs whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
               timeScope === 'past'
-                ? 'bg-white dark:bg-[#0F0F12] text-slate-900 dark:text-white font-semibold shadow-xs'
-                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white font-medium'
+                ? 'bg-white dark:bg-[#0F0F12] text-slate-900 dark:text-white font-semibold shadow-xs border border-slate-200/80 dark:border-[#2E2E38]'
+                : 'border border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white font-medium'
             }`}
           >
             Passées ({counts.past})
           </button>
         </div>
 
-        {canManageSetlists && (
-          <button
-            type="button"
-            onClick={handleOpenQuickCreate}
-            className="h-11 sm:h-8 flex items-center gap-1.5 px-3 rounded-xl sm:rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 whitespace-nowrap shrink-0 cursor-pointer ml-auto"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              Nouvelle<span className="hidden sm:inline"> setlist</span>
-            </span>
-          </button>
-        )}
-      </div>
+        <div className="flex items-center gap-2 ml-auto shrink-0">
+          {canManageSetlists && (
+            <div ref={filterMenuRef} className="relative md:hidden shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSortMenuOpen(false);
+                  setIsFilterMenuOpen((v) => !v);
+                }}
+                aria-expanded={isFilterMenuOpen}
+                aria-haspopup="menu"
+                aria-label={`Filtrer les setlists : ${filterMode === 'assigned' ? 'Mes setlists' : 'Toutes'}`}
+                title="Filtrer par visibilité"
+                className={`h-11 sm:h-[34px] px-2.5 rounded-xl sm:rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                  filterMode === 'assigned'
+                    ? 'border-blue-500/50 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 font-semibold'
+                    : 'border-slate-300 dark:border-[#2E2E38] bg-white dark:bg-[#18181C] text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222C]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">{filterMode === 'assigned' ? 'Mes' : 'Toutes'}</span>
+                <span className="hidden sm:inline">{filterMode === 'assigned' ? 'Mes setlists' : 'Toutes'}</span>
+                <ChevronDown
+                  className={`w-3 h-3 opacity-70 transition-transform ${
+                    isFilterMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
 
-      {/* Mobile role filter switcher for managers */}
-      {canManageSetlists && (
-        <div className="flex md:hidden items-center gap-1.5 mb-2.5">
-          <button
-            type="button"
-            onClick={() => setFilterMode('all_admin')}
-            className={`h-9 px-3 rounded-lg text-xs border whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
-              filterMode === 'all_admin'
-                ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                : 'bg-white dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#22222C] font-medium'
-            }`}
-          >
-            Toutes ({counts.all})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode('assigned')}
-            className={`h-9 px-3 rounded-lg text-xs border whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer tabular-nums ${
-              filterMode === 'assigned'
-                ? 'bg-blue-600/10 dark:bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300 font-semibold'
-                : 'bg-white dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#22222C] font-medium'
-            }`}
-          >
-            Assigné ({counts.assigned})
-          </button>
+              {isFilterMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Filtrer les setlists"
+                  className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-slate-50 dark:bg-[#141416] border border-slate-300 dark:border-[#2E2E38] shadow-xl p-1.5 space-y-1 z-30 text-xs"
+                >
+                  {(
+                    [
+                      { id: 'all_admin', label: 'Toutes', count: counts.all },
+                      { id: 'assigned', label: 'Mes setlists', count: counts.assigned }
+                    ] as Array<{ id: SetlistListFilter; label: string; count: number }>
+                  ).map((opt) => {
+                    const active = filterMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setFilterMode(opt.id);
+                          setIsFilterMenuOpen(false);
+                        }}
+                        className={`w-full min-h-[40px] px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-2 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 tabular-nums ${
+                          active
+                            ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-400/70 dark:border-blue-500/60 text-blue-800 dark:text-blue-200 font-semibold shadow-xs'
+                            : 'bg-white dark:bg-[#101014] border-slate-200/80 dark:border-[#262630] text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442]'
+                        }`}
+                      >
+                        <span>
+                          {opt.label} ({opt.count})
+                        </span>
+                        {active && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {canManageSetlists && (
+            <button
+              type="button"
+              onClick={handleOpenQuickCreate}
+              aria-label="Nouvelle setlist"
+              title="Nouvelle setlist"
+              className="w-11 h-11 sm:w-auto sm:h-[34px] flex items-center justify-center gap-1.5 sm:px-3 rounded-xl sm:rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Nouvelle setlist</span>
+            </button>
+          )}
         </div>
-      )}
+      </div>
 
       {/* Single-Row Search, Desktop Filter Switcher & Compact Sort Bar */}
       <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-lg p-2 mb-2.5 sm:mb-3">
@@ -792,7 +856,8 @@ export const SetlistsView: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Rechercher par titre, chant ou événement..."
+              placeholder="Rechercher une setlist…"
+              aria-label="Rechercher par titre, chant ou événement"
               className="w-full h-11 sm:h-[34px] bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-xl sm:rounded-md pl-8 pr-9 py-1.5 text-xs text-slate-900 dark:text-gray-100 placeholder-slate-500 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500 transition-colors"
             />
             {searchQuery && (
@@ -829,7 +894,7 @@ export const SetlistsView: React.FC = () => {
                     : 'bg-[#F4F6F9] dark:bg-[#18181C] border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white font-medium'
                 }`}
               >
-                Assigné ({counts.assigned})
+                Mes setlists ({counts.assigned})
               </button>
             </div>
           )}
@@ -838,7 +903,10 @@ export const SetlistsView: React.FC = () => {
           <div ref={sortMenuRef} className="relative shrink-0">
             <button
               type="button"
-              onClick={() => setIsSortMenuOpen((v) => !v)}
+              onClick={() => {
+                setIsFilterMenuOpen(false);
+                setIsSortMenuOpen((v) => !v);
+              }}
               aria-expanded={isSortMenuOpen}
               aria-haspopup="menu"
               title="Trier les setlists"
@@ -1220,22 +1288,40 @@ export const SetlistsView: React.FC = () => {
 
                   <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                     {canManageSetlists && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMoreMenuSetlistId(null);
-                          setConfirmDeleteId(null);
-                          setAddSongsTargetId(setlist.id);
-                        }}
-                        onKeyDown={(e) => e.stopPropagation()}
-                        aria-label="Ajouter des chants"
-                        title="Ajouter des chants"
-                        className="hidden sm:inline-flex h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" />
-                        <span>Chants</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMoreMenuSetlistId(null);
+                            setConfirmDeleteId(null);
+                            void handleQuickAddSeparator(setlist);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          aria-label="Ajouter un séparateur"
+                          title="Ajouter un séparateur"
+                          className="hidden sm:inline-flex h-8 px-2.5 rounded-md bg-slate-100 dark:bg-[#1C1C24] hover:bg-slate-200 dark:hover:bg-[#262632] border border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 text-xs font-semibold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+                        >
+                          <SeparatorHorizontal className="w-3.5 h-3.5 shrink-0" />
+                          <span>Séparateur</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMoreMenuSetlistId(null);
+                            setConfirmDeleteId(null);
+                            setAddSongsTargetId(setlist.id);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          aria-label="Ajouter des chants"
+                          title="Ajouter des chants"
+                          className="hidden sm:inline-flex h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>Chants</span>
+                        </button>
+                      </>
                     )}
 
                     {renderMoreActionsControl('hidden sm:block')}
@@ -1277,6 +1363,21 @@ export const SetlistsView: React.FC = () => {
                             >
                               <Plus className="w-3.5 h-3.5 shrink-0" />
                               <span>Chants</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMoreMenuSetlistId(null);
+                                setConfirmDeleteId(null);
+                                void handleQuickAddSeparator(setlist);
+                              }}
+                              aria-label="Ajouter un séparateur"
+                              title="Ajouter un séparateur"
+                              className="h-9 px-2.5 rounded-lg bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white text-xs font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+                            >
+                              <SeparatorHorizontal className="w-3.5 h-3.5 shrink-0" />
+                              <span>Sép.</span>
                             </button>
 
                             {validSongCount > 0 && (validSongCount > 1 || reorderingSetlistId === setlist.id) && (

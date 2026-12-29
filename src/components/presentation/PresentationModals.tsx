@@ -16,14 +16,15 @@ export interface PresentationModalsProps {
   backgroundImage: string;
   backgroundOverlay: number;
   bilingualSearchQuery: string;
-  canSaveTranslationToLibrary: boolean;
+  canTranslateWithAi: boolean;
   currentSong: Song;
+  currentSongAiTranslations: any[];
   filteredModalSongs: any;
   handleAddIndividualSong: any;
   handleAdjustBackgroundOverlay: any;
   handleApplyAiTranslation: any;
-  handleDeleteLocalAiTranslation: any;
-  handleSaveAiTranslationToLibrary: any;
+  handleDeleteProjectionTranslation: any;
+  handleSaveProjectionTranslation: any;
   handleSelectBackground: any;
   isAddSongModalOpen: boolean;
   isAiTranslateModalOpen: boolean;
@@ -60,14 +61,15 @@ export const PresentationModals: React.FC<PresentationModalsProps> = ({
   backgroundImage,
   backgroundOverlay,
   bilingualSearchQuery,
-  canSaveTranslationToLibrary,
+  canTranslateWithAi,
   currentSong,
+  currentSongAiTranslations,
   filteredModalSongs,
   handleAddIndividualSong,
   handleAdjustBackgroundOverlay,
   handleApplyAiTranslation,
-  handleDeleteLocalAiTranslation,
-  handleSaveAiTranslationToLibrary,
+  handleDeleteProjectionTranslation,
+  handleSaveProjectionTranslation,
   handleSelectBackground,
   isAddSongModalOpen,
   isAiTranslateModalOpen,
@@ -145,21 +147,76 @@ export const PresentationModals: React.FC<PresentationModalsProps> = ({
               <span className="text-[10px] uppercase font-bold text-slate-600 dark:text-gray-400 tracking-wider">
                 Versions traduites liées
               </span>
+              {currentSongAiTranslations.length > 0 && (
+                <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scrollbar pb-2">
+                  {currentSongAiTranslations.map((tr) => {
+                    const tMeta = getLanguageMeta(tr.targetLanguage);
+                    const trId = tr.id || `${tr.sourceSongId}__${tMeta.code}`;
+                    const isSelected = secondarySong?.id === `ai_${trId}`;
+                    return (
+                      <div
+                        key={trId}
+                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all ${
+                          isSelected
+                            ? 'bg-cyan-50 dark:bg-cyan-950/40 border-cyan-500 text-slate-900 dark:text-white shadow-xs'
+                            : 'bg-[#EDF1F5] dark:bg-[#181822] border-slate-300 dark:border-[#2A2A38] text-slate-800 dark:text-gray-200 hover:border-cyan-500/40'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${tMeta.badgeClass}`}>
+                            {tMeta.code}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold truncate">{tr.translatedTitle}</div>
+                            <div className="text-[10px] text-slate-600 dark:text-gray-400">
+                              {tMeta.name} • Projection enregistrée
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSecondarySongId(`ai_${trId}`);
+                            setIsBilingualMode(true);
+                            setShowBilingualModal(false);
+                            showNotification?.({
+                              title: 'Projection bilingue activée',
+                              message: `Traduction ${tMeta.name} sélectionnée`,
+                              type: 'info'
+                            });
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-cyan-600 text-white'
+                              : 'bg-white dark:bg-[#222232] hover:bg-cyan-600 text-cyan-700 dark:text-cyan-300 hover:text-white border border-cyan-500/40'
+                          }`}
+                        >
+                          {isSelected ? 'Sélectionné' : 'Projeter'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {availableLinkedVersions.length === 0 ? (
                 <div className="space-y-2">
-                  <p className="text-xs text-gray-500 italic">Aucune version n'est encore liée à ce chant.</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowBilingualModal(false);
-                      setAiTranslateInitialEdit(false);
-                      setIsAiTranslateModalOpen(true);
-                    }}
-                    className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-50 dark:from-cyan-600/25 to-indigo-600/25 hover:from-cyan-100 dark:hover:from-cyan-600/40 hover:to-indigo-600/40 border border-cyan-500/40 text-cyan-700 dark:text-cyan-200 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
-                    <span>Traduire automatiquement par IA</span>
-                  </button>
+                  {currentSongAiTranslations.length === 0 && (
+                    <p className="text-xs text-gray-500 italic">Aucune version n'est encore liée à ce chant.</p>
+                  )}
+                  {canTranslateWithAi && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowBilingualModal(false);
+                        setAiTranslateInitialEdit(false);
+                        setIsAiTranslateModalOpen(true);
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-50 dark:from-cyan-600/25 to-indigo-600/25 hover:from-cyan-100 dark:hover:from-cyan-600/40 hover:to-indigo-600/40 border border-cyan-500/40 text-cyan-700 dark:text-cyan-200 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
+                      <span>Traduire automatiquement par IA</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-40 overflow-y-auto custom-scrollbar">
@@ -403,15 +460,16 @@ export const PresentationModals: React.FC<PresentationModalsProps> = ({
           onClose={() => setIsAiTranslateModalOpen(false)}
           song={currentSong}
           existingAiTranslation={activeAiTranslation}
+          existingTranslationsForSong={currentSongAiTranslations}
           existingLinkedSong={
             rawSecondarySong && !rawSecondarySong.id.startsWith('ai_') ? rawSecondarySong : null
           }
           existingAlignedBlocks={linkedAlignmentMeta.alignment?.blocks || null}
           initialEditMode={aiTranslateInitialEdit}
-          canSaveToLibrary={canSaveTranslationToLibrary}
+          canTranslateWithAi={canTranslateWithAi}
           onApplyForProjection={handleApplyAiTranslation}
-          onSaveToLibrary={handleSaveAiTranslationToLibrary}
-          onDeleteLocalTranslation={handleDeleteLocalAiTranslation}
+          onSaveProjectionTranslation={handleSaveProjectionTranslation}
+          onDeleteTranslation={handleDeleteProjectionTranslation}
         />
       )}
 

@@ -31,13 +31,15 @@ import { useApp } from '../context/AppContext';
 import { filterExcludedCategoryTags } from '../utils/categoryUtils';
 import { AppSelect } from './AppSelect';
 import { ChordProFormattedPreview } from './ChordProFormattedPreview';
+import { PdfSongImportPanel } from './songs/PdfSongImportPanel';
+import { convertPlainTextToChordPro } from '../utils/pdfToSongUtils';
 
 interface SongImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   onImportSong: (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
   onImportAndEdit?: (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
-  initialSource?: 'search' | 'file' | 'chordpro' | 'shir' | 'webchords';
+  initialSource?: 'search' | 'file' | 'pdf' | 'chordpro' | 'shir' | 'webchords';
 }
 
 const SOURCE_OPTIONS: Array<{
@@ -66,13 +68,17 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
   const { songCategoriesConfig, showNotification } = useApp();
   const excludedTags = songCategoriesConfig.excludedTags;
 
-  const [activeTab, setActiveTab] = useState<'search' | 'file' | 'chordpro'>(
+  const [activeTab, setActiveTab] = useState<'search' | 'file' | 'pdf' | 'chordpro'>(
     initialSource === 'file'
       ? 'file'
+      : initialSource === 'pdf'
+      ? 'pdf'
       : (initialSource === 'chordpro' || initialSource === 'shir' || initialSource === 'webchords')
       ? 'chordpro'
       : 'search'
   );
+  const [pendingPdfFile, setPendingPdfFile] = useState<File | null>(null);
+  const [isPdfBusy, setIsPdfBusy] = useState(false);
 
   // In-app search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -120,9 +126,13 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
       setImportedFileCount(0);
       setImportProgress(null);
       setIsDragging(false);
+      setPendingPdfFile(null);
+      setIsPdfBusy(false);
       if (initialSource === 'chordpro' || initialSource === 'shir' || initialSource === 'webchords') {
         setActiveTab('chordpro');
         setManualSource(initialSource);
+      } else if (initialSource === 'pdf') {
+        setActiveTab('pdf');
       } else if (initialSource === 'file') {
         setActiveTab('file');
       } else {
@@ -131,61 +141,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
     }
   }, [isOpen, initialSource]);
 
-  // Convert plain text 2-line chords over lyrics into standard ChordPro
-  const convertPlainTextToChordPro = (plainText: string): string => {
-    const lines = plainText.replace(/\r\n?/g, '\n').replace(/\u00A0/g, ' ').split('\n');
-    const outputLines: string[] = [];
-    const chordPattern = /^[A-G][b#]?(?:m|maj|min|aug|dim|sus[24]?|add[249]|7|9|11|13|6)?(?:\/[A-G][b#]?)?$/i;
-
-    const isChordLine = (line: string): boolean => {
-      const tokens = line.trim().split(/\s+/).filter(Boolean);
-      if (tokens.length === 0) return false;
-      const validChords = tokens.filter(t => chordPattern.test(t.replace(/[()[\]]/g, '')));
-      return validChords.length >= Math.ceil(tokens.length * 0.7);
-    };
-
-    for (let i = 0; i < lines.length; i++) {
-      const currentLine = lines[i];
-      if (isChordLine(currentLine)) {
-        if (i + 1 < lines.length && !isChordLine(lines[i + 1]) && lines[i + 1].trim().length > 0) {
-          const nextLine = lines[i + 1];
-          const chordPositions: { chord: string; index: number }[] = [];
-          const regex = /\S+/g;
-          let match;
-          while ((match = regex.exec(currentLine)) !== null) {
-            chordPositions.push({ chord: match[0].replace(/[()]/g, ''), index: match.index });
-          }
-
-          let merged = '';
-          let lyricIndex = 0;
-          chordPositions.forEach((pos) => {
-            if (pos.index > lyricIndex) {
-              merged += nextLine.slice(lyricIndex, Math.min(pos.index, nextLine.length));
-              if (pos.index > nextLine.length) {
-                merged += ' '.repeat(pos.index - nextLine.length);
-              }
-            }
-            merged += `[${pos.chord}]`;
-            lyricIndex = pos.index;
-          });
-
-          if (lyricIndex < nextLine.length) {
-            merged += nextLine.slice(lyricIndex);
-          }
-
-          outputLines.push(merged);
-          i++; // Skip next line
-        } else {
-          const chordsFormatted = currentLine.trim().split(/\s+/).map(c => `[${c.replace(/[()]/g, '')}]`).join(' ');
-          outputLines.push(chordsFormatted);
-        }
-      } else {
-        outputLines.push(currentLine);
-      }
-    }
-
-    return outputLines.join('\n');
-  };
+  // Uses shared convertPlainTextToChordPro from ../utils/pdfToSongUtils.
 
   // Local database search (only active when user has typed a query)
   const localFilteredResults = useMemo(() => {
@@ -407,6 +363,22 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
   const processFiles = async (files: File[]) => {
     if (!files || files.length === 0) return;
 
+    const pdfFiles = files.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+    const otherFiles = files.filter((f) => !(f.type === 'application/pdf' || /\.pdf$/i.test(f.name)));
+    if (pdfFiles.length > 0 && otherFiles.length === 0) {
+      setPendingPdfFile(pdfFiles[0]);
+      setActiveTab('pdf');
+      return;
+    }
+    if (pdfFiles.length > 0 && otherFiles.length > 0) {
+      showNotification(
+        'Les fichiers PDF doivent être convertis séparément via "Convertir un PDF".',
+        'warning',
+        5000
+      );
+      files = otherFiles;
+    }
+
     setImportProgress({
       total: files.length,
       current: 0,
@@ -595,7 +567,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
         onClose();
       }
     },
-    Boolean(importProgress?.isProcessing) || importingId !== null
+    Boolean(importProgress?.isProcessing) || importingId !== null || isPdfBusy
   );
 
   if (!isOpen) return null;
@@ -621,7 +593,9 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                   ? 'Recherche en ligne'
                   : activeTab === 'file'
                     ? 'Importer un fichier'
-                    : 'Écrire / Coller ChordPro'}
+                    : activeTab === 'pdf'
+                      ? 'Convertir un PDF'
+                      : 'Écrire / Coller ChordPro'}
               </h2>
             </div>
           </div>
@@ -1012,7 +986,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                   ref={fileInputRef}
                   onChange={handleFileUpload}
                   multiple
-                  accept=".cho,.pro,.chopro,.txt,.crd"
+                  accept=".cho,.pro,.chopro,.txt,.crd,.pdf,application/pdf"
                   className="hidden"
                   disabled={importProgress?.isProcessing}
                 />
@@ -1033,7 +1007,7 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
 
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-1.5 pt-4 border-t border-slate-200 dark:border-[#1C1C1F]">
                   <span className="text-[11px] text-gray-500 mr-1">Formats compatibles :</span>
-                  {['.cho', '.pro', '.chopro', '.txt', '.crd'].map((ext) => (
+                  {['.cho', '.pro', '.chopro', '.txt', '.crd', '.pdf'].map((ext) => (
                     <span
                       key={ext}
                       className="text-[11px] font-mono px-2.5 py-0.5 rounded bg-slate-50 dark:bg-[#161618] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#2A2A2E]"
@@ -1051,6 +1025,19 @@ export const SongImportModal: React.FC<SongImportModalProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* TAB: PDF TO MELOBOOK (LOCAL + GEMINI COMPARISON) */}
+          {activeTab === 'pdf' && (
+            <PdfSongImportPanel
+              pendingFile={pendingPdfFile}
+              onConsumePendingFile={() => setPendingPdfFile(null)}
+              onImportSong={onImportSong}
+              onImportAndEdit={onImportAndEdit}
+              onClose={onClose}
+              onBusyChange={setIsPdfBusy}
+              showNotification={showNotification}
+            />
           )}
 
           {/* TAB 3: CHORDPRO TEXT WRITING OR PASTING */}

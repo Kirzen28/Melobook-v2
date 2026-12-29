@@ -384,7 +384,7 @@ export const SongList: React.FC = () => {
   // Importer state
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isImportDropdownOpen, setIsImportDropdownOpen] = useState(false);
-  const [importSource, setImportSource] = useState<'search' | 'file' | 'chordpro' | 'shir' | 'webchords'>('search');
+  const [importSource, setImportSource] = useState<'search' | 'file' | 'pdf' | 'chordpro' | 'shir' | 'webchords'>('search');
 
   // Key filter counts and filtering logic
   const allKeysWithCounts = useMemo(() => {
@@ -1466,7 +1466,7 @@ export const SongList: React.FC = () => {
   );
 
   // Open import modal for specific option
-  const handleOpenImport = (source: 'search' | 'file' | 'chordpro' | 'shir' | 'webchords' = 'search') => {
+  const handleOpenImport = (source: 'search' | 'file' | 'pdf' | 'chordpro' | 'shir' | 'webchords' = 'search') => {
     setImportSource(source);
     setIsImportDropdownOpen(false);
     setIsImportModalOpen(true);

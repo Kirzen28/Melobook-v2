@@ -475,7 +475,10 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           ...parsed,
           theme: parsed.theme === 'light' ? 'light' : 'dark',
           reduceMotion: parsed.reduceMotion === true,
-          keepScreenAwake: parsed.keepScreenAwake !== false
+          keepScreenAwake: parsed.keepScreenAwake !== false,
+          showChordDiagrams: parsed.showChordDiagrams === true,
+          chordDiagramInstrument: parsed.chordDiagramInstrument === 'piano' ? 'piano' : 'guitar',
+          chordDiagramPosition: parsed.chordDiagramPosition === 'bottom' ? 'bottom' : 'top'
         };
       } catch (e) {}
     }

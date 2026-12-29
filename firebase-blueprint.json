@@ -129,6 +129,10 @@
           "type": "object",
           "description": "Per-song overrides keyed by songId (key, tempo, duration, notes, sectionRepeats, sectionStructure)"
         },
+        "separators": {
+          "type": "object",
+          "description": "Optional section separators keyed by sep:<id> with label (max 120) and optional indicative duration (max 32)"
+        },
         "notes": { "type": "string", "maxLength": 5000 },
         "targetDuration": { "type": "number" },
         "directorUid": { "type": "string", "maxLength": 128 },
@@ -580,6 +584,35 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "readIds", "updatedAt"]
+    },
+    "SongTranslation": {
+      "title": "SongTranslation",
+      "description": "Projection-only lyrics translation keyed per song and target language inside a library (no chords, never creates repertoire songs)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sourceSongId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetLanguage": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetLangCode": { "type": "string", "minLength": 1, "maxLength": 10, "pattern": "^[A-Z0-9]+$" },
+        "translatedTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "blocks": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "groupId",
+        "sourceSongId",
+        "targetLanguage",
+        "targetLangCode",
+        "translatedTitle",
+        "blocks",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -610,6 +643,10 @@
     "/groups/{groupId}/songs/{songId}": {
       "schema": "Song",
       "description": "Songs isolated per library"
+    },
+    "/groups/{groupId}/song_translations/{translationId}": {
+      "schema": "SongTranslation",
+      "description": "Projection-only lyrics translations keyed by song and target language, readable by members and guests of guestEnabled libraries, writable only by non-anonymous library members"
     },
     "/groups/{groupId}/setlists/{setlistId}": {
       "schema": "Setlist",

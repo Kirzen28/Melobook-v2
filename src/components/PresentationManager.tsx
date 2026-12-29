@@ -13,13 +13,32 @@ import { shouldIgnoreShortcutEvent } from '../utils/keyboardShortcuts';
 import { authFetch } from '../utils/authFetch';
 import { requestFullscreenSafe, exitFullscreenSafe, getIsNativeFullscreen } from '../utils/fullscreen';
 import {
+  auth,
+  db,
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp,
+  logFirestoreError,
+  OperationType
+} from '../firebase';
+import {
   AiSongTranslation,
   LinkedSongAlignment,
-  buildChordProFromTranslation,
+  buildSongTranslationDocId,
   toVirtualTranslatedSong,
   getSavedAiTranslations,
+  replaceAiTranslationsInStorage,
   saveAiTranslationToStorage,
   deleteAiTranslationFromStorage,
+  getTranslationsForSong,
+  sanitizeTranslationForFirestore,
+  normalizeTargetLangCode,
   extractSongBlocksForTranslation,
   buildLinkedPairKey,
   hashSongLyrics,
@@ -57,13 +76,12 @@ export const PresentationManager: React.FC = () => {
     showNotification,
     linkSongs,
     createSong,
-    updateSong,
     currentUser,
-    isGuest,
-    canManageSongs
+    currentGroup,
+    isGuest
   } = useApp();
 
-  const activeGroupId = currentUser?.currentGroupId || undefined;
+  const activeGroupId = currentGroup?.id || currentUser?.currentGroupId || undefined;
 
   const songsById = useMemo(() => new Map(songs.map(s => [s.id, s])), [songs]);
   const setlistsById = useMemo(() => new Map(setlists.map(st => [st.id, st])), [setlists]);
@@ -387,9 +405,9 @@ export const PresentationManager: React.FC = () => {
   const [bilingualSearchQuery, setBilingualSearchQuery] = useState<string>('');
   const [isTranslationMenuOpen, setIsTranslationMenuOpen] = useState<boolean>(false);
 
-  // Traduction automatique par IA & édition manuelle locale (persistance localStorage)
+  // Traductions de projection (Firestore + cache localStorage hors-ligne, une entrée par chant et langue)
   const [aiTranslations, setAiTranslations] = useState<Record<string, AiSongTranslation>>(() =>
-    getSavedAiTranslations()
+    getSavedAiTranslations(activeGroupId)
   );
   const [linkedAlignments, setLinkedAlignments] = useState<Record<string, LinkedSongAlignment>>(() =>
     getSavedLinkedAlignments()
@@ -400,7 +418,59 @@ export const PresentationManager: React.FC = () => {
   const [isAiTranslateModalOpen, setIsAiTranslateModalOpen] = useState<boolean>(false);
   const [aiTranslateInitialEdit, setAiTranslateInitialEdit] = useState<boolean>(false);
 
-  const canSaveTranslationToLibrary = Boolean(!isGuest && currentUser && canManageSongs);
+  const canTranslateWithAi = Boolean(
+    !isGuest &&
+    currentUser &&
+    auth.currentUser &&
+    !auth.currentUser.isAnonymous &&
+    activeGroupId
+  );
+
+  // Hydratation immédiate depuis localStorage puis synchronisation temps réel Firestore (membres + invités si guestEnabled)
+  useEffect(() => {
+    setAiTranslations(getSavedAiTranslations(activeGroupId));
+    if (!activeGroupId) return;
+    if (isGuest && !currentGroup?.guestEnabled) return;
+
+    const path = `groups/${activeGroupId}/song_translations`;
+    const q = query(collection(db, path), limit(500));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const nextMap: Record<string, AiSongTranslation> = {};
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Record<string, any>;
+          if (!data?.sourceSongId || !data?.targetLanguage || !Array.isArray(data?.blocks)) return;
+          const langCode = normalizeTargetLangCode(data.targetLangCode || data.targetLanguage);
+          const id = typeof data.id === 'string' && data.id ? data.id : docSnap.id;
+          const updatedAtMs =
+            typeof data.updatedAt?.toMillis === 'function'
+              ? data.updatedAt.toMillis()
+              : typeof data.updatedAt === 'number'
+              ? data.updatedAt
+              : Date.now();
+          nextMap[id] = {
+            id,
+            groupId: activeGroupId,
+            sourceSongId: String(data.sourceSongId),
+            targetLanguage: String(data.targetLanguage),
+            targetLangCode: langCode,
+            translatedTitle: String(data.translatedTitle || ''),
+            blocks: data.blocks,
+            updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
+            updatedAt: updatedAtMs
+          };
+        });
+        setAiTranslations(nextMap);
+        replaceAiTranslationsInStorage(nextMap, activeGroupId);
+      },
+      (error) => {
+        logFirestoreError(error, OperationType.LIST, path);
+      }
+    );
+
+    return unsubscribe;
+  }, [activeGroupId, isGuest, currentGroup?.guestEnabled]);
 
   // Mise en page automatique équilibrée (divise selon la longueur du texte)
   const [autoLayout, setAutoLayout] = useState<boolean>(() => getSavedAutoLayout());
@@ -717,16 +787,34 @@ export const PresentationManager: React.FC = () => {
     return getLinkedSongVersions(currentSong, songs);
   }, [currentSong, songs]);
 
+  const currentSongAiTranslations = useMemo(() => {
+    if (!currentSong) return [];
+    return getTranslationsForSong(aiTranslations, currentSong.id);
+  }, [currentSong, aiTranslations]);
+
   const activeAiTranslation = useMemo(() => {
     if (!currentSong) return null;
-    return aiTranslations[currentSong.id] || null;
-  }, [currentSong, aiTranslations]);
+    if (selectedSecondarySongId?.startsWith('ai_')) {
+      const targetId = selectedSecondarySongId.slice(3);
+      if (aiTranslations[targetId]?.sourceSongId === currentSong.id) {
+        return aiTranslations[targetId];
+      }
+    }
+    return currentSongAiTranslations[0] || aiTranslations[currentSong.id] || null;
+  }, [currentSong, selectedSecondarySongId, aiTranslations, currentSongAiTranslations]);
 
   // Version traduite brute sélectionnée pour la projection bilingue (liée ou traduction IA)
   const rawSecondarySong: Song | null = useMemo(() => {
     if (!isBilingualMode || !currentSong) return null;
-    if (selectedSecondarySongId === `ai_${currentSong.id}` && activeAiTranslation) {
-      return toVirtualTranslatedSong(currentSong, activeAiTranslation);
+    if (selectedSecondarySongId?.startsWith('ai_')) {
+      const targetId = selectedSecondarySongId.slice(3);
+      const exact = aiTranslations[targetId];
+      if (exact && exact.sourceSongId === currentSong.id) {
+        return toVirtualTranslatedSong(currentSong, exact);
+      }
+      if (activeAiTranslation) {
+        return toVirtualTranslatedSong(currentSong, activeAiTranslation);
+      }
     }
     if (selectedSecondarySongId) {
       const found = songs.find(s => s.id === selectedSecondarySongId);
@@ -739,7 +827,7 @@ export const PresentationManager: React.FC = () => {
       return toVirtualTranslatedSong(currentSong, activeAiTranslation);
     }
     return null;
-  }, [isBilingualMode, currentSong, selectedSecondarySongId, songs, availableLinkedVersions, activeAiTranslation]);
+  }, [isBilingualMode, currentSong, selectedSecondarySongId, songs, availableLinkedVersions, aiTranslations, activeAiTranslation]);
 
   const isRealLinkedSecondary = Boolean(rawSecondarySong && !rawSecondarySong.id.startsWith('ai_'));
 
@@ -898,10 +986,67 @@ export const PresentationManager: React.FC = () => {
     handleAlignLinkedLyrics
   ]);
 
-  const handleApplyAiTranslation = useCallback((translation: AiSongTranslation) => {
-    const nextMap = saveAiTranslationToStorage(translation);
+  const handleSaveProjectionTranslation = useCallback(async (translation: AiSongTranslation): Promise<void> => {
+    const langCode = normalizeTargetLangCode(translation.targetLangCode || translation.targetLanguage);
+    const docId = translation.id || buildSongTranslationDocId(translation.sourceSongId, langCode);
+    const localCopy: AiSongTranslation = {
+      ...translation,
+      id: docId,
+      groupId: activeGroupId,
+      targetLangCode: langCode,
+      updatedAt: Date.now()
+    };
+
+    const nextMap = saveAiTranslationToStorage(localCopy, activeGroupId);
     setAiTranslations(nextMap);
-    setSelectedSecondarySongId(`ai_${translation.sourceSongId}`);
+
+    const uid = auth.currentUser?.uid || currentUser?.uid;
+    if (!canTranslateWithAi || !activeGroupId || !uid) return;
+
+    const clean = sanitizeTranslationForFirestore(localCopy, activeGroupId, uid);
+    const docPath = `groups/${activeGroupId}/song_translations/${clean.id}`;
+    const docRef = doc(db, 'groups', activeGroupId, 'song_translations', clean.id);
+    const existsLocally = Boolean(aiTranslations[clean.id]);
+
+    try {
+      if (existsLocally) {
+        try {
+          await updateDoc(docRef, {
+            targetLanguage: clean.targetLanguage,
+            translatedTitle: clean.translatedTitle,
+            blocks: clean.blocks,
+            updatedBy: clean.updatedBy,
+            updatedAt: serverTimestamp()
+          });
+          return;
+        } catch (updateErr: any) {
+          if (updateErr?.code !== 'not-found') {
+            throw updateErr;
+          }
+        }
+      }
+      await setDoc(docRef, {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    } catch (error) {
+      logFirestoreError(error, OperationType.WRITE, docPath);
+      showNotification?.({
+        title: 'Traduction enregistrée localement',
+        message: 'Sauvegarde distante impossible pour le moment (hors-ligne ou droits insuffisants).',
+        type: 'info'
+      });
+    }
+  }, [activeGroupId, aiTranslations, canTranslateWithAi, currentUser?.uid, showNotification]);
+
+  const handleApplyAiTranslation = useCallback(async (translation: AiSongTranslation) => {
+    const langCode = normalizeTargetLangCode(translation.targetLangCode || translation.targetLanguage);
+    const docId = translation.id || buildSongTranslationDocId(translation.sourceSongId, langCode);
+    if (canTranslateWithAi) {
+      await handleSaveProjectionTranslation({ ...translation, id: docId, targetLangCode: langCode });
+    }
+    setSelectedSecondarySongId(`ai_${docId}`);
     setIsBilingualMode(true);
     try {
       safeStorageSet('melobook_presentation_bilingual_mode', 'true');
@@ -911,62 +1056,31 @@ export const PresentationManager: React.FC = () => {
       message: `${translation.translatedTitle} (${translation.targetLanguage})`,
       type: 'success'
     });
-  }, [showNotification]);
+  }, [canTranslateWithAi, handleSaveProjectionTranslation, showNotification]);
 
-  const handleSaveAiTranslationToLibrary = useCallback(async (translation: AiSongTranslation) => {
-    if (!currentSong) return;
-    const chordPro = buildChordProFromTranslation(translation.translatedTitle, translation.blocks);
-    const existingLinkedId =
-      translation.linkedSongId ||
-      (secondarySong && !secondarySong.id.startsWith('ai_') ? secondarySong.id : undefined);
-
-    if (!existingLinkedId) {
-      showNotification?.({
-        title: 'Traduction pour la projection',
-        message: 'Cette traduction est enregistrée pour la projection (aucun nouveau chant créé dans le répertoire).',
-        type: 'info'
-      });
-      const savedMap = saveAiTranslationToStorage(translation);
-      setAiTranslations(savedMap);
-      setIsBilingualMode(true);
-      return;
-    }
-
-    await updateSong(existingLinkedId, {
-      title: translation.translatedTitle,
-      language: translation.targetLanguage,
-      contentChordPro: chordPro
-    });
-
-    const savedMap = saveAiTranslationToStorage({
-      ...translation,
-      linkedSongId: existingLinkedId
-    });
-    setAiTranslations(savedMap);
-    setSelectedSecondarySongId(existingLinkedId);
-    setIsBilingualMode(true);
-    try {
-      safeStorageSet('melobook_presentation_bilingual_mode', 'true');
-    } catch {}
-    showNotification?.({
-      title: 'Chant lié mis à jour',
-      message: `${translation.translatedTitle} (${translation.targetLanguage})`,
-      type: 'success'
-    });
-  }, [currentSong, secondarySong, updateSong, showNotification]);
-
-  const handleDeleteLocalAiTranslation = useCallback((sourceSongId: string) => {
-    const nextMap = deleteAiTranslationFromStorage(sourceSongId);
+  const handleDeleteProjectionTranslation = useCallback(async (translationId: string) => {
+    if (!canTranslateWithAi) return;
+    const nextMap = deleteAiTranslationFromStorage(translationId, activeGroupId);
     setAiTranslations(nextMap);
-    if (selectedSecondarySongId === `ai_${sourceSongId}`) {
+    if (selectedSecondarySongId === `ai_${translationId}`) {
       setSelectedSecondarySongId(null);
     }
+
+    if (activeGroupId) {
+      const docPath = `groups/${activeGroupId}/song_translations/${translationId}`;
+      try {
+        await deleteDoc(doc(db, 'groups', activeGroupId, 'song_translations', translationId));
+      } catch (error) {
+        logFirestoreError(error, OperationType.DELETE, docPath);
+      }
+    }
+
     showNotification?.({
-      title: 'Traduction locale supprimée',
+      title: 'Traduction supprimée',
       message: 'Vous pouvez relancer une traduction IA à tout moment.',
       type: 'info'
     });
-  }, [selectedSecondarySongId, showNotification]);
+  }, [activeGroupId, canTranslateWithAi, selectedSecondarySongId, showNotification]);
 
   const activeSongOverride = useMemo(() => {
     if (!currentQueueItem?.setlistId || !currentSong) return undefined;
@@ -2429,6 +2543,7 @@ export const PresentationManager: React.FC = () => {
             broadcastCurrentState={broadcastCurrentState}
             canAddBibleToQueue={canAddBibleToQueue}
             canProjectMedia={canProjectMedia}
+            canTranslateWithAi={canTranslateWithAi}
             clampedSlideIndex={clampedSlideIndex}
             countdownActive={countdownActive}
             countdownThemeId={countdownThemeId}
@@ -2437,6 +2552,7 @@ export const PresentationManager: React.FC = () => {
             currentQueueItem={currentQueueItem}
             currentSlides={currentSlides}
             currentSong={currentSong}
+            currentSongAiTranslations={currentSongAiTranslations}
             fontScale={fontScale}
             handleAddBibleToQueue={handleAddBibleToQueue}
             handleAddMediaToQueue={handleAddMediaToQueue}
@@ -2607,14 +2723,15 @@ export const PresentationManager: React.FC = () => {
         backgroundImage={backgroundImage}
         backgroundOverlay={backgroundOverlay}
         bilingualSearchQuery={bilingualSearchQuery}
-        canSaveTranslationToLibrary={canSaveTranslationToLibrary}
+        canTranslateWithAi={canTranslateWithAi}
         currentSong={currentSong}
+        currentSongAiTranslations={currentSongAiTranslations}
         filteredModalSongs={filteredModalSongs}
         handleAddIndividualSong={handleAddIndividualSong}
         handleAdjustBackgroundOverlay={handleAdjustBackgroundOverlay}
         handleApplyAiTranslation={handleApplyAiTranslation}
-        handleDeleteLocalAiTranslation={handleDeleteLocalAiTranslation}
-        handleSaveAiTranslationToLibrary={handleSaveAiTranslationToLibrary}
+        handleDeleteProjectionTranslation={handleDeleteProjectionTranslation}
+        handleSaveProjectionTranslation={handleSaveProjectionTranslation}
         handleSelectBackground={handleSelectBackground}
         isAddSongModalOpen={isAddSongModalOpen}
         isAiTranslateModalOpen={isAiTranslateModalOpen}

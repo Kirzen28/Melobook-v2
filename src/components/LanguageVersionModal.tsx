@@ -3,7 +3,6 @@ import { useApp } from '../context/AppContext';
 import { Song } from '../types';
 import { PRESET_LANGUAGES, getLanguageMeta, getLinkedSongVersions, getSuggestedVersionMatches } from '../utils/languageUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
-import { canAutoFocusSearch } from '../utils/autoFocusUtils';
 import { useModalEscape } from '../hooks/useModalEscape';
 import { AppSelect } from './AppSelect';
 import { 
@@ -46,7 +45,6 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
     return songs.find(s => s.id === initialSong.id) || initialSong;
   }, [songs, initialSong]);
 
-  const [activeTabMode, setActiveTabMode] = useState<'versions' | 'link_existing' | 'create_new'>('versions');
   const [searchSongQuery, setSearchSongQuery] = useState('');
   const [newVersionLanguage, setNewVersionLanguage] = useState(() => initialSong.language || 'Français');
   const [newVersionArtist, setNewVersionArtist] = useState('');
@@ -142,7 +140,6 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
       setSuccessMessage(isDiffArtist ? `Version ${trimmedArtist} créée` : `Version ${newVersionLanguage} créée`);
       setNewVersionTitle('');
       setNewVersionArtist('');
-      setActiveTabMode('versions');
     } catch (err) {
       console.error(err);
     } finally {
@@ -229,69 +226,6 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
           )}
         </div>
 
-        {/* Nav Tabs */}
-        {canManageSongs ? (
-          <div className="flex items-center border-b border-slate-200 dark:border-[#222224] bg-white dark:bg-[#111113] px-3 pt-2 text-xs gap-1.5 overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setActiveTabMode('versions')}
-              className={`pb-2 px-2.5 font-semibold transition-colors border-b-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTabMode === 'versions'
-                  ? 'border-blue-500 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-              }`}
-            >
-              <span>Versions liées</span>
-              <span className="px-1.5 py-0.2 rounded-full bg-[#EDF1F5] dark:bg-[#202024] border border-slate-300 dark:border-[#333] text-[10px] font-mono tabular-nums text-slate-700 dark:text-gray-300">
-                {linkedVersions.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTabMode('link_existing')}
-              className={`pb-2 px-2.5 font-semibold transition-colors border-b-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTabMode === 'link_existing'
-                  ? 'border-blue-500 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-              }`}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Lier un chant</span>
-              {suggestedMatches.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-amber-500/15 border border-amber-500/40 text-[10px] font-mono tabular-nums font-bold text-amber-700 dark:text-amber-300" title={`${suggestedMatches.length} suggestion(s) au même titre`}>
-                  {suggestedMatches.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTabMode('create_new')}
-              className={`pb-2 px-2.5 font-semibold transition-colors border-b-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTabMode === 'create_new'
-                  ? 'border-blue-500 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-              }`}
-            >
-              <Copy className="w-3.5 h-3.5" />
-              <span>Nouvelle version</span>
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-[#222224] bg-white dark:bg-[#111113] px-4 py-2 text-xs">
-            <span className="font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
-              <span>Versions disponibles</span>
-              <span className="px-1.5 py-0.2 rounded-full bg-[#EDF1F5] dark:bg-[#202024] text-[10px] text-slate-700 dark:text-gray-300">
-                {linkedVersions.length}
-              </span>
-            </span>
-            <span className="text-[10px] text-gray-500">
-              Consultation seule
-            </span>
-          </div>
-        )}
-
         {/* Success Alert Banner */}
         {successMessage && (
           <div className="bg-emerald-50 dark:bg-emerald-950/60 border-b border-emerald-500/30 px-3.5 py-2 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2 animate-in fade-in duration-100">
@@ -301,44 +235,40 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
         )}
 
         {/* Content Body */}
-        <div className="p-4 overflow-y-auto max-h-[50vh] space-y-3">
+        <div className="p-4 flex-1 min-h-0 overflow-y-auto space-y-5">
           
-          {/* TAB 1: Linked Versions List */}
-          {activeTabMode === 'versions' && (
-            <div>
-              {linkedVersions.length === 0 ? (
-                <div className="text-center py-8 bg-slate-50 dark:bg-[#18181C] rounded-lg border border-slate-200 dark:border-[#242428] p-4">
-                  <Link2 className="w-8 h-8 text-slate-500 dark:text-gray-600 mx-auto mb-2" />
-                  <p className="text-xs font-semibold text-slate-700 dark:text-gray-300">
-                    Aucune autre version liée pour l'instant
-                  </p>
-                  <p className="text-[11px] text-gray-500 mt-1 max-w-xs mx-auto">
-                    {canManageSongs
-                      ? suggestedMatches.length > 0
-                        ? `${suggestedMatches.length} chant${suggestedMatches.length > 1 ? 's portent' : ' porte'} déjà un titre identique et peuvent être liés.`
-                        : "Reliez une autre version d'artiste ou une traduction existante, ou créez une nouvelle version en 1 clic."
-                      : "Ce chant ne possède pas encore d'autre version liée."}
-                  </p>
-                  {canManageSongs && (
-                    <div className="flex items-center justify-center gap-2 mt-4">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTabMode('link_existing')}
-                        className="px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#242428] hover:bg-slate-200 dark:hover:bg-[#303036] border border-slate-300 dark:border-[#34343C] text-xs font-semibold text-slate-800 dark:text-gray-200 transition-colors cursor-pointer"
-                      >
-                        {suggestedMatches.length > 0 ? `Voir les suggestions (${suggestedMatches.length})` : 'Lier un chant'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTabMode('create_new')}
-                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-xs font-semibold text-white transition-colors cursor-pointer"
-                      >
-                        Créer une version
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
+          {/* Section 1: Linked Versions List */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <h4 className="text-xs font-bold text-slate-800 dark:text-gray-200 flex items-center gap-1.5">
+                <Link2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>{canManageSongs ? 'Versions liées' : 'Versions disponibles'}</span>
+                <span className="px-1.5 py-0.2 rounded-full bg-[#EDF1F5] dark:bg-[#202024] border border-slate-300 dark:border-[#333] text-[10px] font-mono tabular-nums text-slate-700 dark:text-gray-300">
+                  {linkedVersions.length}
+                </span>
+              </h4>
+              {!canManageSongs && (
+                <span className="text-[10px] text-gray-500 font-medium">
+                  Consultation seule
+                </span>
+              )}
+            </div>
+
+            {linkedVersions.length === 0 ? (
+              <div className="text-center py-5 bg-slate-50 dark:bg-[#18181C] rounded-lg border border-slate-200 dark:border-[#242428] px-4">
+                <Link2 className="w-6 h-6 text-slate-500 dark:text-gray-600 mx-auto mb-1.5" />
+                <p className="text-xs font-semibold text-slate-700 dark:text-gray-300">
+                  Aucune autre version liée pour l'instant
+                </p>
+                <p className="text-[11px] text-gray-500 mt-1 max-w-xs mx-auto">
+                  {canManageSongs
+                    ? suggestedMatches.length > 0
+                      ? `${suggestedMatches.length} chant${suggestedMatches.length > 1 ? 's portent' : ' porte'} déjà un titre identique ci-dessous.`
+                      : "Reliez une version existante ou créez-en une nouvelle ci-dessous."
+                    : "Ce chant ne possède pas encore d'autre version liée."}
+                </p>
+              </div>
+            ) : (
                 <div className="space-y-2">
                   <div className="text-[11px] text-slate-600 dark:text-gray-400 font-medium px-1">
                     Versions disponibles (langues & artistes) :
@@ -412,12 +342,23 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
                   })}
                 </div>
               )}
-            </div>
-          )}
+          </section>
 
-          {/* TAB 2: Link Existing Song */}
-          {activeTabMode === 'link_existing' && (
-            <div className="space-y-3">
+          {/* Section 2: Link Existing Song */}
+          {canManageSongs && (
+            <section className="pt-4 border-t border-slate-200 dark:border-[#222224] space-y-3">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <h4 className="text-xs font-bold text-slate-800 dark:text-gray-200 flex items-center gap-1.5">
+                  <Plus className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>Lier un chant</span>
+                  {suggestedMatches.length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-amber-500/15 border border-amber-500/40 text-[10px] font-mono tabular-nums font-bold text-amber-700 dark:text-amber-300" title={`${suggestedMatches.length} suggestion(s) au même titre`}>
+                      {suggestedMatches.length}
+                    </span>
+                  )}
+                </h4>
+              </div>
+
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -426,7 +367,6 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
                   value={searchSongQuery}
                   onChange={(e) => setSearchSongQuery(e.target.value)}
                   className="w-full bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E32] rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-500"
-                  autoFocus={canAutoFocusSearch()}
                 />
               </div>
 
@@ -528,15 +468,23 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
                   )}
                 </div>
               </div>
-            </div>
+            </section>
           )}
 
-          {/* TAB 3: Create New Version (Language or Artist) */}
-          {activeTabMode === 'create_new' && (
-            <form onSubmit={handleCreateNewTranslation} className="space-y-3.5">
-              <div className="p-3 bg-blue-50 dark:bg-blue-950/20 border border-blue-500/30 rounded-lg text-xs text-blue-700 dark:text-blue-200">
-                Crée une copie liée avec les mêmes accords, tempo et tonalité que <span className="font-bold text-slate-900 dark:text-white">{currentSong.title}</span> (langue différente ou version d'un autre artiste).
+          {/* Section 3: Create New Version (Language or Artist) */}
+          {canManageSongs && (
+            <section className="pt-4 border-t border-slate-200 dark:border-[#222224] space-y-3">
+              <div className="flex items-center gap-1.5 px-0.5">
+                <Copy className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <h4 className="text-xs font-bold text-slate-800 dark:text-gray-200">
+                  Nouvelle version
+                </h4>
               </div>
+
+              <form onSubmit={handleCreateNewTranslation} className="space-y-3">
+                <div className="p-3 bg-blue-50 dark:bg-blue-950/20 border border-blue-500/30 rounded-lg text-xs text-blue-700 dark:text-blue-200">
+                  Crée une copie liée avec les mêmes accords, tempo et tonalité que <span className="font-bold text-slate-900 dark:text-white">{currentSong.title}</span> (langue différente ou version d'un autre artiste).
+                </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">
@@ -581,14 +529,7 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTabMode('versions')}
-                  className="px-3 py-2 rounded-lg bg-[#EDF1F5] dark:bg-[#202024] hover:bg-slate-200 dark:hover:bg-[#28282E] border border-slate-300 dark:border-[#333] text-xs font-medium text-slate-700 dark:text-gray-300 transition-colors cursor-pointer"
-                >
-                  Annuler
-                </button>
+              <div className="pt-1 flex justify-end">
                 <button
                   type="submit"
                   disabled={isProcessing}
@@ -599,6 +540,7 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
                 </button>
               </div>
             </form>
+            </section>
           )}
 
         </div>

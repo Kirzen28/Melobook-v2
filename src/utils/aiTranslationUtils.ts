@@ -1,6 +1,7 @@
 import { Song } from '../types';
 import { parseChordPro, detectSectionTypeFromTitle } from './chordUtils';
 import { buildPresentationSlides } from './presentationUtils';
+import { getLanguageMeta } from './languageUtils';
 
 export interface AiTranslationBlock {
   sectionTitle: string;
@@ -10,15 +11,128 @@ export interface AiTranslationBlock {
 }
 
 export interface AiSongTranslation {
+  id?: string;
+  groupId?: string;
   sourceSongId: string;
   targetLanguage: string;
+  targetLangCode?: string;
   translatedTitle: string;
   blocks: AiTranslationBlock[];
   linkedSongId?: string;
+  updatedBy?: string;
   updatedAt: number;
 }
 
-const STORAGE_KEY = 'melobook_ai_translations_v1';
+const LEGACY_STORAGE_KEY = 'melobook_ai_translations_v1';
+const STORAGE_PREFIX = 'melobook_ai_translations_v2_';
+
+const MAX_BLOCKS = 40;
+const MAX_LINES_PER_BLOCK = 120;
+const MAX_LINE_LEN = 500;
+const MAX_SECTION_TITLE_LEN = 100;
+const MAX_TRANSLATED_TITLE_LEN = 240;
+const MAX_LANGUAGE_LEN = 60;
+const MAX_ID_LEN = 128;
+
+export function normalizeTargetLangCode(targetLanguage: string): string {
+  const rawCode = getLanguageMeta(targetLanguage).code || 'OTHER';
+  const cleaned = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+  return cleaned || 'OTHER';
+}
+
+export function buildSongTranslationDocId(
+  sourceSongId: string,
+  targetLanguageOrCode: string
+): string {
+  const langCode = normalizeTargetLangCode(targetLanguageOrCode);
+  const safeSongId = sourceSongId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, MAX_ID_LEN - langCode.length - 2) || 'song';
+  return `${safeSongId}__${langCode}`;
+}
+
+export function getTranslationStorageKey(groupId?: string | null): string {
+  if (!groupId || !groupId.trim()) return LEGACY_STORAGE_KEY;
+  return `${STORAGE_PREFIX}${groupId.trim().replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+}
+
+export function getTranslationKey(translation: AiSongTranslation): string {
+  return (
+    translation.id ||
+    buildSongTranslationDocId(
+      translation.sourceSongId,
+      translation.targetLangCode || translation.targetLanguage
+    )
+  );
+}
+
+export function getTranslationsForSong(
+  translations: Record<string, AiSongTranslation>,
+  songId: string
+): AiSongTranslation[] {
+  return Object.values(translations)
+    .filter((t) => t.sourceSongId === songId)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export function findTranslationForSongAndLanguage(
+  translations: Record<string, AiSongTranslation>,
+  songId: string,
+  targetLanguage: string
+): AiSongTranslation | null {
+  const targetCode = normalizeTargetLangCode(targetLanguage);
+  const directId = buildSongTranslationDocId(songId, targetCode);
+  if (translations[directId]) return translations[directId];
+  return (
+    Object.values(translations).find(
+      (t) =>
+        t.sourceSongId === songId &&
+        normalizeTargetLangCode(t.targetLangCode || t.targetLanguage) === targetCode
+    ) || null
+  );
+}
+
+export function sanitizeTranslationForFirestore(
+  translation: AiSongTranslation,
+  groupId: string,
+  updatedBy: string
+): {
+  id: string;
+  groupId: string;
+  sourceSongId: string;
+  targetLanguage: string;
+  targetLangCode: string;
+  translatedTitle: string;
+  blocks: AiTranslationBlock[];
+  updatedBy: string;
+} {
+  const targetLanguage = (translation.targetLanguage || 'Français').trim().slice(0, MAX_LANGUAGE_LEN) || 'Français';
+  const targetLangCode = normalizeTargetLangCode(translation.targetLangCode || targetLanguage);
+  const safeSourceSongId = translation.sourceSongId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, MAX_ID_LEN) || 'song';
+  const id = buildSongTranslationDocId(safeSourceSongId, targetLangCode);
+  const translatedTitle = (translation.translatedTitle || '').trim().slice(0, MAX_TRANSLATED_TITLE_LEN) || 'Sans titre';
+
+  const blocks: AiTranslationBlock[] = translation.blocks.slice(0, MAX_BLOCKS).map((b) => {
+    const cleanBlock: AiTranslationBlock = {
+      sectionTitle: (b.sectionTitle || 'Paroles').trim().slice(0, MAX_SECTION_TITLE_LEN) || 'Paroles',
+      originalLines: b.originalLines.slice(0, MAX_LINES_PER_BLOCK).map((l) => String(l ?? '').slice(0, MAX_LINE_LEN)),
+      translatedLines: b.translatedLines.slice(0, MAX_LINES_PER_BLOCK).map((l) => String(l ?? '').slice(0, MAX_LINE_LEN))
+    };
+    if (typeof b.sameSectionAsPrevious === 'boolean') {
+      cleanBlock.sameSectionAsPrevious = b.sameSectionAsPrevious;
+    }
+    return cleanBlock;
+  });
+
+  return {
+    id,
+    groupId,
+    sourceSongId: safeSourceSongId,
+    targetLanguage,
+    targetLangCode,
+    translatedTitle,
+    blocks,
+    updatedBy: updatedBy.slice(0, MAX_ID_LEN)
+  };
+}
 
 /**
  * Extrait les blocs de paroles (strophes) d'un chant en miroir exact de buildPresentationSlides
@@ -229,13 +343,14 @@ export function toVirtualTranslatedSong(
   const synced = syncTranslationWithSourceSong(sourceSong, translation);
   try {
     if (JSON.stringify(synced.blocks) !== JSON.stringify(translation.blocks)) {
-      saveAiTranslationToStorage(synced);
+      saveAiTranslationToStorage(synced, synced.groupId);
     }
   } catch {}
 
+  const id = getTranslationKey(synced);
   return {
     ...sourceSong,
-    id: `ai_${sourceSong.id}`,
+    id: `ai_${id}`,
     title: synced.translatedTitle.trim() || `${sourceSong.title} (${synced.targetLanguage})`,
     language: synced.targetLanguage,
     contentChordPro: buildChordProFromTranslation(
@@ -245,40 +360,87 @@ export function toVirtualTranslatedSong(
   };
 }
 
-export function getSavedAiTranslations(): Record<string, AiSongTranslation> {
+export function getSavedAiTranslations(groupId?: string | null): Record<string, AiSongTranslation> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    const key = getTranslationStorageKey(groupId);
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    }
+    // Rétrocompatibilité lecture seule avec l'ancien cache localStorage global (v1)
+    if (groupId && key !== LEGACY_STORAGE_KEY) {
+      const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) {
+        const legacyParsed = JSON.parse(legacyRaw);
+        if (legacyParsed && typeof legacyParsed === 'object') {
+          const migrated: Record<string, AiSongTranslation> = {};
+          Object.values(legacyParsed as Record<string, AiSongTranslation>).forEach((entry) => {
+            if (!entry?.sourceSongId || !entry?.targetLanguage) return;
+            const docId = buildSongTranslationDocId(entry.sourceSongId, entry.targetLangCode || entry.targetLanguage);
+            migrated[docId] = {
+              ...entry,
+              id: docId,
+              groupId,
+              targetLangCode: normalizeTargetLangCode(entry.targetLangCode || entry.targetLanguage)
+            };
+          });
+          return migrated;
+        }
+      }
+    }
+    return {};
   } catch {
     return {};
   }
 }
 
+export function replaceAiTranslationsInStorage(
+  translations: Record<string, AiSongTranslation>,
+  groupId?: string | null
+): void {
+  try {
+    localStorage.setItem(getTranslationStorageKey(groupId), JSON.stringify(translations));
+  } catch {}
+}
+
 export function saveAiTranslationToStorage(
-  translation: AiSongTranslation
+  translation: AiSongTranslation,
+  groupId?: string | null
 ): Record<string, AiSongTranslation> {
-  const current = getSavedAiTranslations();
+  const effectiveGroupId = groupId || translation.groupId;
+  const current = getSavedAiTranslations(effectiveGroupId);
+  const langCode = normalizeTargetLangCode(translation.targetLangCode || translation.targetLanguage);
+  const docId = translation.id || buildSongTranslationDocId(translation.sourceSongId, langCode);
+  const normalized: AiSongTranslation = {
+    ...translation,
+    id: docId,
+    groupId: effectiveGroupId || undefined,
+    targetLangCode: langCode
+  };
   const next = {
     ...current,
-    [translation.sourceSongId]: translation
+    [docId]: normalized
   };
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {}
+  replaceAiTranslationsInStorage(next, effectiveGroupId);
   return next;
 }
 
 export function deleteAiTranslationFromStorage(
-  sourceSongId: string
+  translationIdOrSongId: string,
+  groupId?: string | null
 ): Record<string, AiSongTranslation> {
-  const current = getSavedAiTranslations();
+  const current = getSavedAiTranslations(groupId);
   const next = { ...current };
-  delete next[sourceSongId];
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {}
+  delete next[translationIdOrSongId];
+  Object.keys(next).forEach((key) => {
+    if (next[key]?.id === translationIdOrSongId) {
+      delete next[key];
+    }
+  });
+  replaceAiTranslationsInStorage(next, groupId);
   return next;
 }
 

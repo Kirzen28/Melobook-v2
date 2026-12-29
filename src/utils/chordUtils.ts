@@ -42,6 +42,11 @@ export function transposeNote(note: string, semitones: number, preferFlats = fal
   return preferFlats ? CHROMATIC_FLAT[newIndex] : CHROMATIC_SHARP[newIndex];
 }
 
+// Removes inline ChordPro brackets like [G], [Am7/C], [*cue] and collapses extra horizontal spaces.
+export function stripBracketedChords(text: string): string {
+  return text.replace(/\[[^\]]*\]/g, '').replace(/[ \t]+/g, ' ').trim();
+}
+
 export const NOTATION_SYSTEM_OPTIONS: Array<{ value: NotationSystem; label: string }> = [
   { value: 'standard', label: 'Américain (A B C)' },
   { value: 'latin', label: 'Latin (Do Ré Mi)' },

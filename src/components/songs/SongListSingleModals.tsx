@@ -22,7 +22,7 @@ export interface SongListSingleModalsProps {
   handleToggleSetlistSelection: (setlistId: string) => void;
   hiddenCategories: string[];
   importSong: (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  importSource: 'search' | 'file' | 'chordpro' | 'shir' | 'webchords';
+  importSource: 'search' | 'file' | 'pdf' | 'chordpro' | 'shir' | 'webchords';
   isCreatingNewSetlist: boolean;
   isImportModalOpen: boolean;
   isSavingSetlists: boolean;

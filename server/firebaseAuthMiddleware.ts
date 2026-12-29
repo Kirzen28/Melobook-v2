@@ -7,6 +7,7 @@ import type { SlidingWindowRateLimiter } from './securityHelpers';
 
 export interface AuthenticatedRequest extends Request {
   authUid?: string;
+  authSignInProvider?: string;
 }
 
 let cachedAuth: Auth | null = null;
@@ -55,6 +56,7 @@ export async function requireFirebaseAuth(
   try {
     const decoded = await getFirebaseAdminAuth().verifyIdToken(token);
     req.authUid = decoded.uid;
+    req.authSignInProvider = decoded.firebase?.sign_in_provider;
     next();
   } catch {
     res.status(401).json({

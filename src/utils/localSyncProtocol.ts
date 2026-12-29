@@ -462,6 +462,21 @@ export function sanitizeIncomingSetlist(raw: unknown, fallbackGroupId: string): 
     }
   }
 
+  let separators: Setlist['separators'] | undefined;
+  if (src.separators && typeof src.separators === 'object' && !Array.isArray(src.separators)) {
+    separators = {};
+    for (const [sepId, sep] of Object.entries(src.separators as Record<string, unknown>).slice(0, 100)) {
+      if (!FORBIDDEN_KEYS.has(sepId) && sep && typeof sep === 'object' && !Array.isArray(sep)) {
+        const s = sep as Record<string, unknown>;
+        const label = typeof s.label === 'string' ? s.label.trim().slice(0, 120) : '';
+        const duration = typeof s.duration === 'string' ? s.duration.trim().slice(0, 32) : '';
+        if (label) {
+          separators[sepId] = duration ? { label, duration } : { label };
+        }
+      }
+    }
+  }
+
   const createdMs = toEpochMs(src.createdAt) || Date.now();
   const updatedMs = toEpochMs(src.updatedAt) || createdMs;
 
@@ -472,6 +487,7 @@ export function sanitizeIncomingSetlist(raw: unknown, fallbackGroupId: string): 
     date: typeof src.date === 'string' ? src.date.slice(0, 40) : '',
     songIds,
     songOverrides,
+    separators,
     notes: typeof src.notes === 'string' ? src.notes.slice(0, 5000) : undefined,
     targetDuration: typeof src.targetDuration === 'number' && Number.isFinite(src.targetDuration) ? Math.round(src.targetDuration) : undefined,
     directorUid: src.directorUid === null ? null : typeof src.directorUid === 'string' ? src.directorUid.slice(0, 128) : undefined,

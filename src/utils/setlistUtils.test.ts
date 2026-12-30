@@ -7,8 +7,7 @@ import {
   getSetlistLinkedAssignments,
   isSetlistInTimeScope,
   isSetlistPast,
-  isSetlistVisibleInTab,
-  unbindSetlistFromMoments
+  isSetlistVisibleInTab
 } from './setlistUtils';
 
 const song1: Song = {
@@ -203,18 +202,8 @@ const sUnassignedUser = buildSetlistEventSummary({
 assert.equal(sUnassignedUser.isUserAssigned, false);
 assert.equal(isSetlistVisibleInTab(sUnassignedUser, { filter: 'assigned', canManageSetlists: false }), false);
 
-// 6. getSetlistLinkedAssignments & unbindSetlistFromMoments
+// 6. getSetlistLinkedAssignments
 assert.equal(getSetlistLinkedAssignments('set_event_other', assignments).length, 2);
-const unbound = unbindSetlistFromMoments(
-  [
-    { id: 'm1', order: 0, label: 'Louange', momentType: 'louange', setlistId: 'set_1', setlistName: 'S1' },
-    { id: 'm2', order: 1, label: 'Louange 2', momentType: 'louange', setlistId: 'set_other', setlistName: 'S2' }
-  ],
-  'set_1'
-);
-assert.equal(unbound?.length, 1);
-assert.equal(unbound?.[0].setlistId, 'set_other');
-assert.equal(unbound?.[0].order, 0);
 
 // 7. Row metadata segments deduplicate identical event title and include Direction, time, location
 assert.deepEqual(

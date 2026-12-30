@@ -1,9 +1,8 @@
-import { PlanningAssignment, PlanningMoment, PlanningSlot, Setlist, SetlistSeparator, Song } from '../types';
+import { PlanningAssignment, PlanningSlot, Setlist, SetlistSeparator, Song } from '../types';
 import { computeSetlistDurationSummary } from './chordUtils';
 import {
   isValidIsoDate,
-  normalizePlanningEventType,
-  removeSetlistFromDerouleMoments
+  normalizePlanningEventType
 } from './planningUtils';
 
 export const SETLIST_SEPARATOR_PREFIX = 'sep:';
@@ -136,9 +135,7 @@ export function getSetlistLinkedAssignments(
   const directLouanges = assignments.filter(
     (a) =>
       normalizePlanningEventType(a.eventType) !== 'repetition' &&
-      (a.setlistId === setlistId ||
-        a.id === setlistId ||
-        (Array.isArray(a.moments) && a.moments.some((m) => m.setlistId === setlistId)))
+      (a.setlistId === setlistId || a.id === setlistId)
   );
 
   const directLouangeIds = new Set(directLouanges.map((a) => a.id));
@@ -257,14 +254,6 @@ export function isSetlistVisibleInTab(
   }
 
   return !summary.isEventLinked || (summary.validSongCount >= 1 && summary.isUserAssigned);
-}
-
-export function unbindSetlistFromMoments(
-  moments: PlanningMoment[] | undefined,
-  setlistId: string
-): PlanningMoment[] | undefined {
-  if (!Array.isArray(moments)) return undefined;
-  return removeSetlistFromDerouleMoments(moments, { setlistId });
 }
 
 export function buildSetlistRowMetadataSegments(params: {

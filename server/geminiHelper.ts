@@ -42,6 +42,7 @@ const extractStatusCode = (err: any): number => {
   }
   const msg = String(err?.message || '').toUpperCase();
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429') || msg.includes('QUOTA')) return 429;
+  if (msg.includes('PREPAYMENT') || msg.includes('CREDITS ARE DEPLETED') || msg.includes('402')) return 402;
   if (msg.includes('PERMISSION_DENIED') || msg.includes('403')) return 403;
   if (msg.includes('API_KEY_INVALID') || msg.includes('INVALID_ARGUMENT') || msg.includes('400')) return 400;
   if (msg.includes('NOT_FOUND') || msg.includes('404')) return 404;
@@ -53,6 +54,14 @@ export const formatGeminiError = (err: any): FormattedGeminiError => {
   const status = extractStatusCode(err);
   const rawMsg = String(err?.message || '');
   const upper = rawMsg.toUpperCase();
+
+  if (status === 402 || upper.includes('PREPAYMENT') || upper.includes('CREDITS ARE DEPLETED')) {
+    return {
+      status: 402,
+      message:
+        'Crédits IA Gemini épuisés sur le projet API. Rechargez les crédits ou changez de clé API dans Google AI Studio.'
+    };
+  }
 
   if (status === 403 || status === 400 || upper.includes('API_KEY_INVALID') || upper.includes('PERMISSION_DENIED')) {
     return {
@@ -216,8 +225,8 @@ export class GeminiFreeTierClient {
         } catch (err: any) {
           lastErr = err;
           const status = extractStatusCode(err);
-          // Do not retry or switch models on invalid API key / auth failure
-          if (status === 400 || status === 403) {
+          // Do not retry or switch models on invalid API key / billing / auth failure
+          if (status === 400 || status === 402 || status === 403) {
             throw err;
           }
           if (attempt === 0 && isTransientStatus(status)) {

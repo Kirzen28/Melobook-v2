@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Song } from '../../types';
 import { CategoryManagerModal } from '../CategoryManagerModal';
 import { SetlistPdfModal } from '../SetlistPdfModal';
-import { Check, ExternalLink, Loader2, Music, Play, Sparkles, Trash2, X } from 'lucide-react';
+import { MediaLinkSearchPanel } from '../MediaLinkSearchPanel';
+import { Check, ExternalLink, Loader2, Music, Play, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { useEscapeKey } from '../../utils/useEscapeKey';
 
 export interface SongListMediaAndExportModalsProps {
@@ -46,6 +47,12 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
   songToExportPdf,
   toggleCategoryFilter,
 }) => {
+  const [showInternetSearch, setShowInternetSearch] = useState(false);
+
+  useEffect(() => {
+    setShowInternetSearch(false);
+  }, [audioLinkSong?.id]);
+
   useEscapeKey(Boolean(audioLinkSong && !isSavingAudioLink), () => setAudioLinkSong(null));
   return (
     <>
@@ -84,7 +91,7 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
           onClick={() => { if (!isSavingAudioLink) setAudioLinkSong(null); }}
         >
           <div 
-            className="w-full max-w-lg bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#2A2A32] rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+            className="w-full max-w-lg max-h-[90dvh] bg-slate-50 dark:bg-[#141417] border border-slate-300 dark:border-[#2A2A32] rounded-2xl shadow-2xl overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -113,10 +120,39 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
             </div>
 
             {/* Body */}
-            <div className="p-4 space-y-4 text-xs">
+            <div className="p-4 space-y-4 text-xs overflow-y-auto custom-scrollbar">
               <p className="text-slate-600 dark:text-gray-400 text-xs leading-relaxed">
                 Configurez une vidéo YouTube ou une piste audio externe pour ce chant. Un bouton de lecture (Play) apparaîtra automatiquement dans le lecteur de partition.
               </p>
+
+              {/* Recherche internet combinée YouTube & Spotify */}
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowInternetSearch((prev) => !prev)}
+                  aria-expanded={showInternetSearch}
+                  className={`w-full px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    showInternetSearch
+                      ? 'bg-blue-600/15 border-blue-500/50 text-blue-700 dark:text-blue-300'
+                      : 'bg-[#EDF1F5] dark:bg-[#1B1B1E] hover:bg-blue-500/10 border-slate-300 dark:border-[#333] hover:border-blue-500/45 text-slate-800 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300'
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <span>Rechercher sur internet (YouTube &amp; Spotify)</span>
+                </button>
+
+                {showInternetSearch && (
+                  <MediaLinkSearchPanel
+                    title={audioLinkSong.title}
+                    artist={audioLinkSong.artist}
+                    currentYoutubeUrl={audioLinkYoutubeInput}
+                    currentSpotifyUrl={audioLinkSpotifyInput}
+                    onSelectYoutube={(url) => setAudioLinkYoutubeInput(url)}
+                    onSelectSpotify={(url) => setAudioLinkSpotifyInput(url)}
+                    onClose={() => setShowInternetSearch(false)}
+                  />
+                )}
+              </div>
 
               {/* Champ Lien YouTube */}
               <div className="space-y-1.5">

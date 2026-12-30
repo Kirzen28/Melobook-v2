@@ -93,7 +93,8 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   keepScreenAwake: true,
   showChordDiagrams: false,
   chordDiagramInstrument: 'guitar',
-  chordDiagramPosition: 'top'
+  chordDiagramPosition: 'top',
+  chordDiagramLayout: 'carousel'
 };
 
 export interface AppContextType {

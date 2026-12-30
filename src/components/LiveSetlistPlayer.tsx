@@ -189,12 +189,27 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
 
   // Touch Swipe for mobile/tablet
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) {
+      setTouchStartX(null);
+      setTouchStartY(null);
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, textarea, select, [role="dialog"], [role="menu"], [data-chord-trigger="true"], [data-diagram-strip="true"], [data-edge-swipe-ignore="true"], .overflow-x-auto')) {
+      setTouchStartX(null);
+      setTouchStartY(null);
+      return;
+    }
     setTouchStartX(e.touches[0].clientX);
     setTouchStartY(e.touches[0].clientY);
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX === null || touchStartY === null) return;
+    if (touchStartX === null || touchStartY === null || e.changedTouches.length !== 1) {
+      setTouchStartX(null);
+      setTouchStartY(null);
+      return;
+    }
     const touchEndX = e.changedTouches[0].clientX;
     const touchEndY = e.changedTouches[0].clientY;
     const diffX = touchStartX - touchEndX;
@@ -208,6 +223,11 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
         handlePrev();
       }
     }
+    setTouchStartX(null);
+    setTouchStartY(null);
+  };
+
+  const handleTouchCancel = () => {
     setTouchStartX(null);
     setTouchStartY(null);
   };
@@ -271,6 +291,7 @@ export const LiveSetlistPlayer: React.FC<LiveSetlistPlayerProps> = ({ onClose })
       className={`fixed inset-0 ${isFullscreen ? 'top-0 pt-[var(--safe-top)] z-50' : 'top-[var(--app-header-offset)] z-30'} pl-[var(--safe-left)] pr-[var(--safe-right)] bg-[#F4F6F9] dark:bg-[#0A0A0B] flex flex-col text-slate-900 dark:text-[#E0E0E0] overflow-hidden transition-all print:static print:inset-auto print:top-0 print:pt-0 print:px-0 print:w-full print:h-auto print:overflow-visible print:bg-white print:text-black`}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
     >
       {/* Embedded Active Song Reader with animated transition */}
       <div className="flex-1 min-h-0 relative overflow-hidden bg-[#F4F6F9] dark:bg-[#0A0A0B] print:static print:overflow-visible print:h-auto print:w-full print:bg-white">

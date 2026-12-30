@@ -3,7 +3,7 @@ import { OperationType, db, deleteDoc, doc, logFirestoreError, serverTimestamp, 
 import { AvailabilityRequest, AvailabilityRequestScope, Group, NotificationType, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningLocation, PlanningPole, PlanningSlotStatus, PlanningTeam, Setlist, UserProfile } from '../types';
 import { normalizeMemberGroupColor } from '../utils/memberGroupsUtils';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
-import { appendSetlistToDerouleMoments, buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, getTodayIsoDate, isValidIsoDate, makeAvailabilityDocId, normalizePlanningEventType, removeSetlistFromDerouleMoments, resolveAssignmentTeamIds, resolvePrimarySetlistFromDeroule, sanitizeDerouleSetlistMoments, sanitizePlanningSlots, sanitizePlanningTeamIds, sanitizePlanningTeamMembers, sanitizePlanningTeamNames } from '../utils/planningUtils';
+import { buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, getTodayIsoDate, isValidIsoDate, makeAvailabilityDocId, normalizePlanningEventType, resolveAssignmentTeamIds, sanitizePlanningSlots, sanitizePlanningTeamIds, sanitizePlanningTeamMembers, sanitizePlanningTeamNames } from '../utils/planningUtils';
 import { getFirestoreWriteErrorMessage, stripUndefined } from './appContextShared';
 
 interface UsePlanningActionsDeps {
@@ -499,11 +499,6 @@ export function usePlanningActions({
       recurrenceFrequency: data.recurrenceFrequency !== undefined ? (data.recurrenceFrequency || null) : (existing?.recurrenceFrequency ?? null),
       recurrenceUntil: data.recurrenceUntil !== undefined ? (data.recurrenceUntil && isValidIsoDate(data.recurrenceUntil) ? data.recurrenceUntil.trim().slice(0, 10) : null) : (existing?.recurrenceUntil && isValidIsoDate(existing.recurrenceUntil) ? existing.recurrenceUntil : null),
       slots: cleanSlots,
-      ...(data.moments !== undefined
-        ? { moments: sanitizeDerouleSetlistMoments(data.moments) }
-        : existing?.moments !== undefined
-          ? { moments: sanitizeDerouleSetlistMoments(existing.moments) }
-          : {}),
       notes: data.notes !== undefined ? (data.notes ? data.notes.trim().slice(0, 5000) : null) : (existing?.notes ?? null),
       updatedBy: currentUser?.uid || null,
       updatedByName: currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null,
@@ -644,19 +639,12 @@ export function usePlanningActions({
     const targetAssignment = planningAssignments.find(a => a.id === assignmentId);
     if (!targetSetlist || !targetAssignment) return false;
 
-    const existingDeroule = sanitizeDerouleSetlistMoments(targetAssignment.moments);
-    const updatedMoments = existingDeroule.some(m => m.setlistId === targetSetlist.id)
-      ? existingDeroule
-      : appendSetlistToDerouleMoments(existingDeroule, { id: targetSetlist.id, name: targetSetlist.name });
-    const primary = resolvePrimarySetlistFromDeroule(updatedMoments);
-
     await savePlanningAssignment(
       {
         ...targetAssignment,
         id: targetAssignment.id,
-        setlistId: primary.setlistId ?? targetSetlist.id,
-        setlistName: primary.setlistName ?? targetSetlist.name,
-        moments: updatedMoments
+        setlistId: targetSetlist.id,
+        setlistName: targetSetlist.name
       },
       { silent: true }
     );
@@ -665,7 +653,7 @@ export function usePlanningActions({
       await updateSetlist(targetSetlist.id, { date: targetAssignment.date }, { silent: true });
     }
 
-    showNotification(`Setlist « ${targetSetlist.name} » ajoutée au déroulé de « ${targetAssignment.title} »`, 'success');
+    showNotification(`Setlist « ${targetSetlist.name} » liée à « ${targetAssignment.title} »`, 'success');
     return true;
   }, [blockIfGuest, setlists, planningAssignments, savePlanningAssignment, updateSetlist, showNotification]);
 
@@ -674,20 +662,20 @@ export function usePlanningActions({
     const targetAssignment = planningAssignments.find(a => a.id === assignmentId);
     if (!targetAssignment) return false;
 
-    const updatedMoments = removeSetlistFromDerouleMoments(targetAssignment.moments, { setlistId });
-    const primary = resolvePrimarySetlistFromDeroule(updatedMoments);
-    await savePlanningAssignment(
-      {
-        ...targetAssignment,
-        id: targetAssignment.id,
-        setlistId: primary.setlistId,
-        setlistName: primary.setlistName,
-        moments: updatedMoments
-      },
-      { silent: true }
-    );
+    const shouldClear = !targetAssignment.setlistId || targetAssignment.setlistId === setlistId;
+    if (shouldClear) {
+      await savePlanningAssignment(
+        {
+          ...targetAssignment,
+          id: targetAssignment.id,
+          setlistId: null,
+          setlistName: null
+        },
+        { silent: true }
+      );
+    }
 
-    showNotification('Setlist retirée du déroulé', 'info');
+    showNotification('Setlist déliée de l’événement', 'info');
     return true;
   }, [blockIfGuest, planningAssignments, savePlanningAssignment, showNotification]);
 

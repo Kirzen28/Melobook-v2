@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Bell, Calendar, Check, ChevronDown, Copy, Edit3, HelpCircle, MessageCircle, Trash2, UserCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { AccessPermission, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningMoment, PlanningPole, PlanningRecurrenceFrequency, PlanningSlot, PlanningTeam, PlanningTeamMember, Setlist, Song, UserProfile } from '../types';
-import { AVAILABILITY_STATUS_META, DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS, PlanningRecurrenceDurationPreset, appendSetlistToDerouleMoments, buildAssignedRolesByUid, buildDefaultPlanningEventTitle, buildDerouleSetlistEntry, buildLinkedRehearsalSyncPatch, buildPlanningPoleMetaMap, computeRecurrenceEndDate, countAvailableMembers, countAvailableMembersForSkill, extractPoleSkillOptions, extractPoleTessituraOptions, filterMembersForChosenSkill, findLegacyRehearsalsToMigrate, findLinkedRehearsalAssignments, findPlanningLocationByName, findSeriesTargetsToAffect, formatLinkedRehearsalTitle, formatPlanningDateFr, generateRecurringDates, getAssignmentForSetlist, getNextAvailabilityStatus, getTodayIsoDate, groupRehearsalsByDate, isSkillLabelMatch, isValidIsoDate, mergeTeamMembersIntoSlots, normalizePlanningEventType, normalizePlanningTimeFromEight, resolveAssignmentTeams, resolveDerouleSetlistEntries, resolveLocationRehearsalDefaults, resolveMembersForTeamScope, resolvePlanningLocationAddress, resolvePrimarySetlistFromDeroule, resolveTeamDefaultLocationPatch, sanitizeDerouleSetlistMoments, sortMembersByAvailability, suggestRoleLabelForMemberInPole } from '../utils/planningUtils';
+import { AccessPermission, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningPole, PlanningRecurrenceFrequency, PlanningSlot, PlanningTeam, PlanningTeamMember, Setlist, Song, UserProfile } from '../types';
+import { AVAILABILITY_STATUS_META, DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS, PlanningRecurrenceDurationPreset, buildAssignedRolesByUid, buildDefaultPlanningEventTitle, buildLinkedRehearsalSyncPatch, buildPlanningPoleMetaMap, computeRecurrenceEndDate, countAvailableMembers, countAvailableMembersForSkill, extractPoleSkillOptions, extractPoleTessituraOptions, filterMembersForChosenSkill, findLegacyRehearsalsToMigrate, findLinkedRehearsalAssignments, findPlanningLocationByName, findSeriesTargetsToAffect, formatLinkedRehearsalTitle, formatPlanningDateFr, generateRecurringDates, getAssignmentForSetlist, getNextAvailabilityStatus, getTodayIsoDate, groupRehearsalsByDate, isSkillLabelMatch, isValidIsoDate, mergeTeamMembersIntoSlots, normalizePlanningEventType, normalizePlanningTimeFromEight, resolveAssignmentTeams, resolveLocationRehearsalDefaults, resolveMembersForTeamScope, resolvePlanningLocationAddress, resolveTeamDefaultLocationPatch, sortMembersByAvailability, suggestRoleLabelForMemberInPole } from '../utils/planningUtils';
 import { isStandardTessitura } from '../utils/vocalRangeUtils';
 import { isSetlistSeparatorId } from '../utils/setlistUtils';
 import {
@@ -87,8 +87,6 @@ export const PlanningManager: React.FC = () => {
     deletePlanningAvailability,
     savePlanningAssignment,
     deletePlanningAssignment,
-    linkSetlistToAssignment,
-    unlinkSetlistFromAssignment,
     showNotification
   } = useApp();
 
@@ -145,9 +143,7 @@ export const PlanningManager: React.FC = () => {
   const [calMonth, setCalMonth] = useState<number>(todayM);
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [isDayDrawerOpen, setIsDayDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'team' | 'deroule'>('team');
   const [addSongTargetSetlistId, setAddSongTargetSetlistId] = useState<string | null>(null);
-  const [focusedDerouleSetlistId, setFocusedDerouleSetlistId] = useState<string | null>(null);
   const [pdfModalSetlist, setPdfModalSetlist] = useState<Setlist | null>(null);
 
   // Create / Edit setlist modals
@@ -160,10 +156,6 @@ export const PlanningManager: React.FC = () => {
   const [editSetDate, setEditSetDate] = useState('');
   const [editSetNotes, setEditSetNotes] = useState('');
   const [createSetlistTargetId, setCreateSetlistTargetId] = useState<string | null>(null);
-  const [isLinkExistingSetlistOpen, setIsLinkExistingSetlistOpen] = useState(false);
-  const [linkSetlistSearch, setLinkSetlistSearch] = useState('');
-  const drawerTeamTabRef = useRef<HTMLButtonElement>(null);
-  const drawerDerouleTabRef = useRef<HTMLButtonElement>(null);
   const [isDrawerMenuOpen, setIsDrawerMenuOpen] = useState(false);
   const drawerMenuRef = useRef<HTMLDivElement>(null);
   const [isEventSwitcherOpen, setIsEventSwitcherOpen] = useState(false);
@@ -230,7 +222,6 @@ export const PlanningManager: React.FC = () => {
   const [newPlanEventCategory, setNewPlanEventCategory] = useState<string>(
     () => planningEventTypesConfig.eventTypes[0] || 'Culte'
   );
-  const [newPlanDerouleEntries, setNewPlanDerouleEntries] = useState<PlanningMoment[]>([]);
   const [newPlanTitle, setNewPlanTitle] = useState('');
   const [showCustomTitleInput, setShowCustomTitleInput] = useState(false);
   const [newPlanDate, setNewPlanDate] = useState(todayIso);
@@ -248,7 +239,6 @@ export const PlanningManager: React.FC = () => {
   const [newPlanRecurrenceFreq, setNewPlanRecurrenceFreq] = useState<PlanningRecurrenceFrequency>('weekly');
   const [newPlanRecurrenceDuration, setNewPlanRecurrenceDuration] = useState<PlanningRecurrenceDurationPreset>('3m');
   const [newPlanRecurrenceCustomUntil, setNewPlanRecurrenceCustomUntil] = useState('');
-  const [showNewPlanDerouleSection, setShowNewPlanDerouleSection] = useState(false);
   const [showNewPlanRecurrenceSection, setShowNewPlanRecurrenceSection] = useState(false);
   const [showNewPlanRehearsalsSection, setShowNewPlanRehearsalsSection] = useState(false);
 
@@ -403,7 +393,6 @@ export const PlanningManager: React.FC = () => {
       Boolean(addSongTargetSetlistId) ||
       Boolean(pdfModalSetlist) ||
       isCreateSetlistOpen ||
-      isLinkExistingSetlistOpen ||
       Boolean(editingSetlist) ||
       isLiveSetlistOpen ||
       isExportModalOpen ||
@@ -432,7 +421,6 @@ export const PlanningManager: React.FC = () => {
     addSongTargetSetlistId,
     pdfModalSetlist,
     isCreateSetlistOpen,
-    isLinkExistingSetlistOpen,
     editingSetlist,
     isLiveSetlistOpen,
     isExportModalOpen,
@@ -603,27 +591,16 @@ export const PlanningManager: React.FC = () => {
     if (newId) {
       const target = createSetlistTargetId ? targetsById.get(createSetlistTargetId) : undefined;
       if (target) {
-        const currentEntries = resolveDerouleSetlistEntries({
-          assignment: target.assignment,
-          primarySetlist: target.setlist,
-          setlistsById
-        });
-        const nextEntries = appendSetlistToDerouleMoments(currentEntries, {
-          id: newId,
-          name: trimmedName
-        });
-        const primary = resolvePrimarySetlistFromDeroule(nextEntries);
         await persistSlotsForTarget(
           target,
           target.slots,
           {
-            moments: nextEntries,
-            setlistId: primary.setlistId,
-            setlistName: primary.setlistName
+            setlistId: newId,
+            setlistName: trimmedName
           },
           { silent: true }
         );
-        setSelectedPlanningTargetId(primary.setlistId || target.assignment?.id || target.id);
+        setSelectedPlanningTargetId(newId);
       } else {
         setSelectedPlanningTargetId(newId);
       }
@@ -633,8 +610,6 @@ export const PlanningManager: React.FC = () => {
         setCalMonth(m - 1);
         setSelectedDate(newSetDate);
       }
-      setFocusedDerouleSetlistId(newId);
-      setDrawerTab('deroule');
       setIsDayDrawerOpen(true);
     }
     setCreateSetlistTargetId(null);
@@ -643,77 +618,14 @@ export const PlanningManager: React.FC = () => {
     setIsCreateSetlistOpen(false);
   };
 
-  const handleDuplicateSetlist = async (st: Setlist) => {
-    const newId = await createSetlist({
-      name: `${st.name} (copie)`,
-      date: st.date || todayIso,
-      songIds: [...st.songIds],
-      songOverrides: st.songOverrides ? JSON.parse(JSON.stringify(st.songOverrides)) : undefined,
-      notes: st.notes || '',
-      targetDuration: st.targetDuration || 20,
-      directorUid: st.directorUid ?? null,
-      directorName: st.directorName ?? null
-    });
-    if (newId) {
-      if (activeTarget && canManagePlanning && !activeTarget.isReadOnlyLinkedRehearsal) {
-        const currentEntries = resolveDerouleSetlistEntries({
-          assignment: activeTarget.assignment,
-          primarySetlist: activeTarget.setlist,
-          setlistsById
-        });
-        const nextEntries = appendSetlistToDerouleMoments(currentEntries, {
-          id: newId,
-          name: `${st.name} (copie)`
-        });
-        const primary = resolvePrimarySetlistFromDeroule(nextEntries);
-        await persistSlotsForTarget(
-          activeTarget,
-          activeTarget.slots,
-          {
-            moments: nextEntries,
-            setlistId: primary.setlistId,
-            setlistName: primary.setlistName
-          },
-          { silent: true }
-        );
-        setFocusedDerouleSetlistId(newId);
-      } else {
-        setSelectedPlanningTargetId(newId);
-        setFocusedDerouleSetlistId(newId);
-      }
-      setDrawerTab('deroule');
-      showNotification('Setlist dupliquée.', 'success');
-    }
-  };
-
-  const handleDeleteSetlistFromDeroule = async (st: Setlist) => {
-    const fallbackAssignmentId = activeTarget?.assignment?.id || null;
-    await deleteSetlist(st.id);
-    if (selectedSetlist?.id === st.id) {
-      setSelectedSetlist(null);
-    }
-    if (selectedPlanningTargetId === st.id) {
-      setSelectedPlanningTargetId(fallbackAssignmentId);
-    }
-  };
-
   // Unified targets: Louange (setlists + louange planningAssignments) & Répétitions (linked or standalone)
-  const { allTargets, targetsById, targetsByDerouleSetlistId, rehearsalsByParentId } = useMemo(() => {
+  const { allTargets, targetsById, rehearsalsByParentId } = useMemo(() => {
     const setlistIds = new Set(setlists.map(s => s.id));
-    const setlistIdsInAnyDeroule = new Set<string>();
-    for (const pa of planningAssignments) {
-      if (normalizePlanningEventType(pa.eventType) === 'repetition') continue;
-      if (pa.setlistId) setlistIdsInAnyDeroule.add(pa.setlistId);
-      for (const entry of sanitizeDerouleSetlistMoments(pa.moments)) {
-        if (entry.setlistId) setlistIdsInAnyDeroule.add(entry.setlistId);
-      }
-    }
     const louanges: PlanningTarget[] = [];
     const claimedAssignmentIds = new Set<string>();
 
     for (const st of setlists) {
       const assignment = getAssignmentForSetlist(planningAssignments, st.id);
-      if (!assignment && setlistIdsInAnyDeroule.has(st.id)) continue;
       const rawDate = assignment?.date || st.date || '';
       const hasValidDate = isValidIsoDate(rawDate);
       // Standalone draft setlists without an event or date stay in the Setlists tab instead of cluttering Planning's undated strip
@@ -755,18 +667,11 @@ export const PlanningManager: React.FC = () => {
     }
 
     const louangeLookup = new Map<string, PlanningTarget>();
-    const byDerouleSetlist = new Map<string, PlanningTarget>();
     for (const lt of louanges) {
       louangeLookup.set(lt.id, lt);
       if (lt.assignment?.id) louangeLookup.set(lt.assignment.id, lt);
       if (lt.setlist?.id) {
         louangeLookup.set(lt.setlist.id, lt);
-        byDerouleSetlist.set(lt.setlist.id, lt);
-      }
-      for (const entry of sanitizeDerouleSetlistMoments(lt.assignment?.moments)) {
-        if (entry.setlistId && !byDerouleSetlist.has(entry.setlistId)) {
-          byDerouleSetlist.set(entry.setlistId, lt);
-        }
       }
     }
 
@@ -833,7 +738,6 @@ export const PlanningManager: React.FC = () => {
       allTargets: combined,
       louangeTargets: sortedLouanges,
       targetsById: byId,
-      targetsByDerouleSetlistId: byDerouleSetlist,
       rehearsalsByParentId: byParent
     };
   }, [setlists, setlistsById, planningAssignments]);
@@ -1040,13 +944,12 @@ export const PlanningManager: React.FC = () => {
   // Deep-link from SetlistManager / SetlistsView: jump calendar to target's month & date and open drawer
   useEffect(() => {
     if (!selectedPlanningTargetId) return;
-    const found =
-      allTargets.find(
-        t =>
-          t.id === selectedPlanningTargetId ||
-          t.assignment?.id === selectedPlanningTargetId ||
-          t.setlist?.id === selectedPlanningTargetId
-      ) || targetsByDerouleSetlistId.get(selectedPlanningTargetId);
+    const found = allTargets.find(
+      t =>
+        t.id === selectedPlanningTargetId ||
+        t.assignment?.id === selectedPlanningTargetId ||
+        t.setlist?.id === selectedPlanningTargetId
+    );
     if (!found) return;
     setSubTab('planning');
     setCalendarScope(prev => {
@@ -1061,11 +964,8 @@ export const PlanningManager: React.FC = () => {
       setCalMonth(m - 1);
       setSelectedDate(found.date);
     }
-    if (targetsByDerouleSetlistId.has(selectedPlanningTargetId)) {
-      setFocusedDerouleSetlistId(selectedPlanningTargetId);
-    }
     setIsDayDrawerOpen(true);
-  }, [selectedPlanningTargetId, allTargets, targetsByDerouleSetlistId, currentUser?.uid]);
+  }, [selectedPlanningTargetId, allTargets, currentUser?.uid]);
 
   const targetsForSelectedDate = useMemo(
     () => targetsByDate.get(selectedDate) || [],
@@ -1081,19 +981,18 @@ export const PlanningManager: React.FC = () => {
   // If selectedPlanningTargetId matches an undated target or a target on selectedDate, use it; otherwise first event of selectedDate.
   const activeTarget = useMemo(() => {
     if (selectedPlanningTargetId) {
-      const exact =
-        allTargets.find(
-          t =>
-            t.id === selectedPlanningTargetId ||
-            t.assignment?.id === selectedPlanningTargetId ||
-            t.setlist?.id === selectedPlanningTargetId
-        ) || targetsByDerouleSetlistId.get(selectedPlanningTargetId);
+      const exact = allTargets.find(
+        t =>
+          t.id === selectedPlanningTargetId ||
+          t.assignment?.id === selectedPlanningTargetId ||
+          t.setlist?.id === selectedPlanningTargetId
+      );
       if (exact && (!exact.hasValidDate || exact.date === selectedDate)) {
         return exact;
       }
     }
     return targetsForSelectedDate[0] || null;
-  }, [selectedPlanningTargetId, allTargets, targetsByDerouleSetlistId, selectedDate, targetsForSelectedDate]);
+  }, [selectedPlanningTargetId, allTargets, selectedDate, targetsForSelectedDate]);
 
   const followingSeriesTargets = useMemo(
     () => (activeTarget ? findSeriesTargetsToAffect(allTargets, activeTarget, 'this_and_following') : []),
@@ -1919,7 +1818,6 @@ export const PlanningManager: React.FC = () => {
         | 'recurrenceId'
         | 'recurrenceFrequency'
         | 'recurrenceUntil'
-        | 'moments'
         | 'setlistId'
         | 'setlistName'
       >
@@ -1928,10 +1826,6 @@ export const PlanningManager: React.FC = () => {
   ) => {
     const validDate = target.hasValidDate ? target.date : todayIso;
     const resolvedTitle = extra?.title !== undefined ? extra.title : target.title;
-    const resolvedMoments =
-      extra?.moments !== undefined
-        ? sanitizeDerouleSetlistMoments(extra.moments)
-        : target.assignment?.moments;
     const resolvedSetlistId =
       extra?.setlistId !== undefined
         ? extra.setlistId
@@ -1980,31 +1874,10 @@ export const PlanningManager: React.FC = () => {
             ? extra.recurrenceUntil
             : target.assignment?.recurrenceUntil ?? null,
         notes: extra?.notes !== undefined ? extra.notes : target.assignment?.notes,
-        ...(resolvedMoments !== undefined ? { moments: resolvedMoments } : {}),
         slots: nextSlots
       },
       options
     );
-  };
-
-  const handleSaveDerouleForActiveTarget = async (nextEntries: PlanningMoment[]) => {
-    if (!activeTarget || !canManagePlanning || activeTarget.isReadOnlyLinkedRehearsal) return;
-    const sanitized = sanitizeDerouleSetlistMoments(nextEntries);
-    const primary = resolvePrimarySetlistFromDeroule(sanitized);
-    await persistSlotsForTarget(
-      activeTarget,
-      activeTarget.slots,
-      {
-        moments: sanitized,
-        setlistId: primary.setlistId,
-        setlistName: primary.setlistName
-      },
-      { silent: true }
-    );
-    const nextStableTargetId = primary.setlistId || activeTarget.assignment?.id || activeTarget.id;
-    if (selectedPlanningTargetId && selectedPlanningTargetId !== nextStableTargetId) {
-      setSelectedPlanningTargetId(nextStableTargetId);
-    }
   };
 
   const renameSingleTarget = async (target: PlanningTarget, nextTitle: string) => {
@@ -2230,9 +2103,6 @@ export const PlanningManager: React.FC = () => {
               targetDuration: 25
             })
           : '';
-        const occMoments = createdSetlistId
-          ? [buildDerouleSetlistEntry({ id: createdSetlistId, name: activeTarget.title }, 0)]
-          : [];
         await savePlanningAssignment(
           {
             eventType: 'louange',
@@ -2254,7 +2124,6 @@ export const PlanningManager: React.FC = () => {
             recurrenceFrequency: makeRecFreq,
             recurrenceUntil: until,
             notes: sourceNotes || undefined,
-            moments: occMoments,
             slots: []
           },
           { silent: true }
@@ -2328,7 +2197,6 @@ export const PlanningManager: React.FC = () => {
       setSelectedDate(target.date);
     }
     setSelectedPlanningTargetId(target.id);
-    setDrawerTab('team');
     setIsDayDrawerOpen(true);
   };
 
@@ -2644,7 +2512,6 @@ export const PlanningManager: React.FC = () => {
     const customTime = options?.defaultServiceTime?.trim() || '';
     const initialCategory = planningEventTypesConfig.eventTypes[0] || 'Culte';
     setNewPlanEventCategory(initialCategory);
-    setNewPlanDerouleEntries([]);
     setNewPlanTitle('');
     setShowCustomTitleInput(false);
     setNewPlanDate(isValidIsoDate(dateStr) ? dateStr : todayIso);
@@ -2660,7 +2527,6 @@ export const PlanningManager: React.FC = () => {
     setNewPlanRecurrenceFreq('weekly');
     setNewPlanRecurrenceDuration('3m');
     setNewPlanRecurrenceCustomUntil('');
-    setShowNewPlanDerouleSection(false);
     setShowNewPlanRecurrenceSection(false);
     setShowNewPlanRehearsalsSection(false);
     setIsCreatePlanOpen(true);
@@ -2759,19 +2625,13 @@ export const PlanningManager: React.FC = () => {
                 targetDuration: 25
               })
             : '';
-          const occMoments = sanitizeDerouleSetlistMoments(
-            createdSetlistId
-              ? [buildDerouleSetlistEntry({ id: createdSetlistId, name: title }, 0), ...newPlanDerouleEntries]
-              : newPlanDerouleEntries
-          );
-          const occPrimary = resolvePrimarySetlistFromDeroule(occMoments);
           const createdId = await savePlanningAssignment(
             {
               eventType: 'louange',
               eventCategory: resolvedCategory,
               parentAssignmentId: null,
-              setlistId: occPrimary.setlistId,
-              setlistName: occPrimary.setlistName,
+              setlistId: createdSetlistId || null,
+              setlistName: createdSetlistId ? title : null,
               date: occDate,
               title,
               callTime: newPlanCallTime.trim() || undefined,
@@ -2786,13 +2646,12 @@ export const PlanningManager: React.FC = () => {
               recurrenceFrequency: newPlanRecurrenceFreq,
               recurrenceUntil: until,
               notes: newPlanNotes.trim() || undefined,
-              moments: occMoments,
               slots: []
             },
             { silent: true }
           );
           if (!firstTargetId) {
-            firstTargetId = occPrimary.setlistId || createdId;
+            firstTargetId = createdSetlistId || createdId;
           }
         }
 
@@ -2825,14 +2684,8 @@ export const PlanningManager: React.FC = () => {
           targetDuration: 25
         })
       : '';
-    const preparedMoments = sanitizeDerouleSetlistMoments(
-      createdSetlistId
-        ? [buildDerouleSetlistEntry({ id: createdSetlistId, name: title }, 0), ...newPlanDerouleEntries]
-        : newPlanDerouleEntries
-    );
-    const primarySetlist = resolvePrimarySetlistFromDeroule(preparedMoments);
-    const linkedSetlistId = primarySetlist.setlistId;
-    const linkedSetlistName = primarySetlist.setlistName;
+    const linkedSetlistId = createdSetlistId || null;
+    const linkedSetlistName = createdSetlistId ? title : null;
 
     const createdId = await savePlanningAssignment(
       {
@@ -2852,7 +2705,6 @@ export const PlanningManager: React.FC = () => {
         teamPresetIds: selectedNewTeams.length > 0 ? selectedNewTeams.map(t => t.id) : null,
         teamPresetNames: selectedNewTeams.length > 0 ? selectedNewTeams.map(t => t.name) : null,
         notes: newPlanNotes.trim() || undefined,
-        moments: preparedMoments,
         slots: []
       },
       { silent: true }
@@ -3556,10 +3408,7 @@ export const PlanningManager: React.FC = () => {
         detailNotes={detailNotes}
         detailServiceTime={detailServiceTime}
         detailTitle={detailTitle}
-        drawerDerouleTabRef={drawerDerouleTabRef}
         drawerMenuRef={drawerMenuRef}
-        drawerTab={drawerTab}
-        drawerTeamTabRef={drawerTeamTabRef}
         editRehDate={editRehDate}
         editRehLocation={editRehLocation}
         editRehLocationAddress={editRehLocationAddress}
@@ -3571,20 +3420,14 @@ export const PlanningManager: React.FC = () => {
         effectiveCalendarScope={effectiveCalendarScope}
         eventSwitcherRef={eventSwitcherRef}
         filteredMembersForSlotAdd={filteredMembersForSlotAdd}
-        focusedDerouleSetlistId={focusedDerouleSetlistId}
         handleAssignTeamsToActiveTarget={handleAssignTeamsToActiveTarget}
         handleBackToInstrumentStep={handleBackToInstrumentStep}
         handleConfirmAddSlot={handleConfirmAddSlot}
         handleCreateLinkedRehearsal={handleCreateLinkedRehearsal}
         handleDeleteLinkedRehearsal={handleDeleteLinkedRehearsal}
-        handleDeleteSetlistFromDeroule={handleDeleteSetlistFromDeroule}
-        handleDuplicateSetlist={handleDuplicateSetlist}
-        handleLaunchLive={handleLaunchLive}
-        handleOpenEditSetlistModal={handleOpenEditSetlistModal}
         handleQuickAssignSlotMember={handleQuickAssignSlotMember}
         handleQuickCreateEventType={handleQuickCreateEventType}
         handleRemoveSlot={handleRemoveSlot}
-        handleSaveDerouleForActiveTarget={handleSaveDerouleForActiveTarget}
         handleSaveDetails={handleSaveDetails}
         handleSaveEditedRehearsal={handleSaveEditedRehearsal}
         handleSaveSlotRole={handleSaveSlotRole}
@@ -3621,14 +3464,12 @@ export const PlanningManager: React.FC = () => {
         selectedDate={selectedDate}
         selectedSkillAvailableCount={selectedSkillAvailableCount}
         selectedSlotInstrument={selectedSlotInstrument}
-        setAddSongTargetSetlistId={setAddSongTargetSetlistId}
         setAddingPole={setAddingPole}
         setApplyTeamId={setApplyTeamId}
         setApplyTeamMode={setApplyTeamMode}
         setCalendarScope={setCalendarScope}
         setConfirmDeletePlanId={setConfirmDeletePlanId}
         setConfirmDeleteRehearsalId={setConfirmDeleteRehearsalId}
-        setCreateSetlistTargetId={setCreateSetlistTargetId}
         setDetailCallTime={setDetailCallTime}
         setDetailEventCategory={setDetailEventCategory}
         setDetailLocation={setDetailLocation}
@@ -3636,7 +3477,6 @@ export const PlanningManager: React.FC = () => {
         setDetailNotes={setDetailNotes}
         setDetailServiceTime={setDetailServiceTime}
         setDetailTitle={setDetailTitle}
-        setDrawerTab={setDrawerTab}
         setEditRehDate={setEditRehDate}
         setEditRehLocation={setEditRehLocation}
         setEditRehLocationAddress={setEditRehLocationAddress}
@@ -3645,7 +3485,6 @@ export const PlanningManager: React.FC = () => {
         setEditingRehearsalId={setEditingRehearsalId}
         setEditingSlotId={setEditingSlotId}
         setEditingSlotRole={setEditingSlotRole}
-        setFocusedDerouleSetlistId={setFocusedDerouleSetlistId}
         setInlineRehDate={setInlineRehDate}
         setInlineRehLocation={setInlineRehLocation}
         setInlineRehLocationAddress={setInlineRehLocationAddress}
@@ -3653,26 +3492,19 @@ export const PlanningManager: React.FC = () => {
         setInlineRehTime={setInlineRehTime}
         setIsAddingRehearsalInline={setIsAddingRehearsalInline}
         setIsApplyModalOpen={setIsApplyModalOpen}
-        setIsCreateSetlistOpen={setIsCreateSetlistOpen}
         setIsDayDrawerOpen={setIsDayDrawerOpen}
         setIsDrawerMenuOpen={setIsDrawerMenuOpen}
         setIsEditingDetails={setIsEditingDetails}
         setIsEventSwitcherOpen={setIsEventSwitcherOpen}
-        setIsLinkExistingSetlistOpen={setIsLinkExistingSetlistOpen}
         setIsLocationsModalOpen={setIsLocationsModalOpen}
         setIsMakeRecurringOpen={setIsMakeRecurringOpen}
         setIsRegieSkillsModalOpen={setIsRegieSkillsModalOpen}
         setIsSaveAsTeamOpen={setIsSaveAsTeamOpen}
         setIsSeriesDeleteModalOpen={setIsSeriesDeleteModalOpen}
-        setLinkSetlistSearch={setLinkSetlistSearch}
         setMakeRecCreateSetlist={setMakeRecCreateSetlist}
         setMakeRecCustomUntil={setMakeRecCustomUntil}
         setMakeRecDuration={setMakeRecDuration}
         setMakeRecFreq={setMakeRecFreq}
-        setNewSetDate={setNewSetDate}
-        setNewSetName={setNewSetName}
-        setNewSetNotes={setNewSetNotes}
-        setPdfModalSetlist={setPdfModalSetlist}
         setSaveAsTeamName={setSaveAsTeamName}
         setSelectedPlanningTargetId={setSelectedPlanningTargetId}
         setShowAllMembersForInstrument={setShowAllMembersForInstrument}
@@ -3682,7 +3514,6 @@ export const PlanningManager: React.FC = () => {
         setSlotCustomName={setSlotCustomName}
         setSlotExternalMode={setSlotExternalMode}
         setSlotRoleLabel={setSlotRoleLabel}
-        setlists={setlists}
         setlistsById={setlistsById}
         showAllMembersForInstrument={showAllMembersForInstrument}
         showDateAvailPanel={showDateAvailPanel}
@@ -3693,7 +3524,6 @@ export const PlanningManager: React.FC = () => {
         slotExternalMode={slotExternalMode}
         slotRoleLabel={slotRoleLabel}
         slotSkillChoiceGroups={slotSkillChoiceGroups}
-        songsById={songsById}
         sortedMembersForDetailDate={sortedMembersForDetailDate}
         syncDetailDraftsFromTarget={syncDetailDraftsFromTarget}
         targetsById={targetsById}
@@ -3732,17 +3562,13 @@ export const PlanningManager: React.FC = () => {
         isApplyModalOpen={isApplyModalOpen}
         isCreatePlanOpen={isCreatePlanOpen}
         isCreateSetlistOpen={isCreateSetlistOpen}
-        isLinkExistingSetlistOpen={isLinkExistingSetlistOpen}
         isLiveSetlistOpen={isLiveSetlistOpen}
         isSaveAsTeamOpen={isSaveAsTeamOpen}
         isSavingRecurrence={isSavingRecurrence}
         isSuperAdmin={isSuperAdmin}
-        linkSetlistSearch={linkSetlistSearch}
-        linkSetlistToAssignment={linkSetlistToAssignment}
         newPlanCallTime={newPlanCallTime}
         newPlanCreateSetlist={newPlanCreateSetlist}
         newPlanDate={newPlanDate}
-        newPlanDerouleEntries={newPlanDerouleEntries}
         newPlanEventCategory={newPlanEventCategory}
         newPlanIsRecurring={newPlanIsRecurring}
         newPlanLocation={newPlanLocation}
@@ -3760,8 +3586,6 @@ export const PlanningManager: React.FC = () => {
         newSetNotes={newSetNotes}
         openEventTypesModal={openEventTypesModal}
         pdfModalSetlist={pdfModalSetlist}
-        persistSlotsForTarget={persistSlotsForTarget}
-        planningAssignments={planningAssignments}
         planningEventTypesConfig={planningEventTypesConfig}
         planningLocations={planningLocations}
         planningTeams={planningTeams}
@@ -3771,24 +3595,19 @@ export const PlanningManager: React.FC = () => {
         setApplyTeamId={setApplyTeamId}
         setApplyTeamMode={setApplyTeamMode}
         setCreateSetlistTargetId={setCreateSetlistTargetId}
-        setDrawerTab={setDrawerTab}
         setEditSetDate={setEditSetDate}
         setEditSetName={setEditSetName}
         setEditSetNotes={setEditSetNotes}
         setEditingSetlist={setEditingSetlist}
-        setFocusedDerouleSetlistId={setFocusedDerouleSetlistId}
         setIsApplyModalOpen={setIsApplyModalOpen}
         setIsCreatePlanOpen={setIsCreatePlanOpen}
         setIsCreateSetlistOpen={setIsCreateSetlistOpen}
-        setIsLinkExistingSetlistOpen={setIsLinkExistingSetlistOpen}
         setIsLiveSetlistOpen={setIsLiveSetlistOpen}
         setIsLocationsModalOpen={setIsLocationsModalOpen}
         setIsSaveAsTeamOpen={setIsSaveAsTeamOpen}
-        setLinkSetlistSearch={setLinkSetlistSearch}
         setNewPlanCallTime={setNewPlanCallTime}
         setNewPlanCreateSetlist={setNewPlanCreateSetlist}
         setNewPlanDate={setNewPlanDate}
-        setNewPlanDerouleEntries={setNewPlanDerouleEntries}
         setNewPlanEventCategory={setNewPlanEventCategory}
         setNewPlanIsRecurring={setNewPlanIsRecurring}
         setNewPlanLocation={setNewPlanLocation}
@@ -3805,18 +3624,12 @@ export const PlanningManager: React.FC = () => {
         setPdfModalSetlist={setPdfModalSetlist}
         setSaveAsTeamName={setSaveAsTeamName}
         setShowCustomTitleInput={setShowCustomTitleInput}
-        setShowNewPlanDerouleSection={setShowNewPlanDerouleSection}
         setShowNewPlanRecurrenceSection={setShowNewPlanRecurrenceSection}
         setShowNewPlanRehearsalsSection={setShowNewPlanRehearsalsSection}
-        setlists={setlists}
-        setlistsById={setlistsById}
         showCustomTitleInput={showCustomTitleInput}
-        showNewPlanDerouleSection={showNewPlanDerouleSection}
         showNewPlanRecurrenceSection={showNewPlanRecurrenceSection}
         showNewPlanRehearsalsSection={showNewPlanRehearsalsSection}
-        showNotification={showNotification}
         songs={songs}
-        songsById={songsById}
         todayIso={todayIso}
       />
 

@@ -478,7 +478,8 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           keepScreenAwake: parsed.keepScreenAwake !== false,
           showChordDiagrams: parsed.showChordDiagrams === true,
           chordDiagramInstrument: parsed.chordDiagramInstrument === 'piano' ? 'piano' : 'guitar',
-          chordDiagramPosition: parsed.chordDiagramPosition === 'bottom' ? 'bottom' : 'top'
+          chordDiagramPosition: parsed.chordDiagramPosition === 'bottom' ? 'bottom' : 'top',
+          chordDiagramLayout: parsed.chordDiagramLayout === 'grid' ? 'grid' : 'carousel'
         };
       } catch (e) {}
     }

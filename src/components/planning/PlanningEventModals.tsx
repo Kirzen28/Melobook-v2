@@ -1,18 +1,17 @@
 import React from 'react';
-import { NotificationType, PlanningAssignment, PlanningEventTypesConfig, PlanningLocation, PlanningMoment, PlanningRecurrenceFrequency, PlanningSlot, PlanningTeam, Setlist, Song } from '../../types';
+import { PlanningEventTypesConfig, PlanningLocation, PlanningRecurrenceFrequency, PlanningTeam, Setlist, Song } from '../../types';
 import { MODAL_BACKDROP_MOTION, MODAL_PANEL_MOTION } from '../../utils/motionPresets';
 import { useEscapeKey } from '../../utils/useEscapeKey';
-import { canAutoFocusSearch } from '../../utils/autoFocusUtils';
-import { PlanningRecurrenceDurationPreset, RECURRENCE_FREQUENCY_LABELS, appendSetlistToDerouleMoments, buildDefaultPlanningEventTitle, formatPlanningDateFr, isValidIsoDate, normalizePlanningEventType, normalizePlanningTimeFromEight, resolveDerouleSetlistEntries, resolveLocationRehearsalDefaults, resolvePrimarySetlistFromDeroule, resolveTeamDefaultLocationPatch, sanitizeDerouleSetlistMoments } from '../../utils/planningUtils';
+import { PlanningRecurrenceDurationPreset, RECURRENCE_FREQUENCY_LABELS, buildDefaultPlanningEventTitle, formatPlanningDateFr, isValidIsoDate, normalizePlanningTimeFromEight, resolveLocationRehearsalDefaults, resolveTeamDefaultLocationPatch } from '../../utils/planningUtils';
 import { AppSelect } from '../AppSelect';
 import { LiveSetlistPlayer } from '../LiveSetlistPlayer';
-import { PlanningDerouleSetlistsEditor, PlanningEventTypeSelector, PlanningLocationSelector, PlanningTeamsMultiSelect, PlanningTimeSelect } from '../PlanningLogisticsControls';
+import { PlanningEventTypeSelector, PlanningLocationSelector, PlanningTeamsMultiSelect, PlanningTimeSelect } from '../PlanningLogisticsControls';
 import { SetlistAddSongsModal } from '../SetlistAddSongsModal';
 import { DarkDateInput } from '../SetlistDatePickerModal';
 import { SetlistPdfModal } from '../SetlistPdfModal';
 import { SuperAdminEditBadgeButton } from '../SuperAdminEditBadgeButton';
 import { PlanningTarget } from './planningManagerShared';
-import { Calendar, Check, ChevronRight, Clock, Link2, ListMusic, Pencil, Plus, Repeat, Search, X } from 'lucide-react';
+import { Calendar, Check, ChevronRight, Clock, ListMusic, Pencil, Plus, Repeat, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
 export interface PlanningEventModalsProps {
@@ -39,17 +38,13 @@ export interface PlanningEventModalsProps {
   isApplyModalOpen: boolean;
   isCreatePlanOpen: boolean;
   isCreateSetlistOpen: boolean;
-  isLinkExistingSetlistOpen: boolean;
   isLiveSetlistOpen: boolean;
   isSaveAsTeamOpen: boolean;
   isSavingRecurrence: boolean;
   isSuperAdmin: boolean;
-  linkSetlistSearch: string;
-  linkSetlistToAssignment: (setlistId: string, assignmentId: string) => Promise<boolean>;
   newPlanCallTime: string;
   newPlanCreateSetlist: boolean;
   newPlanDate: any;
-  newPlanDerouleEntries: PlanningMoment[];
   newPlanEventCategory: string;
   newPlanIsRecurring: boolean;
   newPlanLocation: string;
@@ -67,8 +62,6 @@ export interface PlanningEventModalsProps {
   newSetNotes: string;
   openEventTypesModal: () => void;
   pdfModalSetlist: Setlist | null;
-  persistSlotsForTarget: (target: PlanningTarget, nextSlots: PlanningSlot[], extra?: Partial<Pick<PlanningAssignment, "title" | "eventCategory" | "callTime" | "serviceTime" | "location" | "locationAddress" | "rehearsalDate" | "rehearsalTime" | "rehearsalLocation" | "notes" | "teamPresetId" | "teamPresetName" | "teamPresetIds" | "teamPresetNames" | "recurrenceId" | "recurrenceFrequency" | "recurrenceUntil" | "moments" | "setlistId" | "setlistName">>, options?: { silent?: boolean; }) => Promise<void>;
-  planningAssignments: PlanningAssignment[];
   planningEventTypesConfig: PlanningEventTypesConfig;
   planningLocations: PlanningLocation[];
   planningTeams: PlanningTeam[];
@@ -78,24 +71,19 @@ export interface PlanningEventModalsProps {
   setApplyTeamId: React.Dispatch<React.SetStateAction<string>>;
   setApplyTeamMode: React.Dispatch<React.SetStateAction<'append' | 'replace'>>;
   setCreateSetlistTargetId: React.Dispatch<React.SetStateAction<string | null>>;
-  setDrawerTab: React.Dispatch<React.SetStateAction<'team' | 'deroule'>>;
   setEditSetDate: React.Dispatch<React.SetStateAction<string>>;
   setEditSetName: React.Dispatch<React.SetStateAction<string>>;
   setEditSetNotes: React.Dispatch<React.SetStateAction<string>>;
   setEditingSetlist: React.Dispatch<React.SetStateAction<Setlist | null>>;
-  setFocusedDerouleSetlistId: React.Dispatch<React.SetStateAction<string | null>>;
   setIsApplyModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsCreatePlanOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsCreateSetlistOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsLinkExistingSetlistOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsLiveSetlistOpen: (open: boolean) => void;
   setIsLocationsModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsSaveAsTeamOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setLinkSetlistSearch: React.Dispatch<React.SetStateAction<string>>;
   setNewPlanCallTime: React.Dispatch<React.SetStateAction<string>>;
   setNewPlanCreateSetlist: React.Dispatch<React.SetStateAction<boolean>>;
   setNewPlanDate: any;
-  setNewPlanDerouleEntries: React.Dispatch<React.SetStateAction<PlanningMoment[]>>;
   setNewPlanEventCategory: React.Dispatch<React.SetStateAction<string>>;
   setNewPlanIsRecurring: React.Dispatch<React.SetStateAction<boolean>>;
   setNewPlanLocation: React.Dispatch<React.SetStateAction<string>>;
@@ -112,22 +100,12 @@ export interface PlanningEventModalsProps {
   setPdfModalSetlist: React.Dispatch<React.SetStateAction<Setlist | null>>;
   setSaveAsTeamName: React.Dispatch<React.SetStateAction<string>>;
   setShowCustomTitleInput: React.Dispatch<React.SetStateAction<boolean>>;
-  setShowNewPlanDerouleSection: React.Dispatch<React.SetStateAction<boolean>>;
   setShowNewPlanRecurrenceSection: React.Dispatch<React.SetStateAction<boolean>>;
   setShowNewPlanRehearsalsSection: React.Dispatch<React.SetStateAction<boolean>>;
-  setlists: Setlist[];
-  setlistsById: Map<string, Setlist>;
   showCustomTitleInput: boolean;
-  showNewPlanDerouleSection: boolean;
   showNewPlanRecurrenceSection: boolean;
   showNewPlanRehearsalsSection: boolean;
-  showNotification: (
-    messageOrOptions: string | { title?: string; message: string; type?: NotificationType; duration?: number },
-    type?: NotificationType,
-    duration?: number
-  ) => void;
   songs: Song[];
-  songsById: Map<string, Song>;
   todayIso: string;
 }
 
@@ -155,17 +133,13 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
   isApplyModalOpen,
   isCreatePlanOpen,
   isCreateSetlistOpen,
-  isLinkExistingSetlistOpen,
   isLiveSetlistOpen,
   isSaveAsTeamOpen,
   isSavingRecurrence,
   isSuperAdmin,
-  linkSetlistSearch,
-  linkSetlistToAssignment,
   newPlanCallTime,
   newPlanCreateSetlist,
   newPlanDate,
-  newPlanDerouleEntries,
   newPlanEventCategory,
   newPlanIsRecurring,
   newPlanLocation,
@@ -183,8 +157,6 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
   newSetNotes,
   openEventTypesModal,
   pdfModalSetlist,
-  persistSlotsForTarget,
-  planningAssignments,
   planningEventTypesConfig,
   planningLocations,
   planningTeams,
@@ -194,24 +166,19 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
   setApplyTeamId,
   setApplyTeamMode,
   setCreateSetlistTargetId,
-  setDrawerTab,
   setEditSetDate,
   setEditSetName,
   setEditSetNotes,
   setEditingSetlist,
-  setFocusedDerouleSetlistId,
   setIsApplyModalOpen,
   setIsCreatePlanOpen,
   setIsCreateSetlistOpen,
-  setIsLinkExistingSetlistOpen,
   setIsLiveSetlistOpen,
   setIsLocationsModalOpen,
   setIsSaveAsTeamOpen,
-  setLinkSetlistSearch,
   setNewPlanCallTime,
   setNewPlanCreateSetlist,
   setNewPlanDate,
-  setNewPlanDerouleEntries,
   setNewPlanEventCategory,
   setNewPlanIsRecurring,
   setNewPlanLocation,
@@ -228,25 +195,18 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
   setPdfModalSetlist,
   setSaveAsTeamName,
   setShowCustomTitleInput,
-  setShowNewPlanDerouleSection,
   setShowNewPlanRecurrenceSection,
   setShowNewPlanRehearsalsSection,
-  setlists,
-  setlistsById,
   showCustomTitleInput,
-  showNewPlanDerouleSection,
   showNewPlanRecurrenceSection,
   showNewPlanRehearsalsSection,
-  showNotification,
   songs,
-  songsById,
   todayIso,
 }) => {
   useEscapeKey(isCreatePlanOpen, () => setIsCreatePlanOpen(false));
   useEscapeKey(isApplyModalOpen, () => setIsApplyModalOpen(false));
   useEscapeKey(isSaveAsTeamOpen, () => setIsSaveAsTeamOpen(false));
   useEscapeKey(isCreateSetlistOpen, () => setIsCreateSetlistOpen(false));
-  useEscapeKey(isLinkExistingSetlistOpen, () => setIsLinkExistingSetlistOpen(false));
   useEscapeKey(Boolean(editingSetlist), () => setEditingSetlist(null));
   return (
     <>
@@ -503,49 +463,7 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
 
                         {/* Section 3 : Options avancées (repliées par défaut) */}
                         <div className="pt-2 border-t border-slate-200/80 dark:border-[#222226] divide-y divide-slate-200/75 dark:divide-[#222226]">
-                          {/* Accordéon 1 : Setlists existantes du déroulé */}
-                          {setlists.length > 0 && (
-                            <div>
-                              <button
-                                type="button"
-                                onClick={() => setShowNewPlanDerouleSection(v => !v)}
-                                aria-expanded={showNewPlanDerouleSection}
-                                className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
-                              >
-                                <span className="flex items-center gap-2 min-w-0">
-                                  <ChevronRight
-                                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0 ${
-                                      showNewPlanDerouleSection ? 'rotate-90 text-slate-700 dark:text-gray-200' : ''
-                                    }`}
-                                  />
-                                  <ListMusic className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                                  <span className="text-xs font-semibold text-slate-800 dark:text-gray-200 truncate">
-                                    Déroulé · Setlists existantes
-                                  </span>
-                                </span>
-                                <span className="text-xs text-slate-500 dark:text-gray-400 tabular-nums whitespace-nowrap shrink-0">
-                                  {newPlanDerouleEntries.length > 0
-                                    ? `${newPlanDerouleEntries.length} ${newPlanDerouleEntries.length > 1 ? 'setlists' : 'setlist'}`
-                                    : 'Optionnel'}
-                                </span>
-                              </button>
-
-                              {showNewPlanDerouleSection && (
-                                <div className="pb-4 pt-1">
-                                  <PlanningDerouleSetlistsEditor
-                                    compact={true}
-                                    entries={newPlanDerouleEntries}
-                                    canEdit={true}
-                                    setlists={setlists}
-                                    songsById={songsById}
-                                    onChange={setNewPlanDerouleEntries}
-                                  />
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Accordéon 2 : Récurrence */}
+                          {/* Accordéon : Récurrence */}
                           <div>
                             <div className="py-3 flex items-center justify-between gap-3">
                               <button
@@ -1113,176 +1031,6 @@ export const PlanningEventModals: React.FC<PlanningEventModalsProps> = ({
                   </button>
                 </div>
               </form>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Modal: Link Existing Setlist to Active Event */}
-      <AnimatePresence>
-        {isLinkExistingSetlistOpen && activeTarget && !activeTarget.isReadOnlyLinkedRehearsal && (
-          <motion.div
-            {...MODAL_BACKDROP_MOTION}
-            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Lier une setlist existante"
-            onClick={() => setIsLinkExistingSetlistOpen(false)}
-          >
-            <motion.div
-              {...MODAL_PANEL_MOTION}
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl w-full max-w-md p-5 shadow-2xl space-y-3.5"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#222224]">
-                <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Link2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                    <span className="truncate">Ajouter une setlist au déroulé</span>
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-gray-400 truncate mt-0.5">
-                    Événement : {activeTarget.title}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsLinkExistingSetlistOpen(false)}
-                  aria-label="Fermer"
-                  className="text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-1 rounded-md cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={linkSetlistSearch}
-                  onChange={(e) => setLinkSetlistSearch(e.target.value)}
-                  placeholder="Rechercher une setlist..."
-                  className="w-full bg-[#EDF1F5] dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] rounded-md pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                  autoFocus={canAutoFocusSearch()}
-                />
-              </div>
-
-              <div className="max-h-72 overflow-y-auto divide-y divide-slate-200/80 dark:divide-[#222226] border border-slate-200 dark:border-[#222224] rounded-lg">
-                {(() => {
-                  const q = linkSetlistSearch.trim().toLowerCase();
-                  const songIdSet = new Set(songs.map(s => s.id));
-                  const activeDerouleSetlistIds = new Set(
-                    resolveDerouleSetlistEntries({
-                      assignment: activeTarget.assignment,
-                      primarySetlist: activeTarget.setlist,
-                      setlistsById
-                    })
-                      .map(e => e.setlistId)
-                      .filter((id): id is string => Boolean(id))
-                  );
-                  const linkedAssignmentBySetlistId = new Map<string, PlanningAssignment>();
-                  for (const pa of planningAssignments) {
-                    if (normalizePlanningEventType(pa.eventType) === 'repetition') continue;
-                    if (pa.setlistId) linkedAssignmentBySetlistId.set(pa.setlistId, pa);
-                    for (const entry of sanitizeDerouleSetlistMoments(pa.moments)) {
-                      if (entry.setlistId && !linkedAssignmentBySetlistId.has(entry.setlistId)) {
-                        linkedAssignmentBySetlistId.set(entry.setlistId, pa);
-                      }
-                    }
-                  }
-                  const candidates = [...setlists]
-                    .filter(st => !q || st.name.toLowerCase().includes(q) || (st.notes || '').toLowerCase().includes(q))
-                    .sort((a, b) => {
-                      const aInActive = activeDerouleSetlistIds.has(a.id) ? 1 : 0;
-                      const bInActive = activeDerouleSetlistIds.has(b.id) ? 1 : 0;
-                      if (aInActive !== bInActive) return aInActive - bInActive;
-                      const aLinked = linkedAssignmentBySetlistId.has(a.id) ? 1 : 0;
-                      const bLinked = linkedAssignmentBySetlistId.has(b.id) ? 1 : 0;
-                      if (aLinked !== bLinked) return aLinked - bLinked;
-                      return (b.date || '').localeCompare(a.date || '') || a.name.localeCompare(b.name, 'fr');
-                    });
-                  if (candidates.length === 0) {
-                    return (
-                      <div className="py-8 px-4 text-center text-xs text-slate-500 dark:text-gray-400">
-                        Aucune setlist trouvée.
-                      </div>
-                    );
-                  }
-                  return candidates.map((st) => {
-                    const validCount = st.songIds.filter(id => songIdSet.has(id)).length;
-                    const existingEv = linkedAssignmentBySetlistId.get(st.id);
-                    const alreadyInThisEvent = activeDerouleSetlistIds.has(st.id);
-                    return (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={async () => {
-                          if (activeTarget.assignment?.id) {
-                            const ok = await linkSetlistToAssignment(st.id, activeTarget.assignment.id);
-                            if (ok) {
-                              setIsLinkExistingSetlistOpen(false);
-                              setFocusedDerouleSetlistId(st.id);
-                              setDrawerTab('deroule');
-                              showNotification(`Setlist « ${st.name} » ajoutée au déroulé.`, 'success');
-                            }
-                          } else {
-                            const currentEntries = resolveDerouleSetlistEntries({
-                              assignment: activeTarget.assignment,
-                              primarySetlist: activeTarget.setlist,
-                              setlistsById
-                            });
-                            const nextEntries = appendSetlistToDerouleMoments(currentEntries, {
-                              id: st.id,
-                              name: st.name
-                            });
-                            const primary = resolvePrimarySetlistFromDeroule(nextEntries);
-                            await persistSlotsForTarget(
-                              activeTarget,
-                              activeTarget.slots,
-                              {
-                                moments: nextEntries,
-                                setlistId: primary.setlistId,
-                                setlistName: primary.setlistName
-                              },
-                              { silent: true }
-                            );
-                            setIsLinkExistingSetlistOpen(false);
-                            setFocusedDerouleSetlistId(st.id);
-                            setDrawerTab('deroule');
-                            showNotification(`Setlist « ${st.name} » ajoutée au déroulé.`, 'success');
-                          }
-                        }}
-                        className="w-full px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-[#19191D] flex items-center justify-between gap-3 cursor-pointer transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                            {st.name}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-gray-400 flex items-center gap-1.5 mt-0.5 tabular-nums truncate">
-                            <span>{validCount} chant{validCount > 1 ? 's' : ''}</span>
-                            {isValidIsoDate(st.date) && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{formatPlanningDateFr(st.date)}</span>
-                              </>
-                            )}
-                            <span aria-hidden="true">·</span>
-                            <span className={alreadyInThisEvent || existingEv ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>
-                              {alreadyInThisEvent
-                                ? 'Déjà dans ce déroulé'
-                                : existingEv
-                                  ? `Déjà liée : ${existingEv.title}`
-                                  : 'Libre'}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0">
-                          {alreadyInThisEvent ? 'Ajouter encore' : 'Ajouter'}
-                        </span>
-                      </button>
-                    );
-                  });
-                })()}
-              </div>
             </motion.div>
           </motion.div>
         )}

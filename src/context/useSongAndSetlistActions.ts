@@ -6,7 +6,7 @@ import { fetchYouTubeDuration, getYouTubeVideoId } from '../utils/chordUtils';
 import { deleteSetlistFromIndexedDB, deleteSongFromIndexedDB } from '../utils/indexedDB';
 import { detectSongLanguage } from '../utils/languageUtils';
 import { getPersonalSongStorageKey, normalizePersonalKeyValue } from '../utils/personalMusicSettings';
-import { buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, normalizePlanningEventType, removeSetlistFromDerouleMoments, resolvePrimarySetlistFromDeroule } from '../utils/planningUtils';
+import { buildLinkedRehearsalSyncPatch, findLinkedRehearsalAssignments, normalizePlanningEventType } from '../utils/planningUtils';
 import { getFirestoreWriteErrorMessage, stripUndefined } from './appContextShared';
 import { notifyLocalEntityMutation } from '../utils/localSyncBridge';
 import {
@@ -894,40 +894,24 @@ export function useSongAndSetlistActions({
       setSelectedSetlist(null);
     }
 
-    const referencingAssignments = planningAssignments.filter(
-      a => a.setlistId === id || (Array.isArray(a.moments) && a.moments.some(m => m.setlistId === id))
-    );
+    const referencingAssignments = planningAssignments.filter(a => a.setlistId === id);
     if (referencingAssignments.length > 0) {
       const refIds = new Set(referencingAssignments.map(a => a.id));
       const updatedBy = currentUser?.uid || null;
       const updatedByName = currentUser?.displayName ? currentUser.displayName.slice(0, 120) : null;
-      const computeCleanAssignmentAfterSetlistDelete = (a: PlanningAssignment) => {
-        const nextMoments = removeSetlistFromDerouleMoments(a.moments, { setlistId: id });
-        const nextPrimary = a.setlistId === id
-          ? resolvePrimarySetlistFromDeroule(nextMoments)
-          : { setlistId: a.setlistId ?? null, setlistName: a.setlistName ?? null };
-        return { nextMoments, nextPrimary };
-      };
 
       setPlanningAssignments(prev =>
-        prev.map(a => {
-          if (!refIds.has(a.id)) return a;
-          const { nextMoments, nextPrimary } = computeCleanAssignmentAfterSetlistDelete(a);
-          return {
-            ...a,
-            setlistId: nextPrimary.setlistId,
-            setlistName: nextPrimary.setlistName,
-            moments: nextMoments
-          };
-        })
+        prev.map(a =>
+          refIds.has(a.id)
+            ? { ...a, setlistId: null, setlistName: null }
+            : a
+        )
       );
       if (groupId) {
         for (const a of referencingAssignments) {
-          const { nextMoments, nextPrimary } = computeCleanAssignmentAfterSetlistDelete(a);
           updateDoc(doc(db, 'groups', groupId, 'planning_assignments', a.id), {
-            setlistId: nextPrimary.setlistId,
-            setlistName: nextPrimary.setlistName,
-            moments: nextMoments,
+            setlistId: null,
+            setlistName: null,
             updatedBy,
             updatedByName,
             updatedAt: serverTimestamp()

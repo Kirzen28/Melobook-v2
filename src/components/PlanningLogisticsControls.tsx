@@ -8,7 +8,6 @@ export {
   PlanningEventTypeSelector,
   PlanningEventTypesModal
 } from './planning/logistics/PlanningEventTypeControls';
-export { PlanningDerouleSetlistsEditor } from './planning/logistics/PlanningDerouleSetlistsEditor';
 export {
   PlanningLeadMemberSelect,
   PlanningTeamsMultiSelect,

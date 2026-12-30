@@ -453,7 +453,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       return;
     }
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button, a, input, textarea, select, [role="dialog"], [role="menu"], [data-chord-trigger="true"], .overflow-x-auto')) {
+    if (target?.closest('button, a, input, textarea, select, [role="dialog"], [role="menu"], [data-chord-trigger="true"], [data-diagram-strip="true"], [data-edge-swipe-ignore="true"], .overflow-x-auto')) {
       swipeStartRef.current = null;
       lastTapRef.current = null;
       return;
@@ -997,13 +997,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const [isSavingYoutube, setIsSavingYoutube] = useState(false);
   const [youtubeConfigError, setYoutubeConfigError] = useState<string | null>(null);
 
-  // État du métronome et de la vibration au battement
+  // État du métronome, de la vibration et du flash visuel au battement
   const [isMetronomePlaying, setIsMetronomePlaying] = useState<boolean>(() => metronome.getIsPlaying());
+  const [tempoMenuAnchor, setTempoMenuAnchor] = useState<'header' | 'dock'>('header');
   const [enableBeatVibration, setEnableBeatVibration] = useState<boolean>(() => {
     return readScopedStoragePref('songbook_metronome_vibrate', prefUid) === 'true';
   });
   const enableBeatVibrationRef = useRef<boolean>(enableBeatVibration);
   const loadedVibratePrefsScopeRef = useRef<string>(prefUid || 'guest');
+  const vibrationBlockedNotifiedRef = useRef<boolean>(false);
+
+  const [enableBeatFlash, setEnableBeatFlash] = useState<boolean>(() => {
+    return readScopedStoragePref('songbook_metronome_flash', prefUid) === 'true';
+  });
+  const enableBeatFlashRef = useRef<boolean>(enableBeatFlash);
+  const loadedFlashPrefsScopeRef = useRef<string>(prefUid || 'guest');
+  const [beatFlashState, setBeatFlashState] = useState<{ active: boolean; isAccent: boolean }>({ active: false, isAccent: false });
+  const beatFlashTimerRef = useRef<number | null>(null);
 
   // Édition directe du tempo dans le popover "Réglage du tempo"
   const [isEditingTempoPopover, setIsEditingTempoPopover] = useState(false);
@@ -1182,17 +1192,20 @@ export const SongReader: React.FC<SongReaderProps> = ({
   }, [prefUid]);
 
   useEffect(() => {
-    if (showTempoMenu) {
-      const update = () => setTempoPopoverStyle(calculatePopoverPos(tempoButtonRef.current));
-      update();
-      window.addEventListener('resize', update);
-      window.addEventListener('scroll', update, true);
-      return () => {
-        window.removeEventListener('resize', update);
-        window.removeEventListener('scroll', update, true);
-      };
+    if (!showTempoMenu) {
+      setTempoMenuAnchor('header');
+      return;
     }
-  }, [showTempoMenu, isHeaderCollapsed]);
+    if (tempoMenuAnchor === 'dock') return;
+    const update = () => setTempoPopoverStyle(calculatePopoverPos(tempoButtonRef.current));
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
+  }, [showTempoMenu, isHeaderCollapsed, tempoMenuAnchor]);
 
   useEffect(() => {
     if (showCapoMenu) {
@@ -1755,12 +1768,27 @@ export const SongReader: React.FC<SongReaderProps> = ({
     writeScopedStoragePref('songbook_metronome_vibrate', prefUid, enableBeatVibration ? 'true' : 'false');
   }, [prefUid, enableBeatVibration]);
 
-  const triggerBeatVibration = useCallback((isAccent: boolean) => {
-    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  // Synchronisation avec la préférence de flash visuel au battement
+  useEffect(() => {
+    const scope = prefUid || 'guest';
+    if (loadedFlashPrefsScopeRef.current !== scope) {
+      loadedFlashPrefsScopeRef.current = scope;
+      const saved = readScopedStoragePref('songbook_metronome_flash', prefUid) === 'true';
+      enableBeatFlashRef.current = saved;
+      setEnableBeatFlash(saved);
+      return;
+    }
+    enableBeatFlashRef.current = enableBeatFlash;
+    writeScopedStoragePref('songbook_metronome_flash', prefUid, enableBeatFlash ? 'true' : 'false');
+  }, [prefUid, enableBeatFlash]);
+
+  const triggerBeatVibration = useCallback((isAccent: boolean): boolean => {
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
     try {
-      navigator.vibrate(isAccent ? 45 : 20);
+      // Longer pulses ensure ERM motors on Android phones/tablets actually spin up.
+      return Boolean(navigator.vibrate(isAccent ? 75 : 40));
     } catch {
-      // Blocked or unsupported vibration context
+      return false;
     }
   }, []);
 
@@ -1773,6 +1801,17 @@ export const SongReader: React.FC<SongReaderProps> = ({
     }
   }, []);
 
+  const triggerBeatFlash = useCallback((isAccent: boolean) => {
+    if (beatFlashTimerRef.current) {
+      window.clearTimeout(beatFlashTimerRef.current);
+    }
+    setBeatFlashState({ active: true, isAccent });
+    beatFlashTimerRef.current = window.setTimeout(() => {
+      setBeatFlashState({ active: false, isAccent: false });
+      beatFlashTimerRef.current = null;
+    }, isAccent ? 95 : 70);
+  }, []);
+
   // Synchronisation globale du métronome et des pulsations de beat
   useEffect(() => {
     const unsubState = metronome.subscribeState((playing) => {
@@ -1781,9 +1820,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
         stopBeatVibration();
         setIsMetronomeBeatPulse(false);
         setCurrentMetronomeBeat(null);
+        setBeatFlashState({ active: false, isAccent: false });
         if (dockBeatPulseTimerRef.current) {
           window.clearTimeout(dockBeatPulseTimerRef.current);
           dockBeatPulseTimerRef.current = null;
+        }
+        if (beatFlashTimerRef.current) {
+          window.clearTimeout(beatFlashTimerRef.current);
+          beatFlashTimerRef.current = null;
         }
       }
     });
@@ -1791,7 +1835,14 @@ export const SongReader: React.FC<SongReaderProps> = ({
     const unsubBeat = metronome.subscribeBeat((beat, isAccent) => {
       setCurrentMetronomeBeat(beat);
       if (enableBeatVibrationRef.current) {
-        triggerBeatVibration(isAccent);
+        const ok = triggerBeatVibration(isAccent);
+        if (!ok && !vibrationBlockedNotifiedRef.current) {
+          vibrationBlockedNotifiedRef.current = true;
+          showFeedbackToast('Vibration bloquée par le navigateur — utilisez le Flash écran');
+        }
+      }
+      if (enableBeatFlashRef.current) {
+        triggerBeatFlash(isAccent);
       }
       if (dockBeatPulseTimerRef.current) {
         window.clearTimeout(dockBeatPulseTimerRef.current);
@@ -1812,8 +1863,23 @@ export const SongReader: React.FC<SongReaderProps> = ({
         window.clearTimeout(dockBeatPulseTimerRef.current);
         dockBeatPulseTimerRef.current = null;
       }
+      if (beatFlashTimerRef.current) {
+        window.clearTimeout(beatFlashTimerRef.current);
+        beatFlashTimerRef.current = null;
+      }
     };
-  }, [triggerBeatVibration, stopBeatVibration]);
+  }, [triggerBeatVibration, stopBeatVibration, triggerBeatFlash, showFeedbackToast]);
+
+  // Ouvrir les réglages Tempo/Métronome de la scène depuis un appui long sur le dock
+  const handleOpenMetronomeSettingsFromDock = useCallback(() => {
+    setShowKeyMenu(false);
+    setShowCapoMenu(false);
+    setShowZoomMenu(false);
+    setShowSettingsDrawer(false);
+    setIsEditingTempoPopover(false);
+    setTempoMenuAnchor('dock');
+    setShowTempoMenu(true);
+  }, []);
 
   // Démarrer ou arrêter le métronome
   const handleToggleMetronome = useCallback(() => {
@@ -1825,34 +1891,56 @@ export const SongReader: React.FC<SongReaderProps> = ({
         metronomeAudio.stop();
       }
       if (!effectiveTempo) {
+        setTempoMenuAnchor('dock');
         setShowTempoMenu(true);
         setIsEditingTempoPopover(true);
         setTempoInputValue('');
         return;
       }
+      vibrationBlockedNotifiedRef.current = false;
+      // Trigger a direct haptic tap inside the user gesture to unlock Chrome/Edge vibration.
+      if (enableBeatVibrationRef.current) {
+        triggerBeatVibration(true);
+      }
       const validBpm = Math.max(30, Math.min(260, effectiveTempo));
       const sigInfo = parseTimeSignatureToBeats(effectiveTimeSignature || '4/4');
       metronome.start(validBpm, sigInfo.beatsPerMeasure, sigInfo.accents);
     }
-  }, [effectiveTempo, effectiveTimeSignature]);
+  }, [effectiveTempo, effectiveTimeSignature, triggerBeatVibration]);
 
   // Activer ou désactiver la vibration au battement avec impulsion test
   const handleToggleBeatVibration = useCallback(() => {
     const canVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
     if (!canVibrate && !enableBeatVibration) {
-      showFeedbackToast('Vibration non prise en charge sur cet appareil');
+      showFeedbackToast('Vibration indisponible sur cet appareil (iPhone/iPad) — activez le Flash écran');
       return;
     }
     const nextVal = !enableBeatVibration;
+    vibrationBlockedNotifiedRef.current = false;
     setEnableBeatVibration(nextVal);
     enableBeatVibrationRef.current = nextVal;
     writeScopedStoragePref('songbook_metronome_vibrate', prefUid, nextVal ? 'true' : 'false');
     if (nextVal) {
-      triggerBeatVibration(true);
+      const ok = triggerBeatVibration(true);
+      if (!ok) {
+        showFeedbackToast('Vibration refusée par le navigateur — essayez le Flash écran');
+      }
     } else {
       stopBeatVibration();
     }
   }, [enableBeatVibration, prefUid, showFeedbackToast, triggerBeatVibration, stopBeatVibration]);
+
+  const handleToggleBeatFlash = useCallback(() => {
+    const nextVal = !enableBeatFlash;
+    setEnableBeatFlash(nextVal);
+    enableBeatFlashRef.current = nextVal;
+    writeScopedStoragePref('songbook_metronome_flash', prefUid, nextVal ? 'true' : 'false');
+    if (nextVal) {
+      triggerBeatFlash(true);
+    } else {
+      setBeatFlashState({ active: false, isAccent: false });
+    }
+  }, [enableBeatFlash, prefUid, triggerBeatFlash]);
 
   // Validation de la saisie libre du tempo (temporaire jusqu'à enregistrement)
   const commitTempoInput = useCallback(() => {
@@ -2922,19 +3010,22 @@ export const SongReader: React.FC<SongReaderProps> = ({
     />
   );
 
-  const renderTempoMenuSheet = () => (
+  const renderTempoMenuSheet = (anchor: 'header' | 'dock' = 'header') => (
     <SongReaderTempoMenuSheet
+      anchor={anchor}
       baseTempo={baseTempo}
       baseTimeSignature={baseTimeSignature}
       commitTempoInput={commitTempoInput}
       currentBeat={currentMetronomeBeat}
       effectiveTempo={effectiveTempo}
       effectiveTimeSignature={effectiveTimeSignature}
+      enableBeatFlash={enableBeatFlash}
       enableBeatVibration={enableBeatVibration}
       handleResetTempoSession={handleResetTempoSession}
       handleSaveTempoSession={handleSaveTempoSession}
       handleSelectTimeSignature={handleSessionSignatureChange}
       handleTapTempo={handleTapTempo}
+      handleToggleBeatFlash={handleToggleBeatFlash}
       handleToggleBeatVibration={handleToggleBeatVibration}
       handleToggleMetronome={handleToggleMetronome}
       handleUpdateTempo={handleSessionTempoChange}
@@ -2945,7 +3036,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       setIsEditingTempoPopover={setIsEditingTempoPopover}
       setShowTempoMenu={setShowTempoMenu}
       setTempoInputValue={setTempoInputValue}
-      showTempoMenu={showTempoMenu}
+      showTempoMenu={showTempoMenu && tempoMenuAnchor === anchor}
       tempoInputRef={tempoInputRef}
       tempoInputValue={tempoInputValue}
       tempoPopoverStyle={tempoPopoverStyle}
@@ -3232,6 +3323,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
               notation={stageSettings.notation}
               capo={effectiveCapo}
               position="top"
+              layout={stageSettings.chordDiagramLayout || 'carousel'}
               onOpenChord={handleOpenChordBubble}
             />
           )}
@@ -3490,6 +3582,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
               notation={stageSettings.notation}
               capo={effectiveCapo}
               position="bottom"
+              layout={stageSettings.chordDiagramLayout || 'carousel'}
               onOpenChord={handleOpenChordBubble}
             />
           )}
@@ -3525,6 +3618,20 @@ export const SongReader: React.FC<SongReaderProps> = ({
         </div>
       </div>
 
+      {/* Full-screen opacity beat flash overlay (silent fallback for iPhone/iPad/tablets) */}
+      <div
+        aria-hidden="true"
+        className={`no-print fixed inset-0 pointer-events-none z-50 transition-opacity duration-75 ${
+          beatFlashState.active
+            ? beatFlashState.isAccent
+              ? 'bg-amber-400/25 opacity-100'
+              : 'bg-emerald-400/15 opacity-100'
+            : 'bg-emerald-400/15 opacity-0'
+        }`}
+      />
+
+      {showTempoMenu && tempoMenuAnchor === 'dock' && renderTempoMenuSheet('dock')}
+
       <SongReaderStageDock
         containerRef={containerRef}
         dockProgressBarRef={dockProgressBarRef}
@@ -3543,6 +3650,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
         isMetronomePlaying={isMetronomePlaying}
         isSpeedMenuOpen={isSpeedMenuOpen}
         onNext={onNext}
+        onOpenMetronomeSettings={handleOpenMetronomeSettingsFromDock}
         onPrev={onPrev}
         remainingTimeLabel={remainingTimeLabel}
         scrollSpeedMultiplier={scrollSpeedMultiplier}

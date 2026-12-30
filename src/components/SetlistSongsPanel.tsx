@@ -6,7 +6,6 @@ import {
   GripVertical,
   ListMusic,
   MoreVertical,
-  Music2,
   Pencil,
   Play,
   Plus,
@@ -52,7 +51,6 @@ interface SetlistSongsPanelProps {
   hideLaunchLive?: boolean;
   hideHeaderMeta?: boolean;
   hideSongSearch?: boolean;
-  variant?: 'default' | 'deroule';
   mobileReorderMode?: boolean;
   onMobileReorderModeChange?: (next: boolean) => void;
 }
@@ -153,7 +151,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   hideLaunchLive = false,
   hideHeaderMeta = false,
   hideSongSearch = false,
-  variant = 'default',
   mobileReorderMode,
   onMobileReorderModeChange
 }) => {
@@ -163,6 +160,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
     planningAvailabilities,
     updateSetlist,
     updateSetlistSongOverride,
+    canManageSongs,
     canManageSetlists,
     canAccessStage,
     stageSettings,
@@ -263,7 +261,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
         computeFixedPopoverPos(
           actionMenuTarget.anchorEl,
           actionMenuTarget.kind === 'separator' ? 240 : 288,
-          actionMenuTarget.kind === 'separator' ? 190 : 320
+          actionMenuTarget.kind === 'separator' ? 190 : 220
         )
       );
     };
@@ -435,19 +433,11 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
   const hasDirector = Boolean(setlist.directorUid || setlist.directorName?.trim());
   const trimmedNotes = setlist.notes?.trim() || '';
 
-  const isDeroule = variant === 'deroule';
-
   return (
     <>
       {/* Direction & Setlist Notes Rows */}
       {!hideHeaderMeta && (allowReorderAndRemove || hasDirector) && (
-        <div
-          className={
-            isDeroule
-              ? 'px-3.5 sm:px-4 py-2 bg-slate-50/80 dark:bg-[#141419] border-b border-slate-200/70 dark:border-[#22222B] flex items-center justify-between gap-3 flex-wrap'
-              : 'px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap'
-          }
-        >
+        <div className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
           <span className="text-xs font-medium text-slate-600 dark:text-gray-400 shrink-0">
             Direction
           </span>
@@ -477,13 +467,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
       )}
 
       {!hideHeaderMeta && trimmedNotes && (
-        <div
-          className={
-            isDeroule
-              ? 'px-3.5 sm:px-4 py-2.5 bg-white dark:bg-[#101014] border-b border-slate-200/70 dark:border-[#22222B]'
-              : 'px-3.5 sm:px-4 py-2.5'
-          }
-        >
+        <div className="px-3.5 sm:px-4 py-2.5">
           <SetlistNotesCallout notes={trimmedNotes} />
         </div>
       )}
@@ -545,15 +529,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
         <>
           {/* Quick filter input when setlist has 5+ songs */}
           {!hideSongSearch && resolvedSongs.length >= 5 && (
-            <div
-              className={
-                hideHeaderMeta
-                  ? 'py-2'
-                  : isDeroule
-                    ? 'px-3.5 sm:px-4 py-2 border-b border-slate-100 dark:border-[#1E1E26]'
-                    : 'px-3.5 sm:px-4 py-2.5'
-              }
-            >
+            <div className={hideHeaderMeta ? 'py-2' : 'px-3.5 sm:px-4 py-2.5'}>
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -621,13 +597,11 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               className={`hidden sm:flex items-center gap-2 text-[11px] font-medium text-slate-400 dark:text-gray-500 border-b border-slate-100 dark:border-[#1E1E24] pb-1.5 pt-1 ${
                 hideHeaderMeta
                   ? '-mx-2.5 sm:-mx-3 px-3'
-                  : isDeroule
-                    ? 'bg-white dark:bg-[#101014] pl-5 pr-3 pt-2'
-                    : 'bg-white dark:bg-[#16161B] px-3 pt-2'
+                  : 'bg-white dark:bg-[#16161B] px-3 pt-2'
               }`}
             >
               {allowReorderAndRemove && !isFiltering && <span className="w-6 shrink-0" />}
-              <span className={`${isDeroule ? 'w-5' : 'w-6'} shrink-0 text-right`}>#</span>
+              <span className="w-6 shrink-0 text-right">#</span>
               <span className="flex-1 min-w-0">Chant</span>
               <span className="w-16 shrink-0 text-center">Ton.</span>
               <span className="w-12 shrink-0 text-right">BPM</span>
@@ -659,9 +633,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               className={`${
                 hideHeaderMeta
                   ? 'divide-y divide-slate-100 dark:divide-[#1E1E24] -mx-2.5 sm:-mx-3'
-                  : isDeroule
-                    ? 'rounded-b-xl bg-white dark:bg-[#101014] divide-y divide-slate-100 dark:divide-[#1C1C23] py-1'
-                    : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A]'
+                  : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A]'
               } ${
                 draggingKey ? 'overflow-visible' : 'overflow-hidden'
               }`}
@@ -690,7 +662,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                   onSaveSeparator={handleSaveSeparator}
                   onCancelEditSeparator={() => setEditingSeparatorId(null)}
                   onDeleteSeparator={handleDeleteSeparator}
-                  variant={variant}
                   onLaunchLive={onLaunchLive}
                   onOpenKeyEditor={(eKey, sId, anchorEl) => {
                     setActionMenuTarget(null);
@@ -728,9 +699,7 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               className={`${
                 hideHeaderMeta
                   ? 'divide-y divide-slate-100 dark:divide-[#1E1E24] -mx-2.5 sm:-mx-3'
-                  : isDeroule
-                    ? 'rounded-b-xl bg-white dark:bg-[#101014] divide-y divide-slate-100 dark:divide-[#1C1C23] py-1'
-                    : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A]'
+                  : 'rounded-b-xl bg-white dark:bg-[#16161B] divide-y divide-slate-100 dark:divide-[#22222A]'
               } overflow-hidden`}
             >
               {filteredEntries.map((entry) => (
@@ -765,7 +734,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                             : { kind: 'separator', entryKey: entry.entryKey, sepId: entry.id, anchorEl }
                         );
                       }}
-                      variant={variant}
                     />
                   ) : (
                     <SetlistRowContent
@@ -781,7 +749,6 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                       isFiltering={isFiltering}
                       isMobileReorderActive={isMobileReorderActive}
                       isActionMenuOpen={actionMenuTarget?.entryKey === entry.entryKey}
-                      variant={variant}
                       onLaunchLive={onLaunchLive}
                       onOpenKeyEditor={(eKey, sId, anchorEl) => {
                         setActionMenuTarget(null);
@@ -928,7 +895,8 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
               setActionMenuTarget(null);
               setConfirmRemoveSongId(null);
             };
-            const hasManageSection = allowManageSetlistKeys || allowSelectLeads;
+            const hasMediaAction =
+              Boolean(targetSong.youtubeUrl?.trim() || targetSong.spotifyUrl?.trim()) || canManageSongs;
             const isConfirmingRemove = confirmRemoveSongId === targetSong.id;
 
             return (
@@ -969,97 +937,50 @@ export const SetlistSongsPanel: React.FC<SetlistSongsPanelProps> = ({
                     </button>
                   </div>
 
-                  {/* Quick playback actions */}
-                  <div className="p-2 sm:p-1.5 space-y-0.5">
-                    {canAccessStage && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          closeMenu();
-                          onLaunchLive(setlist, actionMenuTarget.idx);
-                        }}
-                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg text-left text-sm sm:text-xs font-medium text-slate-800 dark:text-gray-100 hover:bg-slate-100 dark:hover:bg-[#1F1F28] flex items-center gap-2.5 transition-colors cursor-pointer"
-                      >
-                        <Play className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600 dark:text-emerald-400 fill-current shrink-0" />
-                        <span>Lancer en mode Live</span>
-                      </button>
-                    )}
-
-                    <MediaPlayerActionButton
-                      song={targetSong}
-                      variant="menu"
-                      onAction={closeMenu}
-                      className="min-h-[44px] sm:min-h-0 rounded-lg text-sm sm:text-xs"
-                    />
-                  </div>
-
-                  {/* Musical overrides (Key & Lead) */}
-                  {hasManageSection && (
-                    <div className="p-2 sm:p-1.5 border-t border-slate-100 dark:border-[#22222A] space-y-1.5">
-                      {allowManageSetlistKeys && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const { entryKey, songId, anchorEl } = actionMenuTarget;
-                            closeMenu();
-                            setEditingKeyTarget({ entryKey, songId, anchorEl });
-                          }}
-                          className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg text-left text-sm sm:text-xs font-medium text-slate-800 dark:text-gray-100 hover:bg-slate-100 dark:hover:bg-[#1F1F28] flex items-center justify-between gap-2.5 transition-colors cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2.5 min-w-0">
-                            <Music2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                            <span>Tonalité de la setlist</span>
-                          </span>
-                          <span className="font-mono font-semibold text-xs text-slate-600 dark:text-gray-300 shrink-0">
-                            {keyState.setlistKeyDisplay || 'Définir'}
-                          </span>
-                        </button>
-                      )}
-
-                      {allowSelectLeads && (
-                        <div className="px-3 py-1.5 space-y-1">
-                          <label className="flex items-center gap-2 text-xs sm:text-[11px] font-medium text-slate-500 dark:text-gray-400">
-                            <UserRound className="w-3.5 h-3.5 shrink-0" />
-                            <span>Lead du chant</span>
-                          </label>
-                          <PlanningLeadMemberSelect
-                            valueUid={resolvedLead.isInherited ? null : resolvedLead.uid}
-                            valueName={resolvedLead.isInherited ? null : resolvedLead.name}
-                            users={allUsers}
-                            availabilitiesForDate={availabilitiesForDate}
-                            emptyLabel={leadEmptyLabel}
-                            allowEmpty={true}
-                            ariaLabel={`Lead pour ${cleanTitle}`}
-                            onChange={(next) =>
-                              void updateSetlistSongOverride(
-                                setlist.id,
-                                targetSong.id,
-                                buildSongLeadOverridePatch(setlist, next)
-                              )
-                            }
-                            className="w-full min-h-[42px] sm:min-h-0 sm:h-8 rounded-lg px-2.5 border border-slate-200 dark:border-[#2E2E38] bg-slate-50 dark:bg-[#191921] text-xs font-medium text-slate-800 dark:text-gray-100 cursor-pointer"
-                          />
-                        </div>
-                      )}
+                  {/* Quick media action */}
+                  {hasMediaAction && (
+                    <div className="p-2 sm:p-1.5 space-y-0.5">
+                      <MediaPlayerActionButton
+                        song={targetSong}
+                        variant="menu"
+                        onAction={closeMenu}
+                        className="min-h-[44px] sm:min-h-0 rounded-lg text-sm sm:text-xs"
+                      />
                     </div>
                   )}
 
-                  {/* Destructive action & separator insertion separated clearly at bottom */}
-                  {allowReorderAndRemove && (
-                    <div className="p-2 sm:p-1.5 border-t border-slate-100 dark:border-[#22222A] space-y-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const insertAfter = actionMenuTarget.rawIndex;
-                          closeMenu();
-                          void handleInsertSeparator(insertAfter);
-                        }}
-                        className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg text-left text-sm sm:text-xs font-medium text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#1F1F28] flex items-center gap-2.5 transition-colors cursor-pointer"
-                      >
-                        <SeparatorHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                        <span>Insérer un séparateur dessous</span>
-                      </button>
+                  {/* Lead override */}
+                  {allowSelectLeads && (
+                    <div className={`p-2 sm:p-1.5 space-y-1.5 ${hasMediaAction ? 'border-t border-slate-100 dark:border-[#22222A]' : ''}`}>
+                      <div className="px-3 py-1.5 space-y-1">
+                        <label className="flex items-center gap-2 text-xs sm:text-[11px] font-medium text-slate-500 dark:text-gray-400">
+                          <UserRound className="w-3.5 h-3.5 shrink-0" />
+                          <span>Lead du chant</span>
+                        </label>
+                        <PlanningLeadMemberSelect
+                          valueUid={resolvedLead.isInherited ? null : resolvedLead.uid}
+                          valueName={resolvedLead.isInherited ? null : resolvedLead.name}
+                          users={allUsers}
+                          availabilitiesForDate={availabilitiesForDate}
+                          emptyLabel={leadEmptyLabel}
+                          allowEmpty={true}
+                          ariaLabel={`Lead pour ${cleanTitle}`}
+                          onChange={(next) =>
+                            void updateSetlistSongOverride(
+                              setlist.id,
+                              targetSong.id,
+                              buildSongLeadOverridePatch(setlist, next)
+                            )
+                          }
+                          className="w-full min-h-[42px] sm:min-h-0 sm:h-8 rounded-lg px-2.5 border border-slate-200 dark:border-[#2E2E38] bg-slate-50 dark:bg-[#191921] text-xs font-medium text-slate-800 dark:text-gray-100 cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  )}
 
+                  {/* Destructive action */}
+                  {allowReorderAndRemove && (
+                    <div className={`p-2 sm:p-1.5 space-y-0.5 ${(hasMediaAction || allowSelectLeads) ? 'border-t border-slate-100 dark:border-[#22222A]' : ''}`}>
                       <button
                         type="button"
                         onClick={() => {
@@ -1169,7 +1090,6 @@ interface SetlistRowSharedProps {
   isFiltering: boolean;
   isMobileReorderActive: boolean;
   isActionMenuOpen: boolean;
-  variant?: 'default' | 'deroule';
   onLaunchLive: (setlist: Setlist, startIndex?: number) => void;
   onOpenKeyEditor: (entryKey: string, songId: string, anchorEl: HTMLButtonElement) => void;
   onOpenActionMenu: (entryKey: string, songId: string, idx: number, anchorEl: HTMLButtonElement) => void;
@@ -1250,7 +1170,6 @@ const SortableSetlistRow: React.FC<SortableSetlistRowProps> = ({
           onCancelEdit={onCancelEditSeparator}
           onDelete={onDeleteSeparator}
           onOpenActionMenu={(anchorEl) => onOpenSeparatorMenu(entry.entryKey, entry.id, anchorEl)}
-          variant={rest.variant}
           dragHandlePointerDown={handlePointerDown}
         />
       ) : (
@@ -1281,7 +1200,6 @@ interface SetlistSeparatorRowContentProps {
   onCancelEdit: () => void;
   onDelete: (sepId: string) => Promise<void>;
   onOpenActionMenu: (anchorEl: HTMLButtonElement) => void;
-  variant?: 'default' | 'deroule';
   dragHandlePointerDown?: (e: React.PointerEvent<HTMLButtonElement>) => void;
 }
 
@@ -1302,10 +1220,8 @@ const SetlistSeparatorRowContent: React.FC<SetlistSeparatorRowContentProps> = ({
   onCancelEdit,
   onDelete,
   onOpenActionMenu,
-  variant = 'default',
   dragHandlePointerDown
 }) => {
-  const isDeroule = variant === 'deroule';
   const canDrag = Boolean(dragHandlePointerDown) && !isFiltering && totalCount > 1;
   const labelInputRef = useRef<HTMLInputElement>(null);
 
@@ -1323,9 +1239,7 @@ const SetlistSeparatorRowContent: React.FC<SetlistSeparatorRowContentProps> = ({
           e.preventDefault();
           void onSave(sepId);
         }}
-        className={`flex flex-wrap sm:flex-nowrap items-center gap-2 bg-slate-100/90 dark:bg-[#1C1C26] ${
-          isDeroule ? 'pl-3 sm:pl-5 pr-2 sm:pr-3 py-2' : 'px-2.5 sm:px-3 py-2'
-        }`}
+        className="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-slate-100/90 dark:bg-[#1C1C26] px-2.5 sm:px-3 py-2"
       >
         <input
           ref={labelInputRef}
@@ -1392,9 +1306,7 @@ const SetlistSeparatorRowContent: React.FC<SetlistSeparatorRowContentProps> = ({
 
   return (
     <div
-      className={`flex items-center gap-2 bg-slate-100/75 dark:bg-[#1A1A22] group transition-colors ${
-        isDeroule ? 'pl-3 sm:pl-5 pr-2 sm:pr-3 py-2' : 'px-2.5 sm:px-3 py-2'
-      }`}
+      className="flex items-center gap-2 bg-slate-100/75 dark:bg-[#1A1A22] group transition-colors px-2.5 sm:px-3 py-2"
     >
       {allowReorderAndRemove && (
         <button
@@ -1476,13 +1388,11 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
   isFiltering,
   isMobileReorderActive,
   isActionMenuOpen,
-  variant = 'default',
   onLaunchLive,
   onOpenKeyEditor,
   onOpenActionMenu,
   dragHandlePointerDown
 }) => {
-  const isDeroule = variant === 'deroule';
   const override = setlist.songOverrides?.[song.id];
   const keyState = getSetlistRowKeyState({ setlist, song, personalKeys, notation });
   const effectiveTempo = override?.tempo ?? song.bpm ?? song.tempo;
@@ -1522,11 +1432,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
 
   return (
     <div
-      className={`flex items-center gap-2 transition-colors group ${
-        isDeroule
-          ? 'pl-3 sm:pl-5 pr-2 sm:pr-3 py-2.5 sm:py-2 hover:bg-slate-50/90 dark:hover:bg-[#17171D]'
-          : 'px-2.5 sm:px-3 py-2.5 sm:py-2 hover:bg-slate-50/80 dark:hover:bg-[#1A1A22]'
-      }`}
+      className="flex items-center gap-2 transition-colors group px-2.5 sm:px-3 py-2.5 sm:py-2 hover:bg-slate-50/80 dark:hover:bg-[#1A1A22]"
     >
       {/* Drag handle: visible on mobile only during Reorder mode; subtle on desktop */}
       {allowReorderAndRemove && (
@@ -1558,11 +1464,9 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
       {/* Track index */}
       <span
         aria-hidden="true"
-        className={`shrink-0 font-mono tabular-nums text-[11px] font-medium text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors ${
-          isDeroule ? 'w-5 text-right' : 'w-5 sm:w-6 text-right'
-        }`}
+        className="shrink-0 font-mono tabular-nums text-[11px] font-medium text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors w-5 sm:w-6 text-right"
       >
-        {isDeroule ? `${idx + 1}.` : String(idx + 1).padStart(2, '0')}
+        {String(idx + 1).padStart(2, '0')}
       </span>
 
       {/* Title + Artist + Distinct Lead (tap opens Live) */}
@@ -1572,13 +1476,7 @@ const SetlistRowContent: React.FC<SetlistRowContentProps> = ({
         title={`Ouvrir « ${cleanTitle} » en mode Live`}
         className="flex-1 min-w-0 min-h-[44px] sm:min-h-[36px] flex flex-col justify-center text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 py-0.5"
       >
-        <span
-          className={
-            isDeroule
-              ? 'text-[13.5px] sm:text-[13px] font-medium text-slate-900 dark:text-gray-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 leading-snug break-words sm:truncate transition-colors'
-              : 'text-[14px] sm:text-[13.5px] font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 leading-snug break-words sm:truncate transition-colors'
-          }
-        >
+        <span className="text-[14px] sm:text-[13.5px] font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 leading-snug break-words sm:truncate transition-colors">
           {cleanTitle}
         </span>
 

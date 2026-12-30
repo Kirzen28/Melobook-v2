@@ -9,7 +9,8 @@ import { AppSelect } from '../AppSelect';
 import { PadControl } from '../PadControl';
 import { ResponsivePopoverSheet } from '../ResponsivePopoverSheet';
 import { SectionStructureSheet } from './SectionStructureSheet';
-import { ChevronDown, ChevronUp, Columns, CornerDownLeft, ExternalLink, Eye, EyeOff, FileEdit, Layers, LayoutGrid, ListTree, Maximize2, Minimize2, Minus, MoreVertical, Music, Pencil, Play, Plus, Radio, RotateCcw, Settings2, Share2, SlidersHorizontal, Sun, X } from 'lucide-react';
+import { MediaLinkSearchPanel } from '../MediaLinkSearchPanel';
+import { ChevronDown, ChevronUp, Columns, CornerDownLeft, Eye, EyeOff, FileEdit, Layers, LayoutGrid, ListTree, Maximize2, Minimize2, Minus, MoreVertical, Music, Pencil, Play, Plus, Radio, RotateCcw, Search, Settings2, Share2, SlidersHorizontal, Sun, X } from 'lucide-react';
 
 export interface SongReaderJumpAndSettingsProps {
   activePadSemitone: number;
@@ -156,7 +157,12 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
   const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef<boolean>(false);
   const [isJumpMenuOpen, setIsJumpMenuOpen] = useState(false);
+  const [showMediaLinkSearch, setShowMediaLinkSearch] = useState(false);
   const jumpMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setShowMediaLinkSearch(false);
+  }, [song?.id, showYoutubeConfig, showSpotifyConfig]);
 
   useEscapeKey(isJumpMenuOpen, () => setIsJumpMenuOpen(false));
 
@@ -691,6 +697,39 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                           </button>
                         </div>
                       </div>
+
+                      {/* Disposition */}
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-semibold text-slate-600 dark:text-gray-400">
+                          Disposition
+                        </div>
+                        <div className="grid grid-cols-2 p-0.5 rounded-lg bg-white dark:bg-[#0E0E12] border border-slate-300 dark:border-[#262630] shadow-inner gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => updateStageSettings({ chordDiagramLayout: 'carousel' })}
+                            aria-pressed={(stageSettings.chordDiagramLayout || 'carousel') === 'carousel'}
+                            className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                              (stageSettings.chordDiagramLayout || 'carousel') === 'carousel'
+                                ? 'bg-blue-600 text-white shadow-xs font-bold'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Carrousel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateStageSettings({ chordDiagramLayout: 'grid' })}
+                            aria-pressed={stageSettings.chordDiagramLayout === 'grid'}
+                            className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                              stageSettings.chordDiagramLayout === 'grid'
+                                ? 'bg-blue-600 text-white shadow-xs font-bold'
+                                : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Grille
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1116,15 +1155,14 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                     </p>
                   )}
                   <div className="flex items-center justify-between text-[10px]">
-                    <a
-                      href={`https://www.youtube.com/results?search_query=${encodeURIComponent([parsedData.title || song.title, parsedData.artist || song.artist].filter(Boolean).join(' '))}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-2 py-0.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold transition-colors inline-flex items-center gap-1"
+                    <button
+                      type="button"
+                      onClick={() => setShowMediaLinkSearch((prev) => !prev)}
+                      className="px-2 py-0.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>Chercher sur YouTube pour copier le lien</span>
-                    </a>
+                      <Search className="w-3 h-3" />
+                      <span>Rechercher</span>
+                    </button>
                     {effectiveYoutubeUrl && (
                       <button
                         type="button"
@@ -1132,10 +1170,31 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                         onClick={() => handleSaveYoutubeUrl('')}
                         className="px-2 py-0.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold transition-colors cursor-pointer disabled:opacity-50"
                       >
-                        Retirer le lien
+                        Retirer
                       </button>
                     )}
                   </div>
+                  {showMediaLinkSearch && (
+                    <MediaLinkSearchPanel
+                      className="mt-2"
+                      title={parsedData.title || song?.title}
+                      artist={parsedData.artist || song?.artist}
+                      initialSource="youtube"
+                      hideTabs
+                      currentYoutubeUrl={youtubeInputUrl || effectiveYoutubeUrl}
+                      currentSpotifyUrl={spotifyInputUrl || effectiveSpotifyUrl}
+                      onSelectYoutube={(url) => {
+                        setYoutubeInputUrl(url);
+                        if (youtubeConfigError) setYoutubeConfigError(null);
+                        setShowMediaLinkSearch(false);
+                      }}
+                      onSelectSpotify={(url) => {
+                        setSpotifyInputUrl(url);
+                        setShowMediaLinkSearch(false);
+                      }}
+                      onClose={() => setShowMediaLinkSearch(false)}
+                    />
+                  )}
                 </div>
               )}
 
@@ -1179,25 +1238,45 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                     </button>
                   </div>
                   <div className="flex items-center justify-between text-[10px]">
-                    <a
-                      href={`https://open.spotify.com/search/${encodeURIComponent([parsedData.title || song.title, parsedData.artist || song.artist].filter(Boolean).join(' '))}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold transition-colors inline-flex items-center gap-1"
+                    <button
+                      type="button"
+                      onClick={() => setShowMediaLinkSearch((prev) => !prev)}
+                      className="px-2 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold transition-colors inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>Chercher sur Spotify pour copier le lien</span>
-                    </a>
+                      <Search className="w-3 h-3" />
+                      <span>Rechercher</span>
+                    </button>
                     {effectiveSpotifyUrl && (
                       <button
                         type="button"
                         onClick={() => handleSaveSpotifyUrl('')}
                         className="px-2 py-0.5 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold transition-colors cursor-pointer"
                       >
-                        Retirer le lien
+                        Retirer
                       </button>
                     )}
                   </div>
+                  {showMediaLinkSearch && (
+                    <MediaLinkSearchPanel
+                      className="mt-2"
+                      title={parsedData.title || song?.title}
+                      artist={parsedData.artist || song?.artist}
+                      initialSource="spotify"
+                      hideTabs
+                      currentYoutubeUrl={youtubeInputUrl || effectiveYoutubeUrl}
+                      currentSpotifyUrl={spotifyInputUrl || effectiveSpotifyUrl}
+                      onSelectYoutube={(url) => {
+                        setYoutubeInputUrl(url);
+                        if (youtubeConfigError) setYoutubeConfigError(null);
+                        setShowMediaLinkSearch(false);
+                      }}
+                      onSelectSpotify={(url) => {
+                        setSpotifyInputUrl(url);
+                        setShowMediaLinkSearch(false);
+                      }}
+                      onClose={() => setShowMediaLinkSearch(false)}
+                    />
+                  )}
                 </div>
               )}
             </div>

@@ -10,6 +10,7 @@ interface ChordDiagramStripProps {
   notation: NotationSystem;
   capo?: number;
   position: 'top' | 'bottom';
+  layout?: 'carousel' | 'grid';
   onOpenChord: (chord: string, rect: AnchorRect) => void;
 }
 
@@ -19,6 +20,7 @@ export const ChordDiagramStrip: React.FC<ChordDiagramStripProps> = ({
   notation,
   capo = 0,
   position,
+  layout = 'carousel',
   onOpenChord
 }) => {
   const entries = useMemo(
@@ -29,6 +31,10 @@ export const ChordDiagramStrip: React.FC<ChordDiagramStripProps> = ({
   if (entries.length === 0) return null;
 
   const isPiano = instrument === 'piano';
+  const isGrid = layout === 'grid';
+  const stopCarouselTouch = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!isGrid) e.stopPropagation();
+  };
 
   return (
     <section
@@ -37,7 +43,19 @@ export const ChordDiagramStrip: React.FC<ChordDiagramStripProps> = ({
         position === 'top' ? 'mb-3 pb-2.5 border-b' : 'mt-6 pt-3 border-t'
       } border-slate-200 dark:border-[#23232C] print:break-inside-avoid`}
     >
-      <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5">
+      <div
+        data-diagram-strip={isGrid ? undefined : 'true'}
+        data-edge-swipe-ignore={isGrid ? undefined : 'true'}
+        onTouchStart={stopCarouselTouch}
+        onTouchMove={stopCarouselTouch}
+        onTouchEnd={stopCarouselTouch}
+        onTouchCancel={stopCarouselTouch}
+        className={
+          isGrid
+            ? 'flex flex-wrap items-start gap-2 pb-0.5'
+            : 'flex items-center gap-2 overflow-x-auto overscroll-x-contain scrollbar-none pb-0.5'
+        }
+      >
         {entries.map(({ raw, data }) => {
           const guitarVoicing = data.guitarVoicings?.[0] || {
             frets: [-1, -1, -1, -1, -1, -1],

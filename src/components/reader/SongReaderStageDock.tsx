@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { StageSettings } from '../../types';
 import { MAX_SCROLL_SPEED, MIN_SCROLL_SPEED, SCROLL_SPEED_PRESETS, stepScrollSpeed } from '../../utils/stageDockUtils';
 import { ArrowUp, Check, ChevronLeft, ChevronRight, ChevronUp, Minus, Music2, Pause, Play, Plus, RotateCcw } from 'lucide-react';
@@ -21,6 +21,7 @@ export interface SongReaderStageDockProps {
   isMetronomePlaying: boolean;
   isSpeedMenuOpen: boolean;
   onNext: () => void;
+  onOpenMetronomeSettings?: () => void;
   onPrev: () => void;
   remainingTimeLabel: string;
   scrollSpeedMultiplier: number;
@@ -52,6 +53,7 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
   isMetronomePlaying,
   isSpeedMenuOpen,
   onNext,
+  onOpenMetronomeSettings,
   onPrev,
   remainingTimeLabel,
   scrollSpeedMultiplier,
@@ -64,6 +66,62 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
   stageSettings,
   wakeDock,
 }) => {
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const didLongPressRef = useRef<boolean>(false);
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleMetronomePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!onOpenMetronomeSettings || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    didLongPressRef.current = false;
+    longPressStartRef.current = { x: e.clientX, y: e.clientY };
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      longPressStartRef.current = null;
+      didLongPressRef.current = true;
+      setIsSpeedMenuOpen(false);
+      wakeDock();
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(25);
+        }
+      } catch {
+        // Ignore unsupported vibration
+      }
+      onOpenMetronomeSettings();
+    }, 450);
+  };
+
+  const handleMetronomePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const start = longPressStartRef.current;
+    if (!start) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
+      clearLongPressTimer();
+    }
+  };
+
+  const handleMetronomePointerUpOrCancel = () => {
+    clearLongPressTimer();
+  };
+
   return (
     <>
       {/* Unified Bottom Stage Dock — Single Compact Pill with Integrated Progress Bar */}
@@ -260,17 +318,41 @@ export const SongReaderStageDock: React.FC<SongReaderStageDockProps> = ({
 
               <div aria-hidden="true" className="w-px h-6 bg-slate-300/80 dark:bg-[#2E2E38] shrink-0" />
 
-              {/* Quick Metronome / BPM Pulse Toggle */}
+              {/* Quick Metronome / BPM Pulse Toggle (long press opens settings) */}
               <button
                 type="button"
+                onPointerDown={handleMetronomePointerDown}
+                onPointerMove={handleMetronomePointerMove}
+                onPointerUp={handleMetronomePointerUpOrCancel}
+                onPointerCancel={handleMetronomePointerUpOrCancel}
+                onPointerLeave={handleMetronomePointerUpOrCancel}
+                onContextMenu={(e) => {
+                  if (onOpenMetronomeSettings) e.preventDefault();
+                }}
                 onClick={() => {
+                  if (didLongPressRef.current) {
+                    didLongPressRef.current = false;
+                    return;
+                  }
                   handleToggleMetronome();
                   wakeDock();
                 }}
                 aria-pressed={isMetronomePlaying}
-                aria-label={isMetronomePlaying ? `Arrêter le métronome (${effectiveTempo ?? '—'} BPM)` : effectiveTempo ? `Lancer le métronome (${effectiveTempo} BPM)` : 'Définir le tempo pour lancer le métronome'}
-                title={isMetronomePlaying ? `Arrêter le métronome (${effectiveTempo ?? '—'} BPM)` : effectiveTempo ? `Lancer le métronome (${effectiveTempo} BPM)` : 'Définir le tempo pour lancer le métronome'}
-                className={`h-11 px-2.5 sm:h-9 sm:px-2.5 rounded-xl border text-xs font-mono tabular-nums font-bold flex items-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 cursor-pointer whitespace-nowrap shrink-0 ${
+                aria-label={
+                  isMetronomePlaying
+                    ? `Arrêter le métronome (${effectiveTempo ?? '—'} BPM). Appui long pour ouvrir les réglages.`
+                    : effectiveTempo
+                      ? `Lancer le métronome (${effectiveTempo} BPM). Appui long pour ouvrir les réglages.`
+                      : 'Définir le tempo et ouvrir les réglages du métronome'
+                }
+                title={
+                  isMetronomePlaying
+                    ? `Arrêter le métronome (${effectiveTempo ?? '—'} BPM) · Appui long : réglages`
+                    : effectiveTempo
+                      ? `Lancer le métronome (${effectiveTempo} BPM) · Appui long : réglages`
+                      : 'Définir le tempo · Appui long : réglages'
+                }
+                className={`h-11 px-2.5 sm:h-9 sm:px-2.5 rounded-xl border text-xs font-mono tabular-nums font-bold flex items-center gap-1.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 cursor-pointer whitespace-nowrap shrink-0 select-none ${
                   isMetronomePlaying
                     ? isMetronomeBeatPulse && !stageSettings.reduceMotion
                       ? 'bg-teal-600 border-teal-400 text-white scale-[1.04] ring-2 ring-teal-400/50'

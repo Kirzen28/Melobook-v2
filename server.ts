@@ -17,6 +17,12 @@ import { searchWorshipTogether, getWorshipTogetherSongDetail } from './server/wo
 import { searchLaCuerda, getLaCuerdaSongDetail } from './server/laCuerdaService';
 import { searchCifraClub, getCifraClubSongDetail } from './server/cifraClubService';
 import { lookupSongBpm, type BpmLookupCandidate } from './server/bpmLookupService';
+import {
+  searchMediaLinks,
+  searchMediaLinksBySource,
+  type MediaLinkSearchResult,
+  type MediaSearchSource
+} from './server/mediaLinkSearchService';
 import { decodeHtmlEntities } from './src/utils/htmlEntities';
 import { getYouTubeVideoId, formatDurationToMMSS, stripBracketedChords } from './src/utils/chordUtils';
 import { PresentationMediaCache } from './server/mediaStore';
@@ -573,6 +579,49 @@ async function startServer() {
     } catch (err: any) {
       console.error('Erreur /api/lookup-bpm:', err);
       return res.status(500).json({ ok: false, error: 'Erreur lors de la recherche du BPM.' });
+    }
+  });
+
+  // Unified YouTube + grounded Spotify link search (24h LRU/TTL cache)
+  const mediaLinkSearchCache = new BoundedTtlCache<string, MediaLinkSearchResult>({
+    maxEntries: 300,
+    ttlMs: 24 * 60 * 60 * 1000
+  });
+
+  app.get('/api/search-media-links', requireFirebaseAuth, externalSearchLimiter, async (req, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      const rawSource = typeof req.query.source === 'string' ? req.query.source.trim().toLowerCase() : '';
+      if (!q) {
+        return res.status(400).json({ ok: false, error: 'Saisissez un titre ou un artiste à rechercher.' });
+      }
+      if (q.length > 200) {
+        return res.status(400).json({ ok: false, error: 'Requête trop longue (max 200 caractères).' });
+      }
+      if (rawSource && rawSource !== 'youtube' && rawSource !== 'spotify') {
+        return res.status(400).json({ ok: false, error: 'Plateforme invalide (youtube ou spotify).' });
+      }
+
+      const source = rawSource ? (rawSource as MediaSearchSource) : null;
+      const cacheKey = `v2|${source || 'all'}|${q.toLowerCase()}`;
+      if (mediaLinkSearchCache.has(cacheKey)) {
+        return res.json({ ok: true, ...mediaLinkSearchCache.get(cacheKey)!, cached: true });
+      }
+
+      const result = source
+        ? await searchMediaLinksBySource(q, source, getRawAiClient(), 5)
+        : await searchMediaLinks(q, getRawAiClient(), 5);
+
+      const hasError = source
+        ? Boolean(result.errors[source])
+        : Boolean(result.errors.youtube || result.errors.spotify);
+      if (!hasError) {
+        mediaLinkSearchCache.set(cacheKey, result);
+      }
+      return res.json({ ok: true, ...result });
+    } catch (err: any) {
+      console.error('Erreur /api/search-media-links:', err);
+      return res.status(500).json({ ok: false, error: 'Erreur lors de la recherche des liens média.' });
     }
   });
 

@@ -1,13 +1,13 @@
 import React from 'react';
-import { NotificationType, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningEventTypesConfig, PlanningLocation, PlanningMoment, PlanningPole, PlanningRecurrenceFrequency, PlanningTeam, Setlist, Song, UserProfile } from '../../types';
+import { NotificationType, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningEventTypesConfig, PlanningLocation, PlanningPole, PlanningRecurrenceFrequency, PlanningTeam, Setlist, UserProfile } from '../../types';
 import { UserAvatar } from '../../utils/avatarPresets';
 import { formatMemberDisplayName, resolveMemberDisplayNameByUid } from '../../utils/memberNameUtils';
 import { MODAL_BACKDROP_MOTION, STAGE_EASE } from '../../utils/motionPresets';
-import { AVAILABILITY_STATUS_META, PLANNING_POLE_ORDER, PlanningRecurrenceDurationPreset, RECURRENCE_FREQUENCY_LABELS, buildDefaultPlanningEventTitle, formatPlanningDateFr, formatPlanningDateLongFr, isValidIsoDate, normalizePlanningTimeFromEight, resolveDerouleSetlistEntries, resolveLocationRehearsalDefaults, resolvePlanningLocationAddress, resolveTeamDefaultLocationPatch, sanitizeDerouleSetlistMoments } from '../../utils/planningUtils';
-import { PlanningDerouleSetlistsEditor, PlanningDirectionsLink, PlanningEventTypeSelector, PlanningLeadMemberSelect, PlanningLocationSelector, PlanningTeamsMultiSelect, PlanningTimeSelect } from '../PlanningLogisticsControls';
+import { AVAILABILITY_STATUS_META, PLANNING_POLE_ORDER, PlanningRecurrenceDurationPreset, RECURRENCE_FREQUENCY_LABELS, buildDefaultPlanningEventTitle, formatPlanningDateFr, formatPlanningDateLongFr, isValidIsoDate, normalizePlanningTimeFromEight, resolveLocationRehearsalDefaults, resolvePlanningLocationAddress, resolveTeamDefaultLocationPatch } from '../../utils/planningUtils';
+import { PlanningDirectionsLink, PlanningEventTypeSelector, PlanningLeadMemberSelect, PlanningLocationSelector, PlanningTeamsMultiSelect, PlanningTimeSelect } from '../PlanningLogisticsControls';
 import { DarkDateInput } from '../SetlistDatePickerModal';
 import { CalendarScope, POLE_ICONS, PlanningTarget } from './planningManagerShared';
-import { AlertTriangle, ArrowUpRight, Ban, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Edit3, HelpCircle, Layers, ListMusic, Lock, MapPin, MoreHorizontal, Pencil, Plus, Repeat, Sliders, Sparkles, Trash2, UserCheck, Users, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Ban, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Edit3, HelpCircle, Layers, Lock, MapPin, MoreHorizontal, Pencil, Plus, Repeat, Sliders, Sparkles, Trash2, UserCheck, Users, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 
 export interface PlanningDayDetailDrawerProps {
@@ -23,7 +23,6 @@ export interface PlanningDayDetailDrawerProps {
   availByUidForDetailDate: Map<string, PlanningAvailability>;
   availCountsForDetailDate: any;
   availabilitiesForDetailDate: PlanningAvailability[];
-  canAccessStage: boolean;
   canEditRegieCatalog: boolean;
   canManagePlanning: boolean;
   canManageSetlists: boolean;
@@ -40,10 +39,7 @@ export interface PlanningDayDetailDrawerProps {
   detailNotes: string;
   detailServiceTime: string;
   detailTitle: string;
-  drawerDerouleTabRef: React.RefObject<HTMLButtonElement>;
   drawerMenuRef: React.RefObject<HTMLDivElement>;
-  drawerTab: 'team' | 'deroule';
-  drawerTeamTabRef: React.RefObject<HTMLButtonElement>;
   editRehDate: string;
   editRehLocation: string;
   editRehLocationAddress: string;
@@ -55,20 +51,14 @@ export interface PlanningDayDetailDrawerProps {
   effectiveCalendarScope: CalendarScope;
   eventSwitcherRef: React.RefObject<HTMLDivElement>;
   filteredMembersForSlotAdd: UserProfile[];
-  focusedDerouleSetlistId: string | null;
   handleAssignTeamsToActiveTarget: (teamIds: string[]) => Promise<void>;
   handleBackToInstrumentStep: () => void;
   handleConfirmAddSlot: (e: React.FormEvent) => Promise<void>;
   handleCreateLinkedRehearsal: (e: React.FormEvent) => Promise<void>;
   handleDeleteLinkedRehearsal: (rehearsalId: string) => Promise<void>;
-  handleDeleteSetlistFromDeroule: (st: Setlist) => Promise<void>;
-  handleDuplicateSetlist: (st: Setlist) => Promise<void>;
-  handleLaunchLive: (st: Setlist, startIndex?: number) => void;
-  handleOpenEditSetlistModal: (st: Setlist) => void;
   handleQuickAssignSlotMember: (user: UserProfile) => Promise<void>;
   handleQuickCreateEventType: (newType: string) => Promise<void>;
   handleRemoveSlot: (slotId: string) => Promise<void>;
-  handleSaveDerouleForActiveTarget: (nextEntries: PlanningMoment[]) => Promise<void>;
   handleSaveDetails: (e: React.FormEvent) => Promise<void>;
   handleSaveEditedRehearsal: (e: React.FormEvent, rehearsalTarget: PlanningTarget) => Promise<void>;
   handleSaveSlotRole: (slotId: string) => Promise<void>;
@@ -105,14 +95,12 @@ export interface PlanningDayDetailDrawerProps {
   selectedDate: string;
   selectedSkillAvailableCount: number;
   selectedSlotInstrument: string;
-  setAddSongTargetSetlistId: React.Dispatch<React.SetStateAction<string | null>>;
   setAddingPole: React.Dispatch<React.SetStateAction<PlanningPole | null>>;
   setApplyTeamId: React.Dispatch<React.SetStateAction<string>>;
   setApplyTeamMode: React.Dispatch<React.SetStateAction<'append' | 'replace'>>;
   setCalendarScope: React.Dispatch<React.SetStateAction<CalendarScope>>;
   setConfirmDeletePlanId: React.Dispatch<React.SetStateAction<string | null>>;
   setConfirmDeleteRehearsalId: React.Dispatch<React.SetStateAction<string | null>>;
-  setCreateSetlistTargetId: React.Dispatch<React.SetStateAction<string | null>>;
   setDetailCallTime: React.Dispatch<React.SetStateAction<string>>;
   setDetailEventCategory: React.Dispatch<React.SetStateAction<string>>;
   setDetailLocation: React.Dispatch<React.SetStateAction<string>>;
@@ -120,7 +108,6 @@ export interface PlanningDayDetailDrawerProps {
   setDetailNotes: React.Dispatch<React.SetStateAction<string>>;
   setDetailServiceTime: React.Dispatch<React.SetStateAction<string>>;
   setDetailTitle: React.Dispatch<React.SetStateAction<string>>;
-  setDrawerTab: React.Dispatch<React.SetStateAction<'team' | 'deroule'>>;
   setEditRehDate: React.Dispatch<React.SetStateAction<string>>;
   setEditRehLocation: React.Dispatch<React.SetStateAction<string>>;
   setEditRehLocationAddress: React.Dispatch<React.SetStateAction<string>>;
@@ -129,7 +116,6 @@ export interface PlanningDayDetailDrawerProps {
   setEditingRehearsalId: React.Dispatch<React.SetStateAction<string | null>>;
   setEditingSlotId: React.Dispatch<React.SetStateAction<string | null>>;
   setEditingSlotRole: React.Dispatch<React.SetStateAction<string>>;
-  setFocusedDerouleSetlistId: React.Dispatch<React.SetStateAction<string | null>>;
   setInlineRehDate: any;
   setInlineRehLocation: React.Dispatch<React.SetStateAction<string>>;
   setInlineRehLocationAddress: React.Dispatch<React.SetStateAction<string>>;
@@ -137,26 +123,19 @@ export interface PlanningDayDetailDrawerProps {
   setInlineRehTime: React.Dispatch<React.SetStateAction<string>>;
   setIsAddingRehearsalInline: React.Dispatch<React.SetStateAction<boolean>>;
   setIsApplyModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsCreateSetlistOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsDayDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsDrawerMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsEditingDetails: React.Dispatch<React.SetStateAction<boolean>>;
   setIsEventSwitcherOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsLinkExistingSetlistOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsLocationsModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsMakeRecurringOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsRegieSkillsModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsSaveAsTeamOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsSeriesDeleteModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setLinkSetlistSearch: React.Dispatch<React.SetStateAction<string>>;
   setMakeRecCreateSetlist: React.Dispatch<React.SetStateAction<boolean>>;
   setMakeRecCustomUntil: React.Dispatch<React.SetStateAction<string>>;
   setMakeRecDuration: React.Dispatch<React.SetStateAction<PlanningRecurrenceDurationPreset>>;
   setMakeRecFreq: React.Dispatch<React.SetStateAction<PlanningRecurrenceFrequency>>;
-  setNewSetDate: any;
-  setNewSetName: React.Dispatch<React.SetStateAction<string>>;
-  setNewSetNotes: React.Dispatch<React.SetStateAction<string>>;
-  setPdfModalSetlist: React.Dispatch<React.SetStateAction<Setlist | null>>;
   setSaveAsTeamName: React.Dispatch<React.SetStateAction<string>>;
   setSelectedPlanningTargetId: (id: string | null) => void;
   setShowAllMembersForInstrument: React.Dispatch<React.SetStateAction<boolean>>;
@@ -166,7 +145,6 @@ export interface PlanningDayDetailDrawerProps {
   setSlotCustomName: React.Dispatch<React.SetStateAction<string>>;
   setSlotExternalMode: React.Dispatch<React.SetStateAction<boolean>>;
   setSlotRoleLabel: React.Dispatch<React.SetStateAction<string>>;
-  setlists: Setlist[];
   setlistsById: Map<string, Setlist>;
   showAllMembersForInstrument: boolean;
   showDateAvailPanel: boolean;
@@ -181,7 +159,6 @@ export interface PlanningDayDetailDrawerProps {
   slotExternalMode: boolean;
   slotRoleLabel: string;
   slotSkillChoiceGroups: any;
-  songsById: Map<string, Song>;
   sortedMembersForDetailDate: UserProfile[];
   syncDetailDraftsFromTarget: (target: PlanningTarget) => void;
   targetsById: any;
@@ -207,7 +184,6 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
   availByUidForDetailDate,
   availCountsForDetailDate,
   availabilitiesForDetailDate,
-  canAccessStage,
   canEditRegieCatalog,
   canManagePlanning,
   canManageSetlists,
@@ -224,10 +200,7 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
   detailNotes,
   detailServiceTime,
   detailTitle,
-  drawerDerouleTabRef,
   drawerMenuRef,
-  drawerTab,
-  drawerTeamTabRef,
   editRehDate,
   editRehLocation,
   editRehLocationAddress,
@@ -239,20 +212,14 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
   effectiveCalendarScope,
   eventSwitcherRef,
   filteredMembersForSlotAdd,
-  focusedDerouleSetlistId,
   handleAssignTeamsToActiveTarget,
   handleBackToInstrumentStep,
   handleConfirmAddSlot,
   handleCreateLinkedRehearsal,
   handleDeleteLinkedRehearsal,
-  handleDeleteSetlistFromDeroule,
-  handleDuplicateSetlist,
-  handleLaunchLive,
-  handleOpenEditSetlistModal,
   handleQuickAssignSlotMember,
   handleQuickCreateEventType,
   handleRemoveSlot,
-  handleSaveDerouleForActiveTarget,
   handleSaveDetails,
   handleSaveEditedRehearsal,
   handleSaveSlotRole,
@@ -289,14 +256,12 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
   selectedDate,
   selectedSkillAvailableCount,
   selectedSlotInstrument,
-  setAddSongTargetSetlistId,
   setAddingPole,
   setApplyTeamId,
   setApplyTeamMode,
   setCalendarScope,
   setConfirmDeletePlanId,
   setConfirmDeleteRehearsalId,
-  setCreateSetlistTargetId,
   setDetailCallTime,
   setDetailEventCategory,
   setDetailLocation,
@@ -304,7 +269,6 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
   setDetailNotes,
   setDetailServiceTime,
   setDetailTitle,
-  setDrawerTab,
   setEditRehDate,
   setEditRehLocation,
   setEditRehLocationAddress,
@@ -313,7 +277,6 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
   setEditingRehearsalId,
   setEditingSlotId,
   setEditingSlotRole,
-  setFocusedDerouleSetlistId,
   setInlineRehDate,
   setInlineRehLocation,
   setInlineRehLocationAddress,
@@ -321,26 +284,19 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
   setInlineRehTime,
   setIsAddingRehearsalInline,
   setIsApplyModalOpen,
-  setIsCreateSetlistOpen,
   setIsDayDrawerOpen,
   setIsDrawerMenuOpen,
   setIsEditingDetails,
   setIsEventSwitcherOpen,
-  setIsLinkExistingSetlistOpen,
   setIsLocationsModalOpen,
   setIsMakeRecurringOpen,
   setIsRegieSkillsModalOpen,
   setIsSaveAsTeamOpen,
   setIsSeriesDeleteModalOpen,
-  setLinkSetlistSearch,
   setMakeRecCreateSetlist,
   setMakeRecCustomUntil,
   setMakeRecDuration,
   setMakeRecFreq,
-  setNewSetDate,
-  setNewSetName,
-  setNewSetNotes,
-  setPdfModalSetlist,
   setSaveAsTeamName,
   setSelectedPlanningTargetId,
   setShowAllMembersForInstrument,
@@ -350,7 +306,6 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
   setSlotCustomName,
   setSlotExternalMode,
   setSlotRoleLabel,
-  setlists,
   setlistsById,
   showAllMembersForInstrument,
   showDateAvailPanel,
@@ -361,7 +316,6 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
   slotExternalMode,
   slotRoleLabel,
   slotSkillChoiceGroups,
-  songsById,
   sortedMembersForDetailDate,
   syncDetailDraftsFromTarget,
   targetsById,
@@ -489,19 +443,11 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                         : null;
                       const teamLabel = assignedTeamLabelForActiveTarget;
                       const isRecurring = activeTarget.eventType === 'louange' && Boolean(activeTarget.assignment?.recurrenceId);
-                      const headerSetlistsCount = resolveDerouleSetlistEntries({
-                        assignment:
-                          activeTarget.eventType === 'repetition' && activeTarget.parentTargetId
-                            ? targetsById.get(activeTarget.parentTargetId)?.assignment
-                            : activeTarget.assignment,
-                        primarySetlist: activeTarget.setlist,
-                        setlistsById
-                      }).length;
                       const canEditHeaderSetlist = canManageSetlists && !activeTarget.isReadOnlyLinkedRehearsal;
 
                       return (
                         <div className="text-xs text-slate-500 dark:text-gray-400 space-y-1 tabular-nums leading-relaxed">
-                          {/* Ligne 1 : Événement, setlists et date */}
+                          {/* Ligne 1 : Événement et date */}
                           <div className="flex items-center gap-x-2 flex-wrap">
                             <span
                               className={`font-semibold ${
@@ -514,14 +460,6 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                                 ? 'Répétition'
                                 : activeTarget.assignment?.eventCategory || 'Culte'}
                             </span>
-                            {headerSetlistsCount > 0 && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-medium text-slate-600 dark:text-gray-300">
-                                  {headerSetlistsCount} {headerSetlistsCount > 1 ? 'setlists' : 'setlist'}
-                                </span>
-                              </>
-                            )}
                             <span aria-hidden="true">·</span>
                             <span className="capitalize font-medium text-slate-700 dark:text-gray-200">
                               {activeTarget.hasValidDate
@@ -585,8 +523,8 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                             </div>
                           )}
 
-                          {/* Ligne 5 : Direction de la setlist (quand une seule setlist est associée) */}
-                          {activeTarget.setlist && headerSetlistsCount <= 1 && (
+                          {/* Ligne 5 : Direction de la setlist */}
+                          {activeTarget.setlist && (
                             <div className="flex items-center gap-x-1.5 flex-wrap pt-0.5">
                               <UserCheck className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-gray-500" />
                               <span className="text-slate-600 dark:text-gray-400 shrink-0">
@@ -791,9 +729,6 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                                               if (activeTarget.setlist?.id) {
                                                 attachedSetlistIds.add(activeTarget.setlist.id);
                                               }
-                                              for (const entry of sanitizeDerouleSetlistMoments(activeTarget.assignment?.moments)) {
-                                                if (entry.setlistId) attachedSetlistIds.add(entry.setlistId);
-                                              }
 
                                               if (activeTarget.assignment?.id) {
                                                 await deletePlanningAssignment(activeTarget.assignment.id);
@@ -805,10 +740,7 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                                                     a =>
                                                       a.id !== activeTarget.assignment?.id &&
                                                       !linkedRehearsalIds.has(a.id) &&
-                                                      (a.setlistId === stId ||
-                                                        sanitizeDerouleSetlistMoments(a.moments).some(
-                                                          m => m.setlistId === stId
-                                                        ))
+                                                      a.setlistId === stId
                                                   );
                                                   if (isUsedElsewhere) continue;
                                                   const st = setlistsById.get(stId);
@@ -963,11 +895,6 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                         activeTarget.eventType === 'louange'
                           ? rehearsalsByParentId.get(activeTarget.id) || []
                           : [];
-                      const activeTargetDerouleEntries = resolveDerouleSetlistEntries({
-                        assignment: isReadOnlyRehearsal ? parentLouangeTarget?.assignment : activeTarget.assignment,
-                        primarySetlist: isReadOnlyRehearsal ? parentLouangeTarget?.setlist : activeTarget.setlist,
-                        setlistsById
-                      });
 
                       return (
                       <>
@@ -1216,113 +1143,7 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                           );
                         })()}
 
-                        {/* Drawer Tabs: Équipe vs Déroulé */}
-                        <div
-                          role="tablist"
-                          aria-label="Vues de l'événement"
-                          onKeyDown={(e) => {
-                            const order: Array<'team' | 'deroule'> = ['team', 'deroule'];
-                            const refs = {
-                              team: drawerTeamTabRef,
-                              deroule: drawerDerouleTabRef
-                            };
-                            const curIdx = order.indexOf(drawerTab);
-                            let nextTab: 'team' | 'deroule' | null = null;
-                            if (e.key === 'ArrowRight') {
-                              nextTab = order[(curIdx + 1) % order.length];
-                            } else if (e.key === 'ArrowLeft') {
-                              nextTab = order[(curIdx - 1 + order.length) % order.length];
-                            } else if (e.key === 'Home') {
-                              nextTab = order[0];
-                            } else if (e.key === 'End') {
-                              nextTab = order[order.length - 1];
-                            }
-                            if (nextTab) {
-                              e.preventDefault();
-                              setDrawerTab(nextTab);
-                              refs[nextTab].current?.focus();
-                            }
-                          }}
-                          className="grid grid-cols-2 gap-1.5 p-1.5 rounded-xl border border-slate-200/90 dark:border-[#25252E] bg-slate-100/90 dark:bg-[#131318]"
-                        >
-                          <button
-                            ref={drawerTeamTabRef}
-                            type="button"
-                            role="tab"
-                            id="planning-drawer-tab-team"
-                            aria-selected={drawerTab === 'team'}
-                            tabIndex={drawerTab === 'team' ? 0 : -1}
-                            onClick={() => setDrawerTab('team')}
-                            className={`group w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                              drawerTab === 'team'
-                                ? 'bg-blue-50/90 dark:bg-blue-500/15 border-blue-200 dark:border-blue-500/40 text-blue-900 dark:text-blue-100 shadow-xs'
-                                : 'border-transparent text-slate-600 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-[#1C1C23] hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                          >
-                            <Users
-                              className={`w-3.5 h-3.5 shrink-0 transition-colors ${
-                                drawerTab === 'team'
-                                  ? 'text-blue-600 dark:text-blue-400'
-                                  : 'text-slate-400 dark:text-gray-500 group-hover:text-blue-600 dark:group-hover:text-blue-400'
-                              }`}
-                            />
-                            <span className="truncate">Équipe</span>
-                            {canManagePlanning && (() => {
-                              const conflict = planningConflicts.byTargetId.get(activeTarget.id);
-                              const total = (conflict?.unavailableUids?.size || 0) + (conflict?.doubleBookedByUid?.size || 0);
-                              if (total === 0) return null;
-                              return (
-                                <span
-                                  title={conflict?.summaryTooltip || 'Conflits détectés'}
-                                  className="px-1.5 py-0.5 rounded-md bg-rose-500/15 dark:bg-rose-500/25 border border-rose-500/40 text-rose-700 dark:text-rose-200 text-[10px] font-bold tabular-nums leading-none shrink-0"
-                                >
-                                  {total}
-                                </span>
-                              );
-                            })()}
-                          </button>
-
-                          <button
-                            ref={drawerDerouleTabRef}
-                            type="button"
-                            role="tab"
-                            id="planning-drawer-tab-deroule"
-                            aria-selected={drawerTab === 'deroule'}
-                            tabIndex={drawerTab === 'deroule' ? 0 : -1}
-                            onClick={() => setDrawerTab('deroule')}
-                            className={`group w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                              drawerTab === 'deroule'
-                                ? 'bg-indigo-50/90 dark:bg-indigo-500/15 border-indigo-200 dark:border-indigo-500/40 text-indigo-950 dark:text-indigo-100 shadow-xs'
-                                : 'border-transparent text-slate-600 dark:text-gray-400 hover:bg-white/60 dark:hover:bg-[#1C1C23] hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                          >
-                            <ListMusic
-                              className={`w-3.5 h-3.5 shrink-0 transition-colors ${
-                                drawerTab === 'deroule'
-                                  ? 'text-indigo-600 dark:text-indigo-400'
-                                  : 'text-slate-400 dark:text-gray-500 group-hover:text-indigo-600 dark:group-hover:text-indigo-400'
-                              }`}
-                            />
-                            <span>{activeTargetDerouleEntries.length > 1 ? 'Setlists' : 'Setlist'}</span>
-                            {activeTargetDerouleEntries.length > 0 && (
-                              <span
-                                className={`text-[11px] font-mono tabular-nums transition-colors ${
-                                  drawerTab === 'deroule'
-                                    ? 'text-indigo-700 dark:text-indigo-300'
-                                    : 'text-slate-500 dark:text-gray-400'
-                                }`}
-                              >
-                                {activeTargetDerouleEntries.length}
-                              </span>
-                            )}
-                          </button>
-                        </div>
-
-                        <div
-                          role="tabpanel"
-                          aria-labelledby="planning-drawer-tab-team"
-                          hidden={drawerTab !== 'team'}
-                        >
+                        <div>
                           <div className="divide-y divide-slate-200/80 dark:divide-[#222226]">
                             {canManagePlanning && (() => {
                               const conflict = planningConflicts.byTargetId.get(activeTarget.id);
@@ -2574,57 +2395,6 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                               );
                             })}
                           </div>
-                        </div>
-
-                        <div
-                          role="tabpanel"
-                          aria-labelledby="planning-drawer-tab-deroule"
-                          hidden={drawerTab !== 'deroule'}
-                        >
-                          <PlanningDerouleSetlistsEditor
-                            entries={activeTargetDerouleEntries}
-                            canEdit={canEditActiveTarget}
-                            canEditSetlists={canEditActiveSetlist}
-                            canAccessStage={canAccessStage}
-                            readOnly={isReadOnlyRehearsal}
-                            resetKey={activeTarget.id}
-                            focusedSetlistId={focusedDerouleSetlistId}
-                            onClearFocusedSetlist={() => setFocusedDerouleSetlistId(null)}
-                            setlists={setlists}
-                            songsById={songsById}
-                            onChange={(nextEntries) => void handleSaveDerouleForActiveTarget(nextEntries)}
-                            onCreateSetlist={
-                              canEditActiveTarget && canEditActiveSetlist
-                                ? () => {
-                                    setCreateSetlistTargetId(activeTarget.id);
-                                    setNewSetDate(activeTarget.hasValidDate ? activeTarget.date : selectedDate);
-                                    setNewSetName(activeTarget.title || '');
-                                    setNewSetNotes('');
-                                    setIsCreateSetlistOpen(true);
-                                  }
-                                : undefined
-                            }
-                            onLinkSetlist={
-                              canEditActiveTarget && setlists.length > 0
-                                ? () => {
-                                    setLinkSetlistSearch('');
-                                    setIsLinkExistingSetlistOpen(true);
-                                  }
-                                : undefined
-                            }
-                            onLaunchLive={handleLaunchLive}
-                            onOpenAddSongs={
-                              canEditActiveSetlist
-                                ? (targetSt) => {
-                                    setAddSongTargetSetlistId(targetSt.id);
-                                  }
-                                : undefined
-                            }
-                            onOpenShareSetlist={(st) => setPdfModalSetlist(st)}
-                            onEditSetlist={canEditActiveSetlist ? handleOpenEditSetlistModal : undefined}
-                            onDuplicateSetlist={canEditActiveSetlist ? handleDuplicateSetlist : undefined}
-                            onDeleteSetlist={canEditActiveSetlist ? handleDeleteSetlistFromDeroule : undefined}
-                          />
                         </div>
                       </>
                       );

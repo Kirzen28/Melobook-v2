@@ -64,6 +64,7 @@ import {
 } from '../utils/artistUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
 import { BpmLookupList } from './BpmLookupList';
+import { MediaLinkSearchPanel } from './MediaLinkSearchPanel';
 import { lookupBpmOnline, type BpmLookupItem } from '../services/bpmLookupClient';
 import { 
   Save, 
@@ -248,6 +249,7 @@ export const SongEditor: React.FC = () => {
   const [youtubeUrl, setYoutubeUrl] = useState(selectedSong?.youtubeUrl || '');
   const [audioUrl, setAudioUrl] = useState(selectedSong?.audioUrl || '');
   const [spotifyUrl, setSpotifyUrl] = useState(selectedSong?.spotifyUrl || '');
+  const [isMediaSearchOpen, setIsMediaSearchOpen] = useState(false);
   const [notes, setNotes] = useState(selectedSong?.notes || '');
   const [contentChordPro, setContentChordPro] = useState(selectedSong?.contentChordPro || SAMPLE_TEMPLATE);
 
@@ -2605,11 +2607,36 @@ export const SongEditor: React.FC = () => {
 
           {/* Groupe 5 : Médias & Enregistrements externes */}
           <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222227] rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
-            <div className="pb-2.5 border-b border-slate-200 dark:border-[#1E1E24]">
+            <div className="pb-2.5 border-b border-slate-200 dark:border-[#1E1E24] flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-800 dark:text-gray-200">
                 Médias & Enregistrements externes
               </h3>
+              <button
+                type="button"
+                onClick={() => setIsMediaSearchOpen((prev) => !prev)}
+                aria-expanded={isMediaSearchOpen}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  isMediaSearchOpen
+                    ? 'bg-blue-600/15 border-blue-500/50 text-blue-700 dark:text-blue-300'
+                    : 'bg-[#EDF1F5] dark:bg-[#1A1A1E] hover:bg-blue-500/10 border-slate-300 dark:border-[#33333A] hover:border-blue-500/45 text-slate-700 dark:text-gray-200 hover:text-blue-700 dark:hover:text-blue-300'
+                }`}
+              >
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span>Rechercher YouTube &amp; Spotify</span>
+              </button>
             </div>
+
+            {isMediaSearchOpen && (
+              <MediaLinkSearchPanel
+                title={title}
+                artist={artist}
+                currentYoutubeUrl={youtubeUrl}
+                currentSpotifyUrl={spotifyUrl}
+                onSelectYoutube={(url) => setYoutubeUrl(url)}
+                onSelectSpotify={(url) => setSpotifyUrl(url)}
+                onClose={() => setIsMediaSearchOpen(false)}
+              />
+            )}
 
             <div className="grid grid-cols-12 gap-3.5 sm:gap-4 items-start">
               {/* Lien YouTube */}

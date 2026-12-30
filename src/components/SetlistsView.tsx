@@ -37,7 +37,6 @@ import {
   PlanningTimeSelect
 } from './PlanningLogisticsControls';
 import {
-  buildDerouleSetlistEntry,
   formatPlanningDateFr,
   getTodayIsoDate,
   isValidIsoDate,
@@ -661,15 +660,6 @@ export const SetlistsView: React.FC = () => {
 
       const resolvedCategory = eventCategory.trim() || planningEventTypesConfig.eventTypes[0] || 'Culte';
       const finalTitle = (eventTitle.trim() || createEventSetlist.name).slice(0, 200);
-      const initialDeroule = [
-        buildDerouleSetlistEntry(
-          {
-            id: createEventSetlist.id,
-            name: createEventSetlist.name
-          },
-          0
-        )
-      ];
 
       await savePlanningAssignment(
         {
@@ -689,7 +679,6 @@ export const SetlistsView: React.FC = () => {
           teamPresetIds: selectedTeams.length > 0 ? selectedTeams.map((t) => t.id) : null,
           teamPresetNames: selectedTeams.length > 0 ? selectedTeams.map((t) => t.name) : null,
           notes: eventNotes.trim() || undefined,
-          moments: initialDeroule,
           slots: initialSlots
         },
         { silent: true }

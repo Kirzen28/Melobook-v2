@@ -2,7 +2,7 @@ import React from 'react';
 import { SetlistSongOverride, Song } from '../../types';
 import { KeySelectorKeypad } from '../KeySelectorKeypad';
 import { ResponsivePopoverSheet } from '../ResponsivePopoverSheet';
-import { Check, Gauge, Loader2, Minus, Pause, Play, Plus, RotateCcw, Save, Search, SlidersHorizontal, User, Users, Vibrate } from 'lucide-react';
+import { Check, Gauge, Loader2, Minus, Pause, Play, Plus, RotateCcw, Save, Search, SlidersHorizontal, User, Users, Vibrate, Zap } from 'lucide-react';
 import { AppSelect, AppSelectOption } from '../AppSelect';
 import { BpmLookupList } from '../BpmLookupList';
 import { BpmRulerWheel, MAX_BPM, MIN_BPM } from './BpmRulerWheel';
@@ -177,11 +177,14 @@ export interface SongReaderTempoMenuSheetProps {
   currentBeat: number | null;
   effectiveTempo: number | null;
   effectiveTimeSignature: string;
+  anchor?: 'header' | 'dock';
+  enableBeatFlash: boolean;
   enableBeatVibration: boolean;
   handleResetTempoSession: () => void;
   handleSaveTempoSession: () => Promise<void>;
   handleSelectTimeSignature: (sig: string) => void;
   handleTapTempo: () => void;
+  handleToggleBeatFlash: () => void;
   handleToggleBeatVibration: () => void;
   handleToggleMetronome: () => void;
   handleUpdateTempo: (newBpm: number) => void;
@@ -207,11 +210,14 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
   currentBeat,
   effectiveTempo,
   effectiveTimeSignature,
+  anchor = 'header',
+  enableBeatFlash,
   enableBeatVibration,
   handleResetTempoSession,
   handleSaveTempoSession,
   handleSelectTimeSignature,
   handleTapTempo,
+  handleToggleBeatFlash,
   handleToggleBeatVibration,
   handleToggleMetronome,
   handleUpdateTempo,
@@ -316,8 +322,12 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
         }}
         ariaLabel="Tempo et métronome"
         mobileTitle="Tempo"
-        desktopStyle={tempoPopoverStyle}
-        desktopClassName="absolute top-full mt-1.5 z-50 w-[320px] max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-2xl shadow-2xl p-3.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border"
+        desktopStyle={anchor === 'dock' ? undefined : tempoPopoverStyle}
+        desktopClassName={
+          anchor === 'dock'
+            ? 'fixed bottom-[88px] left-1/2 -translate-x-1/2 z-[60] w-[320px] max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-2xl shadow-2xl p-3.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border'
+            : 'absolute top-full mt-1.5 z-50 w-[320px] max-w-[calc(100vw-24px)] bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E36] rounded-2xl shadow-2xl p-3.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100 box-border'
+        }
       >
         {/* Top bar: Tempo + beat indicator | Signature + Flash icon + Search icon */}
         <div className="flex items-center justify-between gap-2 mb-3">
@@ -376,7 +386,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
               onClick={handleToggleBeatVibration}
               aria-pressed={enableBeatVibration}
               aria-label={enableBeatVibration ? 'Désactiver la vibration au battement' : 'Activer la vibration au battement'}
-              title={enableBeatVibration ? 'Vibration active' : 'Activer la vibration à chaque battement'}
+              title={enableBeatVibration ? 'Vibration active (Android)' : 'Activer la vibration au battement (Android)'}
               className={`h-9 w-9 sm:h-8 sm:w-8 rounded-xl border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0 ${
                 enableBeatVibration
                   ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border-emerald-500/50'
@@ -384,6 +394,21 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
               }`}
             >
               <Vibrate className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleBeatFlash}
+              aria-pressed={enableBeatFlash}
+              aria-label={enableBeatFlash ? "Désactiver le flash écran au battement" : "Activer le flash écran au battement"}
+              title={enableBeatFlash ? "Flash écran actif" : "Flash visuel à chaque battement (utile sur iPhone/iPad)"}
+              className={`h-9 w-9 sm:h-8 sm:w-8 rounded-xl border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer shrink-0 ${
+                enableBeatFlash
+                  ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border-amber-500/50'
+                  : 'bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] text-slate-600 dark:text-gray-300 border-slate-300 dark:border-[#30303A]'
+              }`}
+            >
+              <Zap className={`w-4 h-4 ${enableBeatFlash ? 'fill-current' : ''}`} />
             </button>
 
             <button

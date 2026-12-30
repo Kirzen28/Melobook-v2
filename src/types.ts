@@ -183,6 +183,7 @@ export interface StageSettings {
   showChordDiagrams?: boolean;
   chordDiagramInstrument?: 'guitar' | 'piano';
   chordDiagramPosition?: 'top' | 'bottom';
+  chordDiagramLayout?: 'carousel' | 'grid';
 }
 
 export interface SongTypographySettings {
@@ -418,48 +419,6 @@ export interface PlanningLocation {
 
 export type PlanningRecurrenceFrequency = 'weekly' | 'biweekly' | 'monthly';
 
-export type BuiltinPlanningMomentType =
-  | 'accueil'
-  | 'louange'
-  | 'predication'
-  | 'sainte_cene'
-  | 'priere'
-  | 'temoignage'
-  | 'bapteme'
-  | 'autre';
-
-export type PlanningMomentType = BuiltinPlanningMomentType | (string & {});
-
-export type PlanningMomentTypeColor =
-  | 'sky'
-  | 'emerald'
-  | 'indigo'
-  | 'rose'
-  | 'purple'
-  | 'amber'
-  | 'cyan'
-  | 'slate';
-
-export interface PlanningMomentTypeOption {
-  value: PlanningMomentType;
-  label: string;
-  color: PlanningMomentTypeColor;
-}
-
-export interface PlanningMoment {
-  id: string;
-  order: number;
-  label: string;
-  momentType?: PlanningMomentType;
-  startTime?: string | null;
-  durationMinutes?: number | null;
-  speakerUid?: string | null;
-  speakerName?: string | null;
-  techNotes?: string | null;
-  setlistId?: string | null;
-  setlistName?: string | null;
-}
-
 export interface PlanningAssignment {
   id: string;
   groupId: string;
@@ -485,7 +444,6 @@ export interface PlanningAssignment {
   recurrenceFrequency?: PlanningRecurrenceFrequency | null;
   recurrenceUntil?: string | null;
   slots: PlanningSlot[];
-  moments?: PlanningMoment[];
   notes?: string;
   updatedBy?: string;
   updatedByName?: string;
@@ -558,13 +516,6 @@ export interface MemberSkillsConfig {
 export interface PlanningEventTypesConfig {
   id: 'event_types';
   eventTypes: string[];
-  updatedBy?: string;
-  updatedAt?: any;
-}
-
-export interface PlanningMomentTypesConfig {
-  id: 'moment_types';
-  momentTypes: PlanningMomentTypeOption[];
   updatedBy?: string;
   updatedAt?: any;
 }

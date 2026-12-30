@@ -5,22 +5,15 @@ import {
   PLANNING_HALF_HOUR_SLOTS,
   PLANNING_POLE_META,
   type DayTimelineTargetLike,
-  appendSetlistToDerouleMoments,
-  applyPlanningMomentsOrder,
-  bindSetlistToLouangeMoments,
-  hasPlanningMomentsOrderChanged,
   buildAssignedRolesByUid,
   buildDayTimelineLayout,
   buildGoogleMapsDirectionsUrl,
   buildLinkedRehearsalSyncPatch,
-  buildPlanningMomentTypeSlug,
   buildPlanningPoleMetaMap,
   buildPoleRoleSuggestions,
-  buildPresetMomentsForEvent,
   buildSongLeadOverridePatch,
   buildTimeSelectOptions,
   computeRecurrenceEndDate,
-  computeTotalMomentsDuration,
   countAvailableMembers,
   countAvailableMembersForSkill,
   countSlotsByPole,
@@ -38,35 +31,25 @@ import {
   generateRecurringDates,
   getAssignmentForSetlist,
   getNextAvailabilityStatus,
-  getPlanningMomentTypeMeta,
   getWeekDatesForDate,
   groupRehearsalsByDate,
-  inferPlanningMomentTypeFromLabel,
   isValidIsoDate,
   makeAvailabilityDocId,
   memberHasSkillMatch,
   normalizePlanningTimeFromEight,
   mergeTeamMembersIntoSlots,
   normalizePlanningEventType,
-  normalizePlanningMomentType,
   normalizePreferredPlanningPoles,
   parseTimeToMinutes,
-  removeSetlistFromDerouleMoments,
-  reorderPlanningMoments,
   resolveAssignmentTeamIds,
   resolveAssignmentTeams,
-  resolveDerouleSetlistEntries,
   resolveMembersForTeamScope,
   findPlanningLocationByName,
   resolveLocationRehearsalDefaults,
   resolvePlanningLocationAddress,
-  resolvePrimarySetlistFromDeroule,
   resolveSetlistSongLead,
   resolveTeamDefaultLocationPatch,
-  sanitizeDerouleSetlistMoments,
   sanitizePlanningEventTypesConfig,
-  sanitizePlanningMomentTypesConfig,
-  sanitizePlanningMoments,
   sanitizePlanningSlots,
   sanitizePlanningTeamIds,
   sanitizePlanningTeamMembers,
@@ -834,153 +817,11 @@ assert.equal(dayLayout.timedEntries[2].columnCount, 2);
 assert.equal(dayLayout.timedEntries[3].kind, 'linked_rehearsal');
 assert.equal(dayLayout.timedEntries[3].columnCount, 1);
 
-// Two-level Planning: Event presets & ordered Moments
-assert.equal(inferPlanningMomentTypeFromLabel('Sainte Cène'), 'sainte_cene');
-assert.equal(inferPlanningMomentTypeFromLabel('Louange & Adoration'), 'louange');
-assert.equal(inferPlanningMomentTypeFromLabel('Prédication du dimanche'), 'predication');
-
-const culteMoments = buildPresetMomentsForEvent('Culte', { id: 'st_main', name: 'Culte Matin' });
-assert.deepEqual(
-  culteMoments.map(m => `${m.order}:${m.label}:${m.momentType}`),
-  [
-    '0:Accueil:accueil',
-    '1:Louange:louange',
-    '2:Prédication:predication',
-    '3:Sainte Cène:sainte_cene',
-    '4:Prière:priere'
-  ]
-);
-assert.equal(culteMoments[1].setlistId, 'st_main');
-assert.equal(culteMoments[1].setlistName, 'Culte Matin');
-assert.equal(culteMoments[0].setlistId, undefined);
-assert.equal(computeTotalMomentsDuration(culteMoments), 85);
-
-const baptemeMoments = buildPresetMomentsForEvent('Baptême');
-assert.ok(baptemeMoments.some(m => m.momentType === 'bapteme'));
-
-const retraiteMoments = buildPresetMomentsForEvent('Retraite');
-assert.equal(retraiteMoments[0].label, 'Accueil');
-
-const customEventMoments = buildPresetMomentsForEvent('Soirée Jeunesse');
-assert.deepEqual(customEventMoments.map(m => m.momentType), ['accueil', 'louange', 'autre', 'priere']);
-
-const reordered = reorderPlanningMoments(culteMoments, 1, 'down');
-assert.equal(reordered[1].label, 'Prédication');
-assert.equal(reordered[2].label, 'Louange');
-assert.deepEqual(reordered.map(m => m.order), [0, 1, 2, 3, 4]);
-
-// Drag-reordered array still carries stale `order` properties until applyPlanningMomentsOrder reindexes
-const draggedOrder = [culteMoments[2], culteMoments[0], culteMoments[1], culteMoments[3], culteMoments[4]];
-assert.equal(hasPlanningMomentsOrderChanged(culteMoments, culteMoments), false);
-assert.equal(hasPlanningMomentsOrderChanged(culteMoments, draggedOrder), true);
-const appliedDragOrder = applyPlanningMomentsOrder(draggedOrder);
-assert.deepEqual(appliedDragOrder.map(m => `${m.order}:${m.label}`), [
-  '0:Prédication',
-  '1:Accueil',
-  '2:Louange',
-  '3:Sainte Cène',
-  '4:Prière'
-]);
-
-const sanitizedMoments = sanitizePlanningMoments([
-  { id: 'm2', order: 5, label: '  Prédication  ', durationMinutes: 35, startTime: '10:40' },
-  { id: 'm1', order: 1, label: 'Louange', momentType: 'louange' },
-  { id: 'm_empty', order: 2, label: '   ' }
-]);
-assert.equal(sanitizedMoments.length, 2);
-assert.deepEqual(sanitizedMoments.map(m => `${m.order}:${m.label}:${m.momentType}`), [
-  '0:Louange:louange',
-  '1:Prédication:predication'
-]);
-assert.equal(sanitizedMoments[1].durationMinutes, 35);
-
-const reboundMoments = bindSetlistToLouangeMoments(
-  [
-    { id: 'a', order: 0, label: 'Accueil', momentType: 'accueil' },
-    { id: 'b', order: 1, label: 'Louange', momentType: 'louange' },
-    { id: 'c', order: 2, label: 'Louange 2', momentType: 'louange', setlistId: 'already', setlistName: 'Keep Me' }
-  ],
-  { id: 'new_st', name: 'Setlist Dimanche' }
-);
-assert.equal(reboundMoments[0].setlistId, undefined);
-assert.equal(reboundMoments[1].setlistId, 'new_st');
-assert.equal(reboundMoments[1].setlistName, 'Setlist Dimanche');
-assert.equal(reboundMoments[2].setlistId, 'already');
-
 // Event types config sanitization
 const sanitizedCfg = sanitizePlanningEventTypesConfig({
   eventTypes: ['Culte', 'culte', 'Soirée']
 });
 assert.deepEqual(sanitizedCfg.eventTypes, ['Culte', 'Soirée']);
-
-// Moment types config sanitization, slug generation & custom type preservation
-const customSlug1 = buildPlanningMomentTypeSlug('Témoignage & Offrande', ['louange', 'accueil']);
-assert.equal(customSlug1, 'temoignage_offrande');
-const customSlugDup = buildPlanningMomentTypeSlug('Louange', ['louange', 'accueil']);
-assert.equal(customSlugDup, 'louange_2');
-
-const sanitizedMomentTypesCfg = sanitizePlanningMomentTypesConfig({
-  momentTypes: [
-    { value: 'louange', label: 'Louange', color: 'sky' },
-    { value: 'custom_temoignage', label: 'Témoignage', color: 'amber' },
-    { value: 'custom_temoignage', label: 'Doublon slug', color: 'rose' },
-    { value: '', label: 'Temps fort', color: 'invalid_color' }
-  ]
-});
-assert.equal(sanitizedMomentTypesCfg.momentTypes.length, 3);
-assert.deepEqual(
-  sanitizedMomentTypesCfg.momentTypes.map(t => `${t.value}:${t.label}:${t.color}`),
-  [
-    'louange:Louange:sky',
-    'custom_temoignage:Témoignage:amber',
-    'temps_fort:Temps fort:slate'
-  ]
-);
-
-assert.equal(normalizePlanningMomentType('custom_temoignage', 'Accueil'), 'custom_temoignage');
-assert.equal(normalizePlanningMomentType('invalid slug with spaces!', 'Sainte Cène'), 'sainte_cene');
-
-const customMeta = getPlanningMomentTypeMeta('custom_temoignage', sanitizedMomentTypesCfg.momentTypes);
-assert.deepEqual(customMeta, { value: 'custom_temoignage', label: 'Témoignage', color: 'amber' });
-
-const fallbackMeta = getPlanningMomentTypeMeta('deleted_custom_type', sanitizedMomentTypesCfg.momentTypes);
-assert.deepEqual(fallbackMeta, { value: 'deleted_custom_type', label: 'Deleted custom type', color: 'slate' });
-
-// Setlist-only Déroulé helpers
-const derouleCleaned = sanitizeDerouleSetlistMoments([
-  { id: 'old1', order: 0, label: 'Accueil', momentType: 'accueil' },
-  { id: 'old2', order: 2, label: 'Louange B', momentType: 'louange', setlistId: 'st_b', setlistName: 'Louange B', startTime: '11:00', techNotes: 'ignore' },
-  { id: 'old3', order: 1, label: 'Louange A', momentType: 'louange', setlistId: 'st_a', setlistName: 'Louange A', startTime: '10:00' }
-]);
-assert.equal(derouleCleaned.length, 2);
-assert.deepEqual(derouleCleaned.map(d => `${d.order}:${d.setlistId}:${d.startTime}`), [
-  '0:st_a:10:00',
-  '1:st_b:11:00'
-]);
-
-const derouleSetlistMap = new Map([
-  ['st_a', { id: 'st_a', groupId: 'g1', name: 'Louange Matin', date: '2026-12-20', songIds: ['s1'] }],
-  ['st_b', { id: 'st_b', groupId: 'g1', name: 'Louange Finale', date: '2026-12-20', songIds: ['s2'] }]
-]);
-const resolvedWithFallback = resolveDerouleSetlistEntries({
-  assignment: {
-    setlistId: 'st_a',
-    setlistName: 'Old Name',
-    moments: [{ id: 'old1', order: 0, label: 'Accueil', momentType: 'accueil' }]
-  },
-  setlistsById: derouleSetlistMap
-});
-assert.equal(resolvedWithFallback.length, 1);
-assert.equal(resolvedWithFallback[0].setlistId, 'st_a');
-assert.equal(resolvedWithFallback[0].setlistName, 'Louange Matin');
-
-const appendedDeroule = appendSetlistToDerouleMoments(resolvedWithFallback, { id: 'st_b', name: 'Louange Finale' }, '11:15');
-assert.equal(appendedDeroule.length, 2);
-assert.deepEqual(resolvePrimarySetlistFromDeroule(appendedDeroule), { setlistId: 'st_a', setlistName: 'Louange Matin' });
-
-const afterRemoveFirst = removeSetlistFromDerouleMoments(appendedDeroule, { setlistId: 'st_a' });
-assert.equal(afterRemoveFirst.length, 1);
-assert.deepEqual(resolvePrimarySetlistFromDeroule(afterRemoveFirst), { setlistId: 'st_b', setlistName: 'Louange Finale' });
 
 assert.equal(
   getAssignmentForSetlist(

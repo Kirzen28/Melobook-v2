@@ -13,6 +13,8 @@ import {
 import { 
   initializeFirestore, 
   memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   getFirestore, 
   setLogLevel,
   collection, 
@@ -82,13 +84,22 @@ const targetDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).fi
 
 let firestoreInstance;
 try {
-  // memoryLocalCache avoids IndexedDbTransactionError when the browser/iframe drops IndexedDB connections
+  // Prefer persistent IndexedDB cache to cut Firestore reads on reloads; fall back to memory if unavailable
   firestoreInstance = initializeFirestore(app, {
     experimentalForceLongPolling: true,
-    localCache: memoryLocalCache()
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager()
+    })
   }, targetDatabaseId);
 } catch {
-  firestoreInstance = getFirestore(app, targetDatabaseId);
+  try {
+    firestoreInstance = initializeFirestore(app, {
+      experimentalForceLongPolling: true,
+      localCache: memoryLocalCache()
+    }, targetDatabaseId);
+  } catch {
+    firestoreInstance = getFirestore(app, targetDatabaseId);
+  }
 }
 
 export const db = firestoreInstance;

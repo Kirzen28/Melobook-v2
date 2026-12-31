@@ -30,6 +30,27 @@ export const getFirestoreWriteErrorMessage = (
   return 'Échec de la synchronisation serveur — vérifiez votre connexion et réessayez.';
 };
 
+export const getFirestoreReadErrorMessage = (
+  error: unknown,
+  isOnline = typeof navigator === 'undefined' ? true : navigator.onLine
+): string | null => {
+  const code = (error as { code?: string } | null)?.code;
+  if (!isOnline || code === 'unavailable' || code === 'cancelled') return null;
+  if (code === 'resource-exhausted') {
+    return 'Quota Firestore quotidien atteint — les chants et setlists ne peuvent pas être lus avant la réinitialisation (minuit heure du Pacifique).';
+  }
+  if (code === 'permission-denied' || code === 'unauthenticated') {
+    return 'Permission refusée — impossible de lire les chants et setlists de cet espace.';
+  }
+  if (code === 'failed-precondition' || code === 'invalid-argument') {
+    return 'Requête refusée par Firestore — impossible de charger les données de cet espace.';
+  }
+  const msg = (error as { message?: string } | null)?.message;
+  return msg
+    ? `Erreur de lecture Firestore : ${msg}`
+    : 'Erreur de lecture Firestore — impossible de charger les données de cet espace.';
+};
+
 export const stripUndefined = <T extends Record<string, any>>(obj: T): T => {
   const result: Record<string, any> = {};
   for (const [k, v] of Object.entries(obj)) {
@@ -143,6 +164,7 @@ export interface AppContextType {
   currentLibrary: Group | null;
   songs: Song[];
   setlists: Setlist[];
+  librarySyncError?: string | null;
   activeTab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin';
   setActiveTab: (tab: 'dashboard' | 'repertoire' | 'setlists' | 'planning' | 'members' | 'stage' | 'groups' | 'editor' | 'settings' | 'tuner' | 'presentation' | 'roadmap' | 'changelog' | 'superadmin') => void;
   canGoBackTab: boolean;
@@ -252,8 +274,8 @@ export interface AppContextType {
   deleteSetlistHistory: (id: string) => Promise<void>;
   
   createGroup: (name: string, description?: string) => Promise<string>;
-  updateGroup: (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>>) => Promise<boolean>;
-  deleteGroup: (groupId: string, options?: { deleteAssociatedData?: boolean }) => Promise<boolean>;
+  updateGroup: (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName' | 'defaultPlanningView'>>) => Promise<boolean>;
+  deleteGroup: (groupId: string, options?: { deleteAssociatedData?: boolean; silent?: boolean }) => Promise<boolean>;
   joinGroup: (inviteCode: string, requestedAccesses?: AccessPermission[]) => Promise<boolean>;
   switchGroup: (groupId: string) => void;
   assignMembersToGroup: (groupId: string, memberUids: string[]) => Promise<boolean>;
@@ -261,7 +283,7 @@ export interface AppContextType {
   setGroupMembers: (groupId: string, memberUids: string[]) => Promise<boolean>;
   // Aliases Bibliothèque
   createLibrary: (name: string, description?: string) => Promise<string>;
-  updateLibrary: (libraryId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>>) => Promise<boolean>;
+  updateLibrary: (libraryId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName' | 'defaultPlanningView'>>) => Promise<boolean>;
   deleteLibrary: (libraryId: string, options?: { deleteAssociatedData?: boolean }) => Promise<boolean>;
   joinLibrary: (inviteCode: string, requestedAccesses?: AccessPermission[]) => Promise<boolean>;
   switchLibrary: (libraryId: string) => void;

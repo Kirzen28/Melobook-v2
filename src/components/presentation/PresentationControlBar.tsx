@@ -3,15 +3,11 @@ import { ExternalDisplayStatus } from '../../utils/presentationUtils';
 import {
   AlertTriangle,
   CheckCircle2,
-  Eraser,
   ExternalLink,
-  EyeOff,
   Keyboard,
   Monitor,
   QrCode,
   Radio,
-  Sliders,
-  Snowflake,
   Tv,
   X,
 } from 'lucide-react';
@@ -29,12 +25,6 @@ export interface PresentationControlBarProps {
   countdownActive: boolean;
   isMediaLive: boolean;
   isBibleLive: boolean;
-  toggleBlackout: () => void;
-  toggleTextHidden: () => void;
-  toggleFreeze: () => void;
-  isSettingsOpen: boolean;
-  hasCustomSettings: boolean;
-  onToggleSettings: () => void;
   isMobileMonitorOpen: boolean;
   onToggleMobileMonitor: () => void;
 }
@@ -52,12 +42,6 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
   countdownActive,
   isMediaLive,
   isBibleLive,
-  toggleBlackout,
-  toggleTextHidden,
-  toggleFreeze,
-  isSettingsOpen,
-  hasCustomSettings,
-  onToggleSettings,
   isMobileMonitorOpen,
   onToggleMobileMonitor,
 }) => {
@@ -99,8 +83,8 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
   return (
     <>
       <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222228] rounded-2xl p-3 sm:px-4 sm:py-3 shadow-sm flex flex-col gap-3 mb-4">
-        {/* Row 1: Output connection status (quiet, non-button readout) left + Primary external screen action right */}
-        <div className="flex items-center justify-between gap-3 flex-wrap pb-2.5 border-b border-slate-200/80 dark:border-[#202028]">
+        {/* Single-row top bar: Output connection status left + Mobile monitor, shortcuts, pairing & external screen right */}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <div
             role="status"
             aria-live="polite"
@@ -146,7 +130,36 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap ml-auto">
+            <button
+              type="button"
+              onClick={onToggleMobileMonitor}
+              aria-expanded={isMobileMonitorOpen}
+              className={`lg:hidden h-9 px-3 rounded-xl border text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                isMobileMonitorOpen
+                  ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+                  : 'bg-white dark:bg-[#17171F] border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222D]'
+              }`}
+              title="Afficher le moniteur en direct"
+            >
+              <Monitor className="w-3.5 h-3.5 shrink-0" />
+              <span>Moniteur</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowShortcutsModal(true)}
+              className="h-9 px-2.5 rounded-xl bg-white dark:bg-[#17171F] border border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222D] font-medium text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              title="Raccourcis clavier de la régie (?)"
+              aria-label="Afficher les raccourcis clavier de la régie"
+            >
+              <Keyboard className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Raccourcis</span>
+              <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-[#22222B] border border-slate-300 dark:border-[#343442] text-[10px] font-mono leading-none text-slate-500 dark:text-gray-400">
+                ?
+              </kbd>
+            </button>
+
             <button
               type="button"
               onClick={onOpenPairing}
@@ -176,143 +189,6 @@ export const PresentationControlBar: React.FC<PresentationControlBarProps> = ({
                   : "Ouvrir l'écran"}
               </span>
               <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" />
-            </button>
-          </div>
-        </div>
-
-        {/* Row 2: Live emergency controls tray (left) clearly separated from settings & help tools (right) */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div
-            role="group"
-            aria-label="Contrôles d'urgence en direct"
-            className="flex items-center gap-1 bg-slate-100/90 dark:bg-[#17171F] p-1 border border-slate-200 dark:border-[#282834] rounded-xl flex-wrap"
-          >
-            <button
-              type="button"
-              onClick={toggleBlackout}
-              aria-pressed={isBlackout}
-              className={`h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-                isBlackout
-                  ? 'bg-amber-600 hover:bg-amber-500 border-amber-500 text-white shadow-xs'
-                  : 'bg-white/90 dark:bg-[#20202A] border-slate-200 dark:border-[#323240] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#282834] hover:border-slate-300 dark:hover:border-[#3C3C4A]'
-              }`}
-              title="Masquer l'écran externe en noir (Touche B)"
-            >
-              <EyeOff className="w-3.5 h-3.5 shrink-0" />
-              <span>Noir</span>
-              <kbd
-                className={`px-1 py-0.5 rounded border text-[10px] font-mono leading-none ${
-                  isBlackout
-                    ? 'bg-black/20 border-white/30 text-white'
-                    : 'bg-white dark:bg-[#22222B] border-slate-300 dark:border-[#343442] text-slate-500 dark:text-gray-400'
-                }`}
-              >
-                B
-              </kbd>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleTextHidden}
-              aria-pressed={isTextHidden}
-              className={`h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
-                isTextHidden
-                  ? 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500 text-white shadow-xs'
-                  : 'bg-white/90 dark:bg-[#20202A] border-slate-200 dark:border-[#323240] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#282834] hover:border-slate-300 dark:hover:border-[#3C3C4A]'
-              }`}
-              title="Fond seul : masquer paroles et versets (Touche C)"
-            >
-              <Eraser className="w-3.5 h-3.5 shrink-0" />
-              <span>Fond seul</span>
-              <kbd
-                className={`px-1 py-0.5 rounded border text-[10px] font-mono leading-none ${
-                  isTextHidden
-                    ? 'bg-black/20 border-white/30 text-white'
-                    : 'bg-white dark:bg-[#22222B] border-slate-300 dark:border-[#343442] text-slate-500 dark:text-gray-400'
-                }`}
-              >
-                C
-              </kbd>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleFreeze}
-              aria-pressed={isFrozen}
-              className={`h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
-                isFrozen
-                  ? 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500 text-white shadow-xs'
-                  : 'bg-white/90 dark:bg-[#20202A] border-slate-200 dark:border-[#323240] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#282834] hover:border-slate-300 dark:hover:border-[#3C3C4A]'
-              }`}
-              title="Figer l'écran salle pour préparer la suite sans coupure (Touche G)"
-            >
-              <Snowflake className="w-3.5 h-3.5 shrink-0" />
-              <span>{isFrozen ? 'Figé' : 'Figer'}</span>
-              <kbd
-                className={`px-1 py-0.5 rounded border text-[10px] font-mono leading-none ${
-                  isFrozen
-                    ? 'bg-black/20 border-white/30 text-white'
-                    : 'bg-white dark:bg-[#22222B] border-slate-300 dark:border-[#343442] text-slate-500 dark:text-gray-400'
-                }`}
-              >
-                G
-              </kbd>
-            </button>
-          </div>
-
-          {/* Quieter configuration & help tools */}
-          <div className="flex items-center gap-2 flex-wrap ml-auto">
-            <button
-              type="button"
-              onClick={onToggleMobileMonitor}
-              aria-expanded={isMobileMonitorOpen}
-              className={`lg:hidden h-9 px-3 rounded-xl border text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                isMobileMonitorOpen
-                  ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
-                  : 'bg-white dark:bg-[#17171F] border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222D]'
-              }`}
-              title="Afficher le moniteur en direct"
-            >
-              <Monitor className="w-3.5 h-3.5 shrink-0" />
-              <span>Moniteur</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleSettings}
-              aria-expanded={isSettingsOpen}
-              className={`h-9 px-3 rounded-xl border text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                isSettingsOpen
-                  ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
-                  : countdownActive
-                  ? 'bg-blue-600/10 hover:bg-blue-600/20 border-blue-500/40 text-blue-700 dark:text-blue-300'
-                  : 'bg-white dark:bg-[#17171F] border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222D]'
-              }`}
-              title="Ouvrir les réglages (Texte, Fond, Décompte, Animation)"
-            >
-              <Sliders className="w-3.5 h-3.5 shrink-0" />
-              <span>Réglages</span>
-              {!isSettingsOpen && hasCustomSettings && (
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    countdownActive ? 'bg-blue-500' : 'bg-purple-500'
-                  }`}
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowShortcutsModal(true)}
-              className="h-9 px-2.5 rounded-xl bg-white dark:bg-[#17171F] border border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#22222D] font-medium text-xs transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              title="Raccourcis clavier de la régie (?)"
-              aria-label="Afficher les raccourcis clavier de la régie"
-            >
-              <Keyboard className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Raccourcis</span>
-              <kbd className="px-1 py-0.5 rounded bg-slate-100 dark:bg-[#22222B] border border-slate-300 dark:border-[#343442] text-[10px] font-mono leading-none text-slate-500 dark:text-gray-400">
-                ?
-              </kbd>
             </button>
           </div>
         </div>

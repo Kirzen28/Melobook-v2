@@ -95,7 +95,7 @@ export const RoadmapView: React.FC = () => {
         setLoading(false);
       },
       (err) => {
-        setLoadError('Impossible de charger la Roadmap pour le moment.');
+        setLoadError(err?.message || 'Impossible de charger la Roadmap pour le moment.');
         setLoading(false);
         console.error(err);
       }

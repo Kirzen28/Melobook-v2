@@ -2486,7 +2486,21 @@ export const PresentationManager: React.FC = () => {
       setIsBlackout={setIsBlackout}
       setIsTextHidden={setIsTextHidden}
       setLiveDirectSlideIndex={setLiveDirectSlideIndex}
+      toggleBlackout={toggleBlackout}
+      toggleTextHidden={toggleTextHidden}
       toggleFreeze={toggleFreeze}
+      isSettingsOpen={isSettingsMenuOpen}
+      hasCustomSettings={hasCustomSettings}
+      onToggleSettings={() => {
+        setIsMobileMonitorOpen(false);
+        setIsSettingsMenuOpen((prev) => {
+          const next = !prev;
+          if (next && countdownActive) {
+            setSettingsMenuTab('countdown');
+          }
+          return next;
+        });
+      }}
     />
   );
 
@@ -2506,26 +2520,12 @@ export const PresentationManager: React.FC = () => {
         countdownActive={countdownActive}
         isMediaLive={Boolean(liveDirectMedia?.isActive)}
         isBibleLive={Boolean(liveDirectBible || currentQueueItem?.type === 'bible')}
-        toggleBlackout={toggleBlackout}
-        toggleTextHidden={toggleTextHidden}
-        toggleFreeze={toggleFreeze}
-        isSettingsOpen={isSettingsMenuOpen}
-        hasCustomSettings={hasCustomSettings}
-        onToggleSettings={() => {
-          setIsSettingsMenuOpen((prev) => {
-            const next = !prev;
-            if (next && countdownActive) {
-              setSettingsMenuTab('countdown');
-            }
-            return next;
-          });
-        }}
         isMobileMonitorOpen={isMobileMonitorOpen}
         onToggleMobileMonitor={() => setIsMobileMonitorOpen((prev) => !prev)}
       />
 
       {/* 2-column layout: Pupitre/Module (left) -> Live Monitor + Queue sidebar (right) */}
-      <div className={`flex flex-col lg:flex-row gap-4 items-stretch ${activePupitreTab === 'songs' ? 'lg:h-[calc(100dvh-var(--app-header-offset)-8.25rem)] lg:min-h-[560px]' : ''}`}>
+      <div className={`flex flex-col lg:flex-row gap-4 items-stretch ${activePupitreTab === 'songs' ? 'lg:h-[calc(100dvh-var(--app-header-offset)-5rem)] lg:min-h-[560px]' : ''}`}>
         {/* Left: Pupitre (ordered text rows) / Bible / Média */}
         <div className="w-full lg:flex-1 lg:min-w-0 lg:h-full lg:min-h-0 flex flex-col">
           <PresentationModulePanel
@@ -2603,6 +2603,12 @@ export const PresentationManager: React.FC = () => {
             setLiveDirectSlideIndex={setLiveDirectSlideIndex}
             setSelectedSecondarySongId={setSelectedSecondarySongId}
             setShowBilingualModal={setShowBilingualModal}
+            handleAddSetlist={handleAddSetlist}
+            queuedSetlistIds={queuedSetlistIds}
+            setIsAddSongModalOpen={setIsAddSongModalOpen}
+            setSongModalSearch={setSongModalSearch}
+            setlists={setlists}
+            songsById={songsById}
             visibleQueueCount={visibleQueueCount}
           />
         </div>

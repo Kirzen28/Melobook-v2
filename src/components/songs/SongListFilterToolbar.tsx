@@ -46,6 +46,7 @@ export interface SongListFilterToolbarProps {
   setAuthorFilterSearch: React.Dispatch<React.SetStateAction<string>>;
   setCategoryFilterSearch: React.Dispatch<React.SetStateAction<string>>;
   setExportNotification: React.Dispatch<React.SetStateAction<string | null>>;
+  setIsArtistManagerOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsAuthorFilterOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsCategoryFilterOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsCategoryManagerOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -107,6 +108,7 @@ export const SongListFilterToolbar: React.FC<SongListFilterToolbarProps> = ({
   setAuthorFilterSearch,
   setCategoryFilterSearch,
   setExportNotification,
+  setIsArtistManagerOpen,
   setIsAuthorFilterOpen,
   setIsCategoryFilterOpen,
   setIsCategoryManagerOpen,
@@ -609,25 +611,36 @@ export const SongListFilterToolbar: React.FC<SongListFilterToolbarProps> = ({
                 </div>
 
                 {/* Footer bar */}
-                <div className="flex items-center justify-between pt-2 mt-2 border-t border-slate-200 dark:border-[#222224]">
-                  {selectedAuthors.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAuthors([])}
-                      className="text-[11px] text-slate-600 dark:text-gray-400 hover:text-rose-800 dark:hover:text-rose-400 transition-colors"
-                    >
-                      Tout désélectionner
-                    </button>
-                  ) : (
-                    <span />
-                  )}
+                <div className="flex items-center justify-between gap-2 pt-2 mt-2 border-t border-slate-200 dark:border-[#222224]">
                   <button
                     type="button"
-                    onClick={() => setIsAuthorFilterOpen(false)}
-                    className="px-3 py-1 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-700 dark:text-gray-300 text-[11px] font-medium border border-slate-300 dark:border-[#333] transition-colors"
+                    onClick={() => {
+                      setIsAuthorFilterOpen(false);
+                      setIsArtistManagerOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-[11px] font-semibold border border-blue-300 dark:border-blue-800/50 transition-colors cursor-pointer"
                   >
-                    Fermer
+                    <User className="w-3 h-3" />
+                    <span>Gérer</span>
                   </button>
+                  <div className="flex items-center gap-1.5">
+                    {selectedAuthors.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAuthors([])}
+                        className="px-2 py-1 rounded bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-[11px] font-medium text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800/40 transition-colors cursor-pointer"
+                      >
+                        Effacer
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsAuthorFilterOpen(false)}
+                      className="px-3 py-1 rounded bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-700 dark:text-gray-300 text-[11px] font-medium border border-slate-300 dark:border-[#333] transition-colors cursor-pointer"
+                    >
+                      Fermer
+                    </button>
+                  </div>
                 </div>
 
               </div>

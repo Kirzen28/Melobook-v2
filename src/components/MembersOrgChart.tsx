@@ -144,7 +144,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
 }) => {
   const [isRootCollapsed, setIsRootCollapsed] = useState(false);
   const [collapsedTeamIds, setCollapsedTeamIds] = useState<Record<string, boolean>>({});
-  const [collapsedPoleKeys, setCollapsedPoleKeys] = useState<Record<string, boolean>>({});
+  const [expandedPoleKeys, setExpandedPoleKeys] = useState<Record<string, boolean>>({});
   const [isUnassignedCollapsed, setIsUnassignedCollapsed] = useState(false);
   const [confirmDeleteTeamId, setConfirmDeleteTeamId] = useState<string | null>(null);
 
@@ -250,7 +250,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
 
   const toggleCollapsePole = (teamId: string, pole: PlanningPole) => {
     const key = `${teamId}:${pole}`;
-    setCollapsedPoleKeys(prev => ({ ...prev, [key]: !prev[key] }));
+    setExpandedPoleKeys(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
   const hasUnassignedColumn =
@@ -266,7 +266,13 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
     if (isRootCollapsed || allNodesCollapsed) {
       setIsRootCollapsed(false);
       setCollapsedTeamIds({});
-      setCollapsedPoleKeys({});
+      const nextExpandedPoles: Record<string, boolean> = {};
+      for (const node of teamOrgData.teamNodes) {
+        for (const pole of PLANNING_POLE_ORDER) {
+          nextExpandedPoles[`${node.team.id}:${pole}`] = true;
+        }
+      }
+      setExpandedPoleKeys(nextExpandedPoles);
       setIsUnassignedCollapsed(false);
       return;
     }
@@ -275,6 +281,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
       nextTeams[node.team.id] = true;
     }
     setCollapsedTeamIds(nextTeams);
+    setExpandedPoleKeys({});
     setIsUnassignedCollapsed(true);
   };
 
@@ -881,7 +888,7 @@ export const MembersOrgChart: React.FC<MembersOrgChartProps> = ({
                                 const PoleIcon = POLE_ICONS[pole];
                                 const entries = poles[pole];
                                 const poleKey = `${team.id}:${pole}`;
-                                const isPoleCollapsed = Boolean(collapsedPoleKeys[poleKey]);
+                                const isPoleCollapsed = !expandedPoleKeys[poleKey];
 
                                 return (
                                   <div key={pole} className="w-full flex flex-col items-center">

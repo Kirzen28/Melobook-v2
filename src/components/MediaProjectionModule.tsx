@@ -13,9 +13,7 @@ import {
   Globe,
   Folder,
   MonitorPlay,
-  Star,
   X,
-  FolderPlus,
   FolderOpen,
   Search,
   HardDrive,
@@ -65,20 +63,6 @@ interface MediaProjectionModuleProps {
   onCanProjectChange?: (canProject: boolean) => void;
   className?: string;
 }
-
-interface MediaFavoriteItem {
-  id: string;
-  title: string;
-  url: string;
-  type: MediaType;
-  source: MediaSourceType;
-  category: string;
-  thumbnail?: string;
-  author?: string;
-  createdAt: number;
-}
-
-const DEFAULT_CATEGORIES = ['Backgrounds', 'Tutos', 'Backing tracks'];
 
 const MEDIA_TYPE_LABELS: Record<MediaType, string> = {
   video: 'Vidéo',
@@ -266,9 +250,6 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
   // Google Drive state (token kept strictly in memory via googleDriveService)
   const configuredDriveFolderId = currentGroup?.googleDriveFolderId || null;
   const configuredDriveFolderLabel = currentGroup?.googleDriveFolderName || 'Dossier partagé';
-  const [librarySectionTab, setLibrarySectionTab] = useState<'drive' | 'favorites'>(() =>
-    configuredDriveFolderId ? 'drive' : 'favorites'
-  );
   const [driveToken, setDriveToken] = useState<string | null>(() => getDriveAccessToken());
   const [driveUserEmail, setDriveUserEmail] = useState<string | null>(() => getDriveUserEmail());
   const [isConnectingDrive, setIsConnectingDrive] = useState<boolean>(false);
@@ -312,7 +293,6 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
   useEffect(() => {
     if (configuredDriveFolderId) {
       setDriveFolderStack([{ id: configuredDriveFolderId, name: configuredDriveFolderLabel }]);
-      setLibrarySectionTab('drive');
     } else {
       setDriveFolderStack([]);
       setDriveItems([]);
@@ -365,9 +345,9 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
   );
 
   useEffect(() => {
-    if (librarySectionTab !== 'drive' || !currentDriveFolder?.id || !driveToken) return;
+    if (!currentDriveFolder?.id || !driveToken) return;
     fetchDriveContents(currentDriveFolder.id, driveToken, debouncedDriveSearch, shouldResolveRootName);
-  }, [librarySectionTab, currentDriveFolder?.id, driveToken, debouncedDriveSearch, fetchDriveContents]);
+  }, [currentDriveFolder?.id, driveToken, debouncedDriveSearch, fetchDriveContents]);
 
   const handleConnectGoogleDrive = async () => {
     setIsConnectingDrive(true);
@@ -550,165 +530,6 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
     e.target.value = '';
   };
 
-  // Système de dossiers & favoris (bibliothèque en bas)
-  const [categories, setCategories] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('melobook_media_favorite_categories');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-    return DEFAULT_CATEGORIES;
-  });
-
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
-  const [isCreatingCategory, setIsCreatingCategory] = useState<boolean>(false);
-  const [newCategoryName, setNewCategoryName] = useState<string>('');
-  const [targetCategoryForAdd, setTargetCategoryForAdd] = useState<string>('Backgrounds');
-  const [favoritesSearch, setFavoritesSearch] = useState<string>('');
-
-  const [mediaFavorites, setMediaFavorites] = useState<MediaFavoriteItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('melobook_media_search_favorites');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed
-            .filter(
-              (item: any) =>
-                item &&
-                typeof item.url === 'string' &&
-                item.url.trim() !== '' &&
-                (item.source === 'youtube' || item.source === 'url')
-            )
-            .map((item: any, idx: number) => ({
-              id: item.id || `fav-${idx}-${Date.now()}`,
-              title: item.title || 'Favori',
-              url: item.url,
-              type: (item.type || item.mediaType || 'video') as MediaType,
-              source: item.source as MediaSourceType,
-              category:
-                item.category ||
-                (item.mediaType === 'audio' || item.type === 'audio' ? 'Backing tracks' : 'Backgrounds'),
-              thumbnail: item.thumbnail,
-              author: item.author,
-              createdAt: item.createdAt || Date.now()
-            }));
-        }
-      }
-    } catch {}
-    return [];
-  });
-
-  const saveFavorites = (favs: MediaFavoriteItem[]) => {
-    setMediaFavorites(favs);
-    try {
-      localStorage.setItem('melobook_media_search_favorites', JSON.stringify(favs));
-    } catch {}
-  };
-
-  const saveCategories = (cats: string[]) => {
-    setCategories(cats);
-    try {
-      localStorage.setItem('melobook_media_favorite_categories', JSON.stringify(cats));
-    } catch {}
-  };
-
-  const handleAddCategory = () => {
-    const name = newCategoryName.trim();
-    if (!name) return;
-    if (!categories.includes(name)) {
-      saveCategories([...categories, name]);
-    }
-    setSelectedCategoryFilter(name);
-    setTargetCategoryForAdd(name);
-    setNewCategoryName('');
-    setIsCreatingCategory(false);
-  };
-
-  const handleDeleteCategory = (catToDelete: string, e?: React.MouseEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    if (categories.length <= 1) return;
-    const remaining = categories.filter(c => c !== catToDelete);
-    saveCategories(remaining);
-    const fallback = remaining[0] || 'Backgrounds';
-    saveFavorites(mediaFavorites.map(f => (f.category === catToDelete ? { ...f, category: fallback } : f)));
-    if (selectedCategoryFilter === catToDelete) {
-      setSelectedCategoryFilter('all');
-    }
-    if (targetCategoryForAdd === catToDelete) {
-      setTargetCategoryForAdd(fallback);
-    }
-  };
-
-  const handleChangeFavoriteCategory = (favId: string, newCat: string) => {
-    saveFavorites(mediaFavorites.map(f => (f.id === favId ? { ...f, category: newCat } : f)));
-  };
-
-  const removeFavorite = (id: string, e?: React.MouseEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    saveFavorites(mediaFavorites.filter(f => f.id !== id));
-  };
-
-  const handleTriggerFavorite = async (fav: MediaFavoriteItem) => {
-    if (fav.source === 'youtube') {
-      const mode: 'video' | 'audio' = fav.type === 'audio' ? 'audio' : 'video';
-      const embedUrl = getYouTubeEmbedUrl(fav.url, true, isLoop, isMuted);
-      setSelectedSource('youtube');
-      setYoutubeMode(mode);
-      setYoutubeInput(fav.url);
-      let resolvedTitle = fav.title;
-      const favVid = extractYouTubeVideoId(fav.url);
-      if (favVid && /^Vidéo YouTube \(/.test(resolvedTitle)) {
-        resolvedTitle = await resolveYouTubeTitle(favVid);
-      }
-      onProjectMedia({
-        isActive: true,
-        type: mode,
-        source: 'youtube',
-        url: embedUrl || fav.url,
-        title: resolvedTitle,
-        isLoop,
-        isMuted: mode === 'video' ? isMuted : false
-      });
-      return;
-    }
-
-    if (fav.source === 'url') {
-      setSelectedSource('url');
-      setUrlTypeOverride(fav.type);
-      setUrlInput(fav.url);
-      onProjectMedia({
-        isActive: true,
-        type: fav.type,
-        source: 'url',
-        url: fav.url,
-        title: fav.title,
-        isLoop,
-        isMuted: fav.type === 'video' ? isMuted : false
-      });
-    }
-  };
-
-  const displayedFavorites = useMemo(() => {
-    const byFolder =
-      selectedCategoryFilter === 'all'
-        ? mediaFavorites
-        : mediaFavorites.filter(f => f.category === selectedCategoryFilter);
-    const q = favoritesSearch.trim().toLowerCase();
-    if (!q) return byFolder;
-    return byFolder.filter(
-      f => f.title.toLowerCase().includes(q) || f.category.toLowerCase().includes(q)
-    );
-  }, [mediaFavorites, selectedCategoryFilter, favoritesSearch]);
-
   // Projection selon la source active
   const canProject = useMemo(() => {
     if (selectedSource === 'youtube') return Boolean(youtubeVideoId);
@@ -801,48 +622,6 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
     projectCurrent: handleProjectCurrent,
     addCurrentToQueue: handleAddCurrentToQueue
   }));
-
-  const canSaveFavorite =
-    (selectedSource === 'youtube' && Boolean(youtubeVideoId)) ||
-    (selectedSource === 'url' && Boolean(urlInput.trim()));
-
-  const handleSaveCurrentFavorite = async () => {
-    if (!canSaveFavorite) return;
-    const defaultCat =
-      effectiveMediaType === 'audio'
-        ? 'Backing tracks'
-        : selectedSource === 'youtube'
-        ? 'Tutos'
-        : 'Backgrounds';
-    const targetCat = categories.includes(targetCategoryForAdd) ? targetCategoryForAdd : defaultCat;
-    const rawUrl = selectedSource === 'youtube' ? youtubeInput.trim() : urlInput.trim();
-    const defaultTitle =
-      selectedSource === 'youtube' && youtubeVideoId
-        ? await resolveYouTubeTitle(youtubeVideoId)
-        : rawUrl.split(/[?#]/)[0].split('/').pop() || 'Média en ligne';
-
-    const newFav: MediaFavoriteItem = {
-      id: `fav-${Date.now()}`,
-      title: defaultTitle,
-      url: rawUrl,
-      type: effectiveMediaType,
-      source: selectedSource,
-      category: targetCat,
-      createdAt: Date.now()
-    };
-    saveFavorites([newFav, ...mediaFavorites]);
-  };
-
-  const isFavoriteActive = (fav: MediaFavoriteItem): boolean => {
-    if (!activeMedia?.isActive) return false;
-    if (activeMedia.url === fav.url) return true;
-    if (fav.source === 'youtube' && activeMedia.source === 'youtube') {
-      const favVid = extractYouTubeVideoId(fav.url);
-      const activeVid = extractYouTubeVideoId(activeMedia.url);
-      return Boolean(favVid && activeVid && favVid === activeVid);
-    }
-    return false;
-  };
 
   return (
     <div
@@ -1139,29 +918,6 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
             </div>
           </div>
 
-          {/* Barre d'actions : Enregistrer en favori */}
-          {canSaveFavorite && (
-            <div className="pt-3 border-t border-slate-200 dark:border-[#222230] flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleSaveCurrentFavorite}
-                className="px-3 py-2 rounded-lg bg-[#EDF1F5] dark:bg-[#1D1D2B] hover:bg-slate-200 dark:hover:bg-[#252538] border border-slate-300 dark:border-[#323246] text-amber-700 dark:text-amber-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                title="Enregistrer ce média dans le dossier choisi"
-              >
-                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-600 dark:text-amber-400" />
-                <span>+ Favori</span>
-              </button>
-              <AppSelect
-                value={targetCategoryForAdd}
-                onChange={setTargetCategoryForAdd}
-                ariaLabel="Dossier de destination du favori"
-                className="max-w-[160px] shrink-0"
-                menuMinWidth={160}
-                options={categories.map((c) => ({ value: c, label: c }))}
-                triggerClassName="w-full bg-[#EDF1F5] dark:bg-[#1A1A26] border border-slate-300 dark:border-[#323246] hover:border-slate-400 dark:hover:border-[#424256] text-amber-700 dark:text-amber-200 text-xs rounded-lg px-2.5 py-2 font-medium"
-              />
-            </div>
-          )}
         </div>
 
         {/* Colonne droite : Moniteur d'aperçu 16:9 */}
@@ -1252,47 +1008,20 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
         </div>
       </div>
 
-      {/* 4. Bibliothèque Google Drive & Favoris (section ciblée sous le panneau de projection) */}
+      {/* 4. Bibliothèque Google Drive */}
       <div className="pt-4 border-t border-slate-200 dark:border-[#22222C] space-y-3">
-        {/* Sélecteur de bibliothèque : Google Drive | Dossiers & Favoris */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#16161E] border border-slate-300 dark:border-[#262634]">
-            <button
-              type="button"
-              onClick={() => setLibrarySectionTab('drive')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                librarySectionTab === 'drive'
-                  ? 'bg-white dark:bg-[#232332] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#343448]'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
-              }`}
-            >
-              <HardDrive className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-              <span>Google Drive</span>
-              {configuredDriveFolderId && (
-                <span className="text-[11px] text-slate-500 dark:text-gray-400 font-normal truncate max-w-[110px]">
-                  · {driveFolderStack[0]?.name || configuredDriveFolderLabel}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setLibrarySectionTab('favorites')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                librarySectionTab === 'favorites'
-                  ? 'bg-white dark:bg-[#232332] text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-[#343448]'
-                  : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
-              }`}
-            >
-              <Star className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 fill-amber-400 shrink-0" />
-              <span>Dossiers & Favoris</span>
-              <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
-                {mediaFavorites.length}
+          <div className="inline-flex items-center gap-1.5 px-1 text-xs font-semibold text-slate-900 dark:text-white min-w-0">
+            <HardDrive className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span>Google Drive</span>
+            {configuredDriveFolderId && (
+              <span className="text-[11px] text-slate-500 dark:text-gray-400 font-normal truncate max-w-[160px]">
+                · {driveFolderStack[0]?.name || configuredDriveFolderLabel}
               </span>
-            </button>
+            )}
           </div>
 
-          {librarySectionTab === 'drive' && configuredDriveFolderId && driveToken && (
+          {configuredDriveFolderId && driveToken && (
             <div className="flex items-center gap-2 text-xs">
               {driveUserEmail && (
                 <span className="hidden sm:inline text-[11px] text-slate-600 dark:text-gray-400 truncate max-w-[170px]">
@@ -1324,72 +1053,9 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
               </button>
             </div>
           )}
-
-          {librarySectionTab === 'favorites' && (
-            <div className="flex items-center gap-2">
-              {mediaFavorites.length > 4 && (
-                <div className="relative flex items-center">
-                  <Search className="w-3.5 h-3.5 text-gray-500 absolute left-2.5 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={favoritesSearch}
-                    onChange={(e) => setFavoritesSearch(e.target.value)}
-                    placeholder="Filtrer les favoris..."
-                    className="bg-[#EDF1F5] dark:bg-[#181820] border border-slate-300 dark:border-[#2A2A38] rounded-lg pl-7 pr-2.5 py-1 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-amber-500/60 w-40 sm:w-48"
-                  />
-                </div>
-              )}
-
-            {isCreatingCategory ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleAddCategory();
-                }}
-                className="flex items-center gap-1"
-              >
-                <input
-                  type="text"
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                  placeholder="Nom du dossier..."
-                  className="px-2.5 py-1 text-xs bg-[#EDF1F5] dark:bg-[#181820] border border-amber-500/50 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none w-32"
-                  autoFocus
-                />
-                <button
-                  type="submit"
-                  className="px-2.5 py-1 text-xs bg-amber-500 hover:bg-amber-400 text-black font-semibold rounded-lg cursor-pointer whitespace-nowrap"
-                >
-                  Créer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCreatingCategory(false);
-                    setNewCategoryName('');
-                  }}
-                  aria-label="Annuler la création de dossier"
-                  className="p-1 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </form>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsCreatingCategory(true)}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-gray-300 hover:text-amber-800 dark:hover:text-amber-200 bg-[#EDF1F5] dark:bg-[#181820] hover:bg-slate-200/70 dark:hover:bg-[#20202C] border border-slate-300 dark:border-[#2C2C3C] cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <FolderPlus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Nouveau dossier</span>
-              </button>
-            )}
-            </div>
-          )}
         </div>
 
-        {librarySectionTab === 'drive' ? (
-          !configuredDriveFolderId ? (
+        {!configuredDriveFolderId ? (
             <div className="px-4 py-6 rounded-xl bg-slate-50 dark:bg-[#14141C] border border-slate-200 dark:border-[#222230] text-center space-y-2.5">
               <HardDrive className="w-7 h-7 text-slate-400 dark:text-gray-500 mx-auto" />
               <div className="space-y-1">
@@ -1697,135 +1363,7 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
                 </div>
               )}
             </div>
-          )
-        ) : (
-          <>
-            {/* Barre des dossiers */}
-            <div className="flex items-center gap-1.5 flex-wrap text-xs">
-              <button
-                type="button"
-                onClick={() => setSelectedCategoryFilter('all')}
-                className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                  selectedCategoryFilter === 'all'
-                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-200 border border-amber-500/45'
-                    : 'bg-slate-50 dark:bg-[#16161E] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#252534]'
-                }`}
-              >
-                <span>Tous</span>
-                <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-gray-400">
-                  {mediaFavorites.length}
-                </span>
-              </button>
-
-              {categories.map((cat) => {
-                const count = mediaFavorites.filter(f => f.category === cat).length;
-                const isSelected = selectedCategoryFilter === cat;
-                const isDefault = DEFAULT_CATEGORIES.includes(cat);
-
-                return (
-                  <div key={cat} className="inline-flex items-center group">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategoryFilter(cat);
-                        setTargetCategoryForAdd(cat);
-                      }}
-                      className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                        isSelected
-                          ? 'bg-amber-500/20 text-amber-700 dark:text-amber-200 border border-amber-500/45'
-                          : 'bg-slate-50 dark:bg-[#16161E] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#252534]'
-                      }`}
-                    >
-                      <FolderOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                      <span>{cat}</span>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-gray-400">
-                        {count}
-                      </span>
-                    </button>
-
-                    {!isDefault && (
-                      <button
-                        type="button"
-                        onClick={(e) => handleDeleteCategory(cat, e)}
-                        className="ml-0.5 p-1 text-gray-500 hover:text-red-800 dark:hover:text-red-400 opacity-70 group-hover:opacity-100 transition-opacity cursor-pointer"
-                        title={`Supprimer le dossier « ${cat} »`}
-                        aria-label={`Supprimer le dossier ${cat}`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Grille des favoris du dossier actif */}
-            {displayedFavorites.length === 0 ? (
-              <div className="px-4 py-5 rounded-xl bg-slate-50 dark:bg-[#14141C] border border-slate-200 dark:border-[#222230] text-center">
-                <p className="text-xs text-slate-600 dark:text-gray-400">
-                  Aucun favori dans {selectedCategoryFilter === 'all' ? 'la bibliothèque' : `« ${selectedCategoryFilter} »`}. Utilisez « + Favori » ci-dessus pour enregistrer un lien YouTube ou une URL.
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-1 custom-scrollbar">
-                {displayedFavorites.map((fav) => {
-                  const isActive = isFavoriteActive(fav);
-
-                  return (
-                    <div
-                      key={fav.id}
-                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors min-h-[44px] ${
-                        isActive
-                          ? 'bg-amber-500/15 border-amber-400/60 text-slate-900 dark:text-white'
-                          : 'bg-slate-50 dark:bg-[#15151D] border-slate-300 dark:border-[#252534] hover:border-slate-400 dark:hover:border-[#36364A] hover:bg-slate-200/70 dark:hover:bg-[#191924] text-slate-800 dark:text-gray-200'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleTriggerFavorite(fav)}
-                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                        title={`Projeter « ${fav.title} »`}
-                      >
-                        {renderTypeIcon(fav.type, 'w-4 h-4')}
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold truncate">{fav.title}</div>
-                          <div className="text-[11px] text-slate-600 dark:text-gray-400 truncate">
-                            {SOURCE_LABELS[fav.source]} · {MEDIA_TYPE_LABELS[fav.type]}
-                            {isActive ? ' · En direct' : ''}
-                          </div>
-                        </div>
-                      </button>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <AppSelect
-                          value={fav.category}
-                          onChange={(val) => handleChangeFavoriteCategory(fav.id, val)}
-                          ariaLabel={`Déplacer ${fav.title} vers un dossier`}
-                          title="Déplacer vers un autre dossier"
-                          className="max-w-[120px] shrink-0"
-                          menuAlign="right"
-                          menuMinWidth={150}
-                          options={categories.map((c) => ({ value: c, label: c }))}
-                          triggerClassName="w-full text-[11px] bg-white dark:bg-[#111118] text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-[#2A2A3B] hover:border-slate-400 dark:hover:border-[#3A3A4B] rounded-md px-2 py-1 font-medium"
-                        />
-
-                        <button
-                          type="button"
-                          onClick={(e) => removeFavorite(fav.id, e)}
-                          className="p-1.5 rounded-md text-gray-500 hover:text-red-800 dark:hover:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/30 cursor-pointer transition-colors"
-                          title="Retirer ce favori"
-                          aria-label={`Retirer ${fav.title}`}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
+          )}
       </div>
     </div>
   );

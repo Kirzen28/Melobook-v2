@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, Bell, Calendar, Check, ChevronDown, Copy, Edit3, HelpCircle, MessageCircle, Trash2, UserCheck } from 'lucide-react';
+import { Ban, Bell, Calendar, Check, ChevronDown, Copy, Edit3, HelpCircle, MessageCircle, Table2, Trash2, UserCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AccessPermission, PlanningAssignment, PlanningAvailability, PlanningAvailabilityStatus, PlanningPole, PlanningRecurrenceFrequency, PlanningSlot, PlanningTeam, PlanningTeamMember, Setlist, Song, UserProfile } from '../types';
 import { AVAILABILITY_STATUS_META, DEFAULT_PLANNING_MUSIQUE_INSTRUMENTS, PlanningRecurrenceDurationPreset, buildAssignedRolesByUid, buildDefaultPlanningEventTitle, buildLinkedRehearsalSyncPatch, buildPlanningPoleMetaMap, computeRecurrenceEndDate, countAvailableMembers, countAvailableMembersForSkill, extractPoleSkillOptions, extractPoleTessituraOptions, filterMembersForChosenSkill, findLegacyRehearsalsToMigrate, findLinkedRehearsalAssignments, findPlanningLocationByName, findSeriesTargetsToAffect, formatLinkedRehearsalTitle, formatPlanningDateFr, generateRecurringDates, getAssignmentForSetlist, getNextAvailabilityStatus, getTodayIsoDate, groupRehearsalsByDate, isSkillLabelMatch, isValidIsoDate, mergeTeamMembersIntoSlots, normalizePlanningEventType, normalizePlanningTimeFromEight, resolveAssignmentTeams, resolveLocationRehearsalDefaults, resolveMembersForTeamScope, resolvePlanningLocationAddress, resolveTeamDefaultLocationPatch, sortMembersByAvailability, suggestRoleLabelForMemberInPole } from '../utils/planningUtils';
@@ -15,6 +15,7 @@ import {
 import { PlanningEventTypesModal, PlanningLocationsModal } from './PlanningLogisticsControls';
 import { MemberSkillsModal } from './MemberSkillsModal';
 import { AppMultiSelectGroup, AppMultiSelectOption } from './AppMultiSelect';
+import { AppSelect } from './AppSelect';
 import { AvailabilityRequestModal } from './AvailabilityRequestModal';
 import { isMemberTargetedByAvailabilityRequest } from '../utils/dashboardUtils';
 import { buildWhatsAppHref } from '../utils/memberPhoneUtils';
@@ -33,13 +34,21 @@ import {
 import { includesAllTokensIgnoreAccents } from '../utils/songSearchUtils';
 import { MEMBER_GROUP_COLORS, buildPlanningTeamsByUid, countActiveMembersInTeam, matchesAnyAccessFilter, matchesAnySkillFilter, matchesAnyTeamFilter, normalizeMemberGroupColor } from '../utils/memberGroupsUtils';
 import {
+  buildScopedPrefKey,
   readScopedStoragePref,
+  readStoragePref,
   resolvePlanningScopePref,
   resolvePlanningSubTabPref,
   writeScopedStoragePref,
+  writeStoragePref,
 } from '../utils/viewPrefsUtils';
 import { CalendarScope, MONTH_NAMES_FR, PlanningSubTab, PlanningTarget, formatIsoYmd } from './planning/planningManagerShared';
 import { PlanningCalendarSection } from './planning/PlanningCalendarSection';
+import { PlanningOverviewMatrix } from './planning/PlanningOverviewMatrix';
+import {
+  OverviewCellSelection,
+  PlanningOverviewCellModal
+} from './planning/PlanningOverviewCellModal';
 import { PlanningAvailabilityMatrix } from './planning/PlanningAvailabilityMatrix';
 import { PlanningDayDetailDrawer } from './planning/PlanningDayDetailDrawer';
 import { PlanningEventModals } from './planning/PlanningEventModals';
@@ -64,6 +73,7 @@ export const PlanningManager: React.FC = () => {
     planningAvailabilities,
     planningAssignments,
     availabilityRequests,
+    createAvailabilityRequest,
     deleteAvailabilityRequest,
     selectedPlanningTargetId,
     setSelectedPlanningTargetId,
@@ -87,6 +97,7 @@ export const PlanningManager: React.FC = () => {
     deletePlanningAvailability,
     savePlanningAssignment,
     deletePlanningAssignment,
+    updateGroup,
     showNotification
   } = useApp();
 
@@ -97,7 +108,9 @@ export const PlanningManager: React.FC = () => {
   const canEditRegieCatalog = Boolean(
     currentGroup && (isSuperAdmin || canManageGroups || currentGroup.ownerId === currentUser?.uid)
   );
+  const canEditDefaultPlanningView = canEditRegieCatalog;
   const [isRegieSkillsModalOpen, setIsRegieSkillsModalOpen] = useState(false);
+  const [activeOverviewCell, setActiveOverviewCell] = useState<OverviewCellSelection | null>(null);
 
   const todayIso = getTodayIsoDate();
   const [todayY, todayM] = useMemo(() => {
@@ -107,8 +120,16 @@ export const PlanningManager: React.FC = () => {
 
   const canFilterMyServices = Boolean(currentUser && !isGuest);
   const prefUid = !isGuest ? currentUser?.uid || null : null;
+  const subTabPrefKey = buildScopedPrefKey(
+    currentGroup?.id ? `melobook_planning_subtab_${currentGroup.id}` : 'melobook_planning_subtab',
+    prefUid
+  );
   const [subTab, setSubTab] = useState<PlanningSubTab>(() =>
-    resolvePlanningSubTabPref(readScopedStoragePref('melobook_planning_subtab', prefUid), canManagePlanning)
+    resolvePlanningSubTabPref(
+      readStoragePref(subTabPrefKey),
+      canManagePlanning,
+      currentGroup?.defaultPlanningView
+    )
   );
   const [calendarScope, setCalendarScope] = useState<CalendarScope>(() =>
     canFilterMyServices
@@ -117,13 +138,19 @@ export const PlanningManager: React.FC = () => {
   );
   const effectiveCalendarScope: CalendarScope = canFilterMyServices ? calendarScope : 'all';
   const loadedPrefsScopeRef = useRef<string>(
-    `${prefUid || 'guest'}:${canManagePlanning ? '1' : '0'}:${canFilterMyServices ? '1' : '0'}`
+    `${prefUid || 'guest'}:${currentGroup?.id || 'nogroup'}:${currentGroup?.defaultPlanningView || ''}:${canManagePlanning ? '1' : '0'}:${canFilterMyServices ? '1' : '0'}`
   );
   useEffect(() => {
-    const scope = `${prefUid || 'guest'}:${canManagePlanning ? '1' : '0'}:${canFilterMyServices ? '1' : '0'}`;
+    const scope = `${prefUid || 'guest'}:${currentGroup?.id || 'nogroup'}:${currentGroup?.defaultPlanningView || ''}:${canManagePlanning ? '1' : '0'}:${canFilterMyServices ? '1' : '0'}`;
     if (loadedPrefsScopeRef.current !== scope) {
       loadedPrefsScopeRef.current = scope;
-      setSubTab(resolvePlanningSubTabPref(readScopedStoragePref('melobook_planning_subtab', prefUid), canManagePlanning));
+      setSubTab(
+        resolvePlanningSubTabPref(
+          readStoragePref(subTabPrefKey),
+          canManagePlanning,
+          currentGroup?.defaultPlanningView
+        )
+      );
       setCalendarScope(
         canFilterMyServices
           ? resolvePlanningScopePref(readScopedStoragePref('melobook_planning_scope', prefUid))
@@ -131,13 +158,22 @@ export const PlanningManager: React.FC = () => {
       );
       return;
     }
-    if (canManagePlanning) {
-      writeScopedStoragePref('melobook_planning_subtab', prefUid, subTab);
-    }
     if (canFilterMyServices) {
       writeScopedStoragePref('melobook_planning_scope', prefUid, calendarScope);
     }
-  }, [prefUid, canManagePlanning, canFilterMyServices, subTab, calendarScope]);
+  }, [prefUid, subTabPrefKey, currentGroup?.id, currentGroup?.defaultPlanningView, canManagePlanning, canFilterMyServices, calendarScope]);
+
+  const handleSelectSubTab = (next: PlanningSubTab) => {
+    setSubTab(next);
+    setIsDayDrawerOpen(false);
+    writeStoragePref(subTabPrefKey, next);
+  };
+
+  const handleChangeDefaultPlanningView = async (next: string) => {
+    if (!currentGroup || !canEditDefaultPlanningView) return;
+    if (next !== 'planning' && next !== 'overview' && next !== 'matrix') return;
+    await updateGroup(currentGroup.id, { defaultPlanningView: next });
+  };
 
   const [calYear, setCalYear] = useState<number>(todayY);
   const [calMonth, setCalMonth] = useState<number>(todayM);
@@ -444,7 +480,7 @@ export const PlanningManager: React.FC = () => {
   const isDrawerVisible =
     isDayDrawerOpen &&
     !isLiveSetlistOpen &&
-    subTab === 'planning';
+    (subTab === 'planning' || subTab === 'overview');
 
   // Lock background page scroll while the off-canvas drawer is visible to prevent double scrollbars on mobile
   useEffect(() => {
@@ -951,7 +987,7 @@ export const PlanningManager: React.FC = () => {
         t.setlist?.id === selectedPlanningTargetId
     );
     if (!found) return;
-    setSubTab('planning');
+    setSubTab(prev => (prev === 'overview' ? 'overview' : 'planning'));
     setCalendarScope(prev => {
       if (prev === 'mine' && currentUser?.uid && !found.slots.some(s => s.uid === currentUser.uid)) {
         return 'all';
@@ -2987,59 +3023,83 @@ export const PlanningManager: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 text-slate-900 dark:text-[#E0E0E0]">
-      {/* Concise Sub-tabs & Availability Request Controls */}
-      {canManagePlanning && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsAvailRequestModalOpen(true)}
-                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shadow-xs"
-              >
-                <Bell className="w-3.5 h-3.5" />
-                <span>Demander disponibilités</span>
-              </button>
-
-              {availabilityRequestSummaries.length > 0 && (
+      {/* Sub-tabs, Default View Selector & Availability Request Controls */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canManagePlanning && (
+              <>
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsRequestsPanelOpen(prev => {
-                      const next = !prev;
-                      if (next && !expandedRequestId && availabilityRequestSummaries[0]) {
-                        setExpandedRequestId(availabilityRequestSummaries[0].req.id);
-                      }
-                      return next;
-                    });
-                  }}
-                  aria-expanded={isRequestsPanelOpen}
-                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                    isRequestsPanelOpen
-                      ? 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-blue-500 text-slate-900 dark:text-white'
-                      : 'bg-white dark:bg-[#111112] border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
-                  }`}
+                  onClick={() => setIsAvailRequestModalOpen(true)}
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shadow-xs"
                 >
-                  <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>
-                    Suivi ({activeRequestsCount > 0 ? activeRequestsCount : availabilityRequestSummaries.length})
-                  </span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 transition-transform duration-150 ${
-                      isRequestsPanelOpen ? 'rotate-180' : ''
-                    }`}
-                  />
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>Demander disponibilités</span>
                 </button>
-              )}
-            </div>
+
+                {availabilityRequestSummaries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRequestsPanelOpen(prev => {
+                        const next = !prev;
+                        if (next && !expandedRequestId && availabilityRequestSummaries[0]) {
+                          setExpandedRequestId(availabilityRequestSummaries[0].req.id);
+                        }
+                        return next;
+                      });
+                    }}
+                    aria-expanded={isRequestsPanelOpen}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                      isRequestsPanelOpen
+                        ? 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-blue-500 text-slate-900 dark:text-white'
+                        : 'bg-white dark:bg-[#111112] border-slate-200 dark:border-[#2A2A32] text-slate-800 dark:text-gray-200 hover:border-slate-300 dark:hover:border-[#3A3A46]'
+                    }`}
+                  >
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      Suivi ({activeRequestsCount > 0 ? activeRequestsCount : availabilityRequestSummaries.length})
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 transition-transform duration-150 ${
+                        isRequestsPanelOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
+            {canEditDefaultPlanningView && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-gray-400 whitespace-nowrap hidden sm:inline">
+                  Par défaut :
+                </span>
+                <div className="w-40">
+                  <AppSelect
+                    value={currentGroup?.defaultPlanningView || 'planning'}
+                    onChange={value => void handleChangeDefaultPlanningView(value)}
+                    ariaLabel="Vue par défaut du planning"
+                    title="Vue par défaut à l'ouverture du Planning"
+                    size="xs"
+                    searchable={false}
+                    options={[
+                      { value: 'planning', label: 'Calendrier' },
+                      { value: 'overview', label: 'Matrice planning' },
+                      { value: 'matrix', label: 'Disponibilités' }
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center gap-1 bg-white dark:bg-[#111112] p-1 rounded-lg border border-slate-200 dark:border-[#222224] self-start sm:self-auto max-w-full overflow-x-auto scrollbar-none">
               <button
                 type="button"
-                onClick={() => {
-                  setSubTab('planning');
-                  setIsDayDrawerOpen(false);
-                }}
+                onClick={() => handleSelectSubTab('planning')}
                 className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                   subTab === 'planning'
                     ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border-slate-300 dark:border-[#333]'
@@ -3052,23 +3112,36 @@ export const PlanningManager: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => {
-                  setSubTab('matrix');
-                  setIsDayDrawerOpen(false);
-                }}
+                onClick={() => handleSelectSubTab('overview')}
                 className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                  subTab === 'matrix'
+                  subTab === 'overview'
                     ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border-slate-300 dark:border-[#333]'
                     : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-[#18181B]'
                 }`}
               >
-                <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Matrice</span>
+                <Table2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>Matrice planning</span>
               </button>
+
+              {canManagePlanning && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectSubTab('matrix')}
+                  className={`px-3 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                    subTab === 'matrix'
+                      ? 'bg-[#EDF1F5] dark:bg-[#1C1C1E] text-slate-900 dark:text-white border-slate-300 dark:border-[#333]'
+                      : 'bg-transparent border-transparent text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-[#18181B]'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Disponibilités</span>
+                </button>
+              )}
             </div>
           </div>
+        </div>
 
-          {isRequestsPanelOpen && availabilityRequestSummaries.length > 0 && (
+        {canManagePlanning && isRequestsPanelOpen && availabilityRequestSummaries.length > 0 && (
             <div className="bg-white dark:bg-[#111112] border border-slate-200 dark:border-[#222224] rounded-xl p-3 sm:p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-[#1E1E24]">
                 <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -3296,8 +3369,7 @@ export const PlanningManager: React.FC = () => {
               </div>
             </div>
           )}
-        </div>
-      )}
+      </div>
 
       {/* ==================== SUB-TAB 1: CALENDRIER ==================== */}
       {subTab === 'planning' && (
@@ -3349,7 +3421,86 @@ export const PlanningManager: React.FC = () => {
         />
       )}
 
-      {/* ==================== SUB-TAB 2: MATRICE DISPONIBILITÉS (RESPONSABLES) ==================== */}
+      {/* ==================== SUB-TAB 2: MATRICE PLANNING GLOBALE ==================== */}
+      {subTab === 'overview' && (
+        <PlanningOverviewMatrix
+          allTargets={allTargets}
+          canFilterMyServices={canFilterMyServices}
+          currentUserUid={currentUser?.uid}
+          effectiveCalendarScope={effectiveCalendarScope}
+          eventCategories={planningEventTypesConfig.eventTypes}
+          onSelectCell={canManagePlanning ? setActiveOverviewCell : undefined}
+          onSelectTarget={jumpToPlanningTarget}
+          planningTeams={planningTeams}
+          poleMetaMap={poleMetaMap}
+          setCalendarScope={setCalendarScope}
+          todayIso={todayIso}
+          todayM={todayM}
+          todayY={todayY}
+          usersByUid={usersByUid}
+        />
+      )}
+
+      <PlanningOverviewCellModal
+        selection={
+          activeOverviewCell
+            ? {
+                ...activeOverviewCell,
+                target:
+                  allTargets.find(t => t.id === activeOverviewCell.target.id) ||
+                  activeOverviewCell.target
+              }
+            : null
+        }
+        onClose={() => setActiveOverviewCell(null)}
+        allUsers={allUsers}
+        planningTeams={planningTeams}
+        poleMetaMap={poleMetaMap}
+        availabilitiesByDateUid={availabilitiesByDateUid}
+        availabilityRequests={availabilityRequests}
+        onAssignMember={async (target, user, pole, roleLabel) => {
+          if (!canManagePlanning) return;
+          const memberName = formatMemberDisplayName(user, user.email || 'Membre');
+          const newSlot: PlanningSlot = {
+            id: `slot_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            uid: user.uid,
+            memberName,
+            pole,
+            roleLabel,
+            status: 'assigned'
+          };
+          await persistSlotsForTarget(target, [...target.slots, newSlot], undefined, { silent: true });
+          showNotification(`${memberName} affecté (${roleLabel}).`, 'success');
+        }}
+        onRemoveSlot={async (target, slotId) => {
+          if (!canManagePlanning) return;
+          const removed = target.slots.find(s => s.id === slotId);
+          await persistSlotsForTarget(
+            target,
+            target.slots.filter(s => s.id !== slotId),
+            undefined,
+            { silent: true }
+          );
+          if (removed) {
+            showNotification(`${removed.memberName} retiré (${removed.roleLabel}).`, 'info');
+          }
+        }}
+        onNotifyMembers={async ({ target, uids, roleLabel, teamName }) => {
+          if (!canManagePlanning || uids.length === 0 || !target.hasValidDate) return false;
+          const eventTitle = (target.title || '').trim() || 'Événement';
+          const reqId = await createAvailabilityRequest({
+            title: `Disponibilité recherchée · ${roleLabel} (${eventTitle})`.slice(0, 140),
+            message: `Merci d'indiquer votre disponibilité pour le poste « ${roleLabel} »${teamName ? ` (${teamName})` : ''} lors de « ${eventTitle} » le ${target.date}.`.slice(0, 600),
+            dates: [target.date],
+            targetScope: 'members',
+            targetUids: uids
+          });
+          return Boolean(reqId);
+        }}
+        onOpenFullEvent={jumpToPlanningTarget}
+      />
+
+      {/* ==================== SUB-TAB 3: MATRICE DISPONIBILITÉS (RESPONSABLES) ==================== */}
       <PlanningAvailabilityMatrix
         allUsers={allUsers}
         availabilitiesByDateUid={availabilitiesByDateUid}

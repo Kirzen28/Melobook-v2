@@ -11,7 +11,7 @@ import {
   getCountdownTheme,
   getTargetTimestampFromTime,
 } from '../../utils/presentationUtils';
-import { BookOpen, ChevronLeft, ChevronRight, Clock, Music, Play, Repeat, Snowflake } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Clock, Eraser, EyeOff, Music, Play, Repeat, Sliders, Snowflake } from 'lucide-react';
 
 export interface PresentationLiveMonitorProps {
   activeSlide: PresentationSlide;
@@ -46,7 +46,12 @@ export interface PresentationLiveMonitorProps {
   setIsBlackout: React.Dispatch<React.SetStateAction<boolean>>;
   setIsTextHidden: React.Dispatch<React.SetStateAction<boolean>>;
   setLiveDirectSlideIndex: React.Dispatch<React.SetStateAction<number>>;
+  toggleBlackout: () => void;
+  toggleTextHidden: () => void;
   toggleFreeze: () => void;
+  isSettingsOpen: boolean;
+  hasCustomSettings: boolean;
+  onToggleSettings: () => void;
 }
 
 export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = ({
@@ -82,7 +87,12 @@ export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = (
   setIsBlackout,
   setIsTextHidden,
   setLiveDirectSlideIndex,
+  toggleBlackout,
+  toggleTextHidden,
   toggleFreeze,
+  isSettingsOpen,
+  hasCustomSettings,
+  onToggleSettings,
 }) => {
   return (
     <>
@@ -514,6 +524,111 @@ export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = (
                         )}
                       </div>
                     )}
+                  </div>
+
+                  {/* Contrôles directs de l'écran de salle (grille 3 colonnes) + Réglages */}
+                  <div className="flex flex-col gap-1.5">
+                    <div
+                      role="group"
+                      aria-label="Contrôles d'urgence en direct"
+                      className="grid grid-cols-3 gap-1 bg-slate-100/90 dark:bg-[#17171F] p-1 border border-slate-200 dark:border-[#282834] rounded-xl"
+                    >
+                      <button
+                        type="button"
+                        onClick={toggleBlackout}
+                        aria-pressed={isBlackout}
+                        className={`h-9 px-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                          isBlackout
+                            ? 'bg-amber-600 hover:bg-amber-500 border-amber-500 text-white shadow-xs'
+                            : 'bg-white/90 dark:bg-[#20202A] border-slate-200 dark:border-[#323240] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#282834] hover:border-slate-300 dark:hover:border-[#3C3C4A]'
+                        }`}
+                        title="Masquer l'écran externe en noir (Touche B)"
+                      >
+                        <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Noir</span>
+                        <kbd
+                          className={`hidden sm:inline px-1 py-0.5 rounded border text-[9px] font-mono leading-none shrink-0 ${
+                            isBlackout
+                              ? 'bg-black/20 border-white/30 text-white'
+                              : 'bg-white dark:bg-[#22222B] border-slate-300 dark:border-[#343442] text-slate-500 dark:text-gray-400'
+                          }`}
+                        >
+                          B
+                        </kbd>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleTextHidden}
+                        aria-pressed={isTextHidden}
+                        className={`h-9 px-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
+                          isTextHidden
+                            ? 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500 text-white shadow-xs'
+                            : 'bg-white/90 dark:bg-[#20202A] border-slate-200 dark:border-[#323240] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#282834] hover:border-slate-300 dark:hover:border-[#3C3C4A]'
+                        }`}
+                        title="Fond seul : masquer paroles et versets (Touche C)"
+                      >
+                        <Eraser className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">Fond seul</span>
+                        <kbd
+                          className={`hidden xl:inline px-1 py-0.5 rounded border text-[9px] font-mono leading-none shrink-0 ${
+                            isTextHidden
+                              ? 'bg-black/20 border-white/30 text-white'
+                              : 'bg-white dark:bg-[#22222B] border-slate-300 dark:border-[#343442] text-slate-500 dark:text-gray-400'
+                          }`}
+                        >
+                          C
+                        </kbd>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleFreeze}
+                        aria-pressed={isFrozen}
+                        className={`h-9 px-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
+                          isFrozen
+                            ? 'bg-cyan-600 hover:bg-cyan-500 border-cyan-500 text-white shadow-xs'
+                            : 'bg-white/90 dark:bg-[#20202A] border-slate-200 dark:border-[#323240] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#282834] hover:border-slate-300 dark:hover:border-[#3C3C4A]'
+                        }`}
+                        title="Figer l'écran salle pour préparer la suite sans coupure (Touche G)"
+                      >
+                        <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{isFrozen ? 'Figé' : 'Figer'}</span>
+                        <kbd
+                          className={`hidden sm:inline px-1 py-0.5 rounded border text-[9px] font-mono leading-none shrink-0 ${
+                            isFrozen
+                              ? 'bg-black/20 border-white/30 text-white'
+                              : 'bg-white dark:bg-[#22222B] border-slate-300 dark:border-[#343442] text-slate-500 dark:text-gray-400'
+                          }`}
+                        >
+                          G
+                        </kbd>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onToggleSettings}
+                      aria-expanded={isSettingsOpen}
+                      className={`w-full h-8 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        isSettingsOpen
+                          ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+                          : countdownActive
+                          ? 'bg-blue-600/10 hover:bg-blue-600/20 border-blue-500/40 text-blue-700 dark:text-blue-300'
+                          : 'bg-slate-50 dark:bg-[#17171F] border-slate-300 dark:border-[#2B2B38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C]'
+                      }`}
+                      title="Ouvrir les réglages (Texte, Fond, Décompte, Animation)"
+                    >
+                      <Sliders className="w-3.5 h-3.5 shrink-0" />
+                      <span>Réglages</span>
+                      {!isSettingsOpen && hasCustomSettings && (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            countdownActive ? 'bg-blue-500' : 'bg-purple-500'
+                          }`}
+                        />
+                      )}
+                    </button>
                   </div>
 
                   {/* Bandeau En préparation / Dégeler quand l'écran salle est figé */}

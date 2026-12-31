@@ -657,8 +657,8 @@ export const LoginPage: React.FC = () => {
 
               <p className="text-xs text-slate-700 dark:text-gray-300 leading-relaxed">
                 {isLockedToInvite
-                  ? `Vous allez rejoindre ${invitedLibraryName ? `« ${invitedLibraryName} »` : 'cet espace'}. Choisissez simplement vos accès ci-dessous :`
-                  : 'Choisissez si vous souhaitez créer votre propre espace ou rejoindre un espace existant avec son identifiant :'}
+                  ? `Vous allez rejoindre ${invitedLibraryName ? `« ${invitedLibraryName} »` : 'ce groupe'}. Choisissez simplement vos accès ci-dessous :`
+                  : 'Créez un nouvel espace de groupe ou rejoignez un groupe existant avec son identifiant :'}
               </p>
 
               {errorMsg && (

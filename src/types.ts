@@ -54,6 +54,7 @@ export interface Group {
   googleDriveFolderUrl?: string | null;
   googleDriveFolderName?: string | null;
   regieRoles?: string[] | null;
+  defaultPlanningView?: 'planning' | 'overview' | 'matrix' | null;
   customCategories?: string[];
   hiddenCategories?: string[];
   description?: string;

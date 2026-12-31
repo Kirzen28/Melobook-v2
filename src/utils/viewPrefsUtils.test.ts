@@ -28,8 +28,15 @@ assert.equal(resolveSongSortPref('invalid'), 'title');
 
 assert.equal(resolvePlanningSubTabPref('matrix', true), 'matrix');
 assert.equal(resolvePlanningSubTabPref('matrix', false), 'planning');
+assert.equal(resolvePlanningSubTabPref('overview', false), 'overview');
+assert.equal(resolvePlanningSubTabPref('overview', true), 'overview');
 assert.equal(resolvePlanningSubTabPref('planning', true), 'planning');
 assert.equal(resolvePlanningSubTabPref('unknown', true), 'planning');
+assert.equal(resolvePlanningSubTabPref(null, false, 'overview'), 'overview');
+assert.equal(resolvePlanningSubTabPref(null, false, 'matrix'), 'planning');
+assert.equal(resolvePlanningSubTabPref(null, true, 'matrix'), 'matrix');
+assert.equal(resolvePlanningSubTabPref('planning', false, 'overview'), 'planning');
+assert.equal(resolvePlanningSubTabPref('unknown', true, 'overview'), 'overview');
 
 assert.equal(resolvePlanningScopePref('mine'), 'mine');
 assert.equal(resolvePlanningScopePref('all'), 'all');

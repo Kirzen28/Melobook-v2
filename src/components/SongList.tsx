@@ -166,6 +166,7 @@ export const SongList: React.FC = () => {
   // Author filter state (multi-select dropdown with checkboxes)
   const [selectedAuthors, setSelectedAuthors] = useState<string[]>([]);
   const [isAuthorFilterOpen, setIsAuthorFilterOpen] = useState(false);
+  const [isArtistManagerOpen, setIsArtistManagerOpen] = useState(false);
   const [authorFilterSearch, setAuthorFilterSearch] = useState('');
   
   // Language modal state
@@ -1513,6 +1514,7 @@ export const SongList: React.FC = () => {
         setAuthorFilterSearch={setAuthorFilterSearch}
         setCategoryFilterSearch={setCategoryFilterSearch}
         setExportNotification={setExportNotification}
+        setIsArtistManagerOpen={setIsArtistManagerOpen}
         setIsAuthorFilterOpen={setIsAuthorFilterOpen}
         setIsCategoryFilterOpen={setIsCategoryFilterOpen}
         setIsCategoryManagerOpen={setIsCategoryManagerOpen}
@@ -1751,16 +1753,20 @@ export const SongList: React.FC = () => {
         exportNotification={exportNotification}
         handleClearAudioLinks={handleClearAudioLinks}
         handleSaveAudioLinks={handleSaveAudioLinks}
+        isArtistManagerOpen={isArtistManagerOpen}
         isCategoryManagerOpen={isCategoryManagerOpen}
         isSavingAudioLink={isSavingAudioLink}
+        selectedAuthors={selectedAuthors}
         selectedCategories={selectedCategories}
         setAudioLinkAudioInput={setAudioLinkAudioInput}
         setAudioLinkSong={setAudioLinkSong}
         setAudioLinkSpotifyInput={setAudioLinkSpotifyInput}
         setAudioLinkYoutubeInput={setAudioLinkYoutubeInput}
+        setIsArtistManagerOpen={setIsArtistManagerOpen}
         setIsCategoryManagerOpen={setIsCategoryManagerOpen}
         setSongToExportPdf={setSongToExportPdf}
         songToExportPdf={songToExportPdf}
+        toggleAuthorFilter={toggleAuthorFilter}
         toggleCategoryFilter={toggleCategoryFilter}
       />
 

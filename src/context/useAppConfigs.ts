@@ -1,4 +1,4 @@
-import { OperationType, auth, collection, db, deleteField, doc, getDocs, logFirestoreError, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from '../firebase';
+import { OperationType, auth, collection, db, deleteField, doc, getDoc, getDocs, logFirestoreError, serverTimestamp, setDoc, updateDoc, writeBatch } from '../firebase';
 import { authFetch } from '../utils/authFetch';
 import { AppBrandingConfig, AppNotification, Group, MemberSkillsConfig, MemberSkillsMutation, NavigationMenuConfig, NotificationType, OpenGraphConfig, PlanningEventTypesConfig, SongCategoriesConfig, UserProfile } from '../types';
 import { resolveMemberAccesses } from '../utils/accessUtils';
@@ -41,19 +41,20 @@ export function useAppConfigs({
   }, [appBranding]);
 
   useEffect(() => {
-    const brandingRef = doc(db, 'app_config', 'branding');
-    const unsubBranding = onSnapshot(brandingRef, (snap) => {
+    let cancelled = false;
+    getDoc(doc(db, 'app_config', 'branding')).then((snap) => {
+      if (cancelled) return;
       if (snap.exists()) {
         setAppBranding(sanitizeBrandingConfig({ id: 'branding', ...snap.data() }));
       } else {
         setAppBranding(DEFAULT_APP_BRANDING);
       }
-    }, (err) => {
+    }).catch((err) => {
       if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
         console.warn('App branding sync note:', err.message);
       }
     });
-    return () => unsubBranding();
+    return () => { cancelled = true; };
   }, []);
 
   const saveAppBranding = useCallback(async (nextConfig: AppBrandingConfig): Promise<void> => {
@@ -109,19 +110,20 @@ export function useAppConfigs({
   }, [openGraphConfig]);
 
   useEffect(() => {
-    const ogRef = doc(db, 'app_config', 'open_graph');
-    const unsubOg = onSnapshot(ogRef, (snap) => {
+    let cancelled = false;
+    getDoc(doc(db, 'app_config', 'open_graph')).then((snap) => {
+      if (cancelled) return;
       if (snap.exists()) {
         setOpenGraphConfig(sanitizeOpenGraphConfig({ id: 'open_graph', ...snap.data() }));
       } else {
         setOpenGraphConfig(DEFAULT_OPEN_GRAPH_CONFIG);
       }
-    }, (err) => {
+    }).catch((err) => {
       if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
         console.warn('Open Graph sync note:', err.message);
       }
     });
-    return () => unsubOg();
+    return () => { cancelled = true; };
   }, []);
 
   const saveOpenGraphConfig = useCallback(async (nextConfig: OpenGraphConfig): Promise<void> => {
@@ -177,8 +179,9 @@ export function useAppConfigs({
   const [memberSkillsConfig, setMemberSkillsConfig] = useState<MemberSkillsConfig>(() => readCachedMemberSkillsConfig());
 
   useEffect(() => {
-    const skillsRef = doc(db, 'app_config', 'member_skills');
-    const unsubSkills = onSnapshot(skillsRef, (snap) => {
+    let cancelled = false;
+    getDoc(doc(db, 'app_config', 'member_skills')).then((snap) => {
+      if (cancelled) return;
       if (snap.exists()) {
         const clean = sanitizeMemberSkillsConfig({ id: 'member_skills', ...snap.data() });
         setMemberSkillsConfig(clean);
@@ -186,12 +189,12 @@ export function useAppConfigs({
       } else {
         setMemberSkillsConfig(DEFAULT_MEMBER_SKILLS_CONFIG);
       }
-    }, (err) => {
+    }).catch((err) => {
       if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
         console.warn('Member skills sync note:', err.message);
       }
     });
-    return () => unsubSkills();
+    return () => { cancelled = true; };
   }, []);
 
   const saveMemberSkillsConfig = useCallback(async (
@@ -444,8 +447,9 @@ export function useAppConfigs({
   );
 
   useEffect(() => {
-    const eventTypesRef = doc(db, 'app_config', 'event_types');
-    const unsubEventTypes = onSnapshot(eventTypesRef, (snap) => {
+    let cancelled = false;
+    getDoc(doc(db, 'app_config', 'event_types')).then((snap) => {
+      if (cancelled) return;
       if (snap.exists()) {
         const clean = sanitizePlanningEventTypesConfig({ id: 'event_types', ...snap.data() });
         setPlanningEventTypesConfig(clean);
@@ -453,12 +457,12 @@ export function useAppConfigs({
       } else {
         setPlanningEventTypesConfig(DEFAULT_PLANNING_EVENT_TYPES_CONFIG);
       }
-    }, (err) => {
+    }).catch((err) => {
       if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
         console.warn('Planning event types sync note:', err.message);
       }
     });
-    return () => unsubEventTypes();
+    return () => { cancelled = true; };
   }, []);
 
   const savePlanningEventTypesConfig = useCallback(async (nextEventTypes: string[]): Promise<void> => {
@@ -508,8 +512,9 @@ export function useAppConfigs({
   );
 
   useEffect(() => {
-    const navRef = doc(db, 'app_config', 'navigation_menu');
-    const unsubNav = onSnapshot(navRef, (snap) => {
+    let cancelled = false;
+    getDoc(doc(db, 'app_config', 'navigation_menu')).then((snap) => {
+      if (cancelled) return;
       if (snap.exists()) {
         const clean = sanitizeNavigationMenuConfig({ id: 'navigation_menu', ...snap.data() });
         setNavigationMenuConfig(clean);
@@ -517,12 +522,12 @@ export function useAppConfigs({
       } else {
         setNavigationMenuConfig(DEFAULT_NAVIGATION_MENU_CONFIG);
       }
-    }, (err) => {
+    }).catch((err) => {
       if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
         console.warn('Navigation menu sync note:', err.message);
       }
     });
-    return () => unsubNav();
+    return () => { cancelled = true; };
   }, []);
 
   const saveNavigationMenuConfig = useCallback(async (nextConfig: NavigationMenuConfig): Promise<void> => {
@@ -574,8 +579,9 @@ export function useAppConfigs({
   );
 
   useEffect(() => {
-    const catRef = doc(db, 'app_config', 'song_categories');
-    const unsubCat = onSnapshot(catRef, (snap) => {
+    let cancelled = false;
+    getDoc(doc(db, 'app_config', 'song_categories')).then((snap) => {
+      if (cancelled) return;
       if (snap.exists()) {
         const clean = sanitizeSongCategoriesConfig({ id: 'song_categories', ...snap.data() });
         setSongCategoriesConfig(clean);
@@ -583,12 +589,12 @@ export function useAppConfigs({
       } else {
         setSongCategoriesConfig(DEFAULT_SONG_CATEGORIES_CONFIG);
       }
-    }, (err) => {
+    }).catch((err) => {
       if (err?.code !== 'unavailable' && err?.code !== 'permission-denied') {
         console.warn('Song categories config sync note:', err.message);
       }
     });
-    return () => unsubCat();
+    return () => { cancelled = true; };
   }, []);
 
   const saveSongCategoriesConfig = useCallback(async (nextExcludedTags: string[]): Promise<void> => {

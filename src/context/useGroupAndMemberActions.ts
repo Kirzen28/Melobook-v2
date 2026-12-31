@@ -158,7 +158,7 @@ export function useGroupAndMemberActions({
     return newId;
   }, [currentUser, showNotification]);
 
-  const updateGroup = useCallback(async (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>>): Promise<boolean> => {
+  const updateGroup = useCallback(async (groupId: string, data: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName' | 'defaultPlanningView'>>): Promise<boolean> => {
     if (blockIfGuest()) return false;
     const targetGroup = allGroups.find(g => g.id === groupId);
     if (!isLibraryAdminForGroup(targetGroup)) {
@@ -166,7 +166,7 @@ export function useGroupAndMemberActions({
       return false;
     }
 
-    const cleanedData: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName'>> = { ...data };
+    const cleanedData: Partial<Pick<Group, 'name' | 'description' | 'inviteCode' | 'googleDriveFolderId' | 'googleDriveFolderUrl' | 'googleDriveFolderName' | 'defaultPlanningView'>> = { ...data };
     if (typeof cleanedData.inviteCode === 'string') {
       cleanedData.inviteCode = cleanedData.inviteCode.trim().toUpperCase();
     }
@@ -201,12 +201,14 @@ export function useGroupAndMemberActions({
 
   const deleteGroup = useCallback(async (
     groupId: string,
-    options?: { deleteAssociatedData?: boolean }
+    options?: { deleteAssociatedData?: boolean; silent?: boolean }
   ): Promise<boolean> => {
     if (blockIfGuest()) return false;
     const targetGroup = allGroups.find(g => g.id === groupId);
     if (!targetGroup || (targetGroup.ownerId !== currentUser?.uid && !isSuperAdmin)) {
-      showNotification("Seul le propriétaire créateur ou l'Admin Suprême peut supprimer cet espace", 'error');
+      if (!options?.silent) {
+        showNotification("Seul le propriétaire créateur ou l'Admin Suprême peut supprimer cet espace", 'error');
+      }
       return false;
     }
 
@@ -238,6 +240,14 @@ export function useGroupAndMemberActions({
       await deleteDoc(doc(db, 'groups', groupId));
     } catch (e) {
       console.warn('Delete group Firestore note:', e);
+      if (!options?.silent) {
+        showNotification({
+          title: 'Erreur de suppression',
+          message: `Impossible de supprimer l'espace « ${targetName} ».`,
+          type: 'error'
+        });
+      }
+      return false;
     }
 
     if (typeof window !== 'undefined') {
@@ -247,10 +257,10 @@ export function useGroupAndMemberActions({
       safeStorageRemove(`songbook_cached_custom_pads_${groupId}`);
     }
 
-    const remaining = allGroups.filter(g => g.id !== groupId);
-    setAllGroups(remaining);
+    setAllGroups(prev => prev.filter(g => g.id !== groupId));
 
     if (currentGroup?.id === groupId) {
+      const remaining = allGroups.filter(g => g.id !== groupId);
       const nextGroup = remaining[0] || null;
       setCurrentGroup(nextGroup);
       setSongs([]);
@@ -276,11 +286,13 @@ export function useGroupAndMemberActions({
       }
     }
 
-    showNotification({
-      title: 'Espace supprimé',
-      message: `L'espace « ${targetName} » et sa base ont été supprimés.`,
-      type: 'success'
-    });
+    if (!options?.silent) {
+      showNotification({
+        title: 'Espace supprimé',
+        message: `L'espace « ${targetName} » et sa base ont été supprimés.`,
+        type: 'success'
+      });
+    }
     return true;
   }, [currentUser?.uid, isSuperAdmin, allGroups, currentGroup?.id, showNotification]);
 

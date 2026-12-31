@@ -1,11 +1,11 @@
-import React from 'react';
-import { BiblePassageData, Song } from '../../types';
+import React, { useEffect, useRef, useState } from 'react';
+import { BiblePassageData, Setlist, Song } from '../../types';
 import { getLanguageMeta } from '../../utils/languageUtils';
 import { CountdownThemeId, MediaPresentationState, PresentationQueueItem, PresentationSlide, PupitreViewMode } from '../../utils/presentationUtils';
 import { AppSelect } from '../AppSelect';
 import { BibleProjectionHandle, BibleProjectionModule } from '../BibleProjectionModule';
 import { MediaProjectionHandle, MediaProjectionModule } from '../MediaProjectionModule';
-import { BookOpen, ChevronDown, Columns, Edit3, Film, Globe, Languages, LayoutGrid, List, ListPlus, ListTree, Loader2, Music, Play, Repeat, RotateCcw, Sparkles } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, Columns, Edit3, Film, Globe, Languages, LayoutGrid, List, ListMusic, ListPlus, ListTree, Loader2, Music, Play, Plus, Repeat, RotateCcw, Sparkles } from 'lucide-react';
 
 export interface PresentationModulePanelProps {
   activeAiTranslation: any;
@@ -82,6 +82,12 @@ export interface PresentationModulePanelProps {
   setLiveDirectSlideIndex: React.Dispatch<React.SetStateAction<number>>;
   setSelectedSecondarySongId: React.Dispatch<React.SetStateAction<string | null>>;
   setShowBilingualModal: React.Dispatch<React.SetStateAction<boolean>>;
+  handleAddSetlist: (setlistId: string) => void;
+  queuedSetlistIds: Set<string>;
+  setIsAddSongModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setSongModalSearch: React.Dispatch<React.SetStateAction<string>>;
+  setlists: Setlist[];
+  songsById: Map<string, Song>;
   visibleQueueCount: any;
 }
 
@@ -160,8 +166,173 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
   setLiveDirectSlideIndex,
   setSelectedSecondarySongId,
   setShowBilingualModal,
+  handleAddSetlist,
+  queuedSetlistIds,
+  setIsAddSongModalOpen,
+  setSongModalSearch,
+  setlists,
+  songsById,
   visibleQueueCount,
 }) => {
+  const [isPupitreSetlistMenuOpen, setIsPupitreSetlistMenuOpen] = useState(false);
+  const pupitreSetlistMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (activePupitreTab !== 'songs' && isPupitreSetlistMenuOpen) {
+      setIsPupitreSetlistMenuOpen(false);
+    }
+  }, [activePupitreTab, isPupitreSetlistMenuOpen]);
+
+  useEffect(() => {
+    if (!isPupitreSetlistMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (pupitreSetlistMenuRef.current && !pupitreSetlistMenuRef.current.contains(e.target as Node)) {
+        setIsPupitreSetlistMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsPupitreSetlistMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isPupitreSetlistMenuOpen]);
+
+  const openFreeSongModal = () => {
+    setIsPupitreSetlistMenuOpen(false);
+    setSongModalSearch('');
+    setIsAddSongModalOpen(true);
+  };
+
+  const renderSetlistRow = (st: Setlist, variant: 'dropdown' | 'card') => {
+    const validCount = (st.songIds || []).filter((id) => songsById.has(id)).length;
+    const isEmpty = validCount === 0;
+    const isQueued = queuedSetlistIds.has(st.id);
+    const formattedDate = st.date ? st.date.split('-').reverse().join('/') : '';
+
+    return (
+      <button
+        key={st.id}
+        type="button"
+        role={variant === 'dropdown' ? 'menuitem' : undefined}
+        disabled={isEmpty}
+        onClick={() => {
+          handleAddSetlist(st.id);
+          setIsPupitreSetlistMenuOpen(false);
+        }}
+        className={`w-full text-left flex items-center justify-between gap-2 group border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+          variant === 'card'
+            ? 'px-3 py-2.5 rounded-xl text-xs'
+            : 'px-2.5 py-2 rounded-lg text-xs'
+        } ${
+          isEmpty
+            ? 'opacity-45 cursor-not-allowed bg-slate-50 dark:bg-[#14141A] border-slate-200 dark:border-[#242430] text-slate-400 dark:text-gray-500'
+            : isQueued
+            ? 'bg-emerald-500/5 hover:bg-blue-600/15 border-emerald-500/25 hover:border-blue-500/40 text-slate-900 dark:text-gray-100 cursor-pointer'
+            : variant === 'card'
+            ? 'bg-slate-50 dark:bg-[#17171F] hover:bg-blue-600/10 border-slate-300 dark:border-[#2B2B38] hover:border-blue-500/50 text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white cursor-pointer'
+            : 'border-transparent hover:bg-blue-600/15 hover:border-blue-500/35 text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white cursor-pointer'
+        }`}
+        title={
+          isEmpty
+            ? 'Setlist vide'
+            : `Ajouter les ${validCount} chant${validCount > 1 ? 's' : ''} de « ${st.name} »`
+        }
+      >
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold truncate leading-tight">{st.name}</div>
+            <div className="text-[10px] text-slate-500 dark:text-gray-400 mt-0.5 tabular-nums">
+              {validCount} chant{validCount > 1 ? 's' : ''}
+              {formattedDate ? ` · ${formattedDate}` : ''}
+            </div>
+          </div>
+        </div>
+
+        <div className="shrink-0">
+          {isEmpty ? (
+            <span className="text-[10px] text-slate-400 dark:text-gray-500">Vide</span>
+          ) : isQueued ? (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 group-hover:text-blue-700 dark:group-hover:text-blue-300">
+              <Check className="w-3 h-3 group-hover:hidden" />
+              <Plus className="w-3 h-3 hidden group-hover:block" />
+              <span className="group-hover:hidden">Ajoutée</span>
+              <span className="hidden group-hover:inline">Réajouter</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 dark:text-gray-400 group-hover:text-blue-700 dark:group-hover:text-blue-400">
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              {variant === 'card' && <span className="hidden sm:inline">Ajouter</span>}
+            </span>
+          )}
+        </div>
+      </button>
+    );
+  };
+
+  const setlistMenuButton = (
+    <div className="relative shrink-0" ref={pupitreSetlistMenuRef}>
+      <button
+        type="button"
+        onClick={() => setIsPupitreSetlistMenuOpen((prev) => !prev)}
+        aria-expanded={isPupitreSetlistMenuOpen}
+        aria-haspopup="menu"
+        className={`h-8 px-2.5 rounded-xl border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+          isPupitreSetlistMenuOpen
+            ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
+            : 'bg-slate-50 dark:bg-[#17171F] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border-slate-300 dark:border-[#2B2B38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
+        }`}
+        title="Ajouter une setlist à la suite ou un chant libre"
+      >
+        <Plus className="w-3.5 h-3.5 shrink-0" />
+        <span>Setlist</span>
+        <ChevronDown
+          className={`w-3 h-3 shrink-0 transition-transform ${
+            isPupitreSetlistMenuOpen ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {isPupitreSetlistMenuOpen && (
+        <div
+          role="menu"
+          className="absolute left-0 top-full mt-1.5 bg-white dark:bg-[#14141B] border border-slate-300 dark:border-[#2B2B38] rounded-xl shadow-2xl p-1.5 z-50 w-72 max-w-[calc(100vw-2rem)] animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-1"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={openFreeSongModal}
+            className="w-full text-left px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/25 hover:bg-emerald-100 dark:hover:bg-emerald-950/45 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>Chant libre (hors setlist)</span>
+          </button>
+
+          <div className="my-1 border-t border-slate-200 dark:border-[#242430]" />
+
+          <div className="flex items-center justify-between px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:text-gray-400 uppercase tracking-wider">
+            <span>Setlists</span>
+            <span className="font-normal normal-case tabular-nums">{setlists.length}</span>
+          </div>
+
+          <div className="space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar pr-0.5">
+            {setlists.length === 0 ? (
+              <div className="px-3 py-4 text-center text-xs text-slate-500 dark:text-gray-500">
+                Aucune setlist disponible
+              </div>
+            ) : (
+              setlists.map((st) => renderSetlistRow(st, 'dropdown'))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
         <div className={`w-full flex flex-col min-h-0 ${activePupitreTab === 'songs' ? 'lg:flex-1 lg:min-w-0 lg:h-full' : 'lg:flex-1 lg:min-w-0'}`}>
@@ -228,24 +399,20 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                 </button>
               </div>
 
-              {/* Row 2: left slide/reference info, right contextual actions */}
+              {/* Row 2: + Setlist (left) and contextual actions (right) */}
               <div className="flex items-center justify-between flex-wrap gap-2 min-w-0">
                 {activePupitreTab === 'songs' && (
-                  <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-gray-400 font-medium whitespace-nowrap min-w-0 truncate">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {setlistMenuButton}
                     {currentQueueItem?.type === 'bible' && currentQueueItem.bibleData ? (
-                      <span className="truncate text-amber-700 dark:text-amber-300">
-                        {currentQueueItem.bibleData.referenceText} · {currentSlides.length} diapo{currentSlides.length > 1 ? 's' : ''}
+                      <span className="text-xs font-medium text-amber-700 dark:text-amber-300 truncate">
+                        {currentQueueItem.bibleData.referenceText}
                       </span>
-                    ) : (
-                      <span className="tabular-nums truncate">
-                        {currentSlides.length} diapo{currentSlides.length > 1 ? 's' : ''}
-                        {isBilingualMode && secondarySong ? (
-                          <span className="text-indigo-700 dark:text-indigo-300 font-semibold">
-                            {' '}· {getLanguageMeta(currentSong?.language).code}/{getLanguageMeta(secondarySong.language).code}
-                          </span>
-                        ) : null}
+                    ) : isBilingualMode && secondarySong ? (
+                      <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
+                        {getLanguageMeta(currentSong?.language).code}/{getLanguageMeta(secondarySong.language).code}
                       </span>
-                    )}
+                    ) : null}
                   </div>
                 )}
 
@@ -738,8 +905,64 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
               />
             ) : (
               currentSlides.length === 0 ? (
-                <div className="text-center py-10 text-slate-500 dark:text-gray-600 text-xs">
-                  Sélectionnez un élément dans la file pour afficher ses sections.
+                <div className="lg:flex-1 lg:min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-4 py-4 px-1">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 dark:bg-[#17171F] border border-slate-200 dark:border-[#262632] rounded-2xl p-4">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-blue-600/10 border border-blue-500/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                        <ListMusic className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                          {visibleQueueCount === 0
+                            ? 'Aucune setlist sélectionnée'
+                            : 'Sélectionnez un chant à afficher'}
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5 leading-relaxed">
+                          Choisissez une setlist ci-dessous pour charger ses chants dans la file ou ajoutez un chant libre.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={openFreeSongModal}
+                        className="h-9 px-3 rounded-xl border border-emerald-500/35 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        <span>Chant libre</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsPupitreSetlistMenuOpen(true)}
+                        className="h-9 px-3 rounded-xl border border-blue-500 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      >
+                        <ListPlus className="w-3.5 h-3.5 shrink-0" />
+                        <span>Ajouter une setlist</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
+                        Setlists disponibles
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-gray-500 tabular-nums">
+                        {setlists.length}
+                      </span>
+                    </div>
+
+                    {setlists.length === 0 ? (
+                      <div className="text-center py-8 px-4 rounded-2xl border border-dashed border-slate-300 dark:border-[#2B2B38] bg-slate-50/70 dark:bg-[#15151C] text-xs text-slate-500 dark:text-gray-400">
+                        Aucune setlist enregistrée. Ajoutez un chant libre pour commencer la projection.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {setlists.map((st) => renderSetlistRow(st, 'card'))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3 max-lg:max-h-[560px] lg:flex-1 lg:min-h-0 overflow-y-auto pr-1 custom-scrollbar">

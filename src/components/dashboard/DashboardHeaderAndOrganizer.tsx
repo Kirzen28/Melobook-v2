@@ -48,7 +48,7 @@ export const DashboardHeaderAndOrganizer: React.FC<DashboardHeaderAndOrganizerPr
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 sm:gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-gray-400">
-            <span>{currentGroup?.name || 'Mon espace musical'}</span>
+            <span>{currentGroup?.name || 'Espace de groupe'}</span>
             <span aria-hidden="true">·</span>
             <span>{formatAccessSummary(effectiveAccesses)}</span>
             {recentParticipationCount > 0 && (

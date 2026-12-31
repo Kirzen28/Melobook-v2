@@ -8,7 +8,7 @@ import {
   Setlist
 } from '../../types';
 
-export type PlanningSubTab = 'planning' | 'matrix';
+export type PlanningSubTab = 'planning' | 'overview' | 'matrix';
 export type CalendarScope = 'all' | 'mine';
 
 export interface PlanningTarget {

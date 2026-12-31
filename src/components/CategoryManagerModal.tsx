@@ -22,6 +22,10 @@ import {
   getExcludedTagReason,
   normalizeCategoryKey
 } from '../utils/categoryUtils';
+import {
+  collectCategoryVariants,
+  findNameDuplicateGroups
+} from '../utils/duplicateUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
 import { useModalEscape } from '../hooks/useModalEscape';
 
@@ -59,6 +63,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const [editingValue, setEditingValue] = useState('');
   const [deletingCategory, setDeletingCategory] = useState<string | null>(null);
   const [isConfirmingClean, setIsConfirmingClean] = useState(false);
+  const [isConfirmingDedup, setIsConfirmingDedup] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
 
@@ -74,6 +79,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         setDeletingCategory(null);
       } else if (isConfirmingClean) {
         setIsConfirmingClean(false);
+      } else if (isConfirmingDedup) {
+        setIsConfirmingDedup(false);
       } else {
         onClose();
       }
@@ -153,6 +160,21 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const excludedUsage = useMemo(
     () => collectExcludedTagUsage(songs, excludedTags),
     [songs, excludedTags]
+  );
+
+  const duplicateGroups = useMemo(() => {
+    const map = collectCategoryVariants(
+      songs,
+      libraryCustomCategories,
+      DEFAULT_CATEGORY_SUGGESTIONS,
+      libraryHiddenCategories
+    );
+    return findNameDuplicateGroups(map, 'similar', 'cat');
+  }, [songs, libraryCustomCategories, libraryHiddenCategories]);
+
+  const duplicateCount = useMemo(
+    () => duplicateGroups.reduce((sum, g) => sum + (g.variants.length - 1), 0),
+    [duplicateGroups]
   );
 
   const showFeedback = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
@@ -272,6 +294,36 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       } else {
         showFeedback('Aucune fausse catégorie détectée.', 'info');
       }
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleRemoveDuplicates = async () => {
+    if (!canManageSongs || isBusy || duplicateGroups.length === 0) return;
+    setIsBusy(true);
+    try {
+      let merged = 0;
+      let updatedSongs = 0;
+      for (const group of duplicateGroups) {
+        for (const variant of group.variants) {
+          if (variant.name === group.recommendedKeepName) continue;
+          const result = await renameLibraryCategory(variant.name, group.recommendedKeepName);
+          if (result.ok) {
+            merged += 1;
+            updatedSongs += result.updatedSongs;
+            if (selectedCategories.includes(variant.name)) onToggleCategory?.(variant.name);
+          }
+        }
+      }
+      setIsConfirmingDedup(false);
+      showFeedback(
+        merged > 0
+          ? `${merged} doublon${merged > 1 ? 's' : ''} fusionné${merged > 1 ? 's' : ''} (${updatedSongs} chant${updatedSongs > 1 ? 's' : ''} mis à jour).`
+          : 'Aucun doublon à supprimer.',
+        merged > 0 ? 'success' : 'info'
+      );
+      onCategoriesChanged?.();
     } finally {
       setIsBusy(false);
     }
@@ -404,6 +456,78 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Nettoyer les chants existants</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Duplicate categories detector banner */}
+          {canManageSongs && duplicateGroups.length > 0 && (
+            <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700/50 space-y-2.5">
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                    {duplicateCount} doublon{duplicateCount > 1 ? 's' : ''} de catégorie détecté{duplicateCount > 1 ? 's' : ''} ({duplicateGroups.length} groupe{duplicateGroups.length > 1 ? 's' : ''})
+                  </p>
+                  <div className="flex flex-wrap gap-1">
+                    {duplicateGroups.slice(0, 6).map(group => {
+                      const others = group.variants
+                        .filter(v => v.name !== group.recommendedKeepName)
+                        .map(v => v.name)
+                        .join(', ');
+                      return (
+                        <span
+                          key={group.id}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-white dark:bg-[#141416] border border-amber-300 dark:border-amber-700/50 text-amber-800 dark:text-amber-200"
+                        >
+                          <span>{others}</span>
+                          <span className="opacity-60">→</span>
+                          <span className="font-semibold">{group.recommendedKeepName}</span>
+                        </span>
+                      );
+                    })}
+                    {duplicateGroups.length > 6 && (
+                      <span className="px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
+                        +{duplicateGroups.length - 6}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {isConfirmingDedup ? (
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <span className="text-[11px] text-amber-900 dark:text-amber-200 mr-auto">Fusionner vers les noms recommandés ?</span>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setIsConfirmingDedup(false)}
+                    className="px-2.5 py-1 rounded-md bg-white dark:bg-[#1E1E22] hover:bg-slate-100 dark:hover:bg-[#2A2A30] border border-slate-300 dark:border-[#3A3A40] text-slate-700 dark:text-gray-200 text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleRemoveDuplicates()}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-500 disabled:opacity-50 border border-amber-700/40 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                  >
+                    {isBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+                    <span>Confirmer</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setIsConfirmingDedup(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-500 disabled:opacity-50 border border-amber-700/40 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Supprimer les doublons</span>
                   </button>
                 </div>
               )}

@@ -6,6 +6,7 @@ import { estimateSongDurationSeconds } from '../../utils/durationEstimator';
 import { canAutoFocusSearch } from '../../utils/autoFocusUtils';
 import { PRESET_LANGUAGES, getLanguageMeta } from '../../utils/languageUtils';
 import { AppSelect } from '../AppSelect';
+import { MediaPlayerActionButton } from '../MediaPlayerActionButton';
 import { ResponsivePopoverSheet } from '../ResponsivePopoverSheet';
 import { Check, ChevronDown, Clock, Disc, Gauge, Globe, Keyboard, Music, Play, Plus, Settings2, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 
@@ -335,6 +336,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
 
                   {metaVis.actions && (
                     <div className="flex items-center gap-1 shrink-0">
+                      <MediaPlayerActionButton song={song} />
                       <button
                         type="button"
                         onClick={() => setShowShortcutsModal(true)}
@@ -703,9 +705,10 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                 </div>
               </div>
 
-              {/* Right: Bouton Raccourcis & Réglages */}
+              {/* Right: Bouton Écouter, Raccourcis & Réglages */}
               {metaVis.actions && (
                 <div className="flex items-center gap-1 shrink-0">
+                  <MediaPlayerActionButton song={song} />
                   <button
                     type="button"
                     onClick={() => setShowShortcutsModal(true)}

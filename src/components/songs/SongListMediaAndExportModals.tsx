@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Song } from '../../types';
+import { ArtistManagerModal } from '../ArtistManagerModal';
 import { CategoryManagerModal } from '../CategoryManagerModal';
 import { SetlistPdfModal } from '../SetlistPdfModal';
 import { MediaLinkSearchPanel } from '../MediaLinkSearchPanel';
@@ -14,16 +15,20 @@ export interface SongListMediaAndExportModalsProps {
   exportNotification: string | null;
   handleClearAudioLinks: () => Promise<void>;
   handleSaveAudioLinks: () => Promise<void>;
+  isArtistManagerOpen: boolean;
   isCategoryManagerOpen: boolean;
   isSavingAudioLink: boolean;
+  selectedAuthors: string[];
   selectedCategories: string[];
   setAudioLinkAudioInput: React.Dispatch<React.SetStateAction<string>>;
   setAudioLinkSong: React.Dispatch<React.SetStateAction<Song | null>>;
   setAudioLinkSpotifyInput: React.Dispatch<React.SetStateAction<string>>;
   setAudioLinkYoutubeInput: React.Dispatch<React.SetStateAction<string>>;
+  setIsArtistManagerOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setIsCategoryManagerOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setSongToExportPdf: React.Dispatch<React.SetStateAction<Song | null>>;
   songToExportPdf: Song | null;
+  toggleAuthorFilter: (authorName: string) => void;
   toggleCategoryFilter: (catName: string) => void;
 }
 
@@ -35,16 +40,20 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
   exportNotification,
   handleClearAudioLinks,
   handleSaveAudioLinks,
+  isArtistManagerOpen,
   isCategoryManagerOpen,
   isSavingAudioLink,
+  selectedAuthors,
   selectedCategories,
   setAudioLinkAudioInput,
   setAudioLinkSong,
   setAudioLinkSpotifyInput,
   setAudioLinkYoutubeInput,
+  setIsArtistManagerOpen,
   setIsCategoryManagerOpen,
   setSongToExportPdf,
   songToExportPdf,
+  toggleAuthorFilter,
   toggleCategoryFilter,
 }) => {
   const [showInternetSearch, setShowInternetSearch] = useState(false);
@@ -289,6 +298,13 @@ export const SongListMediaAndExportModals: React.FC<SongListMediaAndExportModals
           </div>
         </div>
       )}
+
+      <ArtistManagerModal
+        isOpen={isArtistManagerOpen}
+        onClose={() => setIsArtistManagerOpen(false)}
+        selectedAuthors={selectedAuthors}
+        onToggleAuthor={toggleAuthorFilter}
+      />
 
       <CategoryManagerModal
         isOpen={isCategoryManagerOpen}

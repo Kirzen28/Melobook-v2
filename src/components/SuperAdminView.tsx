@@ -107,6 +107,8 @@ import {
 } from '../utils/categoryUtils';
 
 import { useEscapeKey } from '../utils/useEscapeKey';
+import { findPersonalMusicalSpaces } from '../utils/personalSpaceCleanup';
+import { PersonalSpaceCleanupModal } from './admin/PersonalSpaceCleanupModal';
 import { SongCleanupTab } from './admin/SongCleanupTab';
 
 type SuperAdminSubTab = 'libraries' | 'branding' | 'navigation' | 'categories' | 'bpm';
@@ -155,6 +157,9 @@ export const SuperAdminView: React.FC = () => {
   const [groupToDelete, setGroupToDelete] = useState<Group | null>(null);
   const [deleteAssociatedData, setDeleteAssociatedData] = useState(true);
   const [isDeletingGroup, setIsDeletingGroup] = useState(false);
+  const [isPersonalCleanupOpen, setIsPersonalCleanupOpen] = useState(false);
+
+  const personalMusicalSpaces = useMemo(() => findPersonalMusicalSpaces(groups), [groups]);
 
   // --- Sub-tab 2: Global Branding State ---
   const [draft, setDraft] = useState<AppBrandingConfig>(() => sanitizeBrandingConfig(appBranding));
@@ -872,6 +877,17 @@ export const SuperAdminView: React.FC = () => {
                   Visiteur actif ({stats.guestEnabledCount})
                 </button>
               </div>
+
+              {personalMusicalSpaces.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsPersonalCleanupOpen(true)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Nettoyer « Mon espace musical » ({personalMusicalSpaces.length})</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2472,6 +2488,23 @@ export const SuperAdminView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <PersonalSpaceCleanupModal
+        isOpen={isPersonalCleanupOpen}
+        onClose={() => setIsPersonalCleanupOpen(false)}
+        targetGroups={personalMusicalSpaces}
+        allGroups={groups}
+        currentGroupId={currentGroup?.id || null}
+        switchGroup={switchGroup}
+        deleteGroup={deleteGroup}
+        onCompleted={({ deleted, skipped, failed }) => {
+          showNotification({
+            title: failed > 0 ? 'Nettoyage partiel' : 'Nettoyage terminé',
+            message: `${deleted} supprimé(s), ${skipped} ignoré(s)${failed > 0 ? `, ${failed} erreur(s)` : ''}.`,
+            type: failed > 0 ? 'error' : 'success'
+          });
+        }}
+      />
 
       <OpenGraphCropperModal
         isOpen={isOgCropperOpen}

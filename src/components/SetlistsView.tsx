@@ -1047,17 +1047,32 @@ export const SetlistsView: React.FC = () => {
                 {isRowMenuOpen && (
                   <div className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-slate-50 dark:bg-[#16161A] border border-slate-300 dark:border-[#2E2E38] shadow-xl p-1.5 space-y-1 z-30">
                     {canManageSetlists && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenMoreMenuSetlistId(null);
-                          handleOpenEditInfo(setlist);
-                        }}
-                        className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
-                        <span>Modifier les infos</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMoreMenuSetlistId(null);
+                            handleOpenEditInfo(setlist);
+                          }}
+                          className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                          <span>Modifier les infos</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMoreMenuSetlistId(null);
+                            setConfirmDeleteId(null);
+                            void handleQuickAddSeparator(setlist);
+                          }}
+                          className="w-full min-h-[40px] sm:min-h-0 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left text-xs font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                        >
+                          <SeparatorHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
+                          <span>Ajouter un séparateur</span>
+                        </button>
+                      </>
                     )}
 
                     <button
@@ -1277,40 +1292,22 @@ export const SetlistsView: React.FC = () => {
 
                   <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                     {canManageSetlists && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpenMoreMenuSetlistId(null);
-                            setConfirmDeleteId(null);
-                            void handleQuickAddSeparator(setlist);
-                          }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          aria-label="Ajouter un séparateur"
-                          title="Ajouter un séparateur"
-                          className="hidden sm:inline-flex h-8 px-2.5 rounded-md bg-slate-100 dark:bg-[#1C1C24] hover:bg-slate-200 dark:hover:bg-[#262632] border border-slate-300 dark:border-[#2E2E3A] text-slate-700 dark:text-gray-200 text-xs font-semibold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
-                        >
-                          <SeparatorHorizontal className="w-3.5 h-3.5 shrink-0" />
-                          <span>Séparateur</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpenMoreMenuSetlistId(null);
-                            setConfirmDeleteId(null);
-                            setAddSongsTargetId(setlist.id);
-                          }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          aria-label="Ajouter des chants"
-                          title="Ajouter des chants"
-                          className="hidden sm:inline-flex h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
-                        >
-                          <Plus className="w-3.5 h-3.5 shrink-0" />
-                          <span>Chants</span>
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMoreMenuSetlistId(null);
+                          setConfirmDeleteId(null);
+                          setAddSongsTargetId(setlist.id);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        aria-label="Ajouter des chants"
+                        title="Ajouter des chants"
+                        className="hidden sm:inline-flex h-8 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        <span>Chants</span>
+                      </button>
                     )}
 
                     {renderMoreActionsControl('hidden sm:block')}
@@ -1352,21 +1349,6 @@ export const SetlistsView: React.FC = () => {
                             >
                               <Plus className="w-3.5 h-3.5 shrink-0" />
                               <span>Chants</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMoreMenuSetlistId(null);
-                                setConfirmDeleteId(null);
-                                void handleQuickAddSeparator(setlist);
-                              }}
-                              aria-label="Ajouter un séparateur"
-                              title="Ajouter un séparateur"
-                              className="h-9 px-2.5 rounded-lg bg-[#F4F6F9] dark:bg-[#18181D] border border-slate-300 dark:border-[#2E2E38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white text-xs font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
-                            >
-                              <SeparatorHorizontal className="w-3.5 h-3.5 shrink-0" />
-                              <span>Sép.</span>
                             </button>
 
                             {validSongCount > 0 && (validSongCount > 1 || reorderingSetlistId === setlist.id) && (

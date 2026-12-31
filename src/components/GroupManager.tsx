@@ -353,6 +353,7 @@ export const GroupManager: React.FC = () => {
     groups, 
     songs,
     setlists,
+    librarySyncError,
     switchGroup, 
     createGroup, 
     updateGroup,
@@ -966,6 +967,13 @@ export const GroupManager: React.FC = () => {
                   {activeLibrarySetlistsCount}
                 </div>
               </div>
+            </div>
+          )}
+
+          {currentGroup && librarySyncError && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+              <span className="leading-relaxed">{librarySyncError}</span>
             </div>
           )}
         </div>

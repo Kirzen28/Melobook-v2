@@ -1,7 +1,7 @@
 export type PersistedSetlistFilter = 'assigned' | 'all_admin';
 export type PersistedSetlistSort = 'recent' | 'name' | 'songs';
 export type PersistedSongSort = 'title' | 'artist' | 'tempo' | 'duration' | 'recent';
-export type PersistedPlanningSubTab = 'planning' | 'matrix';
+export type PersistedPlanningSubTab = 'planning' | 'overview' | 'matrix';
 export type PersistedPlanningScope = 'all' | 'mine';
 
 export function resolveSetlistFilterPref(
@@ -33,9 +33,14 @@ export function resolveSongSortPref(saved: string | null): PersistedSongSort {
 
 export function resolvePlanningSubTabPref(
   saved: string | null,
-  canManagePlanning: boolean
+  canManagePlanning: boolean,
+  groupDefault?: PersistedPlanningSubTab | string | null
 ): PersistedPlanningSubTab {
-  if (saved === 'matrix' && canManagePlanning) return 'matrix';
+  const candidate = saved === 'planning' || saved === 'overview' || saved === 'matrix'
+    ? saved
+    : groupDefault;
+  if (candidate === 'overview') return 'overview';
+  if (candidate === 'matrix' && canManagePlanning) return 'matrix';
   return 'planning';
 }
 

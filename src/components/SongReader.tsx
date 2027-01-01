@@ -2714,7 +2714,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
       );
 
       const canQuickEdit = !isTranslatedCol && canManageSongs;
-      const hasSectionMeta = Boolean(section.isChorusRecall || section.isSectionRecall || section.key || section.tempo || section.timeSignature || section.transposeOffset || section.gridShape?.raw);
+      const hasSectionMeta = Boolean(section.key || section.tempo || section.timeSignature || section.transposeOffset || section.gridShape?.raw);
       const isSectionHeaderVisible = metaVis.sectionHeaders !== false;
       const hasVisibleHeader = Boolean(
         (isSectionHeaderVisible && sectionTitle) ||
@@ -2780,12 +2780,6 @@ export const SongReader: React.FC<SongReaderProps> = ({
                       {sectionTitle}
                     </span>
                   ) : null}
-
-                  {(section.isChorusRecall || section.isSectionRecall) && (
-                    <span className="text-[10px] font-medium uppercase tracking-wider text-blue-700 dark:text-blue-300/80 border border-blue-500/30 bg-blue-50 dark:bg-blue-950/30 px-1.5 py-0.5 rounded print:text-neutral-700 print:border-neutral-400">
-                      Rappel
-                    </span>
-                  )}
 
                   <SectionRepeatSelector
                     repeat={sectionRepeat}
@@ -2885,7 +2879,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
             <button
               type="button"
               onClick={handleResetSectionStructure}
-              className="min-h-[40px] px-4 py-2 rounded-xl border border-blue-500/40 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+              className="min-h-[36px] px-3.5 py-1.5 rounded-lg border border-blue-500/40 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
             >
               Réinitialiser la structure
             </button>
@@ -2901,7 +2895,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
             <button
               type="button"
               onClick={handleRevealAllSections}
-              className="min-h-[40px] px-4 py-2 rounded-xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
+              className="min-h-[36px] px-3.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
             >
               Réafficher toutes les sections
             </button>

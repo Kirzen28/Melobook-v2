@@ -157,7 +157,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
             onClick={onClose}
             aria-label="Fermer"
             title="Fermer (Échap)"
-            className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg bg-slate-50 dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#2A2A32] border border-slate-300 dark:border-[#32323A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-slate-50 dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#2A2A32] border border-slate-300 dark:border-[#32323A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -181,7 +181,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
                     key={ch}
                     type="button"
                     onClick={() => handleApplyQuickChord(ch)}
-                    className={`min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded font-mono font-bold text-xs border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
+                    className={`min-h-[32px] sm:min-h-0 px-2.5 py-1 rounded-md sm:rounded font-mono font-bold text-xs border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
                       (manualInput || currentChord) === ch
                         ? 'bg-blue-600 text-white shadow-sm border-blue-500'
                         : 'bg-white dark:bg-[#1C1C1F] hover:bg-blue-50 dark:hover:bg-blue-600/30 text-blue-700 dark:text-blue-300 border-slate-300 dark:border-[#333]'
@@ -205,13 +205,13 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
                 value={manualInput}
                 onChange={(e) => setManualInput(e.target.value)}
                 placeholder="ex: G, Am7, Dsus4, C/E..."
-                className="flex-1 h-11 sm:h-auto bg-slate-50 dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] focus-visible:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-xl sm:rounded-md px-3 py-1.5 text-base font-bold font-mono text-blue-700 dark:text-blue-300 placeholder:text-slate-500 dark:placeholder:text-gray-500 focus:outline-none"
+                className="flex-1 h-9 sm:h-auto bg-slate-50 dark:bg-[#1C1C1E] border border-slate-300 dark:border-[#333] focus-visible:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-lg sm:rounded-md px-3 py-1.5 text-base font-bold font-mono text-blue-700 dark:text-blue-300 placeholder:text-slate-500 dark:placeholder:text-gray-500 focus:outline-none"
                 autoFocus
               />
               <button
                 type="button"
                 onClick={() => setManualInput(builtChord)}
-                className="min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-md bg-white dark:bg-[#222226] hover:bg-slate-100 dark:hover:bg-[#2C2C30] text-slate-800 dark:text-gray-200 text-xs font-semibold border border-slate-300 dark:border-[#3A3A44] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer shrink-0"
+                className="min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-lg sm:rounded-md bg-white dark:bg-[#222226] hover:bg-slate-100 dark:hover:bg-[#2C2C30] text-slate-800 dark:text-gray-200 text-xs font-semibold border border-slate-300 dark:border-[#3A3A44] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer shrink-0"
                 title="Insérer la sélection visuelle ci-dessous"
               >
                 Générer
@@ -237,7 +237,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
                       const chord = `${note}${selectedAccidental}${selectedQuality}${selectedBass ? `/${selectedBass}` : ''}`;
                       setManualInput(chord);
                     }}
-                    className={`h-11 sm:h-auto sm:py-1.5 rounded-xl sm:rounded-md font-mono font-bold text-xs border active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer ${
+                    className={`h-9 sm:h-auto sm:py-1.5 rounded-lg sm:rounded-md font-mono font-bold text-xs border active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer ${
                       selectedRoot === note
                         ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
                         : 'bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252528] text-slate-800 dark:text-gray-200 border-slate-300 dark:border-[#333]'
@@ -263,7 +263,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
                       const chord = `${selectedRoot}${acc.val}${selectedQuality}${selectedBass ? `/${selectedBass}` : ''}`;
                       setManualInput(chord);
                     }}
-                    className={`min-h-[44px] sm:min-h-0 py-1.5 sm:py-1 px-1 rounded-xl sm:rounded-md text-xs font-mono font-semibold border active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 transition-all cursor-pointer ${
+                    className={`min-h-[34px] sm:min-h-0 py-1.5 sm:py-1 px-1 rounded-lg sm:rounded-md text-xs font-mono font-semibold border active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 transition-all cursor-pointer ${
                       selectedAccidental === acc.val
                         ? 'bg-purple-600 text-white border-purple-500 shadow-sm'
                         : 'bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252528] text-slate-800 dark:text-gray-200 border-slate-300 dark:border-[#333]'
@@ -290,7 +290,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
                       const chord = `${selectedRoot}${selectedAccidental}${q.value}${selectedBass ? `/${selectedBass}` : ''}`;
                       setManualInput(chord);
                     }}
-                    className={`min-h-[40px] sm:min-h-0 py-1.5 sm:py-1 px-1 rounded-lg sm:rounded-md font-mono text-xs border active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 transition-all truncate cursor-pointer ${
+                    className={`min-h-[32px] sm:min-h-0 py-1 px-1 rounded-lg sm:rounded-md font-mono text-xs border active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 transition-all truncate cursor-pointer ${
                       selectedQuality === q.value
                         ? 'bg-emerald-600 text-white font-bold border-emerald-500 shadow-sm'
                         : 'bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#252528] text-slate-800 dark:text-gray-200 border-slate-300 dark:border-[#333]'
@@ -354,7 +354,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
                   <button
                     type="button"
                     onClick={onMoveLeft}
-                    className="min-h-[44px] sm:min-h-0 flex items-center gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-md bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 text-xs font-medium border border-slate-300 dark:border-[#333] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer"
+                    className="min-h-[34px] sm:min-h-0 flex items-center gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 text-xs font-medium border border-slate-300 dark:border-[#333] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer"
                     title="Déplacer l'accord vers la gauche"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
@@ -365,7 +365,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
                   <button
                     type="button"
                     onClick={onMoveRight}
-                    className="min-h-[44px] sm:min-h-0 flex items-center gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-md bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 text-xs font-medium border border-slate-300 dark:border-[#333] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer"
+                    className="min-h-[34px] sm:min-h-0 flex items-center gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 text-xs font-medium border border-slate-300 dark:border-[#333] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer"
                     title="Déplacer l'accord vers la droite"
                   >
                     <span>Droite</span>
@@ -381,7 +381,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
                     onDeleteChord();
                     onClose();
                   }}
-                  className="min-h-[44px] sm:min-h-0 flex items-center gap-1.5 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-md bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-xs font-semibold border border-rose-300 dark:border-rose-800/60 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 transition-all cursor-pointer"
+                  className="min-h-[34px] sm:min-h-0 flex items-center gap-1.5 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-xs font-semibold border border-rose-300 dark:border-rose-800/60 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 transition-all cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                   <span>Supprimer</span>
@@ -397,7 +397,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] sm:min-h-0 px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-md bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 text-xs font-semibold border border-slate-300 dark:border-[#333] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer"
+            className="min-h-[34px] sm:min-h-0 px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-lg sm:rounded-md bg-white dark:bg-[#1C1C1E] hover:bg-slate-100 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 text-xs font-semibold border border-slate-300 dark:border-[#333] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all cursor-pointer"
           >
             Annuler
           </button>
@@ -405,7 +405,7 @@ export const ChordPickerModal: React.FC<ChordPickerModalProps> = ({
           <button
             type="button"
             onClick={handleApplyBuiltChord}
-            className="min-h-[44px] sm:min-h-0 flex items-center gap-1.5 px-4 py-2 sm:py-1.5 rounded-xl sm:rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-bold text-xs shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+            className="min-h-[34px] sm:min-h-0 flex items-center gap-1.5 px-4 py-2 sm:py-1.5 rounded-lg sm:rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-bold text-xs shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
             <span>Valider l&apos;accord {manualInput || builtChord}</span>

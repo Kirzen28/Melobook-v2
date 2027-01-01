@@ -266,7 +266,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                     handleJumpToSection(item.index);
                   }}
                   title={`${item.fullTitle}${item.isRecall ? ' (Rappel)' : ''}${item.isDuplicate ? ' (Copie)' : ''}${item.hidden ? ' (Masquée)' : ''}${item.repeat > 1 ? ` (×${item.repeat})` : ''}${canEditStructure ? ' · Appui long pour modifier' : ''}`}
-                  className={`h-11 sm:h-7 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 select-none cursor-pointer ${
+                  className={`h-8 sm:h-7 px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 select-none cursor-pointer ${
                     item.hidden
                       ? 'border-dashed border-slate-300 dark:border-[#343440] bg-slate-100/80 dark:bg-[#15151A] text-slate-500 dark:text-gray-500 opacity-75'
                       : isActive
@@ -314,7 +314,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
               aria-haspopup="menu"
               aria-label="Actions de la barre de sections"
               title="Actions de la barre de sections"
-              className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 isJumpMenuOpen || showSectionStructureSheet || hasSectionStructureOverride || hasHiddenItems
                   ? 'bg-blue-50 dark:bg-blue-950/45 border-blue-500/50 text-blue-700 dark:text-blue-300'
                   : 'bg-white dark:bg-[#18181D] hover:bg-slate-100 dark:hover:bg-[#22222A] border-slate-300/80 dark:border-[#2C2C34] text-slate-700 dark:text-gray-300'
@@ -336,7 +336,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                       setIsJumpMenuOpen(false);
                       openStructureSheetFor(null);
                     }}
-                    className={`w-full min-h-[40px] px-2.5 py-2 rounded-lg border text-left font-medium flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
+                    className={`w-full min-h-[34px] px-2.5 py-1.5 rounded-lg border text-left font-medium flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
                       hasSectionStructureOverride || hasHiddenItems
                         ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-400/60 dark:border-blue-500/50 text-blue-800 dark:text-blue-200'
                         : 'bg-white dark:bg-[#101014] border-slate-200/80 dark:border-[#262630] text-slate-700 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442]'
@@ -353,7 +353,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                     setIsJumpMenuOpen(false);
                     toggleSectionJumpBar(false);
                   }}
-                  className="w-full min-h-[40px] px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                  className="w-full min-h-[34px] px-2.5 py-1.5 rounded-lg border border-slate-200/80 dark:border-[#262630] bg-white dark:bg-[#101014] hover:bg-slate-100 dark:hover:bg-[#22222C] hover:border-slate-300 dark:hover:border-[#343442] text-left font-medium text-slate-700 dark:text-gray-200 flex items-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
                   <span>Masquer la barre</span>
@@ -438,7 +438,7 @@ export const SongReaderJumpAndSettings: React.FC<SongReaderJumpAndSettingsProps>
                 type="button"
                 onClick={() => setShowSettingsDrawer(false)}
                 aria-label="Fermer les réglages"
-                className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
+                className="w-8 h-8 rounded-lg bg-white dark:bg-[#101014] border border-slate-300 dark:border-[#2E2E38] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222C] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer shrink-0"
                 title="Fermer"
               >
                 <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />

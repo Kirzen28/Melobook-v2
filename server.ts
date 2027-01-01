@@ -212,7 +212,7 @@ async function startServer() {
   // Temporary in-memory media store for local files and Drive media projected across windows/screens
   // Bounded by item count, global byte budget (150 MB), and 6h TTL to prevent server OOM on long régie sessions
   const presentationMediaStore = new PresentationMediaCache({
-    maxItems: 24,
+    maxItems: 120,
     maxTotalBytes: 150 * 1024 * 1024,
     ttlMs: 6 * 60 * 60 * 1000,
   });

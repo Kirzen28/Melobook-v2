@@ -87,7 +87,7 @@ export const PWAInstallBanner: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleInstallClick}
-                  className="min-h-[40px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Installer</span>
@@ -95,7 +95,7 @@ export const PWAInstallBanner: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setSessionDismissed(true)}
-                  className="min-h-[40px] sm:min-h-[36px] px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C20] hover:bg-slate-200 dark:hover:bg-[#27272C] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 text-xs font-semibold transition-colors cursor-pointer"
+                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C20] hover:bg-slate-200 dark:hover:bg-[#27272C] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   Plus tard
                 </button>
@@ -145,7 +145,7 @@ export const PWAInstallBanner: React.FC = () => {
                   type="button"
                   onClick={() => setShowAndroidGuide(false)}
                   aria-label="Fermer le guide d'installation"
-                  className="min-h-[40px] min-w-[40px] rounded-xl bg-[#EDF1F5] dark:bg-[#1C1C20] hover:bg-slate-200 dark:hover:bg-[#2A2A30] border border-slate-300 dark:border-[#333] flex items-center justify-center text-slate-600 dark:text-gray-300 cursor-pointer shrink-0"
+                  className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C20] hover:bg-slate-200 dark:hover:bg-[#2A2A30] border border-slate-300 dark:border-[#333] flex items-center justify-center text-slate-600 dark:text-gray-300 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -182,10 +182,14 @@ export const PWAInstallBanner: React.FC = () => {
                 </li>
               </ol>
 
+              <p className="mt-4 p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-slate-700 dark:text-blue-200/90 leading-relaxed">
+                Astuce : enregistrez vos identifiants dans le gestionnaire de mots de passe du navigateur pour rester connecté en un geste si l’app demande une première validation.
+              </p>
+
               <button
                 type="button"
                 onClick={() => setShowAndroidGuide(false)}
-                className="mt-5 w-full min-h-[44px] rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-sm transition-colors cursor-pointer"
+                className="mt-4 w-full min-h-[36px] rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs transition-colors cursor-pointer"
               >
                 Compris
               </button>

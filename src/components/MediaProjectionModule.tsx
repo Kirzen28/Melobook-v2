@@ -22,8 +22,10 @@ import {
   Play,
   Loader2,
   LogOut,
-  AlertCircle
+  AlertCircle,
+  FileText
 } from 'lucide-react';
+import { ACCEPT_MEDIA_FILES, isExternalFileDrag } from '../utils/mediaImportUtils';
 import {
   MediaType,
   MediaSourceType,
@@ -59,6 +61,9 @@ interface MediaProjectionModuleProps {
   activeMedia: MediaPresentationState | null;
   onProjectMedia: (media: MediaPresentationState) => void;
   onAddToQueue?: (media: MediaPresentationState) => void;
+  onImportFilesToQueue?: (files: File[]) => void | Promise<void>;
+  isImportingMedia?: boolean;
+  importProgressLabel?: string | null;
   onStopMedia: () => void;
   onCanProjectChange?: (canProject: boolean) => void;
   className?: string;
@@ -67,7 +72,8 @@ interface MediaProjectionModuleProps {
 const MEDIA_TYPE_LABELS: Record<MediaType, string> = {
   video: 'Vidéo',
   image: 'Image',
-  audio: 'Audio'
+  audio: 'Audio',
+  pdf: 'PDF'
 };
 
 const SOURCE_LABELS: Record<MediaSourceType, string> = {
@@ -78,6 +84,7 @@ const SOURCE_LABELS: Record<MediaSourceType, string> = {
 };
 
 const renderTypeIcon = (type: MediaType, className = 'w-3.5 h-3.5') => {
+  if (type === 'pdf') return <FileText className={`${className} text-rose-600 dark:text-rose-400 shrink-0`} />;
   if (type === 'image') return <ImageIcon className={`${className} text-blue-600 dark:text-blue-400 shrink-0`} />;
   if (type === 'audio') return <Music className={`${className} text-emerald-600 dark:text-emerald-400 shrink-0`} />;
   return <Video className={`${className} text-purple-600 dark:text-purple-400 shrink-0`} />;
@@ -144,6 +151,9 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
   activeMedia,
   onProjectMedia,
   onAddToQueue,
+  onImportFilesToQueue,
+  isImportingMedia = false,
+  importProgressLabel = null,
   onStopMedia,
   onCanProjectChange,
   className
@@ -162,6 +172,8 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
   const [urlTypeOverride, setUrlTypeOverride] = useState<'auto' | MediaType>('auto');
   const [previewLoadError, setPreviewLoadError] = useState<boolean>(false);
   const [isDraggingFile, setIsDraggingFile] = useState<boolean>(false);
+  const [isPanelFileDragOver, setIsPanelFileDragOver] = useState<boolean>(false);
+  const panelDragDepthRef = useRef<number>(0);
 
   // Fichier local chargé
   const [localFileMedia, setLocalFileMedia] = useState<{
@@ -526,8 +538,53 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
   };
 
   const handleLocalFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    loadLocalFile(e.target.files?.[0]);
+    const pickedFiles: File[] = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
+    if (pickedFiles.length === 0) return;
+
+    if (onImportFilesToQueue) {
+      void onImportFilesToQueue(pickedFiles);
+      return;
+    }
+    loadLocalFile(pickedFiles[0]);
+  };
+
+  const handlePanelDragEnter = (e: React.DragEvent) => {
+    if (!onImportFilesToQueue || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    panelDragDepthRef.current += 1;
+    setIsPanelFileDragOver(true);
+  };
+
+  const handlePanelDragOver = (e: React.DragEvent) => {
+    if (!onImportFilesToQueue || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isPanelFileDragOver) {
+      setIsPanelFileDragOver(true);
+    }
+  };
+
+  const handlePanelDragLeave = (e: React.DragEvent) => {
+    if (!onImportFilesToQueue || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    panelDragDepthRef.current = Math.max(0, panelDragDepthRef.current - 1);
+    if (panelDragDepthRef.current === 0) {
+      setIsPanelFileDragOver(false);
+    }
+  };
+
+  const handlePanelDrop = (e: React.DragEvent) => {
+    if (!onImportFilesToQueue || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    panelDragDepthRef.current = 0;
+    setIsPanelFileDragOver(false);
+    setIsDraggingFile(false);
+    const droppedFiles: File[] = Array.from(e.dataTransfer.files || []);
+    if (droppedFiles.length > 0) {
+      void onImportFilesToQueue(droppedFiles);
+    }
   };
 
   // Projection selon la source active
@@ -625,12 +682,39 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
 
   return (
     <div
+      onDragEnter={handlePanelDragEnter}
+      onDragOver={handlePanelDragOver}
+      onDragLeave={handlePanelDragLeave}
+      onDrop={handlePanelDrop}
       className={
         className
-          ? `flex flex-col gap-4 text-slate-800 dark:text-gray-200 ${className}`
-          : 'bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222226] rounded-2xl p-4 sm:p-5 shadow-md flex flex-col gap-4 text-slate-800 dark:text-gray-200'
+          ? `relative flex flex-col gap-4 text-slate-800 dark:text-gray-200 ${className}`
+          : 'relative bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222226] rounded-2xl p-4 sm:p-5 shadow-md flex flex-col gap-4 text-slate-800 dark:text-gray-200'
       }
     >
+      {isPanelFileDragOver && (
+        <div className="pointer-events-none absolute inset-0 z-30 rounded-2xl border-2 border-dashed border-purple-500 bg-purple-500/10 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 p-6 text-center animate-in fade-in duration-100">
+          <div className="w-12 h-12 rounded-2xl bg-purple-600/20 border border-purple-500/40 flex items-center justify-center text-purple-600 dark:text-purple-300 shadow-sm">
+            <Upload className="w-6 h-6" />
+          </div>
+          <p className="text-sm font-bold text-purple-900 dark:text-purple-100">
+            Déposer pour ajouter directement à la file
+          </p>
+          <p className="text-xs text-purple-700 dark:text-purple-300">
+            PDF, images, vidéos ou audio (multi-fichiers accepté)
+          </p>
+        </div>
+      )}
+
+      {isImportingMedia && (
+        <div className="px-3.5 py-2 rounded-xl bg-purple-50 dark:bg-purple-950/30 border border-purple-500/40 flex items-center gap-2.5 text-xs text-purple-800 dark:text-purple-200">
+          <Loader2 className="w-4 h-4 animate-spin text-purple-600 dark:text-purple-400 shrink-0" />
+          <span className="truncate font-medium">
+            {importProgressLabel || 'Import des médias dans la file en cours…'}
+          </span>
+        </div>
+      )}
+
       {/* 1. Bandeau compact de diffusion active */}
       {activeMedia?.isActive && (
         <div className="px-3.5 py-2.5 rounded-xl bg-[#EDF1F5] dark:bg-[#191524] border border-purple-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -776,42 +860,46 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700 dark:text-gray-300 flex items-center gap-1.5">
                 <Folder className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>Fichier local (vidéo, image ou audio)</span>
+                <span>Fichier local (PDF, image, vidéo ou audio)</span>
               </label>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="video/*,image/*,audio/*"
+                multiple
+                accept={ACCEPT_MEDIA_FILES}
                 onChange={handleLocalFileChange}
                 className="hidden"
               />
               <div
                 onDragOver={(e) => {
+                  if (onImportFilesToQueue) return;
                   e.preventDefault();
                   setIsDraggingFile(true);
                 }}
                 onDragLeave={(e) => {
+                  if (onImportFilesToQueue) return;
                   e.preventDefault();
                   setIsDraggingFile(false);
                 }}
                 onDrop={(e) => {
+                  if (onImportFilesToQueue) return;
                   e.preventDefault();
                   setIsDraggingFile(false);
                   loadLocalFile(e.dataTransfer.files?.[0]);
                 }}
                 onClick={() => {
-                  if (localFileMedia && selectedSource !== 'local') {
+                  if (!onImportFilesToQueue && localFileMedia && selectedSource !== 'local') {
                     setSelectedSource('local');
                     return;
                   }
                   fileInputRef.current?.click();
                 }}
                 className={`border border-dashed rounded-xl px-3.5 py-2.5 flex items-center gap-3 cursor-pointer transition-colors ${
-                  isDraggingFile
-                    ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/25'
+                  isDraggingFile || isPanelFileDragOver
+                    ? 'border-purple-400 bg-purple-50 dark:bg-purple-950/25'
                     : selectedSource === 'local' && localFileMedia
                     ? 'border-emerald-500/70 bg-[#EDF1F5] dark:bg-[#18201E]'
-                    : 'border-slate-300 dark:border-[#343446] hover:border-emerald-500/60 bg-[#EDF1F5] dark:bg-[#181822] hover:bg-slate-200/70 dark:hover:bg-[#1C1C28]'
+                    : 'border-slate-300 dark:border-[#343446] hover:border-purple-500/60 bg-[#EDF1F5] dark:bg-[#181822] hover:bg-slate-200/70 dark:hover:bg-[#1C1C28]'
                 }`}
               >
                 <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -819,7 +907,11 @@ export const MediaProjectionModule = React.forwardRef<MediaProjectionHandle, Med
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-slate-800 dark:text-gray-200 truncate">
-                    {localFileMedia ? localFileMedia.name : 'Déposer un fichier'}
+                    {localFileMedia
+                      ? localFileMedia.name
+                      : onImportFilesToQueue
+                      ? 'Déposer PDF, images ou vidéos (ajout direct à la file)'
+                      : 'Déposer un fichier'}
                   </p>
                 </div>
                 {localFileMedia && (

@@ -268,7 +268,7 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'))}
-                className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A35] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#30303C] flex items-center justify-center transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A35] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#30303C] flex items-center justify-center transition-colors cursor-pointer"
                 title="Changer de caméra"
                 aria-label="Changer de caméra"
               >
@@ -278,7 +278,7 @@ export const GuestQrScannerModal: React.FC<GuestQrScannerModalProps> = ({
             <button
               type="button"
               onClick={handleClose}
-              className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A35] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#30303C] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1E1E26] hover:bg-slate-200 dark:hover:bg-[#2A2A35] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#30303C] flex items-center justify-center transition-colors cursor-pointer"
               aria-label="Fermer le scanner"
             >
               <X className="w-4 h-4" />

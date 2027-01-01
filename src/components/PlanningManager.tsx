@@ -2903,7 +2903,7 @@ export const PlanningManager: React.FC = () => {
                 type="button"
                 aria-pressed={active}
                 onClick={() => void toggleMyAvailabilityStatus(dateStr, status)}
-                className={`min-h-[44px] px-2 py-2 rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-[36px] px-2 py-1.5 rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                   active
                     ? meta.activeButtonClass
                     : 'bg-white/85 dark:bg-[#1C1C22] border-slate-200/90 dark:border-[#2C2C36] text-slate-700 dark:text-gray-300 hover:border-slate-300 dark:hover:border-[#3E3E4A] hover:bg-white dark:hover:bg-[#22222A]'

@@ -123,7 +123,7 @@ export const MidiSettingsModal: React.FC<MidiSettingsModalProps> = ({ isOpen, on
               type="button"
               onClick={onClose}
               aria-label="Fermer les réglages MIDI"
-              className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#202024] hover:bg-slate-200 dark:hover:bg-[#2C2C32] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#202024] hover:bg-slate-200 dark:hover:bg-[#2C2C32] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333] flex items-center justify-center transition-colors cursor-pointer"
               title="Fermer"
             >
               <X className="w-4 h-4" />

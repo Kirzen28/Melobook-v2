@@ -2243,7 +2243,7 @@ export const SettingsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => promptInstall()}
-                      className="min-h-[44px] px-3.5 py-2 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-700 dark:text-blue-300 border border-blue-500/40 font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer"
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-700 dark:text-blue-300 border border-blue-500/40 font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
                       <span>Installer l'application (PWA)</span>
@@ -2253,7 +2253,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setPendingConfirm('clear-cache')}
-                    className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto"
+                    className="min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto"
                     title="Vider le cache hors-ligne"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

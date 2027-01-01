@@ -229,10 +229,10 @@ export const PresentationBackgroundModal: React.FC<PresentationBackgroundModalPr
             type="button"
             onClick={onClose}
             aria-label="Fermer les arrière-plans de projection"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#252532] transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 -mr-1 flex items-center justify-center rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#252532] transition-colors cursor-pointer shrink-0"
             title="Fermer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 

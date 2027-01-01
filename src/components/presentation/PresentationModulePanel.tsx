@@ -89,6 +89,9 @@ export interface PresentationModulePanelProps {
   setlists: Setlist[];
   songsById: Map<string, Song>;
   visibleQueueCount: any;
+  onImportFilesToQueue?: (files: File[]) => void | Promise<void>;
+  isImportingMedia?: boolean;
+  importProgressLabel?: string | null;
 }
 
 export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = ({
@@ -173,6 +176,9 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
   setlists,
   songsById,
   visibleQueueCount,
+  onImportFilesToQueue,
+  isImportingMedia = false,
+  importProgressLabel = null,
 }) => {
   const [isPupitreSetlistMenuOpen, setIsPupitreSetlistMenuOpen] = useState(false);
   const pupitreSetlistMenuRef = useRef<HTMLDivElement>(null);
@@ -899,6 +905,9 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                 activeMedia={liveDirectMedia}
                 onProjectMedia={handleProjectMedia}
                 onAddToQueue={handleAddMediaToQueue}
+                onImportFilesToQueue={onImportFilesToQueue}
+                isImportingMedia={isImportingMedia}
+                importProgressLabel={importProgressLabel}
                 onStopMedia={handleStopMedia}
                 onCanProjectChange={setCanProjectMedia}
                 className="bg-transparent border-0 p-0 shadow-none"

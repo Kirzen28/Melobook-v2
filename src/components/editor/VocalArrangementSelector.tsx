@@ -229,7 +229,7 @@ export const VocalArrangementSelector: React.FC<VocalArrangementSelectorProps> =
               ref={buttonRef}
               type="button"
               onClick={() => setIsOpen(!isOpen)}
-              className="w-10 h-10 sm:w-6 sm:h-6 rounded-lg sm:rounded-md bg-white dark:bg-[#18181C] text-slate-700 dark:text-gray-300 hover:text-purple-800 dark:hover:text-purple-300 hover:bg-purple-50 dark:hover:bg-[#1F1F24] border border-slate-300 dark:border-[#2E2E38] hover:border-purple-400 dark:hover:border-purple-500/50 inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 transition-colors cursor-pointer"
+              className="w-8 h-8 sm:w-6 sm:h-6 rounded-lg sm:rounded-md bg-white dark:bg-[#18181C] text-slate-700 dark:text-gray-300 hover:text-purple-800 dark:hover:text-purple-300 hover:bg-purple-50 dark:hover:bg-[#1F1F24] border border-slate-300 dark:border-[#2E2E38] hover:border-purple-400 dark:hover:border-purple-500/50 inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 transition-colors cursor-pointer"
               title="Modifier les voix pour cette section"
               aria-label="Modifier les voix"
             >

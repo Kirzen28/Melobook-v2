@@ -174,7 +174,7 @@ export const AvailabilityRequestModal: React.FC<AvailabilityRequestModalProps> =
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] min-w-[44px] -mr-2 -mt-1 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer shrink-0"
+                className="w-8 h-8 -mr-1 -mt-0.5 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C1E] transition-colors cursor-pointer shrink-0"
                 aria-label="Fermer"
               >
                 <X className="w-4 h-4" />

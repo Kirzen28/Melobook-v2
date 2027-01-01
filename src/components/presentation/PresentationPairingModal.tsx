@@ -85,7 +85,7 @@ export const PresentationPairingModal: React.FC<PresentationPairingModalProps> =
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] min-w-[40px] -mr-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222A] transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 -mr-1 flex items-center justify-center rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222A] transition-colors cursor-pointer shrink-0"
             aria-label="Fermer"
           >
             <X className="w-4 h-4" />
@@ -118,7 +118,7 @@ export const PresentationPairingModal: React.FC<PresentationPairingModalProps> =
             <button
               type="button"
               onClick={handleCopy}
-              className="h-10 px-3 rounded-xl border border-slate-300 dark:border-[#2E2E3A] bg-slate-50 dark:bg-[#191921] hover:bg-slate-100 dark:hover:bg-[#22222D] text-slate-800 dark:text-gray-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 px-3 rounded-lg border border-slate-300 dark:border-[#2E2E3A] bg-slate-50 dark:bg-[#191921] hover:bg-slate-100 dark:hover:bg-[#22222D] text-slate-800 dark:text-gray-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copié' : 'Copier le lien'}</span>
@@ -127,7 +127,7 @@ export const PresentationPairingModal: React.FC<PresentationPairingModalProps> =
             <button
               type="button"
               onClick={onOpenWindow}
-              className="h-10 px-3 rounded-xl border border-blue-500 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 px-3 rounded-lg border border-blue-500 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>Ouvrir ici</span>

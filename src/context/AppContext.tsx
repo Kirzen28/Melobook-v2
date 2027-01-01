@@ -39,6 +39,15 @@ import { detectSongLanguage } from '../utils/languageUtils';
 import { registerServiceWorker, checkForAppUpdateDetailed, refreshAppCachePreservingOfflineData, formatBuildInfo, canAutoReloadForBuild, markAutoReloadForBuild, isDevEnvironmentHost, detectPWAEnvironment, cacheSongInWorker, cacheSetlistInWorker, cacheAllDataInWorker, getAllCachedSongs, getAllCachedSetlists, clearAllLocalCaches, getOfflineStorageStats } from '../utils/pwaCache';
 import { saveCustomPadToIndexedDB, getAllCustomPadsFromIndexedDB, deleteCustomPadFromIndexedDB } from '../utils/indexedDB';
 import { safeStorageGet, safeStorageRemove, safeStorageSet, safeStorageSetJson } from '../utils/safeStorage';
+import {
+  clearCachedSessionGroups,
+  loadCachedSessionGroups,
+  loadCachedUserProfile,
+  requestPersistentStorage,
+  resolveGroupsAfterFetch,
+  saveCachedSessionGroups,
+  saveLastSignedInEmail
+} from '../utils/authPersistence';
 import { padAudio } from '../utils/padAudio';
 import { NotificationProvider, useNotificationActions } from './NotificationContext';
 import { AppContextType, DEFAULT_STAGE_SETTINGS, EMPTY_NOTIFICATIONS, SYNC_SOFT_CAPS, generateInviteCode, getFirestoreReadErrorMessage, getFirestoreWriteErrorMessage, getPersonalCaposCacheKey, loadLibraryLocalCache, sanitizePersonalCapos, stripUndefined } from './appContextShared';
@@ -1366,6 +1375,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
       setDeferredInstallPrompt(null);
       setIsIOSInstallGuideOpen(false);
       setPwaEnv((prev) => ({ ...prev, isInstalled: true }));
+      requestPersistentStorage();
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     window.addEventListener('appinstalled', handleAppInstalled);
@@ -1611,11 +1621,25 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         try {
           const userRef = doc(db, 'users', user.uid);
           const isBootstrappedMaster = isMainAppAdmin(user.email);
+          let memberQueryFailed = false;
+          let ownerQueryFailed = false;
+          let allQueryFailed = false;
           const [snap, memberGroupsSnap, ownerGroupsSnap, allGroupsSnap] = await Promise.all([
             getDoc(userRef).catch(() => null),
-            getDocs(query(collection(db, 'groups'), where('members', 'array-contains', user.uid))).catch(() => null),
-            getDocs(query(collection(db, 'groups'), where('ownerId', '==', user.uid))).catch(() => null),
-            isBootstrappedMaster ? getDocs(collection(db, 'groups')).catch(() => null) : Promise.resolve(null)
+            getDocs(query(collection(db, 'groups'), where('members', 'array-contains', user.uid))).catch(() => {
+              memberQueryFailed = true;
+              return null;
+            }),
+            getDocs(query(collection(db, 'groups'), where('ownerId', '==', user.uid))).catch(() => {
+              ownerQueryFailed = true;
+              return null;
+            }),
+            isBootstrappedMaster
+              ? getDocs(collection(db, 'groups')).catch(() => {
+                  allQueryFailed = true;
+                  return null;
+                })
+              : Promise.resolve(null)
           ]);
 
           const groupMap = new Map<string, Group>();
@@ -1645,29 +1669,53 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           }
 
           const userGroups = Array.from(groupMap.values());
+          const fetchFailed = memberQueryFailed || ownerQueryFailed || (isBootstrappedMaster && allQueryFailed);
+          const allQueriesFailed = memberQueryFailed && ownerQueryFailed && (!isBootstrappedMaster || allQueryFailed);
+          const fromCacheOnly = Boolean(
+            (memberGroupsSnap && memberGroupsSnap.metadata?.fromCache) ||
+            (ownerGroupsSnap && ownerGroupsSnap.metadata?.fromCache) ||
+            (isBootstrappedMaster && allGroupsSnap && allGroupsSnap.metadata?.fromCache)
+          );
+          const cachedSnapshot = loadCachedSessionGroups(user.uid);
+          const cachedUser = loadCachedUserProfile(user.uid);
+          const resolution = resolveGroupsAfterFetch({
+            uid: user.uid,
+            userGroups,
+            fetchFailed,
+            allQueriesFailed,
+            fromCacheOnly,
+            cachedSnapshot,
+            cachedUser
+          });
 
-          if (userGroups.length > 0) {
-            const preferredId = (typeof window !== 'undefined' ? safeStorageGet('songbook_current_group_id') : null) || data.currentGroupId;
-            const preferredGroup = (preferredId && userGroups.find(g => g.id === preferredId)) || userGroups[0];
+          if (resolution.source === 'remote' || resolution.source === 'cache') {
+            const resolvedGroups = resolution.groups;
+            const preferredId =
+              (typeof window !== 'undefined' ? safeStorageGet('songbook_current_group_id') : null) ||
+              (resolution.source === 'cache' ? resolution.preferredGroupId : undefined) ||
+              data.currentGroupId ||
+              cachedUser?.currentGroupId;
+            const preferredGroup = (preferredId && resolvedGroups.find(g => g.id === preferredId)) || resolvedGroups[0];
+            const sourceProfile = resolution.source === 'cache' && resolution.cachedUser ? resolution.cachedUser : data;
             const accessesInGroup = resolveMemberAccesses(
               preferredGroup,
               user.uid,
-              data.role as UserRole,
-              data.accesses as AccessPermission[] | undefined
+              sourceProfile.role as UserRole,
+              sourceProfile.accesses as AccessPermission[] | undefined
             );
             const roleInGroup: UserRole = accessesToLegacyRole(accessesInGroup);
-            const rawFirst = typeof data.firstName === 'string' ? data.firstName.trim().slice(0, 80) : undefined;
-            const rawLast = typeof data.lastName === 'string' ? data.lastName.trim().slice(0, 80) : undefined;
-            const rawPhone = typeof data.phone === 'string' ? sanitizePhoneInput(data.phone) : undefined;
+            const rawFirst = typeof sourceProfile.firstName === 'string' ? sourceProfile.firstName.trim().slice(0, 80) : undefined;
+            const rawLast = typeof sourceProfile.lastName === 'string' ? sourceProfile.lastName.trim().slice(0, 80) : undefined;
+            const rawPhone = typeof sourceProfile.phone === 'string' ? sanitizePhoneInput(sourceProfile.phone) : undefined;
             const resolvedDisplayName = formatMemberDisplayName({
               firstName: rawFirst,
               lastName: rawLast,
-              displayName: data.displayName || user.displayName,
-              email: data.email || user.email
+              displayName: sourceProfile.displayName || user.displayName,
+              email: sourceProfile.email || user.email
             }, 'Musicien');
             const mergedUser: UserProfile = stripUndefined({
               uid: user.uid,
-              email: data.email || user.email || '',
+              email: sourceProfile.email || user.email || '',
               displayName: resolvedDisplayName,
               firstName: rawFirst || undefined,
               lastName: rawLast || undefined,
@@ -1675,20 +1723,24 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
               currentGroupId: preferredGroup.id,
               role: roleInGroup,
               accesses: accessesInGroup,
-              personalCapos: sanitizePersonalCapos(data.personalCapos),
-              personalKeys: sanitizePersonalKeys(data.personalKeys),
-              pianoNoteDisplay: data.pianoNoteDisplay ? sanitizePianoNoteDisplay(data.pianoNoteDisplay) : undefined
+              personalCapos: sanitizePersonalCapos(sourceProfile.personalCapos),
+              personalKeys: sanitizePersonalKeys(sourceProfile.personalKeys),
+              pianoNoteDisplay: sourceProfile.pianoNoteDisplay ? sanitizePianoNoteDisplay(sourceProfile.pianoNoteDisplay) : undefined
             });
-            if (!snap || !snap.exists()) {
-              setDoc(userRef, {
-                ...mergedUser,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp()
-              }, { merge: true }).catch(() => {});
-            } else if ((data as Record<string, unknown>).photoURL !== undefined) {
-              updateDoc(userRef, { photoURL: deleteField() }).catch(() => {});
+            if (resolution.source === 'remote') {
+              if (!snap || !snap.exists()) {
+                setDoc(userRef, {
+                  ...mergedUser,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp()
+                }, { merge: true }).catch(() => {});
+              } else if ((data as Record<string, unknown>).photoURL !== undefined) {
+                updateDoc(userRef, { photoURL: deleteField() }).catch(() => {});
+              }
+              saveCachedSessionGroups(user.uid, resolvedGroups, preferredGroup.id);
+              saveLastSignedInEmail(mergedUser.email || user.email);
             }
-            setAllGroups(userGroups);
+            setAllGroups(resolvedGroups);
             setCurrentGroup(preferredGroup);
             if (typeof window !== 'undefined') {
               safeStorageSet('songbook_current_group_id', preferredGroup.id);
@@ -1705,8 +1757,15 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
             } else if (typeof window !== 'undefined' && !safeStorageGet('songbook_active_tab')) {
               setActiveTabState(defaultTabForUser);
             }
+          } else if (resolution.source === 'offline-empty') {
+            // Erreur réseau / hors-ligne sans cache de groupes : ne pas rediriger à tort vers l'onboarding
+            setNeedsLibraryOnboarding(false);
+            if (cachedUser) {
+              setCurrentUser(cachedUser);
+            }
           } else {
-            // Aucun espace de groupe associé : orienter vers la création ou l'adhésion à un groupe
+            // Aucun espace de groupe associé (confirmé par le serveur) : orienter vers la création ou l'adhésion
+            clearCachedSessionGroups();
             setAllGroups([]);
             setCurrentGroup(null);
             setCurrentUser(null);
@@ -1714,10 +1773,27 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
           }
         } catch (e) {
           console.warn('Firestore user/library fetch note:', e);
-          setAllGroups([]);
-          setCurrentGroup(null);
-          setCurrentUser(null);
-          setNeedsLibraryOnboarding(true);
+          const fallbackCache = loadCachedSessionGroups(user.uid);
+          const fallbackUser = loadCachedUserProfile(user.uid);
+          if (fallbackCache && fallbackCache.groups.length > 0) {
+            const preferredId = (typeof window !== 'undefined' ? safeStorageGet('songbook_current_group_id') : null) || fallbackCache.currentGroupId;
+            const preferredGroup = (preferredId && fallbackCache.groups.find(g => g.id === preferredId)) || fallbackCache.groups[0];
+            setAllGroups(fallbackCache.groups);
+            setCurrentGroup(preferredGroup);
+            setCurrentUser(fallbackUser || stripUndefined({
+              uid: user.uid,
+              email: user.email || '',
+              displayName: formatMemberDisplayName({ displayName: user.displayName, email: user.email }, 'Musicien'),
+              currentGroupId: preferredGroup.id,
+              role: 'membre' as UserRole
+            }));
+            setNeedsLibraryOnboarding(false);
+          } else {
+            setNeedsLibraryOnboarding(false);
+            if (fallbackUser) {
+              setCurrentUser(fallbackUser);
+            }
+          }
         } finally {
           setAuthLoading(false);
         }
@@ -1749,6 +1825,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         setAllUsers([]);
         setSelectedSong(null);
         setSelectedSetlist(null);
+        clearCachedSessionGroups();
         if (typeof window !== 'undefined') {
           safeStorageRemove('songbook_user');
           safeStorageRemove('songbook_current_group_id');
@@ -3623,6 +3700,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
     setReadNotificationIds([]);
     setHasNotificationStateDoc(false);
     setActiveTabState('repertoire');
+    clearCachedSessionGroups();
     if (typeof window !== 'undefined') {
       safeStorageRemove('songbook_user');
       safeStorageRemove('songbook_current_group_id');

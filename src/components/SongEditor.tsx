@@ -67,7 +67,7 @@ import { BpmLookupList } from './BpmLookupList';
 import { MediaLinkSearchPanel } from './MediaLinkSearchPanel';
 import { lookupBpmOnline, type BpmLookupItem } from '../services/bpmLookupClient';
 import { 
-  Save, 
+  AlertCircle, 
   ChevronLeft, 
   Sparkles, 
   Music, 
@@ -98,7 +98,9 @@ import {
   Disc,
   Layers,
   Edit3,
-  Link2
+  Link2,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 
 const SAMPLE_TEMPLATE = `{title: Mon Nouveau Chant}
@@ -360,6 +362,7 @@ export const SongEditor: React.FC = () => {
   const [draggedSectionIndex, setDraggedSectionIndex] = useState<number | null>(null);
   const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
   const [isStructureView, setIsStructureView] = useState(false);
+  const [isEditorFullscreen, setIsEditorFullscreen] = useState(false);
   const [isDuplicateExistingOpen, setIsDuplicateExistingOpen] = useState(false);
   const duplicateDropdownRef = useRef<HTMLDivElement>(null);
   const sectionCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -396,10 +399,24 @@ export const SongEditor: React.FC = () => {
     currentChord: ''
   });
 
-  // Saving states
+  // Saving states (auto-save with 1s debounce)
   const [isSaving, setIsSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [showDiscardConfirmModal, setShowDiscardConfirmModal] = useState(false);
+  const activeSongIdRef = useRef<string | null>(selectedSong?.id || null);
+  const pendingAutoSaveRef = useRef(false);
+  const lastErrorSnapshotRef = useRef<string | null>(null);
+  const currentEditorSnapshotRef = useRef<string>('');
+  const songsListRef = useRef<Song[]>(songs);
+  songsListRef.current = songs;
+  const unmountedRef = useRef(false);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   const buildEditorSnapshot = (overrideDuration?: string) =>
     JSON.stringify({
@@ -450,6 +467,7 @@ export const SongEditor: React.FC = () => {
   );
 
   const [savedSnapshot, setSavedSnapshot] = useState<string>(() => currentEditorSnapshot);
+  currentEditorSnapshotRef.current = currentEditorSnapshot;
   const isDirty = canManageSongs && currentEditorSnapshot !== savedSnapshot;
 
   const draftStorageKey = `melobook_editor_draft_${selectedSong?.id || 'new'}`;
@@ -634,6 +652,10 @@ export const SongEditor: React.FC = () => {
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     const clearGuard = setEditorLeaveGuard((onProceed) => {
+      if (title.trim() && saveStatus !== 'error') {
+        void handleSaveRef.current(undefined, { silent: true });
+        return false;
+      }
       pendingLeaveActionRef.current = onProceed;
       setShowDiscardConfirmModal(true);
       return true;
@@ -642,15 +664,25 @@ export const SongEditor: React.FC = () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
       clearGuard();
     };
-  }, [isDirty]);
+  }, [isDirty, title, saveStatus]);
 
   const leaveEditor = () => {
+    const activeId = activeSongIdRef.current;
+    if (isDirty && title.trim() && saveStatus !== 'error') {
+      void handleSaveRef.current(undefined, { silent: true });
+    }
+    if (activeId && !selectedSong) {
+      const created = songsListRef.current.find((s) => s.id === activeId);
+      if (created) {
+        setSelectedSong(created);
+      }
+    }
     const target = editorReturnTarget;
     setEditorReturnTarget(null);
     if (target === 'setlistLive' && selectedSetlist) {
       setIsLiveSetlistOpen(true);
       setActiveTab(liveSetlistOriginTab);
-    } else if (selectedSong) {
+    } else if (selectedSong || activeId) {
       setActiveTab('stage');
     } else {
       setActiveTab('repertoire');
@@ -1492,18 +1524,28 @@ export const SongEditor: React.FC = () => {
     setContentChordPro(visualSectionsToChordPro(updatedSections, buildChordProMetadata()));
   };
 
-  // Save Song to Firebase or Local Repertoire
-  const handleSave = async (e?: React.FormEvent) => {
+  // Save Song to Firebase or Local Repertoire (supports silent debounced auto-save)
+  const handleSave = async (e?: React.FormEvent, opts?: { silent?: boolean }) => {
     if (e) e.preventDefault();
     if (!title.trim()) {
-      showNotification({
-        title: 'Titre requis',
-        type: 'warning'
-      });
+      if (!opts?.silent) {
+        showNotification({
+          title: 'Titre requis',
+          type: 'warning'
+        });
+      }
       return;
     }
 
+    if (isSavingRef.current) {
+      pendingAutoSaveRef.current = true;
+      return;
+    }
+
+    isSavingRef.current = true;
     setIsSaving(true);
+    setSaveStatus('saving');
+
     const rawBpm = Number(bpm || tempo);
     const resolvedBpm = Number.isFinite(rawBpm) && rawBpm > 0 ? rawBpm : undefined;
     const cleanYoutubeUrl = youtubeUrl.trim() ? normalizeYouTubeUrl(youtubeUrl) : '';
@@ -1511,13 +1553,6 @@ export const SongEditor: React.FC = () => {
     const resolvedKey = key.trim().endsWith('m')
       ? key.trim().slice(0, -1).toUpperCase() + 'm'
       : key.trim().toUpperCase();
-
-    const baseChordPro = visualSectionsToChordPro(visualSections, buildChordProMetadata({
-      key: resolvedKey,
-      tempo: resolvedBpm,
-      bpm: resolvedBpm,
-      youtubeUrl: cleanYoutubeUrl
-    }));
 
     let resolvedDurationMode: 'auto' | 'custom' = durationMode;
     let resolvedDuration: string | undefined;
@@ -1535,18 +1570,20 @@ export const SongEditor: React.FC = () => {
       if (cleanYoutubeUrl && getYouTubeVideoId(cleanYoutubeUrl)) {
         if (ytDurationUrlRef.current === cleanYoutubeUrl && duration.trim()) {
           resolvedDuration = formatDurationToMMSS(duration);
-        } else {
+        } else if (ytDurationUrlRef.current !== cleanYoutubeUrl) {
+          ytDurationUrlRef.current = cleanYoutubeUrl;
           const ytDur = await fetchYouTubeDuration(cleanYoutubeUrl);
           if (ytDur?.formatted) {
-            ytDurationUrlRef.current = cleanYoutubeUrl;
             resolvedDuration = ytDur.formatted;
           }
         }
       }
-      if (resolvedDuration) {
-        setDuration(resolvedDuration);
-      } else if (!duration.trim()) {
-        setDuration('');
+      if (!unmountedRef.current) {
+        if (resolvedDuration) {
+          setDuration(resolvedDuration);
+        } else if (!duration.trim()) {
+          setDuration('');
+        }
       }
     }
 
@@ -1558,6 +1595,8 @@ export const SongEditor: React.FC = () => {
       duration: resolvedDuration,
       youtubeUrl: cleanYoutubeUrl
     }));
+
+    const snapshotAtSave = buildEditorSnapshot(resolvedDuration || (duration.trim() ? duration : ''));
 
     const songData: Partial<Song> = {
       title: title.trim(),
@@ -1583,21 +1622,59 @@ export const SongEditor: React.FC = () => {
     };
 
     try {
-      if (selectedSong?.id) {
-        await updateSong(selectedSong.id, songData);
+      const targetId = activeSongIdRef.current;
+      let succeeded = false;
+      if (targetId) {
+        succeeded = await updateSong(targetId, songData, { silent: Boolean(opts?.silent) });
       } else {
-        await createSong(songData);
+        const createdId = await createSong(
+          songData as Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>,
+          { silent: Boolean(opts?.silent), selectSong: !opts?.silent }
+        );
+        if (createdId) {
+          activeSongIdRef.current = createdId;
+          succeeded = true;
+        }
       }
-      clearEditorDraft();
-      setPendingDraft(null);
-      setSavedSnapshot(buildEditorSnapshot(resolvedDuration || (duration.trim() ? duration : '')));
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 2500);
+
+      if (!succeeded) {
+        lastErrorSnapshotRef.current = snapshotAtSave;
+        if (!unmountedRef.current) {
+          setSaveStatus('error');
+        }
+        return;
+      }
+
+      lastErrorSnapshotRef.current = null;
+      if (currentEditorSnapshotRef.current === snapshotAtSave) {
+        clearEditorDraft();
+        if (!unmountedRef.current) {
+          setPendingDraft(null);
+        }
+      }
+      if (!unmountedRef.current) {
+        setSavedSnapshot(snapshotAtSave);
+        setSaveStatus('saved');
+        setLastSavedAt(new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
+      }
     } catch (err) {
       console.error('Error saving song:', err);
-      showNotification({ title: 'Erreur', type: 'error' });
+      lastErrorSnapshotRef.current = snapshotAtSave;
+      if (!unmountedRef.current) {
+        setSaveStatus('error');
+      }
+      showNotification({ title: 'Erreur lors de l’enregistrement', type: 'error' });
     } finally {
-      setIsSaving(false);
+      isSavingRef.current = false;
+      if (!unmountedRef.current) {
+        setIsSaving(false);
+      }
+      if (pendingAutoSaveRef.current) {
+        pendingAutoSaveRef.current = false;
+        if (!unmountedRef.current) {
+          void handleSaveRef.current(undefined, { silent: true });
+        }
+      }
     }
   };
 
@@ -1606,19 +1683,91 @@ export const SongEditor: React.FC = () => {
   const isSavingRef = useRef(isSaving);
   isSavingRef.current = isSaving;
 
+  // Enregistrement automatique debouncé (1 s après la dernière modification)
+  useEffect(() => {
+    if (!canManageSongs || pendingDraft || !isDirty) return;
+    if (!title.trim()) return;
+    if (saveStatus === 'error' && lastErrorSnapshotRef.current === currentEditorSnapshot) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void handleSaveRef.current(undefined, { silent: true });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [canManageSongs, pendingDraft, isDirty, title, currentEditorSnapshot, saveStatus]);
+
   useEffect(() => {
     if (!canManageSongs) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        if (!isSavingRef.current) {
-          void handleSaveRef.current();
-        }
+        void handleSaveRef.current(undefined, { silent: true });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canManageSongs]);
+
+  const toggleEditorFullscreen = () => {
+    setIsEditorFullscreen((prev) => {
+      const next = !prev;
+      if (next) {
+        setEditorSubTab('chords');
+      }
+      return next;
+    });
+  };
+
+  // Bloquer le défilement de l'arrière-plan pendant le plein écran
+  useEffect(() => {
+    if (!isEditorFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isEditorFullscreen]);
+
+  const hasOpenEditorOverlay = Boolean(
+    showCustomSectionModal ||
+    showDiscardConfirmModal ||
+    isLanguageModalOpen ||
+    chordPickerState.isOpen ||
+    isBpmLookupOpen ||
+    isDuplicateExistingOpen
+  );
+
+  // Raccourci F pour basculer le plein écran (hors saisie texte et modales)
+  useEffect(() => {
+    if (!canManageSongs) return;
+    const onFullscreenKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (e.key.toLowerCase() !== 'f') return;
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+          return;
+        }
+      }
+      if (showCustomSectionModal || showDiscardConfirmModal || isLanguageModalOpen || chordPickerState.isOpen) {
+        return;
+      }
+      e.preventDefault();
+      setIsEditorFullscreen((prev) => {
+        const next = !prev;
+        if (next) setEditorSubTab('chords');
+        return next;
+      });
+    };
+    window.addEventListener('keydown', onFullscreenKey);
+    return () => window.removeEventListener('keydown', onFullscreenKey);
+  }, [canManageSongs, showCustomSectionModal, showDiscardConfirmModal, isLanguageModalOpen, chordPickerState.isOpen]);
+
+  // Raccourci Échap pour quitter le plein écran uniquement si aucune modale/menu n'est ouvert
+  useEscapeKey(isEditorFullscreen && !hasOpenEditorOverlay, () => {
+    setIsEditorFullscreen(false);
+  });
 
   if (!canManageSongs) {
     return (
@@ -1651,9 +1800,156 @@ export const SongEditor: React.FC = () => {
     );
   }
 
+  const renderAutoSaveStatus = (variant: 'bar' | 'floating') => {
+    const isFloating = variant === 'floating';
+    const basePill = isFloating
+      ? 'h-9 px-3 rounded-lg border backdrop-blur-md shadow-sm text-xs font-medium inline-flex items-center gap-1.5 select-none whitespace-nowrap'
+      : 'h-8 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 select-none whitespace-nowrap shrink-0';
+
+    if (!title.trim() && !activeSongIdRef.current) {
+      return (
+        <span
+          className={`${basePill} bg-amber-50/90 dark:bg-amber-950/40 border-amber-400/40 text-amber-700 dark:text-amber-300`}
+          title="Saisissez un titre pour activer la création et la sauvegarde automatique"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+          <span className={isFloating ? '' : 'hidden sm:inline'}>Titre requis</span>
+        </span>
+      );
+    }
+
+    if (saveStatus === 'error') {
+      return (
+        <button
+          type="button"
+          onClick={() => void handleSaveRef.current(undefined, { silent: true })}
+          className={`${basePill} bg-rose-50/95 dark:bg-rose-950/50 border-rose-500/45 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors cursor-pointer`}
+          title="Échec de la sauvegarde automatique — cliquer pour réessayer"
+          aria-label="Erreur de sauvegarde, cliquer pour réessayer"
+        >
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span className={isFloating ? '' : 'hidden sm:inline'}>Erreur · Réessayer</span>
+        </button>
+      );
+    }
+
+    if (isSaving || saveStatus === 'saving' || (isDirty && !pendingDraft)) {
+      return (
+        <span
+          className={`${basePill} bg-white/90 dark:bg-[#18181E]/90 border-slate-300 dark:border-white/15 text-slate-600 dark:text-gray-300`}
+          title="Enregistrement automatique en cours"
+          aria-live="polite"
+        >
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 dark:text-blue-400 shrink-0" />
+          <span className={isFloating ? '' : 'hidden sm:inline'}>Enregistrement…</span>
+        </span>
+      );
+    }
+
+    return (
+      <span
+        className={`${basePill} bg-white/90 dark:bg-[#18181E]/90 border-emerald-500/30 text-emerald-700 dark:text-emerald-300`}
+        title={lastSavedAt ? `Enregistré automatiquement à ${lastSavedAt}` : 'Toutes les modifications sont enregistrées'}
+        aria-live="polite"
+      >
+        <Check className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
+        <span className={isFloating ? '' : 'hidden sm:inline'}>Enregistré</span>
+      </span>
+    );
+  };
+
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-6 py-6 pb-16 text-slate-900 dark:text-[#E0E0E0]">
-      
+    <div
+      className={
+        isEditorFullscreen
+          ? 'fixed inset-0 z-50 overflow-y-auto overflow-x-hidden bg-[#F4F6F9] dark:bg-[#0A0A0B] text-slate-900 dark:text-[#E0E0E0] pt-[var(--safe-top)] pb-[calc(var(--safe-bottom)+2.5rem)] pl-[var(--safe-left)] pr-[var(--safe-right)]'
+          : 'max-w-4xl mx-auto px-3 sm:px-6 py-6 pb-16 text-slate-900 dark:text-[#E0E0E0]'
+      }
+    >
+      {isEditorFullscreen ? (
+        /* Barre compacte collante en mode plein écran */
+        <div className="sticky top-0 z-30 mb-3 px-2.5 sm:px-5 py-2 bg-[#F4F6F9]/92 dark:bg-[#0E0E12]/92 backdrop-blur-md border-b border-slate-200 dark:border-white/10 shadow-xs">
+          <div className="w-full flex items-center justify-between gap-2 min-w-0">
+            {/* Gauche : Titre & état */}
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                <FileEdit className="w-3.5 h-3.5" />
+              </div>
+              <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                {title || (selectedSong || activeSongIdRef.current ? 'Sans titre' : 'Nouveau chant')}
+              </span>
+            </div>
+
+            {/* Centre : Bascule Accords / Structure */}
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditorSubTab('chords');
+                  setIsStructureView(false);
+                }}
+                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 h-7 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  editorSubTab === 'chords' && !isStructureView
+                    ? 'bg-white dark:bg-[#2A2A34] text-blue-700 dark:text-blue-300 shadow-xs'
+                    : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+                title="Édition des accords et paroles"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span className="hidden xs:inline">Accords</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditorSubTab('chords');
+                  setIsStructureView(true);
+                }}
+                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 h-7 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  editorSubTab === 'chords' && isStructureView
+                    ? 'bg-white dark:bg-[#2A2A34] text-blue-700 dark:text-blue-300 shadow-xs'
+                    : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+                title="Vue Structure du chant"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span className="hidden xs:inline">Structure</span>
+              </button>
+            </div>
+
+            {/* Droite : Annuler, Enregistrer, Réduire */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={!canUndo}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-colors ${
+                  canUndo
+                    ? 'bg-white dark:bg-[#1E1E24] hover:bg-slate-100 dark:hover:bg-[#282830] text-slate-700 dark:text-gray-200 border-slate-300 dark:border-white/15 cursor-pointer'
+                    : 'bg-slate-100/60 dark:bg-[#16161A] text-slate-400 dark:text-gray-600 border-slate-200 dark:border-white/5 cursor-not-allowed opacity-60'
+                }`}
+                title="Annuler la dernière action (Ctrl+Z)"
+                aria-label="Annuler la dernière action (Ctrl+Z)"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+
+              {renderAutoSaveStatus('bar')}
+
+              <button
+                type="button"
+                onClick={toggleEditorFullscreen}
+                className="inline-flex items-center justify-center gap-1.5 h-8 w-8 sm:w-auto sm:px-2.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#282830] text-slate-700 dark:text-gray-200 border border-slate-300 dark:border-white/15 text-xs font-semibold transition-colors cursor-pointer"
+                title="Quitter le plein écran (F ou Échap)"
+                aria-label="Quitter le plein écran"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Réduire</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Bandeau en haut : Mode Éditeur (Aligné à gauche, clair & bouton quitter intuitif) */}
       <div className="mb-4 flex items-center justify-between gap-3 px-3.5 sm:px-4 py-3 rounded-2xl bg-slate-50 dark:bg-[#141418] border border-amber-500/25 shadow-md shadow-black/40 flex-wrap">
         {/* Gauche : Statut Mode Éditeur & Titre du chant */}
@@ -1667,9 +1963,9 @@ export const SongEditor: React.FC = () => {
                 Mode Éditeur
               </span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold hidden xs:inline-block">
-                {selectedSong ? 'Modification' : 'Nouveau chant'}
+                {selectedSong || activeSongIdRef.current ? 'Modification' : 'Nouveau chant'}
               </span>
-              {isDirty && (
+              {saveStatus === 'error' && (
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold">
                   Non enregistré
                 </span>
@@ -1683,12 +1979,24 @@ export const SongEditor: React.FC = () => {
           </div>
         </div>
 
-        {/* Droite : Bouton Quitter intuitif */}
+        {/* Droite : Plein écran & Bouton Quitter intuitif */}
         <div className="flex items-center gap-2 ml-auto">
           <button
             type="button"
+            id="btn-editor-fullscreen"
+            onClick={toggleEditorFullscreen}
+            className="inline-flex items-center justify-center gap-1.5 h-8 sm:h-auto px-2.5 sm:py-1.5 rounded-lg sm:rounded-xl bg-[#EDF1F5] dark:bg-[#1E1E24] hover:bg-blue-500/15 text-slate-700 dark:text-gray-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-white/10 hover:border-blue-500/40 text-xs font-semibold shadow-xs transition-all active:scale-95 cursor-pointer"
+            title="Mode plein écran (F)"
+            aria-label="Activer le mode plein écran"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Plein écran</span>
+          </button>
+
+          <button
+            type="button"
             onClick={leaveEditor}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EDF1F5] dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#282830] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/10 hover:border-slate-200 dark:hover:border-white/20 text-xs font-semibold shadow-xs transition-all active:scale-95 cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg sm:rounded-xl bg-[#EDF1F5] dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#282830] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-slate-200 dark:border-white/10 hover:border-slate-200 dark:hover:border-white/20 text-xs font-semibold shadow-xs transition-all active:scale-95 cursor-pointer"
             title={
               editorReturnTarget === 'setlistLive' && selectedSetlist
                 ? "Quitter le mode éditeur et revenir au chant dans la setlist"
@@ -1780,6 +2088,10 @@ export const SongEditor: React.FC = () => {
           <span className="relative z-10 leading-tight">Éditer les données</span>
         </button>
       </div>
+        </>
+      )}
+
+      <div className={isEditorFullscreen ? 'w-full px-2.5 sm:px-5' : undefined}>
 
       {/* 1. PARTIE DONNÉES DU CHANT */}
       {editorSubTab === 'data' && (
@@ -2817,33 +3129,35 @@ export const SongEditor: React.FC = () => {
             {visualSections.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#141418] border border-slate-200 dark:border-white/10 shadow-xs">
                 <div className="flex items-center gap-3 min-w-0">
-                  {/* Segmented View Toggle: Édition vs Vue Structure */}
-                  <div className="inline-flex items-center p-0.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10">
-                    <button
-                      type="button"
-                      onClick={() => setIsStructureView(false)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        !isStructureView
-                          ? 'bg-white dark:bg-[#2A2A34] text-blue-700 dark:text-blue-300 shadow-xs'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>Édition</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsStructureView(true)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        isStructureView
-                          ? 'bg-white dark:bg-[#2A2A34] text-blue-700 dark:text-blue-300 shadow-xs'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>Vue Structure</span>
-                    </button>
-                  </div>
+                  {/* Segmented View Toggle: Édition vs Vue Structure (masqué en plein écran car intégré à la barre compacte) */}
+                  {!isEditorFullscreen && (
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => setIsStructureView(false)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          !isStructureView
+                            ? 'bg-white dark:bg-[#2A2A34] text-blue-700 dark:text-blue-300 shadow-xs'
+                            : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Édition</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsStructureView(true)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          isStructureView
+                            ? 'bg-white dark:bg-[#2A2A34] text-blue-700 dark:text-blue-300 shadow-xs'
+                            : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>Vue Structure</span>
+                      </button>
+                    </div>
+                  )}
 
                   <span className="text-xs text-slate-500 dark:text-gray-400 font-mono tabular-nums whitespace-nowrap hidden sm:inline">
                     {visualSections.length} {visualSections.length > 1 ? 'sections' : 'section'}
@@ -3226,6 +3540,7 @@ export const SongEditor: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
 
       {/* Interactive Chord Picker Modal */}
       <ChordPickerModal
@@ -3256,7 +3571,7 @@ export const SongEditor: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label="Section personnalisée"
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
         >
           <div className="bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2B2B30] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#25252A]">
@@ -3350,7 +3665,7 @@ export const SongEditor: React.FC = () => {
           aria-modal="true"
           aria-label="Modifications non enregistrées"
           onClick={() => setShowDiscardConfirmModal(false)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -3413,50 +3728,30 @@ export const SongEditor: React.FC = () => {
         </div>
       )}
 
-      {/* Boutons d'actions flottants (Annuler & Mettre à jour / Enregistrer - bas à droite, icônes uniquement) */}
-      <div className="fixed bottom-[max(1.5rem,var(--safe-bottom))] right-[max(1.5rem,var(--safe-right))] sm:bottom-[max(2rem,var(--safe-bottom))] sm:right-[max(2rem,var(--safe-right))] z-40 flex items-center gap-2.5">
+      {/* Actions discrètes en bas à droite (masquées en plein écran car présentes dans la barre compacte) */}
+      {!isEditorFullscreen && (
+      <div className="fixed bottom-[max(1.25rem,var(--safe-bottom))] right-[max(1rem,var(--safe-right))] sm:bottom-[max(1.5rem,var(--safe-bottom))] sm:right-[max(1.5rem,var(--safe-right))] z-40 flex items-center gap-2">
         {/* Bouton Annuler (icône uniquement) */}
         <button
           type="button"
           id="btn-editor-floating-undo"
           onClick={handleUndo}
           disabled={!canUndo}
-          className={`w-12 h-12 sm:w-13 sm:h-13 rounded-full flex items-center justify-center transition-all duration-200 active:scale-90 shadow-2xl border-2 backdrop-blur-md ${
+          className={`w-9 h-9 rounded-lg flex items-center justify-center transition-all active:scale-95 shadow-md border backdrop-blur-md ${
             canUndo
-              ? 'bg-slate-50/90 dark:bg-[#18181C]/90 hover:bg-slate-200 dark:hover:bg-[#25252C] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border-slate-200 dark:border-white/20 hover:border-white/40 cursor-pointer hover:scale-105 ring-4 ring-white/5'
-              : 'bg-slate-50/60 dark:bg-[#141417]/60 text-slate-500 dark:text-gray-600 border-slate-200 dark:border-white/5 cursor-not-allowed opacity-40'
+              ? 'bg-slate-50/92 dark:bg-[#18181C]/92 hover:bg-slate-200 dark:hover:bg-[#25252C] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-white/15 cursor-pointer'
+              : 'bg-slate-50/70 dark:bg-[#141417]/70 text-slate-400 dark:text-gray-600 border-slate-200 dark:border-white/5 cursor-not-allowed opacity-50'
           }`}
           title="Annuler la dernière action (Ctrl+Z)"
           aria-label="Annuler la dernière action (Ctrl+Z)"
         >
-          <Undo2 className="w-5 h-5 sm:w-5.5 sm:h-5.5" />
+          <Undo2 className="w-4 h-4" />
         </button>
 
-        {/* Bouton d'action flottant (Mettre à jour / Enregistrer) */}
-        <button
-          type="button"
-          id="btn-editor-floating-save"
-          onClick={handleSave}
-          disabled={isSaving}
-          className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all duration-200 active:scale-90 cursor-pointer shadow-2xl ${
-            saveSuccess
-              ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-2 border-emerald-300 ring-4 ring-emerald-500/25 scale-105 shadow-emerald-950/60'
-              : isSaving
-              ? 'bg-blue-600/80 text-slate-900 dark:text-white border-2 border-blue-300/40 ring-4 ring-blue-500/20 cursor-wait shadow-blue-950/50'
-              : 'bg-blue-600 hover:bg-blue-500 text-white border-2 border-blue-400/50 hover:scale-110 shadow-blue-950/60 ring-4 ring-blue-500/20'
-          } disabled:opacity-75`}
-          title={saveSuccess ? "Enregistré avec succès !" : selectedSong ? "Mettre à jour (Ctrl+S)" : "Enregistrer le chant (Ctrl+S)"}
-          aria-label={selectedSong ? "Mettre à jour le chant (Ctrl+S)" : "Enregistrer le chant (Ctrl+S)"}
-        >
-          {saveSuccess ? (
-            <Check className="w-6 h-6 stroke-[3]" />
-          ) : isSaving ? (
-            <Loader2 className="w-6 h-6 animate-spin" />
-          ) : (
-            <Save className="w-6 h-6" />
-          )}
-        </button>
+        {/* Statut d'enregistrement automatique */}
+        {renderAutoSaveStatus('floating')}
       </div>
+      )}
 
     </div>
   );

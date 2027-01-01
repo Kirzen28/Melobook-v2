@@ -177,7 +177,7 @@ export const PadControl: React.FC<PadControlProps> = ({
         <button
           type="button"
           onClick={handleTogglePower}
-          className={`h-11 w-12 rounded-xl flex items-center justify-center font-bold transition-all cursor-pointer shadow-md active:scale-95 shrink-0 ${
+          className={`h-9 w-10 rounded-lg flex items-center justify-center font-bold transition-all cursor-pointer shadow-md active:scale-95 shrink-0 ${
             isPlaying
               ? 'bg-rose-600 hover:bg-rose-500 text-white border border-rose-400 shadow-rose-950/60 ring-2 ring-rose-500/50'
               : 'bg-sky-400 hover:bg-sky-300 text-black font-extrabold ring-2 ring-sky-300/60 shadow-sky-400/25'
@@ -200,7 +200,7 @@ export const PadControl: React.FC<PadControlProps> = ({
               setShowNotePicker(!showNotePicker);
               setShowSettings(false);
             }}
-            className={`h-11 px-2.5 sm:px-3 rounded-xl border flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+            className={`h-9 px-2.5 sm:px-3 rounded-lg border flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
               isManualOverride
                 ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-700 dark:text-amber-300'
                 : 'bg-[#EDF1F5] dark:bg-[#181D29] hover:bg-slate-200 dark:hover:bg-[#202738] border-slate-300 dark:border-[#2B3547] text-slate-800 dark:text-gray-200'
@@ -275,7 +275,7 @@ export const PadControl: React.FC<PadControlProps> = ({
               setShowSettings(!showSettings);
               setShowNotePicker(false);
             }}
-            className={`w-full h-11 px-3 rounded-xl border flex items-center justify-between gap-2 transition-colors cursor-pointer min-w-0 ${
+            className={`w-full h-9 px-2.5 rounded-lg border flex items-center justify-between gap-2 transition-colors cursor-pointer min-w-0 ${
               showSettings
                 ? 'bg-sky-500/20 border-sky-400 text-sky-700 dark:text-sky-300'
                 : 'bg-[#EDF1F5] dark:bg-[#181D29] hover:bg-slate-200 dark:hover:bg-[#202738] border-slate-300 dark:border-[#2B3547] text-slate-800 dark:text-gray-200'

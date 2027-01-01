@@ -6,9 +6,12 @@ import {
   PresentationQueueItem,
   PresentationSlide,
   PresentationState,
+  clampMediaPageIndex,
   cleanBibleVerseText,
   formatRemainingTime,
   getCountdownTheme,
+  getMediaActiveUrl,
+  getMediaPageCount,
   getTargetTimestampFromTime,
 } from '../../utils/presentationUtils';
 import { BookOpen, ChevronLeft, ChevronRight, Clock, Eraser, EyeOff, Music, Play, Repeat, Sliders, Snowflake } from 'lucide-react';
@@ -52,6 +55,7 @@ export interface PresentationLiveMonitorProps {
   isSettingsOpen: boolean;
   hasCustomSettings: boolean;
   onToggleSettings: () => void;
+  onSelectMediaPage?: (pageIndex: number) => void;
 }
 
 export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = ({
@@ -93,7 +97,12 @@ export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = (
   isSettingsOpen,
   hasCustomSettings,
   onToggleSettings,
+  onSelectMediaPage,
 }) => {
+  const isActivePdf = Boolean(!liveDirectBible && liveDirectMedia?.isActive && liveDirectMedia.type === 'pdf');
+  const activePdfPageCount = isActivePdf ? getMediaPageCount(liveDirectMedia) : 0;
+  const activePdfPageIndex = isActivePdf ? clampMediaPageIndex(liveDirectMedia, liveDirectMedia?.pageIndex ?? 0) : 0;
+
   return (
     <>
           <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222228] rounded-2xl p-4 shadow-sm flex flex-col gap-3 shrink-0">
@@ -115,6 +124,8 @@ export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = (
                   <span>
                     {liveDirectBible
                       ? `Diapo ${liveDirectSlideIndex + 1} / ${liveDirectSlides.length}`
+                      : isActivePdf
+                      ? `Page ${activePdfPageIndex + 1} / ${activePdfPageCount}`
                       : currentSlides.length > 0
                       ? `Diapo ${clampedSlideIndex + 1} / ${currentSlides.length}`
                       : 'Prêt à projeter'}
@@ -150,7 +161,13 @@ export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = (
                 <button
                   type="button"
                   onClick={goToPrevSlide}
-                  disabled={liveDirectBible ? liveDirectSlideIndex === 0 : (activeSongIndex === 0 && activeSlideIndex === 0)}
+                  disabled={
+                    liveDirectBible
+                      ? liveDirectSlideIndex === 0
+                      : isActivePdf
+                      ? activeSongIndex === 0 && activePdfPageIndex === 0
+                      : activeSongIndex === 0 && activeSlideIndex === 0
+                  }
                   className="w-8 h-8 rounded-lg bg-white dark:bg-[#1E1E26] border border-slate-200 dark:border-[#2B2B36] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#262632] disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   title="Précédent (Flèche Gauche)"
                   aria-label="Diapo précédente"
@@ -161,9 +178,19 @@ export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = (
                 <button
                   type="button"
                   onClick={goToNextSlide}
-                  disabled={liveDirectBible ? liveDirectSlideIndex >= liveDirectSlides.length - 1 : (activeSongIndex >= queueItems.length - 1 && activeSlideIndex >= currentSlides.length - 1)}
+                  disabled={
+                    liveDirectBible
+                      ? liveDirectSlideIndex >= liveDirectSlides.length - 1
+                      : isActivePdf
+                      ? activeSongIndex >= queueItems.length - 1 && activePdfPageIndex >= activePdfPageCount - 1
+                      : activeSongIndex >= queueItems.length - 1 && activeSlideIndex >= currentSlides.length - 1
+                  }
                   className={`w-8 h-8 rounded-lg text-white disabled:opacity-30 disabled:cursor-not-allowed font-bold shadow-xs transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 ${
-                    liveDirectBible ? 'bg-amber-600 hover:bg-amber-500 focus-visible:ring-amber-500' : 'bg-blue-600 hover:bg-blue-500 focus-visible:ring-blue-500'
+                    liveDirectBible
+                      ? 'bg-amber-600 hover:bg-amber-500 focus-visible:ring-amber-500'
+                      : isActivePdf
+                      ? 'bg-purple-600 hover:bg-purple-500 focus-visible:ring-purple-500'
+                      : 'bg-blue-600 hover:bg-blue-500 focus-visible:ring-blue-500'
                   }`}
                   title="Suivant (Flèche Droite / Espace)"
                   aria-label="Diapo suivante"
@@ -322,6 +349,17 @@ export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = (
                                 <video src={monitorMedia.url} className="w-full h-full object-cover" muted autoPlay loop />
                               )}
                               <span className="absolute bottom-1 right-1 text-[8px] font-mono font-bold bg-black/80 px-1 rounded text-purple-300">VIDÉO</span>
+                            </div>
+                          ) : monitorMedia.type === 'pdf' ? (
+                            <div className="relative w-44 aspect-video rounded-lg overflow-hidden border border-purple-500/50 bg-white flex items-center justify-center shadow-lg">
+                              <img
+                                src={getMediaActiveUrl(monitorMedia)}
+                                alt={monitorMedia.title}
+                                className="w-full h-full object-contain"
+                              />
+                              <span className="absolute bottom-1 right-1 text-[8px] font-mono font-bold bg-black/80 px-1 rounded text-rose-200">
+                                PDF {getMediaPageCount(monitorMedia) > 1 ? `${clampMediaPageIndex(monitorMedia, monitorMedia.pageIndex ?? 0) + 1}/${getMediaPageCount(monitorMedia)}` : ''}
+                              </span>
                             </div>
                           ) : monitorMedia.type === 'image' ? (
                             <div className="w-36 h-20 rounded-lg overflow-hidden border border-purple-500/50 bg-black shadow-lg">
@@ -669,6 +707,41 @@ export const PresentationLiveMonitor: React.FC<PresentationLiveMonitorProps> = (
                 </>
               );
             })()}
+
+            {/* Barre de navigation rapide sous le moniteur pour les PDF multi-pages */}
+            {!countdownActive && isActivePdf && activePdfPageCount > 1 && onSelectMediaPage && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 bg-slate-50 dark:bg-[#15151C] border border-purple-500/30 rounded-xl px-2.5 py-1.5">
+                <div className="flex items-center gap-1 flex-wrap max-h-16 overflow-y-auto custom-scrollbar">
+                  {Array.from({ length: activePdfPageCount }).map((_, pIdx) => {
+                    const isCurrent = pIdx === activePdfPageIndex;
+                    return (
+                      <button
+                        key={pIdx}
+                        type="button"
+                        onClick={() => onSelectMediaPage(pIdx)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums transition-colors cursor-pointer ${
+                          isCurrent
+                            ? 'bg-purple-600 text-white'
+                            : 'bg-[#EDF1F5] dark:bg-[#20202B] hover:bg-slate-200 dark:hover:bg-[#2B2B3A] text-purple-700 dark:text-purple-200'
+                        }`}
+                      >
+                        {pIdx + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+                {activePdfPageIndex < activePdfPageCount - 1 && (
+                  <button
+                    type="button"
+                    onClick={goToNextSlide}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                  >
+                    <span>Page {activePdfPageIndex + 2}/{activePdfPageCount}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Barre de navigation rapide sous le moniteur pour les longs versets multi-slides */}
             {!countdownActive && !liveDirectMedia?.isActive && (liveDirectBible || activeSlide?.itemType === 'bible') && currentSlides.length > 1 && (

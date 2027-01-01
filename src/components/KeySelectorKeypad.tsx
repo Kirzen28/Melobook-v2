@@ -100,7 +100,7 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="w-11 h-11 sm:w-7 sm:h-7 rounded-xl sm:rounded-lg bg-white dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#2A2A32] border border-slate-300 dark:border-[#32323A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+            className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-white dark:bg-[#1E1E24] hover:bg-slate-200 dark:hover:bg-[#2A2A32] border border-slate-300 dark:border-[#32323A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shrink-0 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
             title="Fermer"
           >
             <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -118,7 +118,7 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
               type="button"
               aria-pressed={isSelected}
               onClick={() => handleSelectRoot(note)}
-              className={`h-11 sm:h-9 rounded-xl sm:rounded-lg text-xs sm:text-sm font-bold border transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+              className={`h-9 rounded-lg text-xs sm:text-sm font-bold border transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 isSelected
                   ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
                   : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44]'
@@ -140,7 +140,7 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
               disabled={isFlatDisabled}
               aria-pressed={parsed.accidental === 'b'}
               onClick={() => handleToggleAccidental('b')}
-              className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+              className={`h-9 sm:h-8 rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 isFlatDisabled
                   ? 'opacity-45 cursor-not-allowed bg-slate-100 dark:bg-[#18181A] text-slate-400 dark:text-gray-600 border-slate-200 dark:border-[#26262E]'
                   : parsed.accidental === 'b'
@@ -157,7 +157,7 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
               disabled={isSharpDisabled}
               aria-pressed={parsed.accidental === '#'}
               onClick={() => handleToggleAccidental('#')}
-              className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+              className={`h-9 sm:h-8 rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 isSharpDisabled
                   ? 'opacity-45 cursor-not-allowed bg-slate-100 dark:bg-[#18181A] text-slate-400 dark:text-gray-600 border-slate-200 dark:border-[#26262E]'
                   : parsed.accidental === '#'
@@ -179,7 +179,7 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
               type="button"
               aria-pressed={!parsed.isMinor}
               onClick={() => handleSelectMode(false)}
-              className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+              className={`h-9 sm:h-8 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 !parsed.isMinor
                   ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
                   : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44]'
@@ -192,7 +192,7 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
               type="button"
               aria-pressed={parsed.isMinor}
               onClick={() => handleSelectMode(true)}
-              className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+              className={`h-9 sm:h-8 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center cursor-pointer select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
                 parsed.isMinor
                   ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
                   : 'bg-white dark:bg-[#252528] hover:bg-slate-100 dark:hover:bg-[#323236] text-slate-800 dark:text-gray-100 border-slate-300 dark:border-[#3A3A44]'
@@ -210,7 +210,7 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
             disabled={isFlatDisabled}
             aria-pressed={parsed.accidental === 'b'}
             onClick={() => handleToggleAccidental('b')}
-            className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+            className={`h-9 sm:h-8 rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
               isFlatDisabled
                 ? 'opacity-45 cursor-not-allowed bg-slate-100 dark:bg-[#18181A] text-slate-400 dark:text-gray-600 border-slate-200 dark:border-[#26262E]'
                 : parsed.accidental === 'b'
@@ -227,7 +227,7 @@ export const KeySelectorKeypad: React.FC<KeySelectorKeypadProps> = ({
             disabled={isSharpDisabled}
             aria-pressed={parsed.accidental === '#'}
             onClick={() => handleToggleAccidental('#')}
-            className={`h-11 sm:h-8 rounded-xl sm:rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+            className={`h-9 sm:h-8 rounded-lg text-base font-bold border transition-all flex items-center justify-center select-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
               isSharpDisabled
                 ? 'opacity-45 cursor-not-allowed bg-slate-100 dark:bg-[#18181A] text-slate-400 dark:text-gray-600 border-slate-200 dark:border-[#26262E]'
                 : parsed.accidental === '#'

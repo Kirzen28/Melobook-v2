@@ -1238,7 +1238,7 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
       style={quickEditMode ? undefined : { 
         zIndex: (isTypeMenuOpen || isNumberMenuOpen) ? totalSections + 50 : totalSections - index,
         backgroundColor: `${sectionColor}0D`,
-        borderColor: `${sectionColor}40`,
+        borderColor: isLinkedOccurrence ? `${sectionColor}95` : `${sectionColor}40`,
         borderLeftColor: sectionColor,
         borderStyle: isDragging
           ? 'dashed'
@@ -1246,6 +1246,11 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
             ? 'dashed dashed dashed solid'
             : undefined
       }}
+      title={
+        !quickEditMode && isLinkedOccurrence
+          ? `Rappel d'une autre section (${linkDirectiveHint}) : toute modification ici met à jour l'originale et ses autres rappels`
+          : undefined
+      }
       className={quickEditMode
         ? 'relative'
         : `group relative border-2 border-l-[6px] rounded-xl shadow-sm transition-all duration-200 ${
@@ -1611,15 +1616,15 @@ export const VisualSectionCard: React.FC<VisualSectionCardProps> = ({
               <span
                 style={{
                   color: sectionColor,
-                  borderColor: isLinkedOccurrence ? `${sectionColor}85` : `${sectionColor}55`,
+                  borderColor: isLinkedOccurrence ? `${sectionColor}99` : `${sectionColor}55`,
                   backgroundColor: `${sectionColor}14`,
                   borderStyle: isLinkedOccurrence ? 'dashed' : 'solid'
                 }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold font-mono tabular-nums whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold font-mono tabular-nums whitespace-nowrap shrink-0 select-none"
                 title={
                   isLinkedSource
                     ? 'Section originale : porte la définition ChordPro et synchronise ses rappels'
-                    : `Rappel synchronisé (${linkDirectiveHint}) : toute modification ici met à jour l'originale et les autres rappels`
+                    : `Rappel d'une autre section (${linkDirectiveHint}) : toute modification ici met à jour l'originale et ses autres rappels`
                 }
               >
                 <Link2 className="w-3 h-3 shrink-0" />

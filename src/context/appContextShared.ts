@@ -249,9 +249,16 @@ export interface AppContextType {
   dismissNotification: (id: string) => void;
   
   // Actions
-  createSong: (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  createSong: (
+    songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>,
+    options?: { silent?: boolean; selectSong?: boolean }
+  ) => Promise<string>;
   importSong: (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  updateSong: (id: string, songData: Partial<Song>) => Promise<boolean>;
+  updateSong: (
+    id: string,
+    songData: Partial<Song>,
+    options?: { silent?: boolean }
+  ) => Promise<boolean>;
   deleteSong: (id: string) => Promise<void>;
   linkSongs: (songId1: string, songId2: string) => Promise<boolean | void>;
   unlinkSongs: (songId1: string, songId2: string) => Promise<void>;

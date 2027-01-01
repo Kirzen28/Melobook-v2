@@ -449,7 +449,7 @@ export const SetlistAddSongsModal: React.FC<SetlistAddSongsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fermer la fenêtre d'ajout de chants"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333] transition-colors shrink-0 cursor-pointer"
+            className="w-8 h-8 -mr-1 flex items-center justify-center rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#333] transition-colors shrink-0 cursor-pointer"
             title="Fermer"
           >
             <X className="w-4 h-4" />

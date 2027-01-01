@@ -153,7 +153,7 @@ export interface CountdownState {
   themeId?: CountdownThemeId;
 }
 
-export type MediaType = 'video' | 'image' | 'audio';
+export type MediaType = 'video' | 'image' | 'audio' | 'pdf';
 export type MediaSourceType = 'youtube' | 'url' | 'local' | 'drive';
 
 export interface MediaPresentationState {
@@ -167,6 +167,30 @@ export interface MediaPresentationState {
   isLoop?: boolean;
   isMuted?: boolean;
   aspectRatio?: '16/9' | '4/3' | 'contain' | 'cover';
+  pageUrls?: string[];
+  pageCount?: number;
+  pageIndex?: number;
+}
+
+export function getMediaPageCount(media: MediaPresentationState | null | undefined): number {
+  if (!media || media.type !== 'pdf') return 1;
+  if (Array.isArray(media.pageUrls) && media.pageUrls.length > 0) return media.pageUrls.length;
+  if (typeof media.pageCount === 'number' && media.pageCount > 0) return Math.floor(media.pageCount);
+  return 1;
+}
+
+export function clampMediaPageIndex(media: MediaPresentationState | null | undefined, pageIndex: number): number {
+  const count = getMediaPageCount(media);
+  if (!Number.isFinite(pageIndex)) return 0;
+  return Math.max(0, Math.min(count - 1, Math.floor(pageIndex)));
+}
+
+export function getMediaActiveUrl(media: MediaPresentationState, pageIndex?: number): string {
+  if (media.type === 'pdf' && Array.isArray(media.pageUrls) && media.pageUrls.length > 0) {
+    const idx = clampMediaPageIndex(media, pageIndex ?? media.pageIndex ?? 0);
+    return media.pageUrls[idx] || media.url;
+  }
+  return media.url;
 }
 
 export interface PresentationState {
@@ -259,6 +283,9 @@ export function inferMediaTypeFromUrl(rawUrl: string): { type: MediaType; confid
   const extMatch = pathname.match(/\.([a-z0-9]{2,5})$/i);
   const ext = extMatch ? extMatch[1].toLowerCase() : '';
 
+  if (ext === 'pdf') {
+    return { type: 'pdf', confident: true };
+  }
   if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg', 'avif', 'bmp'].includes(ext)) {
     return { type: 'image', confident: true };
   }
@@ -1978,7 +2005,9 @@ export function isSamePresentationDisplayState(
     prev.media?.type === incoming.media?.type &&
     prev.media?.title === incoming.media?.title &&
     prev.media?.isLoop === incoming.media?.isLoop &&
-    prev.media?.isMuted === incoming.media?.isMuted
+    prev.media?.isMuted === incoming.media?.isMuted &&
+    (prev.media?.pageIndex ?? 0) === (incoming.media?.pageIndex ?? 0) &&
+    (prev.media?.pageCount ?? 1) === (incoming.media?.pageCount ?? 1)
   );
 }
 

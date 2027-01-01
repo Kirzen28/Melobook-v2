@@ -1,6 +1,9 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { 
   getAuth, 
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   signOut, 
@@ -49,6 +52,7 @@ import {
   deleteObject 
 } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
+import { requestPersistentStorage } from './utils/authPersistence';
 
 // Silence non-critical transport warnings, offline logs, and reconnect notices
 try {
@@ -76,8 +80,20 @@ if (typeof window !== 'undefined') {
 // Initialize Firebase App
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 
-// Initialize Auth
-export const auth = getAuth(app);
+// Initialize Auth with explicit persistent storage (IndexedDB first, localStorage fallback)
+let authInstance;
+if (typeof window !== 'undefined') {
+  try {
+    authInstance = initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence]
+    });
+  } catch {
+    authInstance = getAuth(app);
+  }
+} else {
+  authInstance = getAuth(app);
+}
+export const auth = authInstance;
 
 // Initialize Firestore with forced long-polling to bypass iframe/proxy streaming blocks
 const targetDatabaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId || undefined;
@@ -173,6 +189,7 @@ async function testConnection() {
   }
 }
 if (typeof window !== 'undefined') {
+  requestPersistentStorage();
   testConnection();
 }
 

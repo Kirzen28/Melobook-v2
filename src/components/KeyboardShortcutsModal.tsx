@@ -80,9 +80,9 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer l'aide-mémoire des raccourcis"
-                className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 flex items-center justify-center rounded-xl text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F23] transition-colors cursor-pointer"
+                className="w-8 h-8 -mr-1 -mt-1 flex items-center justify-center rounded-lg text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F23] transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -117,7 +117,7 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="mt-4 w-full min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1F1F26] dark:hover:bg-[#2A2A34] text-slate-800 dark:text-gray-200 font-semibold text-sm transition-colors cursor-pointer"
+              className="mt-4 w-full min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#1F1F26] dark:hover:bg-[#2A2A34] text-slate-800 dark:text-gray-200 font-semibold text-sm transition-colors cursor-pointer"
             >
               Fermer (Échap)
             </button>

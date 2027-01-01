@@ -13,6 +13,12 @@ import {
   updateProfile
 } from '../firebase';
 import {
+  getLastSignedInEmail,
+  getSilentBrowserPasswordCredential,
+  saveLastSignedInEmail,
+  storeBrowserPasswordCredential
+} from '../utils/authPersistence';
+import {
   Mail,
   Lock,
   User as UserIcon,
@@ -99,7 +105,7 @@ export const LoginPage: React.FC = () => {
   const [guestCodeInput, setGuestCodeInput] = useState(initialInviteCode);
 
   // Account fields
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => getLastSignedInEmail());
   const [password, setPassword] = useState('');
   const [lastName, setLastName] = useState('');
   const [firstName, setFirstName] = useState('');
@@ -172,6 +178,19 @@ export const LoginPage: React.FC = () => {
   const [successMsg, setSuccessMsg] = useState('');
 
   const { isStrongEnough: isPasswordStrongEnough } = evaluatePasswordStrength(password);
+
+  useEffect(() => {
+    if (firebaseUser || tab !== 'signin' || isResetPassword || isGuestEntry) return;
+    let cancelled = false;
+    getSilentBrowserPasswordCredential().then((cred) => {
+      if (cancelled || !cred) return;
+      setEmail((prev) => prev || cred.email);
+      setPassword((prev) => prev || cred.password);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser, tab, isResetPassword, isGuestEntry]);
 
   const handleEmailPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,6 +280,8 @@ export const LoginPage: React.FC = () => {
         try {
           const userCred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
           await updateProfile(userCred.user, { displayName: finalName });
+          saveLastSignedInEmail(cleanEmail);
+          storeBrowserPasswordCredential(cleanEmail, password, finalName);
 
           if (libraryChoice === 'create') {
             await completeSignupCreateLibrary(
@@ -296,7 +317,9 @@ export const LoginPage: React.FC = () => {
           setSignupInProgress(false);
         }
       } else {
-        await signInWithEmailAndPassword(auth, cleanEmail, password);
+        const userCred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+        saveLastSignedInEmail(cleanEmail);
+        storeBrowserPasswordCredential(cleanEmail, password, userCred.user.displayName || undefined);
       }
     } catch (err: any) {
       const code = err?.code || '';
@@ -970,13 +993,19 @@ export const LoginPage: React.FC = () => {
                     )}
 
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
+                      <label htmlFor="login-email" className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1.5">
                         Email
                       </label>
                       <div className="relative">
                         <Mail className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
+                          id="login-email"
+                          name="email"
                           type="email"
+                          autoComplete={tab === 'signup' ? 'email' : 'username'}
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           placeholder="nom@exemple.com"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
@@ -1029,7 +1058,10 @@ export const LoginPage: React.FC = () => {
                         <div className="relative">
                           <Lock className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
+                            id="login-password"
+                            name={tab === 'signup' ? 'new-password' : 'password'}
                             type={showPassword ? 'text' : 'password'}
+                            autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
                             placeholder="••••••••"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}

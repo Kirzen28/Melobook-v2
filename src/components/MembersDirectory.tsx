@@ -1758,7 +1758,7 @@ export const MembersDirectory: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setIsAlphabetGridOpen(false)}
-                      className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#222226] flex items-center justify-center transition-colors cursor-pointer"
+                      className="w-8 h-8 rounded-lg text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#222226] flex items-center justify-center transition-colors cursor-pointer"
                       aria-label="Fermer l'index alphabétique"
                     >
                       <X className="w-4 h-4" />
@@ -1780,7 +1780,7 @@ export const MembersDirectory: React.FC = () => {
                             setIsAlphabetGridOpen(false);
                             scrollToMemberLetter(letter, 'smooth');
                           }}
-                          className={`min-h-[44px] rounded-xl flex flex-col items-center justify-center transition-all duration-150 ${
+                          className={`min-h-[36px] rounded-lg flex flex-col items-center justify-center transition-all duration-150 ${
                             isActive
                               ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-500/30 cursor-pointer'
                               : hasMembers

@@ -432,7 +432,7 @@ export const SetlistDatePickerModal: React.FC<SetlistDatePickerModalProps> = ({
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="min-h-[44px] min-w-[44px] -mr-2 -my-2 flex items-center justify-center rounded-xl text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1E202B] transition-colors shrink-0 cursor-pointer"
+                className="w-8 h-8 -mr-1 -my-1 flex items-center justify-center rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#1E202B] transition-colors shrink-0 cursor-pointer"
                 aria-label="Fermer"
               >
                 <X className="w-4 h-4" />

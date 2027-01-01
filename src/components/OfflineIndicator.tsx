@@ -28,7 +28,7 @@ export const OfflineIndicator: React.FC = React.memo(() => {
               onClick={() => setIsCollapsed(false)}
               title="Mode hors-ligne actif — Cliquer pour afficher les détails"
               aria-label="Afficher le statut hors-ligne"
-              className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-amber-50/95 dark:bg-amber-950/90 border border-amber-500/50 backdrop-blur-md text-xs font-medium text-amber-800 dark:text-amber-200 shadow-lg flex items-center gap-2 cursor-pointer"
+              className="min-h-[34px] px-2.5 rounded-lg bg-amber-50/95 dark:bg-amber-950/90 border border-amber-500/50 backdrop-blur-md text-xs font-medium text-amber-800 dark:text-amber-200 shadow-lg flex items-center gap-2 cursor-pointer"
             >
               <WifiOff className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
               <span className="tabular-nums font-semibold">{songs.length}</span>
@@ -57,7 +57,7 @@ export const OfflineIndicator: React.FC = React.memo(() => {
                 onClick={() => setIsCollapsed(true)}
                 aria-label="Réduire l'indicateur hors-ligne"
                 title="Réduire"
-                className="min-h-[44px] min-w-[44px] -my-1 flex items-center justify-center rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 transition-colors cursor-pointer"
+                className="min-h-[32px] min-w-[32px] -my-1 flex items-center justify-center rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-500/15 transition-colors cursor-pointer"
               >
                 <ChevronDown className="w-4 h-4" />
               </button>

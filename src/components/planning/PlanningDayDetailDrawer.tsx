@@ -804,7 +804,7 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                     type="button"
                     onClick={() => setIsDayDrawerOpen(false)}
                     aria-label="Fermer le panneau"
-                    className="p-2.5 sm:p-2 min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer shrink-0"
+                    className="p-2 min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1C1C22] cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1249,7 +1249,7 @@ export const PlanningDayDetailDrawer: React.FC<PlanningDayDetailDrawerProps> = (
                                                 onClick={() =>
                                                   void toggleMyAvailabilityStatus(activeTarget.date, status)
                                                 }
-                                                className={`min-h-[44px] px-2.5 py-2 rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                                className={`min-h-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                                                   isActive
                                                     ? meta.activeButtonClass
                                                     : 'bg-white dark:bg-[#1C1C22] border-slate-200/90 dark:border-[#2C2C36] text-slate-700 dark:text-gray-300 hover:border-slate-300 dark:hover:border-[#3E3E4A] hover:bg-white/95 dark:hover:bg-[#22222A]'

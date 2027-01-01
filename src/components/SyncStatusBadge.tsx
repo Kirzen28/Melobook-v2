@@ -205,7 +205,7 @@ export const SyncStatusBadge: React.FC = () => {
                 setIsOpen(false);
                 openSyncPanel(isOffline ? 'live' : 'live');
               }}
-              className={`w-full min-h-[40px] py-1.5 px-2.5 rounded-lg border font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              className={`w-full min-h-[34px] py-1.5 px-2.5 rounded-lg border font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 peers.length > 0
                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60'
                   : 'bg-blue-50 dark:bg-blue-950/40 border-blue-500/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-blue-950/60'
@@ -249,7 +249,7 @@ export const SyncStatusBadge: React.FC = () => {
                   promptInstall();
                   setIsOpen(false);
                 }}
-                className="w-full min-h-[44px] py-1.5 px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="w-full min-h-[36px] py-1.5 px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Installer l'application PWA</span>

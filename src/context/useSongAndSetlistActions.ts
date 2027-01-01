@@ -67,7 +67,10 @@ export function useSongAndSetlistActions({
   songsRef,
 }: UseSongAndSetlistActionsDeps) {
   // Song Actions (scopées dans /groups/{groupId}/songs)
-  const createSong = useCallback(async (songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>) => {
+  const createSong = useCallback(async (
+    songData: Omit<Song, 'id' | 'groupId' | 'createdAt' | 'updatedAt'>,
+    options?: { silent?: boolean; selectSong?: boolean }
+  ) => {
     if (blockIfGuest()) return '';
     const groupId = currentGroup?.id;
     if (!groupId) {
@@ -140,12 +143,15 @@ export function useSongAndSetlistActions({
       updatedAt: new Date().toISOString()
     });
 
+    const prevSongs = songsRef.current;
     songsRef.current = [newSong, ...songsRef.current.filter(s => s.id !== newId)];
     setSongs(prev => {
       const filtered = prev.filter(s => s.id !== newId);
       return [newSong, ...filtered];
     });
-    setSelectedSong(newSong);
+    if (options?.selectSong !== false) {
+      setSelectedSong(newSong);
+    }
     notifyLocalEntityMutation({
       entityType: 'song',
       action: 'upsert',
@@ -155,7 +161,9 @@ export function useSongAndSetlistActions({
       timestamp: Date.now()
     });
 
-    showNotification('Enregistré');
+    if (!options?.silent) {
+      showNotification('Enregistré');
+    }
 
     try {
       const docRef = doc(db, 'groups', groupId, 'songs', newId);
@@ -170,7 +178,15 @@ export function useSongAndSetlistActions({
           updateDoc(docRef, { duration: ytDur.formatted, durationMode: 'auto', updatedAt: serverTimestamp() }).catch(() => {});
         }).catch(() => {});
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (options?.silent && e?.code !== 'unavailable') {
+        songsRef.current = prevSongs;
+        setSongs(prevSongs);
+        const msg = getFirestoreWriteErrorMessage(e);
+        if (msg) showNotification(msg, 'error', 5500);
+        logFirestoreError(e, OperationType.CREATE, `groups/${groupId}/songs/${newId}`);
+        return '';
+      }
       const msg = getFirestoreWriteErrorMessage(e);
       if (msg) showNotification(msg, 'error', 5500);
       console.warn('Saved song locally (Firestore offline/error):', e);
@@ -184,7 +200,11 @@ export function useSongAndSetlistActions({
     return await createSong({ ...songData, tags: cleanedTags });
   }, [createSong, songCategoriesConfig.excludedTags]);
 
-  const updateSong = useCallback(async (id: string, songData: Partial<Song>): Promise<boolean> => {
+  const updateSong = useCallback(async (
+    id: string,
+    songData: Partial<Song>,
+    options?: { silent?: boolean }
+  ): Promise<boolean> => {
     if (blockIfGuest()) return false;
     const existing = songsRef.current.find(s => s.id === id) || songs.find(s => s.id === id);
     const groupId = existing?.groupId || currentGroup?.id;
@@ -287,11 +307,13 @@ export function useSongAndSetlistActions({
     try {
       await updateDoc(docRef, stripUndefined({ ...resolvedData, ...baseRepairFields, updatedAt: serverTimestamp() }));
       await syncPeersBpmToFirestore();
-      showNotification(
-        peerIdsNeedingBpm.length > 0 && syncedBpm !== null
-          ? `BPM ${syncedBpm} synchronisé (${peerIdsNeedingBpm.length + 1} versions)`
-          : 'Enregistré'
-      );
+      if (!options?.silent) {
+        showNotification(
+          peerIdsNeedingBpm.length > 0 && syncedBpm !== null
+            ? `BPM ${syncedBpm} synchronisé (${peerIdsNeedingBpm.length + 1} versions)`
+            : 'Enregistré'
+        );
+      }
       return true;
     } catch (e: any) {
       if (e?.code === 'not-found' && existing) {
@@ -306,15 +328,17 @@ export function useSongAndSetlistActions({
             updatedAt: serverTimestamp()
           }), { merge: true });
           await syncPeersBpmToFirestore();
-          showNotification(
-            peerIdsNeedingBpm.length > 0 && syncedBpm !== null
-              ? `BPM ${syncedBpm} synchronisé (${peerIdsNeedingBpm.length + 1} versions)`
-              : 'Enregistré'
-          );
+          if (!options?.silent) {
+            showNotification(
+              peerIdsNeedingBpm.length > 0 && syncedBpm !== null
+                ? `BPM ${syncedBpm} synchronisé (${peerIdsNeedingBpm.length + 1} versions)`
+                : 'Enregistré'
+            );
+          }
           return true;
         } catch (fallbackErr: any) {
           if (fallbackErr?.code === 'unavailable') {
-            showNotification('Enregistré');
+            if (!options?.silent) showNotification('Enregistré');
             return true;
           }
           songsRef.current = prevSongs;
@@ -329,7 +353,7 @@ export function useSongAndSetlistActions({
         }
       }
       if (e?.code === 'unavailable') {
-        showNotification('Enregistré');
+        if (!options?.silent) showNotification('Enregistré');
         return true;
       }
       songsRef.current = prevSongs;

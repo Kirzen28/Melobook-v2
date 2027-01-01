@@ -50,9 +50,9 @@ export const IOSInstallGuideModal: React.FC = () => {
                 type="button"
                 onClick={() => setIsIOSInstallGuideOpen(false)}
                 aria-label="Fermer les instructions d'installation"
-                className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 flex items-center justify-center rounded-xl text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F23] transition-colors cursor-pointer"
+                className="w-8 h-8 -mr-1 -mt-1 flex items-center justify-center rounded-lg text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F23] transition-colors cursor-pointer shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -88,10 +88,14 @@ export const IOSInstallGuideModal: React.FC = () => {
               </li>
             </ol>
 
+            <p className="mt-4 p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-slate-700 dark:text-blue-200/90 leading-relaxed">
+              Astuce : sur iPhone / iPad, l’app sur l’écran d’accueil dispose d’un espace séparé de Safari. Enregistrez vos identifiants dans le trousseau (Face ID / Touch ID) : la reconnexion ne sera demandée qu’une seule fois.
+            </p>
+
             <button
               type="button"
               onClick={() => setIsIOSInstallGuideOpen(false)}
-              className="mt-5 w-full min-h-[44px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-colors cursor-pointer"
+              className="mt-4 w-full min-h-[36px] rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs transition-colors cursor-pointer"
             >
               Compris
             </button>

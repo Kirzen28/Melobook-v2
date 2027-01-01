@@ -95,7 +95,7 @@ export const NotificationsBellPanel: React.FC = () => {
             : 'Notifications'
         }
         title="Notifications et rappels"
-        className={`relative w-11 h-11 sm:w-9 sm:h-9 rounded-xl sm:rounded-md border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 flex items-center justify-center cursor-pointer ${
+        className={`relative w-9 h-9 rounded-lg sm:rounded-md border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 flex items-center justify-center cursor-pointer ${
           isOpen
             ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-400/70 dark:border-blue-500/60 text-blue-700 dark:text-blue-300'
             : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border-slate-300 dark:border-[#333]'

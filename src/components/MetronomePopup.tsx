@@ -388,7 +388,7 @@ export const MetronomePopup: React.FC = () => {
               type="button"
               aria-pressed={enableScreenFlash}
               onClick={() => setEnableScreenFlash(prev => !prev)}
-              className={`min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-xl sm:rounded-md border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-lg sm:rounded-md border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer flex items-center justify-center gap-1.5 ${
                 enableScreenFlash 
                   ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/50 shadow-xs' 
                   : 'bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-slate-200 dark:hover:bg-[#28282F] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#333]'
@@ -408,7 +408,7 @@ export const MetronomePopup: React.FC = () => {
               aria-pressed={isMuted}
               aria-label={isMuted ? 'Activer le son' : 'Couper le son'}
               onClick={handleToggleMute}
-              className={`min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-xl sm:rounded-md border inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
+              className={`min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-lg sm:rounded-md border inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${
                 isMuted 
                   ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/45' 
                   : 'bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-slate-200 dark:hover:bg-[#28282F] text-slate-700 dark:text-gray-200 border-slate-300 dark:border-[#333]'
@@ -423,7 +423,7 @@ export const MetronomePopup: React.FC = () => {
               type="button"
               aria-label="Fermer le métronome"
               onClick={() => setIsMetronomeOpen(false)}
-              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-xl sm:rounded-md bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-rose-100 dark:hover:bg-rose-900/30 text-slate-700 dark:text-gray-300 hover:text-rose-800 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 cursor-pointer"
+              className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 rounded-lg sm:rounded-md bg-[#EDF1F5] dark:bg-[#1F1F24] hover:bg-rose-100 dark:hover:bg-rose-900/30 text-slate-700 dark:text-gray-300 hover:text-rose-800 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 cursor-pointer"
               title="Fermer le métronome"
             >
               <X className="w-4 h-4" />
@@ -489,7 +489,7 @@ export const MetronomePopup: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleBpmStep(-5)}
-                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-xl sm:rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] text-xs font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                  className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] text-xs font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   title="-5 BPM"
                   aria-label="Diminuer de 5 BPM"
                 >
@@ -498,7 +498,7 @@ export const MetronomePopup: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleBpmStep(-1)}
-                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl sm:rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                  className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   title="-1 BPM"
                   aria-label="Diminuer de 1 BPM"
                 >
@@ -521,7 +521,7 @@ export const MetronomePopup: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleBpmStep(1)}
-                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2 rounded-xl sm:rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                  className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] inline-flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   title="+1 BPM"
                   aria-label="Augmenter de 1 BPM"
                 >
@@ -530,7 +530,7 @@ export const MetronomePopup: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleBpmStep(5)}
-                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-xl sm:rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] text-xs font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                  className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-2 py-1.5 rounded-lg bg-white dark:bg-[#1B1B1F] hover:bg-slate-200 dark:hover:bg-[#26262B] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#2F2F36] text-xs font-semibold transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   title="+5 BPM"
                   aria-label="Augmenter de 5 BPM"
                 >
@@ -567,7 +567,7 @@ export const MetronomePopup: React.FC = () => {
             <button
               type="button"
               onClick={togglePlay}
-              className={`min-h-[48px] flex items-center justify-center gap-2 py-3 rounded-xl border font-bold text-sm transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 cursor-pointer shadow-lg ${
+              className={`min-h-[38px] flex items-center justify-center gap-2 py-2 rounded-lg border font-bold text-xs sm:text-sm transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 cursor-pointer shadow-lg ${
                 isPlaying
                   ? 'bg-rose-600 hover:bg-rose-500 border-rose-500 text-white shadow-rose-900/30 focus-visible:ring-rose-500/60'
                   : 'bg-blue-600 hover:bg-blue-500 border-blue-500 text-white shadow-blue-900/30 focus-visible:ring-blue-500/60'
@@ -590,7 +590,7 @@ export const MetronomePopup: React.FC = () => {
             <button
               type="button"
               onClick={handleTap}
-              className="min-h-[48px] flex flex-col items-center justify-center py-2.5 rounded-xl bg-white dark:bg-[#1D1D22] hover:bg-slate-100 dark:hover:bg-[#26262D] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#33333C] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+              className="min-h-[38px] flex flex-col items-center justify-center py-1.5 rounded-lg bg-white dark:bg-[#1D1D22] hover:bg-slate-100 dark:hover:bg-[#26262D] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white border border-slate-300 dark:border-[#33333C] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
             >
               <span className="font-bold text-xs uppercase tracking-wider">Tap Tempo</span>
               <span className="text-[10px] text-blue-700 dark:text-blue-400 font-mono mt-0.5 truncate max-w-full px-2">
@@ -615,7 +615,7 @@ export const MetronomePopup: React.FC = () => {
                 ariaLabel="Sélectionner la mesure"
                 searchable={false}
                 menuMinWidth={160}
-                triggerClassName="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-xl sm:rounded-lg border bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-800 dark:text-gray-200"
+                triggerClassName="w-full min-h-[34px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-800 dark:text-gray-200"
                 labelClassName="font-mono font-bold text-blue-700 dark:text-blue-400 text-xs"
               />
             </div>
@@ -633,7 +633,7 @@ export const MetronomePopup: React.FC = () => {
                 ariaLabel="Sélectionner la subdivision"
                 searchable={false}
                 menuMinWidth={180}
-                triggerClassName="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-xl sm:rounded-lg border bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-800 dark:text-gray-200"
+                triggerClassName="w-full min-h-[34px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-800 dark:text-gray-200"
                 labelClassName="text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-gray-200"
               />
             </div>
@@ -652,7 +652,7 @@ export const MetronomePopup: React.FC = () => {
                 searchable={false}
                 menuAlign="right"
                 menuMinWidth={180}
-                triggerClassName="w-full min-h-[44px] sm:min-h-0 px-2.5 py-2 rounded-xl sm:rounded-lg border bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-800 dark:text-gray-200"
+                triggerClassName="w-full min-h-[34px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border bg-slate-50 dark:bg-[#141418] hover:bg-slate-200/70 dark:hover:bg-[#1A1A22] border-slate-300 dark:border-[#2E2E38] text-xs font-semibold text-slate-800 dark:text-gray-200"
                 labelClassName="text-[11px] sm:text-xs font-semibold text-slate-800 dark:text-gray-200"
               />
             </div>

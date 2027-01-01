@@ -378,7 +378,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
               menuAlign="right"
               menuMinWidth={168}
               className="w-auto"
-              triggerClassName="h-9 sm:h-8 px-2.5 rounded-xl bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] border border-slate-300 dark:border-[#30303A] text-xs font-mono font-bold text-slate-800 dark:text-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
+              triggerClassName="h-8 px-2.5 rounded-lg bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] border border-slate-300 dark:border-[#30303A] text-xs font-mono font-bold text-slate-800 dark:text-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer"
             />
 
             <button
@@ -387,7 +387,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
               aria-pressed={enableBeatVibration}
               aria-label={enableBeatVibration ? 'Désactiver la vibration au battement' : 'Activer la vibration au battement'}
               title={enableBeatVibration ? 'Vibration active (Android)' : 'Activer la vibration au battement (Android)'}
-              className={`h-9 w-9 sm:h-8 sm:w-8 rounded-xl border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0 ${
+              className={`h-8 w-8 rounded-lg border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0 ${
                 enableBeatVibration
                   ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border-emerald-500/50'
                   : 'bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] text-slate-600 dark:text-gray-300 border-slate-300 dark:border-[#30303A]'
@@ -402,7 +402,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
               aria-pressed={enableBeatFlash}
               aria-label={enableBeatFlash ? "Désactiver le flash écran au battement" : "Activer le flash écran au battement"}
               title={enableBeatFlash ? "Flash écran actif" : "Flash visuel à chaque battement (utile sur iPhone/iPad)"}
-              className={`h-9 w-9 sm:h-8 sm:w-8 rounded-xl border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer shrink-0 ${
+              className={`h-8 w-8 rounded-lg border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer shrink-0 ${
                 enableBeatFlash
                   ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 border-amber-500/50'
                   : 'bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] text-slate-600 dark:text-gray-300 border-slate-300 dark:border-[#30303A]'
@@ -418,7 +418,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
               aria-expanded={hasSearchedBpm}
               aria-label="Rechercher le BPM en ligne"
               title="Rechercher le BPM en ligne"
-              className={`h-9 w-9 sm:h-8 sm:w-8 rounded-xl border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer disabled:cursor-wait shrink-0 ${
+              className={`h-8 w-8 rounded-lg border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer disabled:cursor-wait shrink-0 ${
                 hasSearchedBpm || isLookingUpBpm
                   ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border-emerald-500/50'
                   : 'bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] text-slate-600 dark:text-gray-300 border-slate-300 dark:border-[#30303A]'
@@ -441,7 +441,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
             disabled={displayBpm <= MIN_BPM}
             aria-label="Diminuer le tempo de 1 BPM"
             title="-1 BPM"
-            className="h-11 w-11 rounded-full bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] disabled:opacity-35 disabled:cursor-default text-slate-800 dark:text-gray-100 border border-slate-300 dark:border-[#30303A] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0"
+            className="h-9 w-9 rounded-full bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] disabled:opacity-35 disabled:cursor-default text-slate-800 dark:text-gray-100 border border-slate-300 dark:border-[#30303A] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0"
           >
             <Minus className="w-4 h-4" />
           </button>
@@ -479,7 +479,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
                   }}
                   aria-label="Valider le tempo"
                   title="Valider"
-                  className="h-9 w-9 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white flex items-center justify-center cursor-pointer shrink-0"
+                  className="h-9 w-9 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-white flex items-center justify-center cursor-pointer shrink-0"
                 >
                   <Check className="w-4 h-4" />
                 </button>
@@ -515,7 +515,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
             disabled={displayBpm >= MAX_BPM}
             aria-label="Augmenter le tempo de 1 BPM"
             title="+1 BPM"
-            className="h-11 w-11 rounded-full bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] disabled:opacity-35 disabled:cursor-default text-slate-800 dark:text-gray-100 border border-slate-300 dark:border-[#30303A] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0"
+            className="h-9 w-9 rounded-full bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] disabled:opacity-35 disabled:cursor-default text-slate-800 dark:text-gray-100 border border-slate-300 dark:border-[#30303A] flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -540,7 +540,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
             aria-pressed={isMetronomePlaying}
             aria-label={isMetronomePlaying ? 'Mettre en pause le métronome' : 'Lancer le métronome'}
             title={isMetronomePlaying ? 'Pause' : 'Play'}
-            className={`h-11 w-11 rounded-xl border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0 ${
+            className={`h-9 w-9 rounded-lg border flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer shrink-0 ${
               isMetronomePlaying
                 ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white shadow-xs'
                 : 'bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] text-emerald-700 dark:text-emerald-400 border-slate-300 dark:border-[#30303A]'
@@ -560,7 +560,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
                 onClick={handleResetTempoSession}
                 aria-label={resetTitle}
                 title={resetTitle}
-                className="h-11 px-2.5 rounded-xl bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] text-slate-800 dark:text-gray-100 border border-slate-300 dark:border-[#30303A] text-xs font-mono tabular-nums font-bold flex items-center justify-center gap-1 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer whitespace-nowrap shrink-0"
+                className="h-9 px-2.5 rounded-lg bg-[#EDF1F5] dark:bg-[#202026] hover:bg-slate-200 dark:hover:bg-[#2A2A34] text-slate-800 dark:text-gray-100 border border-slate-300 dark:border-[#30303A] text-xs font-mono tabular-nums font-bold flex items-center justify-center gap-1 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 <span>{baseTempo ?? '—'}</span>
@@ -574,7 +574,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
                 disabled={isSavingTempoSession}
                 aria-label="Enregistrer le tempo et la signature sur le chant"
                 title="Enregistrer sur le chant"
-                className="h-11 w-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 border border-emerald-500 text-white flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer disabled:cursor-wait shrink-0"
+                className="h-9 w-9 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 border border-emerald-500 text-white flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer disabled:cursor-wait shrink-0"
               >
                 {isSavingTempoSession ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -588,7 +588,7 @@ export const SongReaderTempoMenuSheet: React.FC<SongReaderTempoMenuSheetProps> =
           <button
             type="button"
             onClick={handleTapTempo}
-            className="flex-1 min-w-0 h-11 px-3 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300 font-semibold text-sm flex items-center justify-center gap-2 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer whitespace-nowrap"
+            className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300 font-semibold text-sm flex items-center justify-center gap-2 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer whitespace-nowrap"
             title="Taper en rythme pour régler le tempo"
           >
             <Gauge className="w-4 h-4 shrink-0" />
@@ -672,7 +672,7 @@ export const SongReaderCapoMenuSheet: React.FC<SongReaderCapoMenuSheetProps> = (
                 key={fret}
                 type="button"
                 onClick={() => handleSetCapo(fret)}
-                className={`min-h-[44px] sm:min-h-0 py-2 px-1.5 rounded-xl sm:rounded-lg border font-mono transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 cursor-pointer flex items-center justify-center whitespace-nowrap ${
+                className={`min-h-[34px] sm:min-h-0 py-1.5 px-1.5 rounded-lg border font-mono transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 cursor-pointer flex items-center justify-center whitespace-nowrap ${
                   isSelected
                     ? 'bg-purple-600 border-purple-500 text-white font-bold shadow-xs'
                     : 'bg-[#EDF1F5] dark:bg-[#1C1C22] text-slate-700 dark:text-gray-300 hover:bg-slate-200 dark:hover:bg-[#25252D] hover:text-slate-900 dark:hover:text-white border-slate-300 dark:border-[#2E2E36]'

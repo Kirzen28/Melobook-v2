@@ -3,7 +3,8 @@ import { X } from 'lucide-react';
 import { safeStorageGet, safeStorageRemove, safeStorageSet } from '../utils/safeStorage';
 import { useApp } from '../context/AppContext';
 import { Song } from '../types';
-import { buildPresentationSlides, buildBilingualPresentationSlides, buildBiblePresentationSlides, buildBilingualBiblePresentationSlides, broadcastPresentationState, buildPresentationDisplayUrl, ensurePresentationSessionKey, pushPresentationStateToServer, rotatePresentationSessionKey, PresentationSlide, PresentationState, PresentationQueueItem, PersistedPresentationSession, getSavedPresentationQueueSession, savePresentationQueueSession, groupPupitreSlidesForDisplay, getSavedFontScale, saveFontScale, getSavedBaseFontSize, saveBaseFontSize, DEFAULT_BASE_FONT_SIZE_PX, MIN_BASE_FONT_SIZE_PX, MAX_BASE_FONT_SIZE_PX, getSavedAutoLayout, saveAutoLayout, PupitreViewMode, getSavedPupitreViewMode, savePupitreViewMode, remapSlideIndexForViewMode, getSavedBackgroundImage, saveBackgroundImage, getSavedBackgroundOverlay, saveBackgroundOverlay, getTargetTimestampFromTime, formatRemainingTime, CountdownState, CountdownThemeId, COUNTDOWN_THEMES, MediaPresentationState, DEFAULT_TEXT_ANIMATION, PresentationTextAnimationConfig, getSavedTextAnimation, saveTextAnimation, areTextAnimationsEqual, SectionJumpTarget, getSectionStartSlideIndices, resolveNextSectionSlideIndex, resolveDirectSlideIndex, ExternalDisplayStatus, resolveExternalDisplayStatus, subscribeToDisplayPresence, resolveFrozenBroadcastPayload } from '../utils/presentationUtils';
+import { buildPresentationSlides, buildBilingualPresentationSlides, buildBiblePresentationSlides, buildBilingualBiblePresentationSlides, broadcastPresentationState, buildPresentationDisplayUrl, ensurePresentationSessionKey, pushPresentationStateToServer, rotatePresentationSessionKey, PresentationSlide, PresentationState, PresentationQueueItem, PersistedPresentationSession, getSavedPresentationQueueSession, savePresentationQueueSession, groupPupitreSlidesForDisplay, getSavedFontScale, saveFontScale, getSavedBaseFontSize, saveBaseFontSize, DEFAULT_BASE_FONT_SIZE_PX, MIN_BASE_FONT_SIZE_PX, MAX_BASE_FONT_SIZE_PX, getSavedAutoLayout, saveAutoLayout, PupitreViewMode, getSavedPupitreViewMode, savePupitreViewMode, remapSlideIndexForViewMode, getSavedBackgroundImage, saveBackgroundImage, getSavedBackgroundOverlay, saveBackgroundOverlay, getTargetTimestampFromTime, formatRemainingTime, CountdownState, CountdownThemeId, COUNTDOWN_THEMES, MediaPresentationState, clampMediaPageIndex, getMediaActiveUrl, getMediaPageCount, DEFAULT_TEXT_ANIMATION, PresentationTextAnimationConfig, getSavedTextAnimation, saveTextAnimation, areTextAnimationsEqual, SectionJumpTarget, getSectionStartSlideIndices, resolveNextSectionSlideIndex, resolveDirectSlideIndex, ExternalDisplayStatus, resolveExternalDisplayStatus, subscribeToDisplayPresence, resolveFrozenBroadcastPayload } from '../utils/presentationUtils';
+import { importFilesToMediaStates } from '../utils/mediaImportUtils';
 import { stripParentheses } from '../utils/chordUtils';
 import { getLinkedSongVersions } from '../utils/languageUtils';
 import { includesIgnoreAccents, getSongSearchScore } from '../utils/songSearchUtils';
@@ -255,7 +256,7 @@ export const PresentationManager: React.FC = () => {
       const insertedSetlistIds = new Set<string>();
 
       for (const item of prev) {
-        if (songsById.size > 0 && item.type !== 'bible' && (!item.songId || !songsById.has(item.songId))) {
+        if (songsById.size > 0 && item.type !== 'bible' && item.type !== 'media' && (!item.songId || !songsById.has(item.songId))) {
           hasChanges = true;
           continue;
         }
@@ -306,6 +307,8 @@ export const PresentationManager: React.FC = () => {
   const bibleModuleRef = useRef<BibleProjectionHandle | null>(null);
   const mediaModuleRef = useRef<MediaProjectionHandle | null>(null);
   const [canProjectMedia, setCanProjectMedia] = useState<boolean>(false);
+  const [isImportingMedia, setIsImportingMedia] = useState<boolean>(false);
+  const [importProgressLabel, setImportProgressLabel] = useState<string | null>(null);
   const [canAddBibleToQueue, setCanAddBibleToQueue] = useState<boolean>(false);
   const [bibleBilingualState, setBibleBilingualState] = useState<{ enabled: boolean; format: 'stacked' | 'columns' }>({
     enabled: false,
@@ -1273,12 +1276,23 @@ export const PresentationManager: React.FC = () => {
 
     // Priorité 0 : Live Direct Média si actif
     if (liveMedia?.isActive) {
+      const isPdfMedia = liveMedia.type === 'pdf';
+      const pdfPageCount = isPdfMedia ? getMediaPageCount(liveMedia) : 1;
+      const pdfPageIndex = isPdfMedia ? clampMediaPageIndex(liveMedia, liveMedia.pageIndex ?? 0) : 0;
+      const normalizedMedia: MediaPresentationState = isPdfMedia
+        ? {
+            ...liveMedia,
+            pageIndex: pdfPageIndex,
+            pageCount: pdfPageCount,
+            url: getMediaActiveUrl(liveMedia, pdfPageIndex),
+          }
+        : liveMedia;
       const statePayload: PresentationState = {
-        songTitle: liveMedia.title,
-        sectionTitle: liveMedia.type.toUpperCase(),
+        songTitle: normalizedMedia.title,
+        sectionTitle: isPdfMedia && pdfPageCount > 1 ? `PDF · ${pdfPageIndex + 1}/${pdfPageCount}` : normalizedMedia.type.toUpperCase(),
         lines: [],
-        slideIndex: 0,
-        totalSlides: 1,
+        slideIndex: pdfPageIndex,
+        totalSlides: pdfPageCount,
         isBlackout: blackout,
         isTextHidden: textHidden,
         fontScale: scale,
@@ -1287,7 +1301,7 @@ export const PresentationManager: React.FC = () => {
         backgroundOverlay: bgOverlay,
         countdown: cdPayload,
         textAnimation,
-        media: liveMedia,
+        media: normalizedMedia,
         itemType: 'media',
         updatedAt: Date.now()
       };
@@ -1519,6 +1533,39 @@ export const PresentationManager: React.FC = () => {
     broadcastCurrentState
   ]);
 
+  // Sélection d'une page d'un PDF actif (met à jour direct, file et moniteur)
+  const handleSelectMediaPage = useCallback((pageIndex: number) => {
+    setLiveDirectMedia(prev => {
+      if (!prev || prev.type !== 'pdf') return prev;
+      const nextIdx = clampMediaPageIndex(prev, pageIndex);
+      const updated: MediaPresentationState = {
+        ...prev,
+        pageIndex: nextIdx,
+        pageCount: getMediaPageCount(prev),
+        url: getMediaActiveUrl(prev, nextIdx),
+      };
+      try { safeStorageSet('presentation_media_active', JSON.stringify(updated)); } catch {}
+      setQueueItems(qPrev =>
+        qPrev.map((it, idx) =>
+          idx === activeSongIndex && it.type === 'media' && it.mediaData?.type === 'pdf'
+            ? {
+                ...it,
+                mediaData: {
+                  ...it.mediaData,
+                  pageIndex: nextIdx,
+                  pageCount: getMediaPageCount(it.mediaData),
+                  url: getMediaActiveUrl(it.mediaData, nextIdx),
+                },
+              }
+            : it
+        )
+      );
+      setActiveSlideIndex(nextIdx);
+      return updated;
+    });
+    setIsTextHidden(false);
+  }, [activeSongIndex]);
+
   // Écoute des messages venant de la pop-up (postMessage + BroadcastChannel présence)
   useEffect(() => {
     const handleMessage = (e: MessageEvent) => {
@@ -1567,6 +1614,8 @@ export const PresentationManager: React.FC = () => {
         if (typeof e.data.slideIndex === 'number') {
           if (liveDirectBible) {
             setLiveDirectSlideIndex(e.data.slideIndex);
+          } else if (liveDirectMedia?.isActive && liveDirectMedia.type === 'pdf') {
+            handleSelectMediaPage(e.data.slideIndex);
           } else {
             setActiveSlideIndex(e.data.slideIndex);
           }
@@ -1584,7 +1633,7 @@ export const PresentationManager: React.FC = () => {
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [currentQueueItem, currentSong, activeSlideIndex, isBlackout, isTextHidden, fontScale, backgroundImage, backgroundOverlay, countdownActive, countdownTime, countdownTitle, countdownThemeId, liveDirectBible, liveDirectSecondaryBible, liveDirectBibleFormat, liveDirectSlideIndex, liveDirectMedia, activePupitreTab, broadcastCurrentState]);
+  }, [currentQueueItem, currentSong, activeSlideIndex, isBlackout, isTextHidden, fontScale, backgroundImage, backgroundOverlay, countdownActive, countdownTime, countdownTitle, countdownThemeId, liveDirectBible, liveDirectSecondaryBible, liveDirectBibleFormat, liveDirectSlideIndex, liveDirectMedia, activePupitreTab, broadcastCurrentState, handleSelectMediaPage]);
 
   useEffect(() => {
     const unsub = subscribeToDisplayPresence({
@@ -1711,11 +1760,13 @@ export const PresentationManager: React.FC = () => {
       e.preventDefault();
       handleResetFontScale();
     } else if (['ArrowRight', ' ', 'PageDown', 'ArrowDown'].includes(e.key)) {
-      if (activePupitreTab === 'bible' || activePupitreTab === 'media') return;
+      const isLivePdfMedia = Boolean(liveDirectMedia?.isActive && liveDirectMedia.type === 'pdf' && !liveDirectBible);
+      if (activePupitreTab === 'bible' || (activePupitreTab === 'media' && !isLivePdfMedia)) return;
       e.preventDefault();
       goToNextSlide();
     } else if (['ArrowLeft', 'PageUp', 'ArrowUp'].includes(e.key)) {
-      if (activePupitreTab === 'bible' || activePupitreTab === 'media') return;
+      const isLivePdfMedia = Boolean(liveDirectMedia?.isActive && liveDirectMedia.type === 'pdf' && !liveDirectBible);
+      if (activePupitreTab === 'bible' || (activePupitreTab === 'media' && !isLivePdfMedia)) return;
       e.preventDefault();
       goToPrevSlide();
     } else if (isPupitreSongView) {
@@ -1756,7 +1807,7 @@ export const PresentationManager: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Navigation dans les slides (gère à la fois le direct biblique et la file)
+  // Navigation dans les slides (gère à la fois le direct biblique, les PDF multi-pages et la file)
   const goToNextSlide = () => {
     if (liveDirectBible) {
       if (liveDirectSlideIndex < liveDirectSlides.length - 1) {
@@ -1765,6 +1816,14 @@ export const PresentationManager: React.FC = () => {
       }
       return;
     }
+    if (liveDirectMedia?.isActive && liveDirectMedia.type === 'pdf') {
+      const pageCount = getMediaPageCount(liveDirectMedia);
+      const currentPageIdx = clampMediaPageIndex(liveDirectMedia, liveDirectMedia.pageIndex ?? 0);
+      if (currentPageIdx < pageCount - 1) {
+        handleSelectMediaPage(currentPageIdx + 1);
+        return;
+      }
+    }
     if (activeSlideIndex < currentSlides.length - 1) {
       setActiveSlideIndex(i => i + 1);
       setIsTextHidden(false);
@@ -1772,8 +1831,18 @@ export const PresentationManager: React.FC = () => {
       // Passer au chant / élément suivant
       const nextIdx = activeSongIndex + 1;
       const nextItem = queueItems[nextIdx];
+      let nextSlideIdx = 0;
       if (nextItem.type === 'media' && nextItem.mediaData) {
-        const activeMedia: MediaPresentationState = { ...nextItem.mediaData, isActive: true };
+        const activeMedia: MediaPresentationState =
+          nextItem.mediaData.type === 'pdf'
+            ? {
+                ...nextItem.mediaData,
+                isActive: true,
+                pageIndex: 0,
+                pageCount: getMediaPageCount(nextItem.mediaData),
+                url: getMediaActiveUrl(nextItem.mediaData, 0),
+              }
+            : { ...nextItem.mediaData, isActive: true };
         setLiveDirectMedia(activeMedia);
         try { safeStorageSet('presentation_media_active', JSON.stringify(activeMedia)); } catch {}
       } else if (liveDirectMedia) {
@@ -1781,7 +1850,7 @@ export const PresentationManager: React.FC = () => {
         try { safeStorageRemove('presentation_media_active'); } catch {}
       }
       setActiveSongIndex(nextIdx);
-      setActiveSlideIndex(0);
+      setActiveSlideIndex(nextSlideIdx);
       setIsTextHidden(false);
     }
   };
@@ -1794,6 +1863,13 @@ export const PresentationManager: React.FC = () => {
       }
       return;
     }
+    if (liveDirectMedia?.isActive && liveDirectMedia.type === 'pdf') {
+      const currentPageIdx = clampMediaPageIndex(liveDirectMedia, liveDirectMedia.pageIndex ?? 0);
+      if (currentPageIdx > 0) {
+        handleSelectMediaPage(currentPageIdx - 1);
+        return;
+      }
+    }
     if (activeSlideIndex > 0) {
       setActiveSlideIndex(i => i - 1);
       setIsTextHidden(false);
@@ -1802,7 +1878,18 @@ export const PresentationManager: React.FC = () => {
       const prevItem = queueItems[prevIdx];
       let prevSlidesCount = 1;
       if (prevItem.type === 'media' && prevItem.mediaData) {
-        const activeMedia: MediaPresentationState = { ...prevItem.mediaData, isActive: true };
+        const isPrevPdf = prevItem.mediaData.type === 'pdf';
+        prevSlidesCount = isPrevPdf ? getMediaPageCount(prevItem.mediaData) : 1;
+        const lastPageIdx = Math.max(0, prevSlidesCount - 1);
+        const activeMedia: MediaPresentationState = isPrevPdf
+          ? {
+              ...prevItem.mediaData,
+              isActive: true,
+              pageIndex: lastPageIdx,
+              pageCount: prevSlidesCount,
+              url: getMediaActiveUrl(prevItem.mediaData, lastPageIdx),
+            }
+          : { ...prevItem.mediaData, isActive: true };
         setLiveDirectMedia(activeMedia);
         try { safeStorageSet('presentation_media_active', JSON.stringify(activeMedia)); } catch {}
       } else {
@@ -2050,6 +2137,84 @@ export const PresentationManager: React.FC = () => {
       message: `${media.title} (${media.type.toUpperCase()}) ajouté sans interrompre le direct.`,
       type: 'success'
     });
+  }, [showNotification]);
+
+  const handleImportFilesToQueue = useCallback(async (files: File[], insertAtIndex?: number) => {
+    if (!files.length) return;
+    setIsImportingMedia(true);
+    setImportProgressLabel(`Préparation (${files.length} fichier${files.length > 1 ? 's' : ''})…`);
+
+    try {
+      const { items, rejectedNames, failedNames, warnings } = await importFilesToMediaStates(files, {
+        onProgress: (label) => setImportProgressLabel(label),
+      });
+
+      if (items.length > 0) {
+        const newQueueItems: QueueItem[] = items.map((media, idx) => ({
+          uid: `media_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 7)}`,
+          type: 'media',
+          mediaData: { ...media, isActive: false },
+          setlistName: 'Médias',
+        }));
+
+        setQueueItems(prev => {
+          if (typeof insertAtIndex === 'number' && insertAtIndex >= 0 && insertAtIndex <= prev.length) {
+            const next = [...prev];
+            next.splice(insertAtIndex, 0, ...newQueueItems);
+            return next;
+          }
+          return [...prev, ...newQueueItems];
+        });
+
+        if (typeof insertAtIndex === 'number') {
+          setActiveSongIndex(prev => (insertAtIndex <= prev ? prev + newQueueItems.length : prev));
+        }
+
+        const first = items[0];
+        showNotification?.({
+          title:
+            items.length === 1
+              ? first.type === 'pdf'
+                ? 'PDF ajouté à la file'
+                : 'Média ajouté à la file'
+              : `${items.length} médias ajoutés à la file`,
+          message:
+            items.length === 1
+              ? first.type === 'pdf'
+                ? `${first.title} (${getMediaPageCount(first)} page${getMediaPageCount(first) > 1 ? 's' : ''}) prêt à projeter.`
+                : `${first.title} (${first.type.toUpperCase()}) ajouté sans interrompre le direct.`
+              : items.map(it => it.title).join(', '),
+          type: 'success',
+        });
+      }
+
+      if (warnings.length > 0) {
+        showNotification?.({
+          title: 'Import partiel (limite de pages)',
+          message: warnings[0],
+          type: 'info',
+        });
+      }
+
+      if (rejectedNames.length > 0) {
+        showNotification?.({
+          title: rejectedNames.length === 1 ? 'Format non pris en charge' : `${rejectedNames.length} formats non pris en charge`,
+          message: `${rejectedNames.join(', ')} — formats acceptés : PDF, images (PNG/JPG/WEBP/GIF), vidéos, audio.`,
+          type: 'warning',
+        });
+      }
+
+      if (failedNames.length > 0) {
+        showNotification?.({
+          title: failedNames.length === 1 ? 'Échec de l’import' : `${failedNames.length} imports échoués`,
+          message: failedNames.join(', '),
+          type: 'error',
+        });
+      }
+    } finally {
+      setIsImportingMedia(false);
+      setImportProgressLabel(null);
+    }
   }, [showNotification]);
 
   const handleProjectMedia = useCallback((media: MediaPresentationState) => {
@@ -2501,6 +2666,7 @@ export const PresentationManager: React.FC = () => {
           return next;
         });
       }}
+      onSelectMediaPage={handleSelectMediaPage}
     />
   );
 
@@ -2610,6 +2776,9 @@ export const PresentationManager: React.FC = () => {
             setlists={setlists}
             songsById={songsById}
             visibleQueueCount={visibleQueueCount}
+            onImportFilesToQueue={handleImportFilesToQueue}
+            isImportingMedia={isImportingMedia}
+            importProgressLabel={importProgressLabel}
           />
         </div>
 
@@ -2656,6 +2825,9 @@ export const PresentationManager: React.FC = () => {
             songsById={songsById}
             toggleQueueCollapse={toggleQueueCollapse}
             visibleQueueCount={visibleQueueCount}
+            onImportFilesToQueue={handleImportFilesToQueue}
+            isImportingMedia={isImportingMedia}
+            importProgressLabel={importProgressLabel}
           />
         </div>
       </div>

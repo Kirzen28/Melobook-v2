@@ -378,18 +378,18 @@ export const Navbar: React.FC = () => {
     <>
     <header className="no-print bg-white/95 dark:bg-[#111112]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#222224] text-slate-900 dark:text-[#E0E0E0] select-none">
       <div className="max-w-7xl mx-auto pl-[max(0.625rem,var(--safe-left))] pr-[max(0.625rem,var(--safe-right))] sm:px-6">
-        <div className={`relative flex items-center justify-between gap-2 transition-[height] duration-150 ${isLiveHeaderActive ? 'h-12 sm:h-11' : 'h-14 sm:h-16'}`}>
+        <div className={`relative flex items-center justify-between gap-2 transition-[height] duration-150 ${isLiveHeaderActive ? 'h-11 sm:h-11' : 'h-12 sm:h-16'}`}>
           
           {/* Logo */}
           <div className="flex items-center shrink-0 z-10">
             <button 
               type="button"
               onClick={() => handleNavClick(!isGuest && isSuperAdmin ? 'dashboard' : (isRegieOnly ? 'presentation' : 'repertoire'))}
-              className={`flex items-center gap-2 cursor-pointer group rounded-xl sm:rounded-lg border border-slate-200/80 dark:border-[#262630] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1C] hover:border-slate-300 dark:hover:border-[#343440] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shrink-0 ${isLiveHeaderActive ? 'p-1 sm:p-0.5' : 'p-1'}`}
+              className={`flex items-center gap-2 cursor-pointer group rounded-lg border border-slate-200/80 dark:border-[#262630] hover:bg-slate-200/70 dark:hover:bg-[#1A1A1C] hover:border-slate-300 dark:hover:border-[#343440] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shrink-0 ${isLiveHeaderActive ? 'p-1 sm:p-0.5' : 'p-1'}`}
               title={!isGuest && isSuperAdmin ? 'Mon espace' : (isRegieOnly ? 'Projections' : 'Répertoire')}
               aria-label={!isGuest && isSuperAdmin ? 'Accueil Mon espace' : (isRegieOnly ? 'Accueil Projections' : 'Accueil Répertoire')}
             >
-              <MelobookLogo className={`transition-transform group-hover:scale-105 ${isLiveHeaderActive ? 'w-7 h-7' : 'w-8 h-8 sm:w-11 sm:h-11'}`} />
+              <MelobookLogo className={`transition-transform group-hover:scale-105 ${isLiveHeaderActive ? 'w-6 h-6 sm:w-7 sm:h-7' : 'w-7 h-7 sm:w-11 sm:h-11'}`} />
             </button>
           </div>
 
@@ -442,7 +442,7 @@ export const Navbar: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIsLiveAddSongModalOpen(true)}
-                    className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-md bg-blue-600/15 hover:bg-blue-600/25 text-blue-700 dark:text-blue-400 border border-blue-500/35 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all flex items-center justify-center cursor-pointer"
+                    className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg sm:rounded-md bg-blue-600/15 hover:bg-blue-600/25 text-blue-700 dark:text-blue-400 border border-blue-500/35 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-all flex items-center justify-center cursor-pointer"
                     title="Ajouter rapidement une chanson à cette setlist"
                     aria-label="Ajouter une chanson à la setlist"
                   >
@@ -452,7 +452,7 @@ export const Navbar: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCloseLive}
-                  className="w-11 h-11 sm:w-8 sm:h-8 rounded-xl sm:rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-rose-500/15 text-slate-700 dark:text-gray-300 hover:text-rose-700 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 transition-all flex items-center justify-center cursor-pointer"
+                  className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg sm:rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-rose-500/15 text-slate-700 dark:text-gray-300 hover:text-rose-700 dark:hover:text-rose-300 border border-slate-300 dark:border-[#333] hover:border-rose-500/40 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 transition-all flex items-center justify-center cursor-pointer"
                   title="Quitter le mode Live"
                   aria-label="Quitter le mode Live"
                 >
@@ -496,7 +496,7 @@ export const Navbar: React.FC = () => {
                 type="button"
                 onClick={() => applyAppUpdate()}
                 disabled={isApplyingUpdate}
-                className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl sm:rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer disabled:opacity-75 whitespace-nowrap shrink-0"
+                className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg sm:rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-sm transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer disabled:opacity-75 whitespace-nowrap shrink-0"
                 title="Nouvelle version disponible — Cliquer pour actualiser"
                 aria-label="Mettre à jour l'application"
               >
@@ -535,7 +535,7 @@ export const Navbar: React.FC = () => {
                 aria-expanded={isMobileMenuOpen}
                 aria-controls={drawerId}
                 aria-haspopup="dialog"
-                className="relative w-11 h-11 sm:w-9 sm:h-9 rounded-xl sm:rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 flex items-center justify-center cursor-pointer"
+                className="relative w-9 h-9 rounded-lg sm:rounded-md bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#2A2A2D] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 flex items-center justify-center cursor-pointer"
                 aria-label={isMobileMenuOpen ? "Fermer le menu" : "Menu"}
                 title="Menu"
               >

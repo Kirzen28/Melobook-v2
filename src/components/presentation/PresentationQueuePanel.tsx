@@ -1,6 +1,13 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BiblePassageData, Setlist, Song } from '../../types';
-import { MediaPresentationState, PresentationQueueItem } from '../../utils/presentationUtils';
+import {
+  MediaPresentationState,
+  PresentationQueueItem,
+  clampMediaPageIndex,
+  getMediaActiveUrl,
+  getMediaPageCount,
+} from '../../utils/presentationUtils';
+import { isExternalFileDrag } from '../../utils/mediaImportUtils';
 import {
   ArrowDown,
   ArrowUp,
@@ -8,13 +15,16 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  FileText,
   Film,
   GripVertical,
   Image as ImageIcon,
   ListMusic,
+  Loader2,
   Lock,
   Plus,
   Trash2,
+  Upload,
   Volume2,
 } from 'lucide-react';
 
@@ -55,6 +65,9 @@ export interface PresentationQueuePanelProps {
   songsById: Map<string, Song>;
   toggleQueueCollapse: () => void;
   visibleQueueCount: number;
+  onImportFilesToQueue?: (files: File[], insertAtIndex?: number) => void | Promise<void>;
+  isImportingMedia?: boolean;
+  importProgressLabel?: string | null;
 }
 
 export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
@@ -94,15 +107,69 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
   songsById,
   toggleQueueCollapse,
   visibleQueueCount,
+  onImportFilesToQueue,
+  isImportingMedia = false,
+  importProgressLabel = null,
 }) => {
   const activeItemRef = useRef<HTMLDivElement | null>(null);
+  const fileDragDepthRef = useRef<number>(0);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
 
   useEffect(() => {
     activeItemRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [activeSongIndex, liveDirectBible, liveDirectMedia?.url]);
 
+  const handleQueueFileDragEnter = (e: React.DragEvent) => {
+    if (!onImportFilesToQueue || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    fileDragDepthRef.current += 1;
+    setIsFileDragOver(true);
+  };
+
+  const handleQueueFileDragOver = (e: React.DragEvent) => {
+    if (!onImportFilesToQueue || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isFileDragOver) {
+      setIsFileDragOver(true);
+    }
+  };
+
+  const handleQueueFileDragLeave = (e: React.DragEvent) => {
+    if (!onImportFilesToQueue || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    fileDragDepthRef.current = Math.max(0, fileDragDepthRef.current - 1);
+    if (fileDragDepthRef.current === 0) {
+      setIsFileDragOver(false);
+      setDragOverIndex(null);
+    }
+  };
+
+  const handleQueueFileDrop = (e: React.DragEvent, insertAtIndex?: number) => {
+    if (!onImportFilesToQueue || !isExternalFileDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fileDragDepthRef.current = 0;
+    setIsFileDragOver(false);
+    setDragOverIndex(null);
+    const droppedFiles: File[] = Array.from(e.dataTransfer.files || []);
+    if (droppedFiles.length > 0) {
+      void onImportFilesToQueue(droppedFiles, insertAtIndex);
+    }
+  };
+
   return (
-    <aside className={`bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222228] rounded-2xl shadow-sm flex flex-col lg:flex-1 lg:min-h-0 ${isQueueCollapsed ? 'shrink-0' : ''}`}>
+    <aside
+      onDragEnter={handleQueueFileDragEnter}
+      onDragOver={handleQueueFileDragOver}
+      onDragLeave={handleQueueFileDragLeave}
+      onDrop={(e) => handleQueueFileDrop(e)}
+      className={`relative bg-white dark:bg-[#121215] border rounded-2xl shadow-sm flex flex-col lg:flex-1 lg:min-h-0 transition-colors ${
+        isFileDragOver
+          ? 'border-dashed border-purple-500 ring-2 ring-purple-500/30'
+          : 'border-slate-200 dark:border-[#222228]'
+      } ${isQueueCollapsed ? 'shrink-0' : ''}`}
+    >
       {/* Compact single-row header */}
       <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-slate-200 dark:border-[#202028] shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
@@ -248,13 +315,39 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
       </div>
 
       {/* Scrollable queue body (always open on lg+, collapsible on mobile) */}
-      <div className={`${isQueueCollapsed ? 'hidden lg:flex' : 'flex'} flex-col flex-1 min-h-0`}>
+      <div className={`${isQueueCollapsed ? 'hidden lg:flex' : 'flex'} relative flex-col flex-1 min-h-0`}>
+        {isImportingMedia && (
+          <div className="mx-2 mt-2 px-2.5 py-2 rounded-xl bg-purple-50 dark:bg-purple-950/30 border border-purple-500/35 flex items-center gap-2 text-[11px] font-medium text-purple-800 dark:text-purple-200 shrink-0">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-600 dark:text-purple-400 shrink-0" />
+            <span className="truncate">{importProgressLabel || 'Import dans la file…'}</span>
+          </div>
+        )}
+
+        {isFileDragOver && visibleQueueCount === 0 && (
+          <div className="pointer-events-none absolute inset-2 z-20 rounded-xl border-2 border-dashed border-purple-500 bg-purple-500/10 flex flex-col items-center justify-center gap-1.5 text-center p-4">
+            <Upload className="w-6 h-6 text-purple-600 dark:text-purple-300" />
+            <span className="text-xs font-bold text-purple-900 dark:text-purple-100">
+              Déposer PDF, image ou vidéo
+            </span>
+            <span className="text-[10px] text-purple-700 dark:text-purple-300">
+              Ajout direct à la file de projection
+            </span>
+          </div>
+        )}
+
+        {isFileDragOver && visibleQueueCount > 0 && dragOverIndex === null && (
+          <div className="pointer-events-none mx-2 mt-2 px-2.5 py-1.5 rounded-lg border border-dashed border-purple-500 bg-purple-500/10 text-[11px] font-semibold text-purple-800 dark:text-purple-200 flex items-center justify-center gap-1.5 shrink-0">
+            <Upload className="w-3.5 h-3.5 shrink-0" />
+            <span>Relâchez pour ajouter à la file</span>
+          </div>
+        )}
+
         {visibleQueueCount === 0 ? (
           <div className="text-center py-8 px-4 text-slate-500 dark:text-gray-500 text-xs flex-1 flex flex-col items-center justify-center gap-1.5">
             <ListMusic className="w-6 h-6 opacity-35 text-blue-600 dark:text-blue-400" />
             <span className="font-medium text-slate-700 dark:text-gray-300">File vide</span>
             <p className="text-[11px] leading-snug">
-              Cliquez sur « + Ajouter » pour charger une setlist ou un chant libre.
+              Cliquez sur « + Ajouter » ou déposez un fichier PDF, image ou vidéo.
             </p>
           </div>
         ) : (
@@ -292,7 +385,7 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                     prevItem.setlistId !== item.setlistId);
 
                 const isActive = isMedia
-                  ? Boolean(liveDirectMedia?.isActive && liveDirectMedia.url === item.mediaData!.url && idx === activeSongIndex)
+                  ? Boolean(liveDirectMedia?.isActive && idx === activeSongIndex)
                   : idx === activeSongIndex && !liveDirectBible && !liveDirectMedia?.isActive;
                 const isBeingDragged = draggedIndex === idx;
                 const isDraggedOver = dragOverIndex === idx;
@@ -336,8 +429,22 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                         onDragStart={(e) => {
                           if (isSetlistMovable) handleSetlistDragStart(e, item.setlistName, item.setlistId);
                         }}
-                        onDragOver={(e) => handleDragOver(e, idx)}
-                        onDrop={(e) => handleDrop(e, idx)}
+                        onDragOver={(e) => {
+                          if (isExternalFileDrag(e.dataTransfer)) {
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'copy';
+                            setDragOverIndex(idx);
+                            return;
+                          }
+                          handleDragOver(e, idx);
+                        }}
+                        onDrop={(e) => {
+                          if (isExternalFileDrag(e.dataTransfer)) {
+                            handleQueueFileDrop(e, idx);
+                            return;
+                          }
+                          handleDrop(e, idx);
+                        }}
                         className="flex items-center justify-between gap-1.5 px-2 pt-2.5 pb-1 first:pt-1 group/setlist"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -412,22 +519,50 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                       onDragStart={(e) => {
                         if (isIndividualItem) handleDragStart(e, idx);
                       }}
-                      onDragOver={(e) => handleDragOver(e, idx)}
-                      onDrop={(e) => handleDrop(e, idx)}
+                      onDragOver={(e) => {
+                        if (isExternalFileDrag(e.dataTransfer)) {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'copy';
+                          setDragOverIndex(idx);
+                          return;
+                        }
+                        handleDragOver(e, idx);
+                      }}
+                      onDrop={(e) => {
+                        if (isExternalFileDrag(e.dataTransfer)) {
+                          handleQueueFileDrop(e, idx);
+                          return;
+                        }
+                        handleDrop(e, idx);
+                      }}
                       onDragEnd={() => {
                         setDraggedIndex(null);
                         setDragOverIndex(null);
                       }}
                       onClick={() => {
                         if (isMedia && item.mediaData) {
-                          const activeMedia: MediaPresentationState = { ...item.mediaData, isActive: true };
+                          const targetPageIdx =
+                            item.mediaData.type === 'pdf'
+                              ? clampMediaPageIndex(item.mediaData, item.mediaData.pageIndex ?? 0)
+                              : 0;
+                          const activeMedia: MediaPresentationState = {
+                            ...item.mediaData,
+                            isActive: true,
+                            ...(item.mediaData.type === 'pdf'
+                              ? {
+                                  pageIndex: targetPageIdx,
+                                  pageCount: getMediaPageCount(item.mediaData),
+                                  url: getMediaActiveUrl(item.mediaData, targetPageIdx),
+                                }
+                              : {}),
+                          };
                           setLiveDirectBible(null);
                           setLiveDirectMedia(activeMedia);
                           try {
                             localStorage.setItem('presentation_media_active', JSON.stringify(activeMedia));
                           } catch {}
                           setActiveSongIndex(idx);
-                          setActiveSlideIndex(0);
+                          setActiveSlideIndex(targetPageIdx);
                           setIsBlackout(false);
                           setIsTextHidden(false);
                           setActivePupitreTab('media');
@@ -487,7 +622,9 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                             <BookOpen className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
                           )}
                           {isMedia &&
-                            (item.mediaData!.type === 'image' ? (
+                            (item.mediaData!.type === 'pdf' ? (
+                              <FileText className="w-3 h-3 text-rose-600 dark:text-rose-400 shrink-0" />
+                            ) : item.mediaData!.type === 'image' ? (
                               <ImageIcon className="w-3 h-3 text-purple-600 dark:text-purple-400 shrink-0" />
                             ) : item.mediaData!.type === 'audio' ? (
                               <Volume2 className="w-3 h-3 text-purple-600 dark:text-purple-400 shrink-0" />
@@ -501,6 +638,13 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                           >
                             {rowTitle}
                           </span>
+                          {isMedia && item.mediaData!.type === 'pdf' && getMediaPageCount(item.mediaData!) > 1 && (
+                            <span className="text-[10px] font-mono font-semibold tabular-nums text-rose-700 dark:text-rose-300 shrink-0">
+                              {isActive
+                                ? `${clampMediaPageIndex(item.mediaData!, liveDirectMedia?.pageIndex ?? item.mediaData!.pageIndex ?? 0) + 1}/${getMediaPageCount(item.mediaData!)}`
+                                : `${getMediaPageCount(item.mediaData!)} p.`}
+                            </span>
+                          )}
                           {!isBible && !isMedia && isIndividualItem && (
                             <span className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400 shrink-0">
                               Libre

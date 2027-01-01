@@ -176,7 +176,7 @@ export const NotificationSettingsSection: React.FC<NotificationSettingsSectionPr
                   <button
                     type="button"
                     onClick={() => void enableNativeNotifications()}
-                    className="min-h-[40px] px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[34px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <BellRing className="w-3.5 h-3.5" />
                     <span>Activer</span>
@@ -185,7 +185,7 @@ export const NotificationSettingsSection: React.FC<NotificationSettingsSectionPr
                 <button
                   type="button"
                   onClick={() => void sendTestNotification()}
-                  className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C20] hover:bg-slate-200 dark:hover:bg-[#25252A] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C20] hover:bg-slate-200 dark:hover:bg-[#25252A] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#333] font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                   <span>Tester</span>

@@ -234,7 +234,7 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#181D29] hover:bg-slate-200 dark:hover:bg-[#22283A] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#181D29] hover:bg-slate-200 dark:hover:bg-[#22283A] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
             aria-label="Fermer"
           >
             <X className="w-4 h-4" />
@@ -569,7 +569,7 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setPadToDelete(pad)}
-                            className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EDF1F5] dark:bg-[#1B212E] hover:bg-rose-100 dark:hover:bg-rose-950/40 text-slate-600 dark:text-gray-400 hover:text-rose-800 dark:hover:text-rose-400 border border-slate-300 dark:border-[#283143] flex items-center justify-center transition-colors cursor-pointer"
+                            className="w-8 h-8 rounded-lg bg-[#EDF1F5] dark:bg-[#1B212E] hover:bg-rose-100 dark:hover:bg-rose-950/40 text-slate-600 dark:text-gray-400 hover:text-rose-800 dark:hover:text-rose-400 border border-slate-300 dark:border-[#283143] flex items-center justify-center transition-colors cursor-pointer"
                             title="Supprimer ce pad"
                             aria-label={`Supprimer le pad ${pad.name}`}
                           >
@@ -623,7 +623,7 @@ export const CustomPadModal: React.FC<CustomPadModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] sm:min-h-0 px-4 py-2 bg-[#EDF1F5] dark:bg-[#1C2230] hover:bg-slate-200 dark:hover:bg-[#252E40] text-slate-900 dark:text-white rounded-lg transition-colors cursor-pointer font-medium"
+            className="min-h-[34px] sm:min-h-0 px-3.5 py-1.5 bg-[#EDF1F5] dark:bg-[#1C2230] hover:bg-slate-200 dark:hover:bg-[#252E40] text-slate-900 dark:text-white rounded-lg transition-colors cursor-pointer font-medium"
           >
             Fermer
           </button>

@@ -21,6 +21,11 @@ import {
   updateProfile
 } from '../firebase';
 import {
+  getLastSignedInEmail,
+  saveLastSignedInEmail,
+  storeBrowserPasswordCredential
+} from '../utils/authPersistence';
+import {
   X,
   Mail,
   Lock,
@@ -52,7 +57,7 @@ export const AuthModal: React.FC = () => {
 
   const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [signupStep, setSignupStep] = useState<1 | 2>(1);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => getLastSignedInEmail());
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [firstName, setFirstName] = useState('');
@@ -129,7 +134,9 @@ export const AuthModal: React.FC = () => {
 
     try {
       if (mode === 'signin') {
-        await signInWithEmailAndPassword(auth, cleanEmail, password);
+        const userCred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+        saveLastSignedInEmail(cleanEmail);
+        storeBrowserPasswordCredential(cleanEmail, password, userCred.user.displayName || undefined);
         setIsAuthModalOpen(false);
       } else if (mode === 'signup') {
         const cleanFirst = firstName.trim().slice(0, 80);
@@ -140,6 +147,8 @@ export const AuthModal: React.FC = () => {
         try {
           const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
           await updateProfile(userCredential.user, { displayName: finalName });
+          saveLastSignedInEmail(cleanEmail);
+          storeBrowserPasswordCredential(cleanEmail, password, finalName);
           if (libraryChoice === 'create') {
             await completeSignupCreateLibrary(
               libraryName.trim(),
@@ -424,11 +433,17 @@ export const AuthModal: React.FC = () => {
                   )}
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">Adresse e-mail</label>
+                    <label htmlFor="modal-auth-email" className="block text-xs font-medium text-slate-700 dark:text-gray-300 mb-1">Adresse e-mail</label>
                     <div className="relative">
                       <Mail className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
+                        id="modal-auth-email"
+                        name="email"
                         type="email"
+                        autoComplete={mode === 'signup' ? 'email' : 'username'}
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         placeholder="votre.nom@musique.com"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
@@ -475,7 +490,10 @@ export const AuthModal: React.FC = () => {
                       <div className="relative">
                         <Lock className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
+                          id="modal-auth-password"
+                          name={mode === 'signup' ? 'new-password' : 'password'}
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                           placeholder="••••••••"
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}

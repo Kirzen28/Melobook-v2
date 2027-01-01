@@ -189,7 +189,7 @@ export const LanguageVersionModal: React.FC<LanguageVersionModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fermer les versions du chant"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white rounded-xl bg-transparent hover:bg-slate-200/70 dark:hover:bg-[#222225] border border-transparent hover:border-slate-300 dark:hover:border-[#333] transition-colors shrink-0 cursor-pointer"
+            className="w-8 h-8 -mr-1 flex items-center justify-center text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white rounded-lg bg-transparent hover:bg-slate-200/70 dark:hover:bg-[#222225] border border-transparent hover:border-slate-300 dark:hover:border-[#333] transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

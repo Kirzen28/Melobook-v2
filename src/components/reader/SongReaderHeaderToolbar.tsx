@@ -218,7 +218,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                   <button
                     type="button"
                     onClick={toggleHeaderCollapsed}
-                    className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg sm:rounded bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#282830] text-blue-600 dark:text-blue-400 border border-slate-300 dark:border-[#333] transition-colors cursor-pointer shrink-0 flex items-center justify-center"
+                    className="min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg sm:rounded bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#282830] text-blue-600 dark:text-blue-400 border border-slate-300 dark:border-[#333] transition-colors cursor-pointer shrink-0 flex items-center justify-center"
                     title="Agrandir l'en-tête complète"
                     aria-label="Agrandir l'en-tête"
                   >
@@ -236,7 +236,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                         setShowAudioPlayer(!showAudioPlayer);
                         setIsAudioPlayerMinimized(false);
                       }}
-                      className={`min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg sm:rounded-md text-xs font-bold transition-all cursor-pointer shrink-0 flex items-center justify-center border ${
+                      className={`min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 p-1 rounded-lg sm:rounded-md text-xs font-bold transition-all cursor-pointer shrink-0 flex items-center justify-center border ${
                         showAudioPlayer
                           ? 'bg-red-600 border-red-500 text-white shadow-xs'
                           : 'bg-red-500/15 hover:bg-red-500/25 text-red-600 dark:text-red-400 border-red-500/40 hover:border-red-400'
@@ -264,7 +264,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                             setShowTempoMenu(false);
                             if (next) setKeyEditScope((canManageSetlistKeys && !isGuest) ? 'shared' : 'personal');
                           }}
-                          className={`min-h-[40px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded border font-mono font-bold cursor-pointer text-xs transition-colors ${
+                          className={`min-h-[32px] sm:min-h-0 px-2 py-0.5 rounded-lg sm:rounded border font-mono font-bold cursor-pointer text-xs transition-colors ${
                             hasPersonalKey
                               ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-500/50 text-amber-700 dark:text-amber-300'
                               : 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E36] text-blue-600 dark:text-blue-400 hover:border-blue-500/50'
@@ -298,7 +298,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                               setCapoPopoverStyle(calculatePopoverPos(capoButtonRef.current));
                             }
                           }}
-                          className={`min-h-[40px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded border font-mono font-bold cursor-pointer text-xs flex items-center gap-1 transition-colors ${
+                          className={`min-h-[32px] sm:min-h-0 px-2 py-0.5 rounded-lg sm:rounded border font-mono font-bold cursor-pointer text-xs flex items-center gap-1 transition-colors ${
                             showCapoMenu || effectiveCapo > 0
                               ? 'bg-purple-50 dark:bg-purple-950/30 border-purple-500/50 text-purple-700 dark:text-purple-300'
                               : 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-slate-300 dark:border-[#2E2E36] text-purple-600 dark:text-purple-400 hover:border-purple-500/50'
@@ -323,7 +323,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                             setShowCapoMenu(false);
                             if (!next) setIsEditingTempoPopover(false);
                           }}
-                          className="min-h-[40px] sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2E2E36] font-mono font-bold text-emerald-600 dark:text-emerald-400 hover:border-emerald-500/50 cursor-pointer text-xs flex items-center gap-1 transition-colors"
+                          className="min-h-[32px] sm:min-h-0 px-2 py-0.5 rounded-lg sm:rounded bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-300 dark:border-[#2E2E36] font-mono font-bold text-emerald-600 dark:text-emerald-400 hover:border-emerald-500/50 cursor-pointer text-xs flex items-center gap-1 transition-colors"
                           title="Tempo / BPM (cliquer pour modifier)"
                         >
                           <Gauge className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
@@ -349,7 +349,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                       <button
                         type="button"
                         onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
-                        className={`w-11 h-11 sm:w-auto sm:h-auto sm:p-1.5 rounded-xl sm:rounded-lg border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shadow-xs cursor-pointer flex items-center justify-center ${
+                        className={`w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-lg border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shadow-xs cursor-pointer flex items-center justify-center ${
                           showSettingsDrawer
                             ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
                             : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
@@ -396,7 +396,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                                 setShowLanguageMenu(!showLanguageMenu);
                               }
                             }}
-                            className={`inline-flex items-center justify-center gap-1 min-h-[40px] sm:min-h-0 px-2.5 sm:px-1.5 py-0.5 rounded-lg sm:rounded-md border text-xs font-bold transition-all shadow-xs hover:brightness-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${lMeta.badgeClass}`}
+                            className={`inline-flex items-center justify-center gap-1 min-h-[30px] sm:min-h-0 px-2 sm:px-1.5 py-0.5 rounded-md border text-xs font-bold transition-all shadow-xs hover:brightness-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer ${lMeta.badgeClass}`}
                             title={`Langue : ${lMeta.name} (${lMeta.code})${linkedVersions.length > 0 ? ` • ${linkedVersions.length} version(s) liée(s)` : ''}`}
                           >
                             <Globe className="w-3 h-3 shrink-0" />
@@ -521,7 +521,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                                           <button
                                             type="button"
                                             onClick={() => handleViewOnlyVersion(lv)}
-                                            className="min-h-[38px] sm:min-h-0 px-2.5 py-1 rounded-xl sm:rounded-lg bg-blue-50 dark:bg-blue-600/20 hover:bg-blue-600 text-blue-700 dark:text-blue-300 hover:text-white text-[11px] font-semibold border border-blue-500/40 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                                            className="min-h-[32px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-600/20 hover:bg-blue-600 text-blue-700 dark:text-blue-300 hover:text-white text-[11px] font-semibold border border-blue-500/40 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                                             title="Consulter cette version"
                                           >
                                             Consulter
@@ -530,7 +530,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                                             <button
                                               type="button"
                                               onClick={() => handleReplaceCurrentSongInSetlist(lv)}
-                                              className="min-h-[38px] sm:min-h-0 px-2.5 py-1 rounded-xl sm:rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-[11px] font-semibold shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                                              className="min-h-[32px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white text-[11px] font-semibold shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                                             >
                                               Remplacer
                                             </button>
@@ -721,7 +721,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                   <button
                     type="button"
                     onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
-                    className={`w-11 h-11 sm:w-auto sm:h-auto sm:p-1.5 rounded-xl sm:rounded-lg border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shadow-xs cursor-pointer flex items-center justify-center ${
+                    className={`w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-lg border transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 shadow-xs cursor-pointer flex items-center justify-center ${
                       showSettingsDrawer
                         ? 'bg-blue-600 border-blue-500 text-white shadow-blue-500/20'
                         : 'bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#28282C] border-slate-300 dark:border-[#333] hover:border-slate-400 dark:hover:border-[#444] text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
@@ -780,7 +780,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                   <button
                     type="button"
                     onClick={handleResetModulations}
-                    className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-0 py-0.5 inline-flex items-center justify-center px-2 rounded-xl sm:rounded-lg border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer shadow-xs shrink-0"
+                    className="min-h-[32px] min-w-[32px] sm:min-h-[28px] sm:min-w-0 py-0.5 inline-flex items-center justify-center px-2 rounded-lg border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-medium transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 cursor-pointer shadow-xs shrink-0"
                     title="Réinitialiser toutes les modulations (Capo / Tonalité)"
                     aria-label="Réinitialiser toutes les modulations"
                   >
@@ -802,7 +802,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                       setKeyPopoverStyle(calculatePopoverPos(keyButtonRef.current, 325));
                     }
                   }}
-                  className={`min-h-[44px] sm:min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2.5 sm:px-2 rounded-xl sm:rounded-lg border font-mono shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[32px] sm:min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer whitespace-nowrap ${
                     showKeyMenu
                       ? 'bg-[#EDF1F5] dark:bg-[#1C1C22] border-blue-500 text-slate-900 dark:text-white ring-1 ring-blue-500/40'
                       : hasPersonalKey
@@ -846,7 +846,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                       setCapoPopoverStyle(calculatePopoverPos(capoButtonRef.current));
                     }
                   }}
-                  className={`min-h-[44px] sm:min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2.5 sm:px-2 rounded-xl sm:rounded-lg border font-mono shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 cursor-pointer ${
+                  className={`min-h-[32px] sm:min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 cursor-pointer ${
                     showCapoMenu
                       ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-500 text-purple-700 dark:text-purple-300 ring-1 ring-purple-500/40'
                       : effectiveCapo > 0
@@ -883,7 +883,7 @@ export const SongReaderHeaderToolbar: React.FC<SongReaderHeaderToolbarProps> = (
                       setTempoPopoverStyle(calculatePopoverPos(tempoButtonRef.current));
                     }
                   }}
-                  className={`min-h-[44px] sm:min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2.5 sm:px-2 rounded-xl sm:rounded-lg border font-mono shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer ${
+                  className={`min-h-[32px] sm:min-h-[28px] py-0.5 inline-flex items-center gap-1 px-2 rounded-lg border font-mono shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 cursor-pointer ${
                     showTempoMenu
                       ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/40'
                       : isMetronomePlaying

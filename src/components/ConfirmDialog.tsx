@@ -87,9 +87,9 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 disabled={isConfirming}
                 onClick={onCancel}
                 aria-label="Fermer la fenêtre de confirmation"
-                className="min-h-[44px] min-w-[44px] -mr-2 -mt-2 flex items-center justify-center rounded-xl text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F23] disabled:opacity-40 transition-colors cursor-pointer shrink-0"
+                className="w-8 h-8 -mr-1 -mt-1 flex items-center justify-center rounded-lg text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F23] disabled:opacity-40 transition-colors cursor-pointer shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -98,7 +98,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 type="button"
                 disabled={isConfirming}
                 onClick={onCancel}
-                className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1F1F26] dark:hover:bg-[#2A2A34] text-slate-800 dark:text-gray-200 border border-slate-200 dark:border-[#2F2F38] font-semibold text-sm transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto min-h-[36px] px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#1F1F26] dark:hover:bg-[#2A2A34] text-slate-800 dark:text-gray-200 border border-slate-200 dark:border-[#2F2F38] font-semibold text-xs transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 {cancelLabel}
               </button>
@@ -106,7 +106,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 type="button"
                 disabled={isConfirming}
                 onClick={() => void onConfirm()}
-                className={`w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-sm ${
+                className={`w-full sm:w-auto min-h-[36px] px-3.5 py-1.5 rounded-lg font-bold text-xs text-white flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-sm ${
                   isDanger
                     ? 'bg-rose-600 hover:bg-rose-500'
                     : 'bg-amber-600 hover:bg-amber-500'

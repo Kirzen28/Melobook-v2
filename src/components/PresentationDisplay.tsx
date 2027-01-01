@@ -749,13 +749,15 @@ export const PresentationDisplay: React.FC = () => {
                     />
                   </div>
                 )
-              ) : displayState.media.type === 'image' ? (
-                <div className="w-full h-full flex items-center justify-center bg-black/40">
+              ) : displayState.media.type === 'image' || displayState.media.type === 'pdf' ? (
+                <div className={`w-full h-full flex items-center justify-center ${displayState.media.type === 'pdf' ? 'bg-black' : 'bg-black/40'}`}>
                   {mediaImgError ? (
                     <div className="flex flex-col items-center justify-center gap-2 p-10 text-gray-400">
                       <ImageIcon className="w-10 h-10 text-gray-500" />
                       <span className="text-sm font-medium text-gray-300">{displayState.media.title}</span>
-                      <span className="text-xs text-gray-500">Image indisponible sur cet écran</span>
+                      <span className="text-xs text-gray-500">
+                        {displayState.media.type === 'pdf' ? 'Page PDF indisponible sur cet écran' : 'Image indisponible sur cet écran'}
+                      </span>
                     </div>
                   ) : (
                     <img

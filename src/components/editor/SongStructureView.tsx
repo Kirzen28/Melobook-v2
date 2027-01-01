@@ -173,8 +173,14 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
               onDragEnd={onDragEnd}
               style={{
                 zIndex: isActionMenuOpen ? sections.length + 60 : sections.length - idx,
+                borderColor: isDropTarget
+                  ? '#3b82f6'
+                  : sec.hidden
+                    ? undefined
+                    : isLinkedOccurrence
+                      ? `${secColor}99`
+                      : `${secColor}48`,
                 borderLeftColor: secColor,
-                borderColor: isDropTarget ? '#3b82f6' : sec.hidden ? undefined : `${secColor}48`,
                 backgroundColor: sec.hidden ? undefined : `${secColor}10`,
                 borderStyle: isDragging || sec.hidden
                   ? 'dashed'
@@ -182,6 +188,11 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
                     ? 'dashed dashed dashed solid'
                     : undefined,
               }}
+              title={
+                isLinkedOccurrence
+                  ? "Rappel d'une autre section : toute modification ici met à jour l'originale et ses autres rappels"
+                  : undefined
+              }
               className={`group relative focus-within:z-[60] flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 px-3 py-2.5 rounded-xl border border-l-[5px] transition-all duration-150 ${
                 sec.hidden
                   ? 'bg-slate-100/80 dark:bg-[#141418]/80 border-slate-300 dark:border-white/15 opacity-75'
@@ -240,15 +251,15 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
                       <span
                         style={{
                           color: secColor,
-                          borderColor: isLinkedOccurrence ? `${secColor}85` : `${secColor}55`,
+                          borderColor: isLinkedOccurrence ? `${secColor}99` : `${secColor}55`,
                           backgroundColor: `${secColor}14`,
                           borderStyle: isLinkedOccurrence ? 'dashed' : 'solid',
                         }}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-bold tabular-nums shrink-0"
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-mono font-bold tabular-nums shrink-0 select-none"
                         title={
                           isLinkedSource
                             ? 'Section originale : porte la définition ChordPro et synchronise ses rappels'
-                            : 'Rappel synchronisé : toute modification ici met à jour l\'originale et les autres rappels'
+                            : "Rappel d'une autre section : toute modification ici met à jour l'originale et ses autres rappels"
                         }
                       >
                         <Link2 className="w-2.5 h-2.5" />
@@ -278,7 +289,7 @@ export const SongStructureView: React.FC<SongStructureViewProps> = ({
                     aria-haspopup="menu"
                     aria-expanded={isActionMenuOpen}
                     aria-label="Actions de section"
-                    className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                    className={`min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
                       isActionMenuOpen
                         ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
                         : 'bg-white/85 dark:bg-[#18181C] border-slate-200 dark:border-white/10 text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-[#23232B]'

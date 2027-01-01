@@ -987,10 +987,10 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
       
       {/* 1. Barre de Commande Rapide, Contrôle Direct & Versions regroupées */}
       <div className="space-y-2">
-        {/* Ligne 1 : Recherche + Contrôle Direct fusionné (Projeter OU En direct : Ref / < > / Arrêter) */}
+        {/* Ligne unique : Recherche à gauche + Versions à droite (+ Contrôle Direct si actif), retour auto sur mobile */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 text-slate-600 dark:text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 text-slate-600 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="bible-quick-search-input"
               type="text"
@@ -998,19 +998,320 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
               onChange={(e) => setQuickSearchInput(e.target.value)}
               onKeyDown={handleKeyDownInput}
               placeholder="Recherche rapide (ex: Jean 3:16, Rom 8:28, Ps 23:1-4 ou mot-clé)..."
-              className="w-full bg-slate-50 dark:bg-[#161621] border border-slate-300 dark:border-[#2B2B3B] focus:border-amber-500 rounded-xl pl-10 pr-8 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-colors shadow-inner font-sans"
+              className="w-full h-[38px] bg-slate-50 dark:bg-[#161621] border border-slate-300 dark:border-[#2B2B3B] focus:border-amber-500 rounded-xl pl-9 pr-8 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-colors shadow-inner font-sans"
               autoComplete="off"
             />
             {quickSearchInput && (
               <button
                 type="button"
                 onClick={() => setQuickSearchInput('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-1 rounded cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-1 rounded cursor-pointer"
                 title="Effacer la recherche"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
+          </div>
+
+          {/* Sélecteurs de version unifiés + Mode Bilingue */}
+          <div className="bg-slate-50 dark:bg-[#161621] border border-slate-300 dark:border-[#2B2B3B] rounded-xl p-1 flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              {/* Version Principale */}
+              <div className="relative shrink-0" ref={translationDropdownRef}>
+                <button
+                  type="button"
+                  id="bible-translation-dropdown-btn"
+                  onClick={() => setIsTranslationDropdownOpen(prev => !prev)}
+                  aria-haspopup="listbox"
+                  aria-expanded={isTranslationDropdownOpen}
+                  className={`flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                    isTranslationDropdownOpen
+                      ? 'bg-[#EDF1F5] dark:bg-[#222232] border-amber-500/70 text-slate-900 dark:text-white'
+                      : 'bg-[#EDF1F5] dark:bg-[#1D1D2B] border-slate-300 dark:border-[#2E2E40] hover:border-amber-500/50 text-slate-800 dark:text-gray-200'
+                  }`}
+                  title={`${currentTranslation.name} — Changer la version principale`}
+                >
+                  <LanguageFlagIcon language={currentTranslation.language} className="w-3.5 h-2.5 shrink-0" />
+                  <span className="font-mono font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                    {currentTranslation.shortName}
+                  </span>
+                  <span className="text-gray-500 hidden sm:inline" aria-hidden="true">·</span>
+                  <span className="hidden sm:inline text-slate-800 dark:text-gray-200 truncate max-w-[130px]">
+                    {currentTranslation.name}
+                  </span>
+                  <ChevronDown className={`w-3.5 h-3.5 text-slate-600 dark:text-gray-400 transition-transform duration-150 shrink-0 ${isTranslationDropdownOpen ? 'rotate-180 text-amber-600 dark:text-amber-400' : ''}`} />
+                </button>
+
+                {isTranslationDropdownOpen && (
+                  <div
+                    role="listbox"
+                    className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-72 sm:w-84 bg-slate-50 dark:bg-[#14141B] border border-slate-300 dark:border-[#2D2D3D] rounded-2xl shadow-2xl p-2 z-50 max-h-96 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100"
+                  >
+                    <div className="px-2.5 py-1.5 border-b border-slate-200 dark:border-[#22222E] flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-bold text-slate-600 dark:text-gray-400 uppercase tracking-wider">
+                        Versions de la Bible (PWA Hybride)
+                      </span>
+                      <span className="text-[9px] text-amber-600 dark:text-amber-400/90 font-mono">
+                        {filteredTranslations.length} / {BIBLE_TRANSLATIONS.length}
+                      </span>
+                    </div>
+
+                    <div className="p-1 pb-2">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={translationSearchQuery}
+                          onChange={(e) => setTranslationSearchQuery(e.target.value)}
+                          placeholder="Filtrer (ex: LSG, KJV, Segond, Español)..."
+                          className="w-full bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2D2D3D] focus:border-amber-500 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-all shadow-inner font-sans"
+                          autoFocus={canAutoFocusSearch()}
+                        />
+                        {translationSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setTranslationSearchQuery('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white text-xs px-1 cursor-pointer"
+                            title="Effacer le filtre"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {filteredTranslations.length === 0 && (
+                      <div className="py-6 px-3 text-center text-xs text-slate-600 dark:text-gray-400">
+                        <p className="font-medium text-slate-700 dark:text-gray-300">Aucune version trouvée</p>
+                        <p className="text-[11px] text-gray-500 mt-1">pour « {translationSearchQuery} »</p>
+                      </div>
+                    )}
+
+                    {(['Français', 'English', 'Español'] as const).map(lang => {
+                      const translationsInLang = filteredTranslations.filter(t => t.language === lang);
+                      if (translationsInLang.length === 0) return null;
+                      const langTitle = lang === 'Français' ? 'Français' : lang === 'English' ? 'English (Anglais)' : 'Español (Espagnol)';
+
+                      return (
+                        <div key={lang} className="mb-2 last:mb-0">
+                          <div className="px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-gray-400 flex items-center gap-2">
+                            <LanguageFlagIcon language={lang} className="w-4 h-3" />
+                            <span>{langTitle}</span>
+                          </div>
+                          <div className="space-y-0.5">
+                            {translationsInLang.map(tr => {
+                              const isSelected = selectedTranslation === tr.id;
+                              return (
+                                <button
+                                  key={tr.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => {
+                                    handleSelectTranslation(tr.id);
+                                    setIsTranslationDropdownOpen(false);
+                                  }}
+                                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-amber-600/20 border border-amber-500/40 text-amber-700 dark:text-amber-200 font-semibold'
+                                      : 'hover:bg-slate-200/70 dark:hover:bg-[#1E1E2A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                                      isSelected
+                                        ? 'bg-amber-500 text-black'
+                                        : 'bg-[#EDF1F5] dark:bg-[#232330] text-slate-700 dark:text-gray-300'
+                                    }`}>
+                                      {tr.shortName}
+                                    </span>
+                                    <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                                      <span className="truncate text-xs text-slate-900 dark:text-gray-100">{tr.name}</span>
+                                      {tr.year && <span className="text-[10px] text-gray-500 font-mono shrink-0">({tr.year})</span>}
+                                      {tr.isOfflineReady ? (
+                                        <span
+                                          title="Domaine Public — 100% Hors-ligne / Immédiat"
+                                          className="shrink-0 p-0.5 rounded text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/30 cursor-help flex items-center justify-center"
+                                        >
+                                          <Zap className="w-2.5 h-2.5" />
+                                        </span>
+                                      ) : (
+                                        <span
+                                          title="Sous Licence — Extension via API en ligne"
+                                          className="shrink-0 p-0.5 rounded text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-500/30 cursor-help flex items-center justify-center"
+                                        >
+                                          <Globe className="w-2.5 h-2.5" />
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {isSelected && (
+                                    <Check className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div className="mt-2 pt-2 border-t border-slate-200 dark:border-[#22222E] px-2 py-1.5 bg-black/30 rounded-xl">
+                      <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-relaxed">
+                        💡 <span className="text-slate-700 dark:text-gray-300 font-semibold">Approche Hybride :</span> Versions Domaine Public (LSG, Darby, Ostervald, KJV, RVR1960, BLA) en cache immédiat hors-ligne. Versions sous licence (NBS, PDV, NVI, NTV) via l'API.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {!isBilingual ? (
+                <button
+                  type="button"
+                  onClick={handleToggleBilingual}
+                  className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-medium text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white bg-[#EDF1F5] dark:bg-[#1D1D2B] hover:bg-indigo-600/25 border border-slate-300 dark:border-[#2E2E40] hover:border-indigo-500/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title="Activer le mode bilingue (2 versions de la Bible en simultané)"
+                >
+                  <Columns className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span>+ Bilingue</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleSwapTranslations}
+                    className="h-7 w-7 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#232334] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    title="Permuter les deux versions"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                  </button>
+
+                  {/* Version Secondaire + bouton retirer */}
+                  <div className="relative flex items-center shrink-0" ref={secondaryDropdownRef}>
+                    <div
+                      className={`flex items-center h-7 rounded-lg border transition-colors ${
+                        isSecondaryDropdownOpen
+                          ? 'bg-[#EDF1F5] dark:bg-[#222232] border-cyan-400'
+                          : 'bg-[#EDF1F5] dark:bg-[#1D1D2B] border-cyan-500/35 hover:border-cyan-400/70'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setIsSecondaryDropdownOpen(v => !v)}
+                        className="flex items-center gap-1.5 h-full px-2.5 text-xs font-medium text-slate-800 dark:text-gray-200 cursor-pointer whitespace-nowrap"
+                        title={`${currentSecondaryTranslation.name} — Changer la 2ème version`}
+                      >
+                        <LanguageFlagIcon language={currentSecondaryTranslation.language} className="w-3.5 h-2.5 shrink-0" />
+                        <span className="font-mono font-bold text-cyan-700 dark:text-cyan-300 shrink-0">
+                          {currentSecondaryTranslation.shortName}
+                        </span>
+                        <span className="text-gray-500 hidden sm:inline" aria-hidden="true">·</span>
+                        <span className="hidden sm:inline text-slate-800 dark:text-gray-200 truncate max-w-[130px]">
+                          {currentSecondaryTranslation.name}
+                        </span>
+                        <ChevronDown className={`w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 transition-transform duration-150 shrink-0 ${isSecondaryDropdownOpen ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleToggleBilingual}
+                        className="h-full px-1.5 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/5 border-l border-slate-300 dark:border-[#2E2E40] rounded-r-lg inline-flex items-center transition-colors cursor-pointer shrink-0"
+                        title="Retirer la 2ème version (repasser en 1 langue)"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {isSecondaryDropdownOpen && (
+                      <div
+                        role="listbox"
+                        className="absolute right-0 top-full mt-1.5 w-72 sm:w-84 bg-slate-50 dark:bg-[#14141B] border border-cyan-500/40 rounded-2xl shadow-2xl p-2 z-50 max-h-80 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100"
+                      >
+                        <div className="px-2.5 py-1.5 border-b border-slate-200 dark:border-[#22222E] flex items-center justify-between mb-1">
+                          <span className="text-[10px] font-bold text-cyan-700 dark:text-cyan-300 uppercase tracking-wider">
+                            2ème Version (Traduction)
+                          </span>
+                          <span className="text-[9px] text-cyan-700 dark:text-cyan-400/90 font-mono">
+                            {filteredSecondaryTranslations.length} / {BIBLE_TRANSLATIONS.length}
+                          </span>
+                        </div>
+
+                        <div className="p-1 pb-2">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={secondarySearchQuery}
+                              onChange={(e) => setSecondarySearchQuery(e.target.value)}
+                              placeholder="Filtrer (ex: KJV, RVR, Segond)..."
+                              className="w-full bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2D2D3D] focus:border-cyan-500 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-all font-sans"
+                              autoFocus={canAutoFocusSearch()}
+                            />
+                            {secondarySearchQuery && (
+                              <button
+                                type="button"
+                                onClick={() => setSecondarySearchQuery('')}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white text-xs px-1 cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {(['English', 'Français', 'Español'] as const).map(lang => {
+                          const translationsInLang = filteredSecondaryTranslations.filter(t => t.language === lang);
+                          if (translationsInLang.length === 0) return null;
+                          const langTitle = lang === 'Français' ? 'Français' : lang === 'English' ? 'English (Anglais)' : 'Español (Espagnol)';
+
+                          return (
+                            <div key={lang} className="mb-2 last:mb-0">
+                              <div className="px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-gray-400 flex items-center gap-2">
+                                <LanguageFlagIcon language={lang} className="w-4 h-3" />
+                                <span>{langTitle}</span>
+                              </div>
+                              <div className="space-y-0.5">
+                                {translationsInLang.map(tr => {
+                                  const isSelected = secondaryTranslation === tr.id;
+                                  return (
+                                    <button
+                                      key={tr.id}
+                                      type="button"
+                                      onClick={() => {
+                                        handleSelectSecondaryTranslation(tr.id);
+                                        setIsSecondaryDropdownOpen(false);
+                                      }}
+                                      className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-cyan-600/20 border border-cyan-500/40 text-cyan-700 dark:text-cyan-200 font-semibold'
+                                          : 'hover:bg-slate-200/70 dark:hover:bg-[#1E1E2A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-transparent'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                                          isSelected
+                                            ? 'bg-cyan-500 text-black'
+                                            : 'bg-[#EDF1F5] dark:bg-[#232330] text-slate-700 dark:text-gray-300'
+                                        }`}>
+                                          {tr.shortName}
+                                        </span>
+                                        <span className="truncate text-xs text-slate-900 dark:text-gray-100">{tr.name}</span>
+                                        {tr.year && <span className="text-[10px] text-gray-500 font-mono shrink-0">({tr.year})</span>}
+                                      </div>
+                                      {isSelected && <Check className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 shrink-0" />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           {activeLiveBibleRef && (
@@ -1071,307 +1372,6 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
               </div>
             </div>
           )}
-        </div>
-
-        {/* Ligne 2 : Sélecteurs de version unifiés + Mode Bilingue */}
-        <div className="bg-slate-50 dark:bg-[#161621] border border-slate-300 dark:border-[#2B2B3B] rounded-xl p-1.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
-            {/* Version Principale */}
-            <div className="relative shrink-0" ref={translationDropdownRef}>
-              <button
-                type="button"
-                id="bible-translation-dropdown-btn"
-                onClick={() => setIsTranslationDropdownOpen(prev => !prev)}
-                aria-haspopup="listbox"
-                aria-expanded={isTranslationDropdownOpen}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                  isTranslationDropdownOpen
-                    ? 'bg-[#EDF1F5] dark:bg-[#222232] border-amber-500/70 text-slate-900 dark:text-white'
-                    : 'bg-[#EDF1F5] dark:bg-[#1D1D2B] border-slate-300 dark:border-[#2E2E40] hover:border-amber-500/50 text-slate-800 dark:text-gray-200'
-                }`}
-                title={`${currentTranslation.name} — Changer la version principale`}
-              >
-                <LanguageFlagIcon language={currentTranslation.language} className="w-3.5 h-2.5 shrink-0" />
-                <span className="font-mono font-bold text-amber-700 dark:text-amber-300 shrink-0">
-                  {currentTranslation.shortName}
-                </span>
-                <span className="text-gray-500 hidden sm:inline" aria-hidden="true">·</span>
-                <span className="hidden sm:inline text-slate-800 dark:text-gray-200 truncate max-w-[130px]">
-                  {currentTranslation.name}
-                </span>
-                <ChevronDown className={`w-3.5 h-3.5 text-slate-600 dark:text-gray-400 transition-transform duration-150 shrink-0 ${isTranslationDropdownOpen ? 'rotate-180 text-amber-600 dark:text-amber-400' : ''}`} />
-              </button>
-
-              {isTranslationDropdownOpen && (
-                <div
-                  role="listbox"
-                  className="absolute left-0 top-full mt-1.5 w-72 sm:w-84 bg-slate-50 dark:bg-[#14141B] border border-slate-300 dark:border-[#2D2D3D] rounded-2xl shadow-2xl p-2 z-50 max-h-96 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100"
-                >
-                  <div className="px-2.5 py-1.5 border-b border-slate-200 dark:border-[#22222E] flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-bold text-slate-600 dark:text-gray-400 uppercase tracking-wider">
-                      Versions de la Bible (PWA Hybride)
-                    </span>
-                    <span className="text-[9px] text-amber-600 dark:text-amber-400/90 font-mono">
-                      {filteredTranslations.length} / {BIBLE_TRANSLATIONS.length}
-                    </span>
-                  </div>
-
-                  <div className="p-1 pb-2">
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={translationSearchQuery}
-                        onChange={(e) => setTranslationSearchQuery(e.target.value)}
-                        placeholder="Filtrer (ex: LSG, KJV, Segond, Español)..."
-                        className="w-full bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2D2D3D] focus:border-amber-500 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-all shadow-inner font-sans"
-                        autoFocus={canAutoFocusSearch()}
-                      />
-                      {translationSearchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setTranslationSearchQuery('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white text-xs px-1 cursor-pointer"
-                          title="Effacer le filtre"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {filteredTranslations.length === 0 && (
-                    <div className="py-6 px-3 text-center text-xs text-slate-600 dark:text-gray-400">
-                      <p className="font-medium text-slate-700 dark:text-gray-300">Aucune version trouvée</p>
-                      <p className="text-[11px] text-gray-500 mt-1">pour « {translationSearchQuery} »</p>
-                    </div>
-                  )}
-
-                  {(['Français', 'English', 'Español'] as const).map(lang => {
-                    const translationsInLang = filteredTranslations.filter(t => t.language === lang);
-                    if (translationsInLang.length === 0) return null;
-                    const langTitle = lang === 'Français' ? 'Français' : lang === 'English' ? 'English (Anglais)' : 'Español (Espagnol)';
-
-                    return (
-                      <div key={lang} className="mb-2 last:mb-0">
-                        <div className="px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-gray-400 flex items-center gap-2">
-                          <LanguageFlagIcon language={lang} className="w-4 h-3" />
-                          <span>{langTitle}</span>
-                        </div>
-                        <div className="space-y-0.5">
-                          {translationsInLang.map(tr => {
-                            const isSelected = selectedTranslation === tr.id;
-                            return (
-                              <button
-                                key={tr.id}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() => {
-                                  handleSelectTranslation(tr.id);
-                                  setIsTranslationDropdownOpen(false);
-                                }}
-                                className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition-all flex items-center justify-between gap-2 cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-amber-600/20 border border-amber-500/40 text-amber-700 dark:text-amber-200 font-semibold'
-                                    : 'hover:bg-slate-200/70 dark:hover:bg-[#1E1E2A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-transparent'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2 min-w-0 flex-1">
-                                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
-                                    isSelected
-                                      ? 'bg-amber-500 text-black'
-                                      : 'bg-[#EDF1F5] dark:bg-[#232330] text-slate-700 dark:text-gray-300'
-                                  }`}>
-                                    {tr.shortName}
-                                  </span>
-                                  <div className="min-w-0 flex-1 flex items-center gap-1.5">
-                                    <span className="truncate text-xs text-slate-900 dark:text-gray-100">{tr.name}</span>
-                                    {tr.year && <span className="text-[10px] text-gray-500 font-mono shrink-0">({tr.year})</span>}
-                                    {tr.isOfflineReady ? (
-                                      <span
-                                        title="Domaine Public — 100% Hors-ligne / Immédiat"
-                                        className="shrink-0 p-0.5 rounded text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/30 cursor-help flex items-center justify-center"
-                                      >
-                                        <Zap className="w-2.5 h-2.5" />
-                                      </span>
-                                    ) : (
-                                      <span
-                                        title="Sous Licence — Extension via API en ligne"
-                                        className="shrink-0 p-0.5 rounded text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-500/30 cursor-help flex items-center justify-center"
-                                      >
-                                        <Globe className="w-2.5 h-2.5" />
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                {isSelected && (
-                                  <Check className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  <div className="mt-2 pt-2 border-t border-slate-200 dark:border-[#22222E] px-2 py-1.5 bg-black/30 rounded-xl">
-                    <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-relaxed">
-                      💡 <span className="text-slate-700 dark:text-gray-300 font-semibold">Approche Hybride :</span> Versions Domaine Public (LSG, Darby, Ostervald, KJV, RVR1960, BLA) en cache immédiat hors-ligne. Versions sous licence (NBS, PDV, NVI, NTV) via l'API.
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {!isBilingual ? (
-              <button
-                type="button"
-                onClick={handleToggleBilingual}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white bg-[#EDF1F5] dark:bg-[#1D1D2B] hover:bg-indigo-600/25 border border-slate-300 dark:border-[#2E2E40] hover:border-indigo-500/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                title="Activer le mode bilingue (2 versions de la Bible en simultané)"
-              >
-                <Columns className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <span>+ Bilingue</span>
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={handleSwapTranslations}
-                  className="p-1.5 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#232334] transition-colors cursor-pointer shrink-0"
-                  title="Permuter les deux versions"
-                >
-                  <ArrowLeftRight className="w-3.5 h-3.5" />
-                </button>
-
-                {/* Version Secondaire + bouton retirer */}
-                <div className="relative flex items-center shrink-0" ref={secondaryDropdownRef}>
-                  <div
-                    className={`flex items-center rounded-lg border transition-colors ${
-                      isSecondaryDropdownOpen
-                        ? 'bg-[#EDF1F5] dark:bg-[#222232] border-cyan-400'
-                        : 'bg-[#EDF1F5] dark:bg-[#1D1D2B] border-cyan-500/35 hover:border-cyan-400/70'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setIsSecondaryDropdownOpen(v => !v)}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-gray-200 cursor-pointer whitespace-nowrap"
-                      title={`${currentSecondaryTranslation.name} — Changer la 2ème version`}
-                    >
-                      <LanguageFlagIcon language={currentSecondaryTranslation.language} className="w-3.5 h-2.5 shrink-0" />
-                      <span className="font-mono font-bold text-cyan-700 dark:text-cyan-300 shrink-0">
-                        {currentSecondaryTranslation.shortName}
-                      </span>
-                      <span className="text-gray-500 hidden sm:inline" aria-hidden="true">·</span>
-                      <span className="hidden sm:inline text-slate-800 dark:text-gray-200 truncate max-w-[130px]">
-                        {currentSecondaryTranslation.name}
-                      </span>
-                      <ChevronDown className={`w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 transition-transform duration-150 shrink-0 ${isSecondaryDropdownOpen ? 'rotate-180' : ''}`} />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleToggleBilingual}
-                      className="px-1.5 py-1.5 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/5 border-l border-slate-300 dark:border-[#2E2E40] rounded-r-lg transition-colors cursor-pointer shrink-0"
-                      title="Retirer la 2ème version (repasser en 1 langue)"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {isSecondaryDropdownOpen && (
-                    <div
-                      role="listbox"
-                      className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-72 sm:w-84 bg-slate-50 dark:bg-[#14141B] border border-cyan-500/40 rounded-2xl shadow-2xl p-2 z-50 max-h-80 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100"
-                    >
-                      <div className="px-2.5 py-1.5 border-b border-slate-200 dark:border-[#22222E] flex items-center justify-between mb-1">
-                        <span className="text-[10px] font-bold text-cyan-700 dark:text-cyan-300 uppercase tracking-wider">
-                          2ème Version (Traduction)
-                        </span>
-                        <span className="text-[9px] text-cyan-700 dark:text-cyan-400/90 font-mono">
-                          {filteredSecondaryTranslations.length} / {BIBLE_TRANSLATIONS.length}
-                        </span>
-                      </div>
-
-                      <div className="p-1 pb-2">
-                        <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={secondarySearchQuery}
-                            onChange={(e) => setSecondarySearchQuery(e.target.value)}
-                            placeholder="Filtrer (ex: KJV, RVR, Segond)..."
-                            className="w-full bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2D2D3D] focus:border-cyan-500 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-all font-sans"
-                            autoFocus={canAutoFocusSearch()}
-                          />
-                          {secondarySearchQuery && (
-                            <button
-                              type="button"
-                              onClick={() => setSecondarySearchQuery('')}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white text-xs px-1 cursor-pointer"
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {(['English', 'Français', 'Español'] as const).map(lang => {
-                        const translationsInLang = filteredSecondaryTranslations.filter(t => t.language === lang);
-                        if (translationsInLang.length === 0) return null;
-                        const langTitle = lang === 'Français' ? 'Français' : lang === 'English' ? 'English (Anglais)' : 'Español (Espagnol)';
-
-                        return (
-                          <div key={lang} className="mb-2 last:mb-0">
-                            <div className="px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-gray-400 flex items-center gap-2">
-                              <LanguageFlagIcon language={lang} className="w-4 h-3" />
-                              <span>{langTitle}</span>
-                            </div>
-                            <div className="space-y-0.5">
-                              {translationsInLang.map(tr => {
-                                const isSelected = secondaryTranslation === tr.id;
-                                return (
-                                  <button
-                                    key={tr.id}
-                                    type="button"
-                                    onClick={() => {
-                                      handleSelectSecondaryTranslation(tr.id);
-                                      setIsSecondaryDropdownOpen(false);
-                                    }}
-                                    className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs transition-all flex items-center justify-between gap-2 cursor-pointer ${
-                                      isSelected
-                                        ? 'bg-cyan-600/20 border border-cyan-500/40 text-cyan-700 dark:text-cyan-200 font-semibold'
-                                        : 'hover:bg-slate-200/70 dark:hover:bg-[#1E1E2A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-transparent'
-                                    }`}
-                                  >
-                                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
-                                        isSelected
-                                          ? 'bg-cyan-500 text-black'
-                                          : 'bg-[#EDF1F5] dark:bg-[#232330] text-slate-700 dark:text-gray-300'
-                                      }`}>
-                                        {tr.shortName}
-                                      </span>
-                                      <span className="truncate text-xs text-slate-900 dark:text-gray-100">{tr.name}</span>
-                                      {tr.year && <span className="text-[10px] text-gray-500 font-mono shrink-0">({tr.year})</span>}
-                                    </div>
-                                    {isSelected && <Check className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 shrink-0" />}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
         </div>
 
 

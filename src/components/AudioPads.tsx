@@ -618,7 +618,7 @@ export const AudioPads: React.FC<AudioPadsProps> = ({
             <button
               type="button"
               onClick={handleTogglePlay}
-              className={`h-10 px-5 rounded-xl flex items-center justify-center gap-2 font-bold text-xs transition-all cursor-pointer shadow-md shrink-0 ${
+              className={`h-9 px-4 rounded-lg flex items-center justify-center gap-2 font-bold text-xs transition-all cursor-pointer shadow-md shrink-0 ${
                 isPlaying 
                   ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-rose-500/30 ring-1 ring-rose-400' 
                   : 'bg-sky-400 hover:bg-sky-300 text-black shadow-sky-400/30 ring-1 ring-sky-300'
@@ -633,7 +633,7 @@ export const AudioPads: React.FC<AudioPadsProps> = ({
               <button
                 type="button"
                 onClick={handleToggleLoop}
-                className={`h-10 px-3 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                className={`h-9 px-3 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                   isLooping 
                     ? 'bg-sky-500/20 text-sky-700 dark:text-sky-300 border-sky-400/50 font-bold' 
                     : 'bg-[#EDF1F5] dark:bg-[#181D29] text-slate-600 dark:text-gray-400 border-slate-300 dark:border-[#263042] hover:text-slate-900 dark:hover:text-gray-200'

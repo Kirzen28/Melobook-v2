@@ -301,7 +301,7 @@ export const BurgerMenuDrawer: React.FC<BurgerMenuDrawerProps> = ({
           ? 'focus-visible:ring-purple-500/60'
           : 'focus-visible:ring-blue-500/60';
 
-    return `w-full min-h-[44px] sm:min-h-[40px] text-left px-3 py-2 rounded-xl border flex items-center justify-between gap-2.5 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${ringStyle} cursor-pointer ${
+    return `w-full min-h-[36px] sm:min-h-[38px] text-left px-3 py-1.5 rounded-lg border flex items-center justify-between gap-2.5 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 ${ringStyle} cursor-pointer ${
       isActive
         ? `${activeStyle} font-semibold`
         : 'bg-white dark:bg-[#16161B] border-slate-200 dark:border-[#262632] text-slate-800 dark:text-gray-200 font-medium hover:bg-slate-50 dark:hover:bg-[#1E1E26] hover:border-slate-300 dark:hover:border-[#363646] hover:text-slate-900 dark:hover:text-white'
@@ -505,7 +505,7 @@ export const BurgerMenuDrawer: React.FC<BurgerMenuDrawerProps> = ({
                 onClose();
               }}
               options={groups.map(g => ({ value: g.id, label: g.name }))}
-              triggerClassName="w-full min-h-[42px] sm:min-h-[38px] bg-white dark:bg-[#16161B] border border-slate-200 dark:border-[#262632] hover:border-slate-300 dark:hover:border-[#363646] rounded-xl px-3 py-2 text-[13px] text-slate-900 dark:text-white font-medium"
+              triggerClassName="w-full min-h-[36px] sm:min-h-[38px] bg-white dark:bg-[#16161B] border border-slate-200 dark:border-[#262632] hover:border-slate-300 dark:hover:border-[#363646] rounded-lg px-3 py-1.5 text-[13px] text-slate-900 dark:text-white font-medium"
             />
           </div>
         );
@@ -695,7 +695,7 @@ export const BurgerMenuDrawer: React.FC<BurgerMenuDrawerProps> = ({
             type="button"
             data-drawer-nav-item="true"
             onClick={() => triggerItemAction('install_pwa')}
-            className="w-full min-h-[44px] sm:min-h-[40px] text-left px-3 py-2 rounded-xl border border-blue-500/40 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-[13px] font-semibold flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer"
+            className="w-full min-h-[36px] sm:min-h-[38px] text-left px-3 py-1.5 rounded-lg border border-blue-500/40 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-[13px] font-semibold flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4 shrink-0" />
             <span className="truncate">Installer l&apos;application</span>
@@ -829,7 +829,7 @@ export const BurgerMenuDrawer: React.FC<BurgerMenuDrawerProps> = ({
                   onClick={onClose}
                   aria-label="Fermer le menu"
                   title="Fermer (Échap)"
-                  className="shrink-0 w-10 h-10 rounded-xl border border-slate-200 dark:border-[#2C2C38] bg-white dark:bg-[#1B1B22] hover:bg-slate-100 dark:hover:bg-[#25252E] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                  className="shrink-0 w-9 h-9 rounded-lg border border-slate-200 dark:border-[#2C2C38] bg-white dark:bg-[#1B1B22] hover:bg-slate-100 dark:hover:bg-[#25252E] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -847,7 +847,7 @@ export const BurgerMenuDrawer: React.FC<BurgerMenuDrawerProps> = ({
                     }}
                     title={isOffline ? 'Hors-ligne' : syncStatus === 'syncing' ? 'Synchronisation...' : `Synchroniser (${syncConfig.label})`}
                     aria-label={isOffline ? 'Hors-ligne' : `Synchroniser (${syncConfig.label})`}
-                    className={`flex-1 min-h-[42px] sm:min-h-[38px] rounded-xl border inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer disabled:opacity-65 ${
+                    className={`flex-1 min-h-[36px] sm:min-h-[38px] rounded-lg border inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer disabled:opacity-65 ${
                       syncStatus === 'syncing'
                         ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-400/70 dark:border-blue-500/50 text-blue-700 dark:text-blue-300'
                         : 'bg-white dark:bg-[#1B1B22] border-slate-200 dark:border-[#2C2C38] text-slate-800 dark:text-gray-200 hover:bg-slate-100 dark:hover:bg-[#24242E] hover:border-slate-300 dark:hover:border-[#3A3A48]'
@@ -866,7 +866,7 @@ export const BurgerMenuDrawer: React.FC<BurgerMenuDrawerProps> = ({
                   onClick={onToggleTheme}
                   aria-label={theme === 'light' ? 'Activer le mode sombre' : 'Activer le mode clair'}
                   title={theme === 'light' ? 'Passer en mode sombre' : 'Passer en mode clair'}
-                  className="flex-1 min-h-[42px] sm:min-h-[38px] rounded-xl border border-slate-200 dark:border-[#2C2C38] bg-white dark:bg-[#1B1B22] hover:bg-slate-100 dark:hover:bg-[#24242E] hover:border-slate-300 dark:hover:border-[#3A3A48] text-slate-800 dark:text-gray-200 inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                  className="flex-1 min-h-[36px] sm:min-h-[38px] rounded-lg border border-slate-200 dark:border-[#2C2C38] bg-white dark:bg-[#1B1B22] hover:bg-slate-100 dark:hover:bg-[#24242E] hover:border-slate-300 dark:hover:border-[#3A3A48] text-slate-800 dark:text-gray-200 inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                 >
                   {theme === 'light' ? (
                     <Moon className="w-4 h-4 text-blue-600 shrink-0" />
@@ -884,7 +884,7 @@ export const BurgerMenuDrawer: React.FC<BurgerMenuDrawerProps> = ({
                     }}
                     title="Déconnexion"
                     aria-label="Déconnexion"
-                    className="flex-1 min-h-[42px] sm:min-h-[38px] rounded-xl border border-rose-300/80 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/35 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 cursor-pointer"
+                    className="flex-1 min-h-[36px] sm:min-h-[38px] rounded-lg border border-rose-300/80 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/35 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60 cursor-pointer"
                   >
                     <LogOut className="w-4 h-4 shrink-0" />
                   </button>
@@ -899,7 +899,7 @@ export const BurgerMenuDrawer: React.FC<BurgerMenuDrawerProps> = ({
                     }}
                     title="Se connecter / Quitter le mode invité"
                     aria-label="Se connecter"
-                    className="flex-1 min-h-[42px] sm:min-h-[38px] rounded-xl border border-blue-400/70 dark:border-blue-500/45 bg-blue-50 dark:bg-blue-950/45 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
+                    className="flex-1 min-h-[36px] sm:min-h-[38px] rounded-lg border border-blue-400/70 dark:border-blue-500/45 bg-blue-50 dark:bg-blue-950/45 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 inline-flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 cursor-pointer"
                   >
                     <LogIn className="w-4 h-4 shrink-0" />
                   </button>
@@ -965,7 +965,7 @@ export const BurgerMenuDrawer: React.FC<BurgerMenuDrawerProps> = ({
                     await onCheckForManualUpdate();
                   }
                 }}
-                className={`w-full min-h-[42px] sm:min-h-[38px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer disabled:opacity-60 ${
+                className={`w-full min-h-[36px] sm:min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 transition-colors cursor-pointer disabled:opacity-60 ${
                   isUpdateAvailable
                     ? 'bg-blue-600 hover:bg-blue-500 border-blue-500 text-white shadow-sm'
                     : 'bg-white dark:bg-[#1B1B22] hover:bg-slate-100 dark:hover:bg-[#25252E] text-slate-800 dark:text-gray-200 border-slate-300 dark:border-[#323240]'

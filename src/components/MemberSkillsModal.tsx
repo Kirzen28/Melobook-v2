@@ -493,7 +493,7 @@ export const MemberSkillsModal: React.FC<MemberSkillsModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Fermer"
-                className="min-h-[40px] min-w-[40px] -mr-1 flex items-center justify-center rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2D2D35] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#25252D] transition-colors cursor-pointer shrink-0"
+                className="w-8 h-8 -mr-1 flex items-center justify-center rounded-lg bg-[#EDF1F5] dark:bg-[#1C1C22] border border-slate-200 dark:border-[#2D2D35] text-slate-600 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#25252D] transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

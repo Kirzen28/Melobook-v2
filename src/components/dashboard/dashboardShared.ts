@@ -1,5 +1,6 @@
 import { DEFAULT_DASHBOARD_LAYOUT, DashboardBlockConfig, DashboardBlockHeight, DashboardBlockId, DashboardBlockWidth, sanitizeDashboardLayout } from '../../utils/dashboardUtils';
 import { isValidIsoDate } from '../../utils/planningUtils';
+import { safeStorageGet } from '../../utils/safeStorage';
 
 export function getDaysUntilLabel(targetIso: string, todayIso: string): string {
   if (!isValidIsoDate(targetIso) || !isValidIsoDate(todayIso)) return '';
@@ -63,7 +64,7 @@ export interface ActiveResizeState {
 
 export function readSavedDashboardLayout(storageKey: string): DashboardBlockConfig[] {
   try {
-    const raw = localStorage.getItem(storageKey);
+    const raw = safeStorageGet(storageKey);
     if (!raw) return DEFAULT_DASHBOARD_LAYOUT.map((b) => ({ ...b }));
     return sanitizeDashboardLayout(JSON.parse(raw));
   } catch {

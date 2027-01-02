@@ -127,6 +127,8 @@ async function testFetchYouTubeDuration() {
       head: { appendChild: () => {} }
     };
 
+    (globalThis as any).window = { addEventListener: () => {} };
+
     // Case A: API succeeds and second call hits cache
     globalThis.fetch = (async () => {
       fetchCalls += 1;

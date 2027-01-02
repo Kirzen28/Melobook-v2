@@ -7,7 +7,7 @@ import {
   getMediaActiveUrl,
   getMediaPageCount,
 } from '../../utils/presentationUtils';
-import { isExternalFileDrag } from '../../utils/mediaImportUtils';
+import { ACCEPT_MEDIA_FILES, isExternalFileDrag } from '../../utils/mediaImportUtils';
 import {
   ArrowDown,
   ArrowUp,
@@ -22,11 +22,13 @@ import {
   ListMusic,
   Loader2,
   Lock,
+  Music,
   Plus,
   Trash2,
   Upload,
   Volume2,
 } from 'lucide-react';
+import { safeStorageRemove, safeStorageSet } from '../../utils/safeStorage';
 
 export interface PresentationQueuePanelProps {
   activeSongIndex: number;
@@ -113,7 +115,13 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
 }) => {
   const activeItemRef = useRef<HTMLDivElement | null>(null);
   const fileDragDepthRef = useRef<number>(0);
+  const quickFileInputRef = useRef<HTMLInputElement | null>(null);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
+  const [isSetlistsExpanded, setIsSetlistsExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isSetlistDropdownOpen) setIsSetlistsExpanded(false);
+  }, [isSetlistDropdownOpen]);
 
   useEffect(() => {
     activeItemRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -184,8 +192,23 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0" ref={setlistDropdownRef}>
-          {/* Unified + Ajouter dropdown (Chant libre + Setlists) */}
+          {/* Unified + Ajouter quick-add dropdown (Setlist, Chant libre, Bible, Média) */}
           <div className="relative">
+            {onImportFilesToQueue && (
+              <input
+                ref={quickFileInputRef}
+                type="file"
+                multiple
+                accept={ACCEPT_MEDIA_FILES}
+                className="hidden"
+                onChange={(e) => {
+                  const files: File[] = Array.from(e.target.files || []);
+                  e.target.value = '';
+                  if (files.length > 0) void onImportFilesToQueue(files);
+                }}
+              />
+            )}
+
             <button
               type="button"
               onClick={() => setIsSetlistDropdownOpen((prev) => !prev)}
@@ -196,7 +219,7 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                   ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
                   : 'bg-slate-50 dark:bg-[#17171F] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border-slate-300 dark:border-[#2B2B38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
               }`}
-              title="Ajouter une setlist ou un chant libre à la file"
+              title="Ajout rapide à la file : Setlist, Chant libre, Bible ou Média"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" />
               <span>Ajouter</span>
@@ -210,9 +233,104 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
             {isSetlistDropdownOpen && (
               <div
                 role="menu"
+                aria-label="Ajout rapide à la file de projection"
                 className="absolute right-0 top-full mt-1.5 bg-white dark:bg-[#14141B] border border-slate-300 dark:border-[#2B2B38] rounded-xl shadow-2xl p-1.5 z-50 w-72 max-w-[calc(100vw-2rem)] animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-1"
               >
-                {/* Quick individual song action */}
+                <div className="px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:text-gray-400 uppercase tracking-wider">
+                  Ajout rapide
+                </div>
+
+                {/* 1. Setlist (dépliable) */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-expanded={isSetlistsExpanded}
+                  onClick={() => setIsSetlistsExpanded((prev) => !prev)}
+                  className={`w-full h-9 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    isSetlistsExpanded
+                      ? 'bg-blue-50 dark:bg-blue-950/35 border-blue-500/45 text-blue-700 dark:text-blue-200'
+                      : 'bg-slate-50 dark:bg-[#191923] border-slate-200 dark:border-[#262634] hover:bg-blue-50 dark:hover:bg-blue-950/25 hover:border-blue-500/35 text-slate-800 dark:text-gray-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="truncate">Setlist</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-gray-400">
+                      {setlists.length}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-slate-500 dark:text-gray-400 transition-transform ${
+                        isSetlistsExpanded ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+
+                {isSetlistsExpanded && (
+                  <div className="space-y-0.5 max-h-52 overflow-y-auto custom-scrollbar pl-2 pr-0.5 py-0.5 border-l-2 border-blue-500/25 ml-2">
+                    {setlists.length === 0 ? (
+                      <div className="px-2.5 py-3 text-center text-xs text-slate-500 dark:text-gray-500">
+                        Aucune setlist disponible
+                      </div>
+                    ) : (
+                      setlists.map((st) => {
+                        const validCount = (st.songIds || []).filter((id) => songsById.has(id)).length;
+                        const isEmpty = validCount === 0;
+                        const isQueued = queuedSetlistIds.has(st.id);
+
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            role="menuitem"
+                            disabled={isEmpty}
+                            onClick={() => {
+                              handleAddSetlist(st.id);
+                              setIsSetlistDropdownOpen(false);
+                            }}
+                            className={`w-full text-left px-2 py-1.5 rounded-lg text-xs transition-colors flex items-center justify-between gap-2 group border ${
+                              isEmpty
+                                ? 'opacity-45 cursor-not-allowed border-transparent text-slate-400 dark:text-gray-500'
+                                : isQueued
+                                ? 'bg-emerald-500/5 hover:bg-blue-600/15 border-emerald-500/20 hover:border-blue-500/40 text-slate-900 dark:text-gray-100 cursor-pointer'
+                                : 'border-transparent hover:bg-blue-600/15 hover:border-blue-500/35 text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white cursor-pointer'
+                            }`}
+                            title={
+                              isEmpty
+                                ? 'Setlist vide'
+                                : `Ajouter les ${validCount} chant${validCount > 1 ? 's' : ''} de « ${st.name} »`
+                            }
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold truncate leading-tight">{st.name}</div>
+                              <div className="text-[10px] text-slate-500 dark:text-gray-400 tabular-nums">
+                                {validCount} chant{validCount > 1 ? 's' : ''}
+                                {st.date ? ` · ${st.date.split('-').reverse().join('/')}` : ''}
+                              </div>
+                            </div>
+
+                            <div className="shrink-0">
+                              {isEmpty ? (
+                                <span className="text-[10px] text-slate-400 dark:text-gray-500">Vide</span>
+                              ) : isQueued ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 group-hover:text-blue-700 dark:group-hover:text-blue-300">
+                                  <Check className="w-3 h-3 group-hover:hidden" />
+                                  <Plus className="w-3 h-3 hidden group-hover:block" />
+                                </span>
+                              ) : (
+                                <Plus className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 group-hover:text-blue-700 dark:group-hover:text-blue-400" />
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {/* 2. Chant libre */}
                 <button
                   type="button"
                   role="menuitem"
@@ -221,81 +339,54 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                     setSongModalSearch('');
                     setIsAddSongModalOpen(true);
                   }}
-                  className="w-full text-left px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/25 hover:bg-emerald-100 dark:hover:bg-emerald-950/45 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
+                  className="w-full h-9 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-2 border bg-slate-50 dark:bg-[#191923] border-slate-200 dark:border-[#262634] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 hover:border-emerald-500/40 text-slate-800 dark:text-gray-100 hover:text-emerald-800 dark:hover:text-emerald-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 >
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                  <span>Chant libre (hors setlist)</span>
+                  <Music className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">Chant libre</span>
                 </button>
 
-                <div className="my-1 border-t border-slate-200 dark:border-[#242430]" />
+                {/* 3. Passage biblique */}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsSetlistDropdownOpen(false);
+                    setActivePupitreTab('bible');
+                  }}
+                  className="w-full h-9 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-2 border bg-slate-50 dark:bg-[#191923] border-slate-200 dark:border-[#262634] hover:bg-amber-50 dark:hover:bg-amber-950/30 hover:border-amber-500/40 text-slate-800 dark:text-gray-100 hover:text-amber-800 dark:hover:text-amber-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="truncate">Passage biblique</span>
+                </button>
 
-                <div className="flex items-center justify-between px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:text-gray-400 uppercase tracking-wider">
-                  <span>Setlists</span>
-                  <span className="font-normal normal-case tabular-nums">{setlists.length}</span>
-                </div>
-
-                <div className="space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar pr-0.5">
-                  {setlists.length === 0 ? (
-                    <div className="px-3 py-4 text-center text-xs text-slate-500 dark:text-gray-500">
-                      Aucune setlist disponible
-                    </div>
-                  ) : (
-                    setlists.map((st) => {
-                      const validCount = (st.songIds || []).filter((id) => songsById.has(id)).length;
-                      const isEmpty = validCount === 0;
-                      const isQueued = queuedSetlistIds.has(st.id);
-
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          role="menuitem"
-                          disabled={isEmpty}
-                          onClick={() => {
-                            handleAddSetlist(st.id);
-                            setIsSetlistDropdownOpen(false);
-                          }}
-                          className={`w-full text-left px-2.5 py-2 rounded-lg text-xs transition-colors flex items-center justify-between gap-2 group border ${
-                            isEmpty
-                              ? 'opacity-45 cursor-not-allowed border-transparent text-slate-400 dark:text-gray-500'
-                              : isQueued
-                              ? 'bg-emerald-500/5 hover:bg-blue-600/15 border-emerald-500/20 hover:border-blue-500/40 text-slate-900 dark:text-gray-100 cursor-pointer'
-                              : 'border-transparent hover:bg-blue-600/15 hover:border-blue-500/35 text-slate-800 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white cursor-pointer'
-                          }`}
-                          title={
-                            isEmpty
-                              ? 'Setlist vide'
-                              : `Ajouter les ${validCount} chant${validCount > 1 ? 's' : ''} de « ${st.name} »`
-                          }
-                        >
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                            <ListMusic className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                            <div className="min-w-0 flex-1">
-                              <div className="font-semibold truncate leading-tight">{st.name}</div>
-                              <div className="text-[10px] text-slate-500 dark:text-gray-400 mt-0.5 tabular-nums">
-                                {validCount} chant{validCount > 1 ? 's' : ''}
-                                {st.date ? ` · ${st.date.split('-').reverse().join('/')}` : ''}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="shrink-0">
-                            {isEmpty ? (
-                              <span className="text-[10px] text-slate-400 dark:text-gray-500">Vide</span>
-                            ) : isQueued ? (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 group-hover:text-blue-700 dark:group-hover:text-blue-300">
-                                <Check className="w-3 h-3 group-hover:hidden" />
-                                <Plus className="w-3 h-3 hidden group-hover:block" />
-                                <span className="group-hover:hidden">Ajoutée</span>
-                                <span className="hidden group-hover:inline">Réajouter</span>
-                              </span>
-                            ) : (
-                              <Plus className="w-3.5 h-3.5 text-slate-400 dark:text-gray-500 group-hover:text-blue-700 dark:group-hover:text-blue-400" />
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })
+                {/* 4. Média (onglet + import direct) */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsSetlistDropdownOpen(false);
+                      setActivePupitreTab('media');
+                    }}
+                    className="flex-1 h-9 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-2 border bg-slate-50 dark:bg-[#191923] border-slate-200 dark:border-[#262634] hover:bg-purple-50 dark:hover:bg-purple-950/30 hover:border-purple-500/40 text-slate-800 dark:text-gray-100 hover:text-purple-800 dark:hover:text-purple-200 transition-colors cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                  >
+                    <Film className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                    <span className="truncate">Média</span>
+                  </button>
+                  {onImportFilesToQueue && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsSetlistDropdownOpen(false);
+                        quickFileInputRef.current?.click();
+                      }}
+                      className="h-9 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 border border-purple-500/35 bg-purple-50 dark:bg-purple-950/30 hover:bg-purple-100 dark:hover:bg-purple-950/50 text-purple-700 dark:text-purple-300 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                      title="Importer un média (image, vidéo, PDF, audio) directement dans la file"
+                    >
+                      <Upload className="w-3 h-3 shrink-0" />
+                      <span>Importer</span>
+                    </button>
                   )}
                 </div>
               </div>
@@ -559,7 +650,7 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                           setLiveDirectBible(null);
                           setLiveDirectMedia(activeMedia);
                           try {
-                            localStorage.setItem('presentation_media_active', JSON.stringify(activeMedia));
+                            safeStorageSet('presentation_media_active', JSON.stringify(activeMedia));
                           } catch {}
                           setActiveSongIndex(idx);
                           setActiveSlideIndex(targetPageIdx);
@@ -570,7 +661,7 @@ export const PresentationQueuePanel: React.FC<PresentationQueuePanelProps> = ({
                           setLiveDirectBible(null);
                           setLiveDirectMedia(null);
                           try {
-                            localStorage.removeItem('presentation_media_active');
+                            safeStorageRemove('presentation_media_active');
                           } catch {}
                           setActiveSongIndex(idx);
                           setActiveSlideIndex(0);

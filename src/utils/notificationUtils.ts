@@ -7,6 +7,7 @@ import {
   MemberNotificationPreferences,
   PlanningAssignment,
 } from '../types';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export const NOTIFICATION_CATEGORIES: MemberNotificationCategory[] = [
   'availability',
@@ -306,7 +307,7 @@ const PWA_DISMISSED_KEY = 'melobook_pwa_banner_dismissed_v1';
 function readJson<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
   try {
-    const raw = localStorage.getItem(key);
+    const raw = safeStorageGet(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
@@ -316,7 +317,7 @@ function readJson<T>(key: string, fallback: T): T {
 function writeJson(key: string, value: unknown): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    safeStorageSet(key, JSON.stringify(value));
   } catch {
     // Ignore storage quota errors
   }
@@ -372,7 +373,7 @@ export const saveRoadmapCommentSnapshots = (
 export const isPwaBannerPermanentlyDismissed = (): boolean => {
   if (typeof window === 'undefined') return false;
   try {
-    return localStorage.getItem(PWA_DISMISSED_KEY) === '1';
+    return safeStorageGet(PWA_DISMISSED_KEY) === '1';
   } catch {
     return false;
   }
@@ -381,7 +382,7 @@ export const isPwaBannerPermanentlyDismissed = (): boolean => {
 export const setPwaBannerPermanentlyDismissed = (): void => {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(PWA_DISMISSED_KEY, '1');
+    safeStorageSet(PWA_DISMISSED_KEY, '1');
   } catch {}
 };
 

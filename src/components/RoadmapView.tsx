@@ -19,6 +19,7 @@ import {
   Image as ImageIcon,
   SlidersHorizontal
 } from 'lucide-react';
+import { AppButton } from './AppButton';
 import { RoadmapCategory, RoadmapFeature, RoadmapItem, RoadmapStatus } from '../types';
 import {
   DEFAULT_ROADMAP_FEATURES,
@@ -45,6 +46,7 @@ import { RoadmapFormModal } from './RoadmapFormModal';
 import { RoadmapDetailModal } from './RoadmapDetailModal';
 import { AppSelect } from './AppSelect';
 import { RoadmapFeaturesModal } from './RoadmapFeaturesModal';
+import { safeStorageGet, safeStorageSet } from '../utils/safeStorage';
 
 const COLUMN_ICONS: Record<RoadmapStatus, React.FC<{ className?: string }>> = {
   idea_bug: Sparkles,
@@ -110,7 +112,7 @@ export const RoadmapView: React.FC = () => {
         setFeaturesLoaded(true);
         if (list.length > 0 && typeof window !== 'undefined') {
           try {
-            window.localStorage.setItem(ROADMAP_FEATURES_SEEDED_KEY, '1');
+            safeStorageSet(ROADMAP_FEATURES_SEEDED_KEY, '1');
           } catch {
             // ignore storage errors
           }
@@ -127,7 +129,7 @@ export const RoadmapView: React.FC = () => {
     if (!featuresLoaded || featuresFromDb.length > 0 || !canManageFeatures || !uid) return;
     let alreadySeeded = false;
     try {
-      alreadySeeded = window.localStorage.getItem(ROADMAP_FEATURES_SEEDED_KEY) === '1';
+      alreadySeeded = safeStorageGet(ROADMAP_FEATURES_SEEDED_KEY) === '1';
     } catch {
       alreadySeeded = false;
     }
@@ -137,7 +139,7 @@ export const RoadmapView: React.FC = () => {
       .then(() => {
         if (cancelled) return;
         try {
-          window.localStorage.setItem(ROADMAP_FEATURES_SEEDED_KEY, '1');
+          safeStorageSet(ROADMAP_FEATURES_SEEDED_KEY, '1');
         } catch {
           // ignore storage errors
         }
@@ -156,7 +158,7 @@ export const RoadmapView: React.FC = () => {
     try {
       alreadySeeded =
         typeof window !== 'undefined' &&
-        window.localStorage.getItem(ROADMAP_FEATURES_SEEDED_KEY) === '1';
+        safeStorageGet(ROADMAP_FEATURES_SEEDED_KEY) === '1';
     } catch {
       alreadySeeded = false;
     }
@@ -452,33 +454,33 @@ export const RoadmapView: React.FC = () => {
 
         <div className="shrink-0 flex items-center gap-2 flex-wrap">
           {canManageFeatures && (
-            <button
-              type="button"
+            <AppButton
+              variant="subtle"
+              size="md"
               onClick={() => setIsFeaturesModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-[#111112] hover:bg-slate-100 dark:hover:bg-[#1C1C1E] border border-slate-200 dark:border-[#222224] text-slate-700 dark:text-gray-200 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              leftIcon={<SlidersHorizontal className="w-3.5 h-3.5 text-[var(--app-accent)]" />}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Gérer les fonctionnalités</span>
-            </button>
+              Gérer les fonctionnalités
+            </AppButton>
           )}
           {isGuest || !uid ? (
-            <button
-              type="button"
+            <AppButton
+              variant="primary"
+              size="md"
               onClick={exitGuestMode}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              leftIcon={<LogIn className="w-4 h-4" />}
             >
-              <LogIn className="w-4 h-4" />
-              <span>Se connecter pour participer</span>
-            </button>
+              Se connecter pour participer
+            </AppButton>
           ) : (
-            <button
-              type="button"
+            <AppButton
+              variant="primary"
+              size="md"
               onClick={openCreateModal}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              leftIcon={<Plus className="w-4 h-4" />}
             >
-              <Plus className="w-4 h-4" />
-              <span>Proposer une idée / bug</span>
-            </button>
+              Proposer une idée / bug
+            </AppButton>
           )}
         </div>
       </div>
@@ -816,7 +818,7 @@ export const RoadmapView: React.FC = () => {
           authorUid={uid}
           onAfterSeed={() => {
             try {
-              window.localStorage.setItem(ROADMAP_FEATURES_SEEDED_KEY, '1');
+              safeStorageSet(ROADMAP_FEATURES_SEEDED_KEY, '1');
             } catch {
               // ignore storage errors
             }

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Plus, X, Check, ChevronDown, Trash2 } from 'lucide-react';
 import { getVocalBadgeStyle } from '../../utils/chordUtils';
+import { safeStorageGet, safeStorageSet } from '../../utils/safeStorage';
 
 export const SATB_VOICE_TYPES = [
   { key: 'Soprano', label: 'Soprano', shortLabel: 'Soprano', desc: 'Voix aiguë (femmes)', badge: 'S' },
@@ -27,7 +28,7 @@ const CUSTOM_VOCALS_EVENT = 'melobook_custom_vocal_arrangements_updated';
 
 export const getSavedCustomVocals = (): string[] => {
   try {
-    const raw = localStorage.getItem(CUSTOM_VOCALS_STORAGE_KEY);
+    const raw = safeStorageGet(CUSTOM_VOCALS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -49,7 +50,7 @@ export const saveCustomVocalChoice = (vocal: string): string[] => {
   if (!isSATB && !isOther && !exists) {
     const updated = [...current, trimmed];
     try {
-      localStorage.setItem(CUSTOM_VOCALS_STORAGE_KEY, JSON.stringify(updated));
+      safeStorageSet(CUSTOM_VOCALS_STORAGE_KEY, JSON.stringify(updated));
       window.dispatchEvent(new CustomEvent(CUSTOM_VOCALS_EVENT, { detail: updated }));
       return updated;
     } catch (e) {
@@ -64,7 +65,7 @@ export const deleteCustomVocalChoice = (vocal: string): string[] => {
   const current = getSavedCustomVocals();
   const updated = current.filter(c => c.toLowerCase() !== vocal.toLowerCase().trim());
   try {
-    localStorage.setItem(CUSTOM_VOCALS_STORAGE_KEY, JSON.stringify(updated));
+    safeStorageSet(CUSTOM_VOCALS_STORAGE_KEY, JSON.stringify(updated));
     window.dispatchEvent(new CustomEvent(CUSTOM_VOCALS_EVENT, { detail: updated }));
     return updated;
   } catch (e) {

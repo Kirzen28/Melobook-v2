@@ -31,7 +31,7 @@ import {
   savePresentationSessionKey,
   sendDisplayPresence
 } from '../utils/presentationUtils';
-import { BIBLE_TRANSLATIONS } from '../services/bibleService';
+import { findBibleTranslation } from '../services/bibleService';
 import { BIBLE_BOOKS } from '../data/bibleBooksData';
 import { stripParentheses } from '../utils/chordUtils';
 import { useApp } from '../context/AppContext';
@@ -88,27 +88,12 @@ export const PresentationDisplay: React.FC = () => {
   // Résolution du nom complet d'une version de Bible
   const getFullBibleVersionName = useCallback((codeOrName?: string): string => {
     if (!codeOrName) return '';
-    const clean = codeOrName.trim();
-    const found = BIBLE_TRANSLATIONS.find(t => 
-      t.shortName.toLowerCase() === clean.toLowerCase() ||
-      t.id.toLowerCase() === clean.toLowerCase() ||
-      t.apiCode.toLowerCase() === clean.toLowerCase() ||
-      t.name.toLowerCase() === clean.toLowerCase()
-    );
-    return found ? found.name : clean;
+    return findBibleTranslation(codeOrName)?.name || codeOrName.trim();
   }, []);
 
   // Détection de la langue d'une version de Bible
   const getBibleVersionLanguage = useCallback((codeOrName?: string): string => {
-    if (!codeOrName) return '';
-    const clean = codeOrName.trim();
-    const found = BIBLE_TRANSLATIONS.find(t => 
-      t.shortName.toLowerCase() === clean.toLowerCase() ||
-      t.id.toLowerCase() === clean.toLowerCase() ||
-      t.apiCode.toLowerCase() === clean.toLowerCase() ||
-      t.name.toLowerCase() === clean.toLowerCase()
-    );
-    return found?.language || '';
+    return findBibleTranslation(codeOrName)?.language || '';
   }, []);
 
   // Localisation du nom de livre dans la référence (ex: "Jean 3:7" -> "Juan 3:7" pour Español)

@@ -1,4 +1,5 @@
 import { parseChordPro, parseGridLine, isChordGridToken } from './chordUtils';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export interface VisualItem {
   id: string;
@@ -978,7 +979,7 @@ export const CUSTOM_SECTION_TYPES_KEY = 'songbook_custom_section_types';
 
 export function getCustomSectionTypes(): string[] {
   try {
-    const raw = localStorage.getItem(CUSTOM_SECTION_TYPES_KEY);
+    const raw = safeStorageGet(CUSTOM_SECTION_TYPES_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed.filter(Boolean);
@@ -996,7 +997,7 @@ export function saveCustomSectionType(name: string): string[] {
   if (!current.some(t => t.toLowerCase() === trimmed.toLowerCase())) {
     const updated = [...current, trimmed];
     try {
-      localStorage.setItem(CUSTOM_SECTION_TYPES_KEY, JSON.stringify(updated));
+      safeStorageSet(CUSTOM_SECTION_TYPES_KEY, JSON.stringify(updated));
     } catch (e) {
       console.error('Failed to save custom section type', e);
     }
@@ -1009,7 +1010,7 @@ export function deleteCustomSectionType(name: string): string[] {
   const current = getCustomSectionTypes();
   const updated = current.filter(t => t.toLowerCase() !== name.toLowerCase());
   try {
-    localStorage.setItem(CUSTOM_SECTION_TYPES_KEY, JSON.stringify(updated));
+    safeStorageSet(CUSTOM_SECTION_TYPES_KEY, JSON.stringify(updated));
   } catch (e) {
     console.error('Failed to delete custom section type', e);
   }

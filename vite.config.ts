@@ -67,8 +67,12 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'vendor-react';
             if (id.includes('firebase')) return 'vendor-firebase';
+            if (id.includes('pdfjs-dist')) return 'vendor-pdfjs';
             if (id.includes('jspdf')) return 'vendor-pdf';
+            if (id.includes('qrcode') || id.includes('jsqr')) return 'vendor-qr';
+            if (id.includes('@breezystack/lamejs')) return 'vendor-lamejs';
             if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
             if (id.includes('motion')) return 'vendor-motion';
             if (id.includes('@ffmpeg')) return 'vendor-ffmpeg';

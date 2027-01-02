@@ -11,6 +11,7 @@ import {
 } from '../data/bibleBooksData';
 import {
   BIBLE_TRANSLATIONS,
+  BibleTranslationInfo,
   DEFAULT_TRANSLATION,
   getChapterVerses,
   getPassageData,
@@ -36,8 +37,11 @@ import {
   Globe,
   Columns,
   ArrowLeftRight,
-  X
+  X,
+  Loader2,
+  Rows2
 } from 'lucide-react';
+import { safeStorageGet, safeStorageSet } from '../utils/safeStorage';
 
 export interface BibleProjectionHandle {
   projectCurrent: () => void;
@@ -145,6 +149,324 @@ export const LanguageFlagIcon: React.FC<{ language: string; className?: string }
   return null;
 };
 
+type TranslationLangFilter = 'all' | 'Français' | 'English' | 'Español';
+
+const TRANSLATION_LANG_TABS: { id: TranslationLangFilter; label: string; full: string }[] = [
+  { id: 'all', label: 'Toutes', full: 'Toutes les langues' },
+  { id: 'Français', label: 'FR', full: 'Français' },
+  { id: 'English', label: 'EN', full: 'English (Anglais)' },
+  { id: 'Español', label: 'ES', full: 'Español (Espagnol)' }
+];
+
+const DROPDOWN_ACCENT_CLASSES = {
+  amber: {
+    container: 'border-slate-300 dark:border-[#2D2D3D]',
+    headerTitle: 'text-slate-700 dark:text-gray-300',
+    count: 'text-amber-700 dark:text-amber-400',
+    inputFocus: 'focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20',
+    tabActive: 'bg-amber-500/20 border-amber-500/50 text-amber-800 dark:text-amber-200 font-bold',
+    optionActive: 'bg-amber-500/15 border-amber-500/45 text-amber-900 dark:text-amber-100 font-semibold',
+    badgeActive: 'bg-amber-500 text-black',
+    check: 'text-amber-600 dark:text-amber-400',
+    reset: 'text-amber-700 dark:text-amber-300 border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20'
+  },
+  cyan: {
+    container: 'border-cyan-500/40',
+    headerTitle: 'text-cyan-700 dark:text-cyan-300',
+    count: 'text-cyan-700 dark:text-cyan-400',
+    inputFocus: 'focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20',
+    tabActive: 'bg-cyan-500/20 border-cyan-500/50 text-cyan-800 dark:text-cyan-200 font-bold',
+    optionActive: 'bg-cyan-500/15 border-cyan-500/45 text-cyan-900 dark:text-cyan-100 font-semibold',
+    badgeActive: 'bg-cyan-500 text-black',
+    check: 'text-cyan-600 dark:text-cyan-400',
+    reset: 'text-cyan-700 dark:text-cyan-300 border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20'
+  }
+} as const;
+
+function filterBibleTranslations(query: string, langFilter: TranslationLangFilter): BibleTranslationInfo[] {
+  const q = query.trim();
+  return BIBLE_TRANSLATIONS.filter(t => {
+    if (langFilter !== 'all' && t.language !== langFilter) return false;
+    if (!q) return true;
+    return (
+      includesIgnoreAccents(t.name, q) ||
+      includesIgnoreAccents(t.shortName, q) ||
+      includesIgnoreAccents(t.language, q) ||
+      includesIgnoreAccents(t.id, q) ||
+      includesIgnoreAccents(t.apiCode, q) ||
+      Boolean(t.aliases?.some(a => includesIgnoreAccents(a, q))) ||
+      Boolean(t.year && t.year.includes(q))
+    );
+  });
+}
+
+// Surlignage insensible aux accents/casse via nœuds React (sans HTML brut)
+function highlightSearchTerm(text: string, query: string): React.ReactNode {
+  const normalizedQuery = normalizeSearchString(query);
+  if (!normalizedQuery || normalizedQuery.length < 2) return text;
+
+  let norm = '';
+  const origStart: number[] = [];
+  const origEnd: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const cleaned = text[i].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    for (let j = 0; j < cleaned.length; j++) {
+      norm += cleaned[j];
+      origStart.push(i);
+      origEnd.push(i + 1);
+    }
+  }
+
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  let searchPos = 0;
+  let matchIdx = 0;
+
+  while (searchPos <= norm.length - normalizedQuery.length) {
+    const found = norm.indexOf(normalizedQuery, searchPos);
+    if (found === -1) break;
+    const start = origStart[found];
+    const end = origEnd[found + normalizedQuery.length - 1];
+    if (start > cursor) parts.push(text.slice(cursor, start));
+    parts.push(
+      <mark
+        key={`m-${matchIdx++}`}
+        className="bg-amber-200/85 dark:bg-amber-500/30 text-amber-950 dark:text-amber-100 rounded-xs px-0.5 font-semibold"
+      >
+        {text.slice(start, end)}
+      </mark>
+    );
+    cursor = end;
+    searchPos = found + normalizedQuery.length;
+  }
+
+  if (parts.length === 0) return text;
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return parts;
+}
+
+interface TranslationDropdownMenuProps {
+  accent: 'amber' | 'cyan';
+  title: string;
+  placeholder: string;
+  selectedId: string;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  langFilter: TranslationLangFilter;
+  onLangFilterChange: (lang: TranslationLangFilter) => void;
+  translations: BibleTranslationInfo[];
+  langOrder: ('Français' | 'English' | 'Español')[];
+  onSelect: (id: string) => void;
+  onClose: () => void;
+  alignClassName?: string;
+}
+
+const TranslationDropdownMenu: React.FC<TranslationDropdownMenuProps> = ({
+  accent,
+  title,
+  placeholder,
+  selectedId,
+  searchQuery,
+  onSearchChange,
+  langFilter,
+  onLangFilterChange,
+  translations,
+  langOrder,
+  onSelect,
+  onClose,
+  alignClassName = 'left-0 sm:left-auto sm:right-0'
+}) => {
+  const styles = DROPDOWN_ACCENT_CLASSES[accent];
+  const visibleLanguages = langFilter === 'all' ? langOrder : [langFilter];
+
+  return (
+    <div
+      role="listbox"
+      aria-label={title}
+      className={`absolute ${alignClassName} top-full mt-1.5 w-[min(21rem,calc(100vw-2rem))] sm:w-[22rem] bg-white dark:bg-[#14141B] border ${styles.container} rounded-2xl shadow-2xl p-2 z-50 flex flex-col max-h-[26rem] animate-in fade-in zoom-in-95 duration-100`}
+    >
+      {/* En-tête */}
+      <div className="px-2 pb-1.5 border-b border-slate-200 dark:border-[#22222E] flex items-center justify-between gap-2 mb-2 shrink-0">
+        <span className={`text-[10px] font-bold uppercase tracking-wider ${styles.headerTitle}`}>
+          {title}
+        </span>
+        <span className={`text-[10px] font-mono font-semibold ${styles.count}`}>
+          {translations.length} / {BIBLE_TRANSLATIONS.length}
+        </span>
+      </div>
+
+      {/* Champ de filtre */}
+      <div className="relative mb-2 shrink-0">
+        <Search className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => onSearchChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              onClose();
+            }
+          }}
+          placeholder={placeholder}
+          className={`w-full h-8 bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2D2D3D] rounded-lg pl-8 pr-8 text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-gray-500 focus:outline-none transition-all font-sans ${styles.inputFocus}`}
+          autoFocus={canAutoFocusSearch()}
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => onSearchChange('')}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 h-5 w-5 rounded-md text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#2A2A3A] inline-flex items-center justify-center cursor-pointer transition-colors"
+            title="Effacer le filtre"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        )}
+      </div>
+
+      {/* Onglets rapides de langue */}
+      <div className="grid grid-cols-4 gap-1 mb-2 shrink-0" role="tablist" aria-label="Filtrer par langue">
+        {TRANSLATION_LANG_TABS.map(tab => {
+          const isActive = langFilter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              title={tab.full}
+              onClick={() => onLangFilterChange(tab.id)}
+              className={`h-7 px-1.5 rounded-lg text-[11px] border inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                isActive
+                  ? styles.tabActive
+                  : 'bg-[#EDF1F5] dark:bg-[#1C1C28] border-slate-300/80 dark:border-[#2B2B3B] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-[#3D3D52]'
+              }`}
+            >
+              {tab.id !== 'all' && <LanguageFlagIcon language={tab.id} className="w-3.5 h-2.5 shrink-0" />}
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Liste des traductions */}
+      <div className="overflow-y-auto custom-scrollbar flex-1 min-h-0 pr-0.5 space-y-2">
+        {translations.length === 0 ? (
+          <div className="py-6 px-3 text-center text-xs text-slate-600 dark:text-gray-400 space-y-2">
+            <p className="font-medium text-slate-800 dark:text-gray-200">Aucune version trouvée</p>
+            {searchQuery.trim() && (
+              <p className="text-[11px] text-slate-500 dark:text-gray-500">pour « {searchQuery.trim()} »</p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onSearchChange('');
+                onLangFilterChange('all');
+              }}
+              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${styles.reset}`}
+            >
+              Réinitialiser les filtres
+            </button>
+          </div>
+        ) : (
+          visibleLanguages.map(lang => {
+            const translationsInLang = translations.filter(t => t.language === lang);
+            if (translationsInLang.length === 0) return null;
+            const langTitle = lang === 'Français' ? 'Français' : lang === 'English' ? 'English (Anglais)' : 'Español (Espagnol)';
+
+            return (
+              <div key={lang} className="space-y-1">
+                {langFilter === 'all' && (
+                  <div className="px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:text-gray-400 uppercase tracking-wide flex items-center gap-1.5">
+                    <LanguageFlagIcon language={lang} className="w-3.5 h-2.5" />
+                    <span>{langTitle}</span>
+                  </div>
+                )}
+                <div className="space-y-0.5">
+                  {translationsInLang.map(tr => {
+                    const isSelected = selectedId === tr.id;
+                    return (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          onSelect(tr.id);
+                          onClose();
+                        }}
+                        className={`w-full text-left px-2 py-1.5 rounded-lg text-xs border transition-colors flex items-center gap-2 cursor-pointer ${
+                          isSelected
+                            ? styles.optionActive
+                            : 'bg-transparent border-transparent hover:bg-[#EDF1F5] dark:hover:bg-[#1E1E2B] hover:border-slate-300/80 dark:hover:border-[#2E2E40] text-slate-800 dark:text-gray-200'
+                        }`}
+                      >
+                        <span
+                          className={`w-14 text-center py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wide shrink-0 ${
+                            isSelected
+                              ? styles.badgeActive
+                              : 'bg-[#EDF1F5] dark:bg-[#232332] border border-slate-300/70 dark:border-[#323246] text-slate-700 dark:text-gray-200'
+                          }`}
+                        >
+                          {tr.shortName}
+                        </span>
+                        <span className="min-w-0 flex-1 flex items-baseline gap-1.5">
+                          <span className="truncate font-medium">{tr.name}</span>
+                          {tr.year && (
+                            <span className="text-[10px] text-slate-500 dark:text-gray-400 font-mono shrink-0">
+                              {tr.year}
+                            </span>
+                          )}
+                        </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {tr.isOfflineReady ? (
+                            <span
+                              title="Domaine public — disponible hors-ligne"
+                              className="w-5 h-5 rounded-md text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/30 inline-flex items-center justify-center"
+                            >
+                              <Zap className="w-2.5 h-2.5" />
+                            </span>
+                          ) : (
+                            <span
+                              title="Sous licence — chargement en ligne via API"
+                              className="w-5 h-5 rounded-md text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-500/30 inline-flex items-center justify-center"
+                            >
+                              <Globe className="w-2.5 h-2.5" />
+                            </span>
+                          )}
+                          <span className="w-4 inline-flex items-center justify-center">
+                            {isSelected && <Check className={`w-3.5 h-3.5 ${styles.check}`} />}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Légende compacte */}
+      <div className="mt-2 pt-2 border-t border-slate-200 dark:border-[#22222E] px-2 flex items-center justify-between gap-2 text-[10px] text-slate-600 dark:text-gray-400 shrink-0">
+        <span className="inline-flex items-center gap-1">
+          <span className="w-4 h-4 rounded text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/30 inline-flex items-center justify-center">
+            <Zap className="w-2.5 h-2.5" />
+          </span>
+          <span>Hors-ligne</span>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-4 h-4 rounded text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-500/30 inline-flex items-center justify-center">
+            <Globe className="w-2.5 h-2.5" />
+          </span>
+          <span>En ligne (API)</span>
+        </span>
+      </div>
+    </div>
+  );
+};
+
 export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, BibleProjectionModuleProps>(({
   onProjectLive,
   onAddToQueue,
@@ -162,7 +484,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
   // Traduction courante (LSG par défaut)
   const [selectedTranslation, setSelectedTranslation] = useState<string>(() => {
     try {
-      return localStorage.getItem('bible_selected_translation') || DEFAULT_TRANSLATION;
+      return safeStorageGet('bible_selected_translation') || DEFAULT_TRANSLATION;
     } catch {
       return DEFAULT_TRANSLATION;
     }
@@ -171,13 +493,14 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
   const handleSelectTranslation = (tr: string) => {
     setSelectedTranslation(tr);
     try {
-      localStorage.setItem('bible_selected_translation', tr);
+      safeStorageSet('bible_selected_translation', tr);
     } catch {}
   };
 
   // Liste déroulante des versions de la Bible
   const [isTranslationDropdownOpen, setIsTranslationDropdownOpen] = useState(false);
   const [translationSearchQuery, setTranslationSearchQuery] = useState('');
+  const [translationLangFilter, setTranslationLangFilter] = useState<TranslationLangFilter>('all');
   const translationDropdownRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -190,6 +513,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
       document.addEventListener('mousedown', handleOutsideClick);
     } else {
       setTranslationSearchQuery('');
+      setTranslationLangFilter('all');
     }
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
@@ -200,22 +524,16 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     return BIBLE_TRANSLATIONS.find(t => t.id === selectedTranslation) || BIBLE_TRANSLATIONS[0];
   }, [selectedTranslation]);
 
-  // Filtrage des versions de la Bible selon la requête de recherche
-  const filteredTranslations = useMemo(() => {
-    const q = translationSearchQuery.trim();
-    if (!q) return BIBLE_TRANSLATIONS;
-    return BIBLE_TRANSLATIONS.filter(t =>
-      includesIgnoreAccents(t.name, q) ||
-      includesIgnoreAccents(t.shortName, q) ||
-      includesIgnoreAccents(t.language, q) ||
-      (t.year && t.year.includes(q))
-    );
-  }, [translationSearchQuery]);
+  // Filtrage des versions de la Bible selon la requête et l'onglet de langue
+  const filteredTranslations = useMemo(
+    () => filterBibleTranslations(translationSearchQuery, translationLangFilter),
+    [translationSearchQuery, translationLangFilter]
+  );
 
   // Mode Bilingue pour le Module Bible
   const [isBilingual, setIsBilingual] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('bible_bilingual_enabled') === 'true';
+      return safeStorageGet('bible_bilingual_enabled') === 'true';
     } catch {
       return false;
     }
@@ -223,7 +541,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
 
   const [secondaryTranslation, setSecondaryTranslation] = useState<string>(() => {
     try {
-      return localStorage.getItem('bible_secondary_translation') || 'kjv';
+      return safeStorageGet('bible_secondary_translation') || 'kjv';
     } catch {
       return 'kjv';
     }
@@ -231,7 +549,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
 
   const [bilingualFormat, setBilingualFormat] = useState<'stacked' | 'columns'>(() => {
     try {
-      return (localStorage.getItem('bible_bilingual_format') as 'stacked' | 'columns') || 'stacked';
+      return (safeStorageGet('bible_bilingual_format') as 'stacked' | 'columns') || 'stacked';
     } catch {
       return 'stacked';
     }
@@ -245,7 +563,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     setIsBilingual(prev => {
       const next = !prev;
       try {
-        localStorage.setItem('bible_bilingual_enabled', String(next));
+        safeStorageSet('bible_bilingual_enabled', String(next));
       } catch {}
       return next;
     });
@@ -254,7 +572,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
   const handleSelectSecondaryTranslation = (tr: string) => {
     setSecondaryTranslation(tr);
     try {
-      localStorage.setItem('bible_secondary_translation', tr);
+      safeStorageSet('bible_secondary_translation', tr);
     } catch {}
   };
 
@@ -264,14 +582,15 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     setSelectedTranslation(secondaryTranslation);
     setSecondaryTranslation(temp);
     try {
-      localStorage.setItem('bible_selected_translation', secondaryTranslation);
-      localStorage.setItem('bible_secondary_translation', temp);
+      safeStorageSet('bible_selected_translation', secondaryTranslation);
+      safeStorageSet('bible_secondary_translation', temp);
     } catch {}
   };
 
   // Liste déroulante de la 2ème version (secondaire)
   const [isSecondaryDropdownOpen, setIsSecondaryDropdownOpen] = useState(false);
   const [secondarySearchQuery, setSecondarySearchQuery] = useState('');
+  const [secondaryLangFilter, setSecondaryLangFilter] = useState<TranslationLangFilter>('all');
   const secondaryDropdownRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -284,6 +603,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
       document.addEventListener('mousedown', handleOutsideClick);
     } else {
       setSecondarySearchQuery('');
+      setSecondaryLangFilter('all');
     }
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
@@ -294,16 +614,10 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     return BIBLE_TRANSLATIONS.find(t => t.id === secondaryTranslation) || BIBLE_TRANSLATIONS[1] || BIBLE_TRANSLATIONS[0];
   }, [secondaryTranslation]);
 
-  const filteredSecondaryTranslations = useMemo(() => {
-    const q = secondarySearchQuery.trim();
-    if (!q) return BIBLE_TRANSLATIONS;
-    return BIBLE_TRANSLATIONS.filter(t =>
-      includesIgnoreAccents(t.name, q) ||
-      includesIgnoreAccents(t.shortName, q) ||
-      includesIgnoreAccents(t.language, q) ||
-      (t.year && t.year.includes(q))
-    );
-  }, [secondarySearchQuery]);
+  const filteredSecondaryTranslations = useMemo(
+    () => filterBibleTranslations(secondarySearchQuery, secondaryLangFilter),
+    [secondarySearchQuery, secondaryLangFilter]
+  );
 
   // Barre de saisie rapide / commande
   const [quickSearchInput, setQuickSearchInput] = useState('');
@@ -342,7 +656,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
   // Historique des versets projetés pendant la séance de culte
   const [recentSermonVerses, setRecentSermonVerses] = useState<BiblePassageData[]>(() => {
     try {
-      const saved = localStorage.getItem('bible_sermon_history');
+      const saved = safeStorageGet('bible_sermon_history');
       if (saved) return JSON.parse(saved);
     } catch {}
     return [];
@@ -351,7 +665,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
   // Mode auto : projection automatique dès qu'un verset est cliqué
   const [autoProject, setAutoProject] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('bible_auto_project_mode') === 'true';
+      return safeStorageGet('bible_auto_project_mode') === 'true';
     } catch {
       return false;
     }
@@ -361,7 +675,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     setAutoProject(prev => {
       const next = !prev;
       try {
-        localStorage.setItem('bible_auto_project_mode', String(next));
+        safeStorageSet('bible_auto_project_mode', String(next));
       } catch {}
       return next;
     });
@@ -372,7 +686,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
       const filtered = prev.filter(p => p.referenceText !== passage.referenceText || p.version !== passage.version);
       const next = [passage, ...filtered].slice(0, 12);
       try {
-        localStorage.setItem('bible_sermon_history', JSON.stringify(next));
+        safeStorageSet('bible_sermon_history', JSON.stringify(next));
       } catch {}
       return next;
     });
@@ -812,7 +1126,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
   const handleSelectBilingualFormat = useCallback((fmt: 'stacked' | 'columns') => {
     setBilingualFormat(fmt);
     try {
-      localStorage.setItem('bible_bilingual_format', fmt);
+      safeStorageSet('bible_bilingual_format', fmt);
     } catch {}
     if ((isCurrentlyLive || activeLiveBibleRef) && currentSelectedPassage) {
       onProjectLive(currentSelectedPassage, isBilingual ? currentSecondaryPassage : null, fmt);
@@ -825,7 +1139,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
       // Arrêt de la diffusion et désactivation
       setAutoProject(false);
       try {
-        localStorage.setItem('bible_auto_project_mode', 'false');
+        safeStorageSet('bible_auto_project_mode', 'false');
       } catch {}
       onStopLive?.();
       return;
@@ -834,7 +1148,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     // Activer directement le mode auto
     setAutoProject(true);
     try {
-      localStorage.setItem('bible_auto_project_mode', 'true');
+      safeStorageSet('bible_auto_project_mode', 'true');
     } catch {}
 
     // Si un verset est sélectionné, le projeter immédiatement
@@ -860,7 +1174,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
       if (currentSelectedPassage) {
         setAutoProject(true);
         try {
-          localStorage.setItem('bible_auto_project_mode', 'true');
+          safeStorageSet('bible_auto_project_mode', 'true');
         } catch {}
         addToRecentHistory(currentSelectedPassage);
         onProjectLive(currentSelectedPassage, isBilingual ? currentSecondaryPassage : null, bilingualFormat);
@@ -895,7 +1209,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     if (projectLive) {
       setAutoProject(true);
       try {
-        localStorage.setItem('bible_auto_project_mode', 'true');
+        safeStorageSet('bible_auto_project_mode', 'true');
       } catch {}
       onProjectLive(passage, isBilingual ? secPassage : null, bilingualFormat);
     } else {
@@ -938,7 +1252,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     if (projectLive) {
       setAutoProject(true);
       try {
-        localStorage.setItem('bible_auto_project_mode', 'true');
+        safeStorageSet('bible_auto_project_mode', 'true');
       } catch {}
       onProjectLive(passage, isBilingual ? secPassage : null, bilingualFormat);
     }
@@ -974,7 +1288,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
     if (projectLive) {
       setAutoProject(true);
       try {
-        localStorage.setItem('bible_auto_project_mode', 'true');
+        safeStorageSet('bible_auto_project_mode', 'true');
       } catch {}
       onProjectLive(passage, isBilingual ? secPassage : null, bilingualFormat);
     }
@@ -990,30 +1304,34 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
         {/* Ligne unique : Recherche à gauche + Versions à droite (+ Contrôle Direct si actif), retour auto sur mobile */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-600 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-500 dark:text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               id="bible-quick-search-input"
               type="text"
               value={quickSearchInput}
               onChange={(e) => setQuickSearchInput(e.target.value)}
               onKeyDown={handleKeyDownInput}
-              placeholder="Recherche rapide (ex: Jean 3:16, Rom 8:28, Ps 23:1-4 ou mot-clé)..."
-              className="w-full h-[38px] bg-slate-50 dark:bg-[#161621] border border-slate-300 dark:border-[#2B2B3B] focus:border-amber-500 rounded-xl pl-9 pr-8 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-colors shadow-inner font-sans"
+              placeholder="Référence (ex: Jean 3:16, Ps 23) ou mot-clé…"
+              className="w-full h-[38px] bg-slate-50 dark:bg-[#161621] border border-slate-300 dark:border-[#2B2B3B] focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 rounded-xl pl-9 pr-9 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-gray-500 focus:outline-none transition-all shadow-inner font-sans"
               autoComplete="off"
+              aria-label="Recherche rapide de passage ou mot-clé biblique"
             />
-            {quickSearchInput && (
+            {isSearchingKeywords ? (
+              <Loader2 className="w-3.5 h-3.5 text-amber-500 animate-spin absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            ) : quickSearchInput ? (
               <button
                 type="button"
                 onClick={() => setQuickSearchInput('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white p-1 rounded cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 h-6 w-6 rounded-lg text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#262636] inline-flex items-center justify-center cursor-pointer transition-colors"
                 title="Effacer la recherche"
+                aria-label="Effacer la recherche"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
-            )}
+            ) : null}
           </div>
 
-          {/* Sélecteurs de version unifiés + Mode Bilingue */}
+          {/* Sélecteurs de version unifiés (initiales courtes) + Mode Bilingue */}
           <div className="bg-slate-50 dark:bg-[#161621] border border-slate-300 dark:border-[#2B2B3B] rounded-xl p-1 flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">
             <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {/* Version Principale */}
@@ -1032,136 +1350,27 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
                   title={`${currentTranslation.name} — Changer la version principale`}
                 >
                   <LanguageFlagIcon language={currentTranslation.language} className="w-3.5 h-2.5 shrink-0" />
-                  <span className="font-mono font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                  <span className="font-mono font-bold tracking-wide text-amber-700 dark:text-amber-300 shrink-0">
                     {currentTranslation.shortName}
-                  </span>
-                  <span className="text-gray-500 hidden sm:inline" aria-hidden="true">·</span>
-                  <span className="hidden sm:inline text-slate-800 dark:text-gray-200 truncate max-w-[130px]">
-                    {currentTranslation.name}
                   </span>
                   <ChevronDown className={`w-3.5 h-3.5 text-slate-600 dark:text-gray-400 transition-transform duration-150 shrink-0 ${isTranslationDropdownOpen ? 'rotate-180 text-amber-600 dark:text-amber-400' : ''}`} />
                 </button>
 
                 {isTranslationDropdownOpen && (
-                  <div
-                    role="listbox"
-                    className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-72 sm:w-84 bg-slate-50 dark:bg-[#14141B] border border-slate-300 dark:border-[#2D2D3D] rounded-2xl shadow-2xl p-2 z-50 max-h-96 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100"
-                  >
-                    <div className="px-2.5 py-1.5 border-b border-slate-200 dark:border-[#22222E] flex items-center justify-between mb-1">
-                      <span className="text-[10px] font-bold text-slate-600 dark:text-gray-400 uppercase tracking-wider">
-                        Versions de la Bible (PWA Hybride)
-                      </span>
-                      <span className="text-[9px] text-amber-600 dark:text-amber-400/90 font-mono">
-                        {filteredTranslations.length} / {BIBLE_TRANSLATIONS.length}
-                      </span>
-                    </div>
-
-                    <div className="p-1 pb-2">
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={translationSearchQuery}
-                          onChange={(e) => setTranslationSearchQuery(e.target.value)}
-                          placeholder="Filtrer (ex: LSG, KJV, Segond, Español)..."
-                          className="w-full bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2D2D3D] focus:border-amber-500 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-all shadow-inner font-sans"
-                          autoFocus={canAutoFocusSearch()}
-                        />
-                        {translationSearchQuery && (
-                          <button
-                            type="button"
-                            onClick={() => setTranslationSearchQuery('')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white text-xs px-1 cursor-pointer"
-                            title="Effacer le filtre"
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {filteredTranslations.length === 0 && (
-                      <div className="py-6 px-3 text-center text-xs text-slate-600 dark:text-gray-400">
-                        <p className="font-medium text-slate-700 dark:text-gray-300">Aucune version trouvée</p>
-                        <p className="text-[11px] text-gray-500 mt-1">pour « {translationSearchQuery} »</p>
-                      </div>
-                    )}
-
-                    {(['Français', 'English', 'Español'] as const).map(lang => {
-                      const translationsInLang = filteredTranslations.filter(t => t.language === lang);
-                      if (translationsInLang.length === 0) return null;
-                      const langTitle = lang === 'Français' ? 'Français' : lang === 'English' ? 'English (Anglais)' : 'Español (Espagnol)';
-
-                      return (
-                        <div key={lang} className="mb-2 last:mb-0">
-                          <div className="px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-gray-400 flex items-center gap-2">
-                            <LanguageFlagIcon language={lang} className="w-4 h-3" />
-                            <span>{langTitle}</span>
-                          </div>
-                          <div className="space-y-0.5">
-                            {translationsInLang.map(tr => {
-                              const isSelected = selectedTranslation === tr.id;
-                              return (
-                                <button
-                                  key={tr.id}
-                                  type="button"
-                                  role="option"
-                                  aria-selected={isSelected}
-                                  onClick={() => {
-                                    handleSelectTranslation(tr.id);
-                                    setIsTranslationDropdownOpen(false);
-                                  }}
-                                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition-all flex items-center justify-between gap-2 cursor-pointer ${
-                                    isSelected
-                                      ? 'bg-amber-600/20 border border-amber-500/40 text-amber-700 dark:text-amber-200 font-semibold'
-                                      : 'hover:bg-slate-200/70 dark:hover:bg-[#1E1E2A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-transparent'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
-                                      isSelected
-                                        ? 'bg-amber-500 text-black'
-                                        : 'bg-[#EDF1F5] dark:bg-[#232330] text-slate-700 dark:text-gray-300'
-                                    }`}>
-                                      {tr.shortName}
-                                    </span>
-                                    <div className="min-w-0 flex-1 flex items-center gap-1.5">
-                                      <span className="truncate text-xs text-slate-900 dark:text-gray-100">{tr.name}</span>
-                                      {tr.year && <span className="text-[10px] text-gray-500 font-mono shrink-0">({tr.year})</span>}
-                                      {tr.isOfflineReady ? (
-                                        <span
-                                          title="Domaine Public — 100% Hors-ligne / Immédiat"
-                                          className="shrink-0 p-0.5 rounded text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/30 cursor-help flex items-center justify-center"
-                                        >
-                                          <Zap className="w-2.5 h-2.5" />
-                                        </span>
-                                      ) : (
-                                        <span
-                                          title="Sous Licence — Extension via API en ligne"
-                                          className="shrink-0 p-0.5 rounded text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 border border-blue-500/30 cursor-help flex items-center justify-center"
-                                        >
-                                          <Globe className="w-2.5 h-2.5" />
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                  {isSelected && (
-                                    <Check className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    <div className="mt-2 pt-2 border-t border-slate-200 dark:border-[#22222E] px-2 py-1.5 bg-black/30 rounded-xl">
-                      <p className="text-[10px] text-slate-600 dark:text-gray-400 leading-relaxed">
-                        💡 <span className="text-slate-700 dark:text-gray-300 font-semibold">Approche Hybride :</span> Versions Domaine Public (LSG, Darby, Ostervald, KJV, RVR1960, BLA) en cache immédiat hors-ligne. Versions sous licence (NBS, PDV, NVI, NTV) via l'API.
-                      </p>
-                    </div>
-                  </div>
+                  <TranslationDropdownMenu
+                    accent="amber"
+                    title="Versions de la Bible"
+                    placeholder="Filtrer (ex: LSG, DRB, Segond, KJV)..."
+                    selectedId={selectedTranslation}
+                    searchQuery={translationSearchQuery}
+                    onSearchChange={setTranslationSearchQuery}
+                    langFilter={translationLangFilter}
+                    onLangFilterChange={setTranslationLangFilter}
+                    translations={filteredTranslations}
+                    langOrder={['Français', 'English', 'Español']}
+                    onSelect={handleSelectTranslation}
+                    onClose={() => setIsTranslationDropdownOpen(false)}
+                  />
                 )}
               </div>
 
@@ -1169,7 +1378,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
                 <button
                   type="button"
                   onClick={handleToggleBilingual}
-                  className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-medium text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white bg-[#EDF1F5] dark:bg-[#1D1D2B] hover:bg-indigo-600/25 border border-slate-300 dark:border-[#2E2E40] hover:border-indigo-500/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-medium text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white bg-[#EDF1F5] dark:bg-[#1D1D2B] hover:bg-indigo-600/20 border border-slate-300 dark:border-[#2E2E40] hover:border-indigo-500/50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   title="Activer le mode bilingue (2 versions de la Bible en simultané)"
                 >
                   <Columns className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
@@ -1180,7 +1389,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
                   <button
                     type="button"
                     onClick={handleSwapTranslations}
-                    className="h-7 w-7 rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#232334] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    className="h-7 w-7 rounded-lg bg-[#EDF1F5] dark:bg-[#1D1D2B] border border-slate-300 dark:border-[#2E2E40] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:border-slate-400 dark:hover:border-[#42425A] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
                     title="Permuter les deux versions"
                   >
                     <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -1192,22 +1401,20 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
                       className={`flex items-center h-7 rounded-lg border transition-colors ${
                         isSecondaryDropdownOpen
                           ? 'bg-[#EDF1F5] dark:bg-[#222232] border-cyan-400'
-                          : 'bg-[#EDF1F5] dark:bg-[#1D1D2B] border-cyan-500/35 hover:border-cyan-400/70'
+                          : 'bg-[#EDF1F5] dark:bg-[#1D1D2B] border-cyan-500/40 hover:border-cyan-400/75'
                       }`}
                     >
                       <button
                         type="button"
                         onClick={() => setIsSecondaryDropdownOpen(v => !v)}
+                        aria-haspopup="listbox"
+                        aria-expanded={isSecondaryDropdownOpen}
                         className="flex items-center gap-1.5 h-full px-2.5 text-xs font-medium text-slate-800 dark:text-gray-200 cursor-pointer whitespace-nowrap"
                         title={`${currentSecondaryTranslation.name} — Changer la 2ème version`}
                       >
                         <LanguageFlagIcon language={currentSecondaryTranslation.language} className="w-3.5 h-2.5 shrink-0" />
-                        <span className="font-mono font-bold text-cyan-700 dark:text-cyan-300 shrink-0">
+                        <span className="font-mono font-bold tracking-wide text-cyan-700 dark:text-cyan-300 shrink-0">
                           {currentSecondaryTranslation.shortName}
-                        </span>
-                        <span className="text-gray-500 hidden sm:inline" aria-hidden="true">·</span>
-                        <span className="hidden sm:inline text-slate-800 dark:text-gray-200 truncate max-w-[130px]">
-                          {currentSecondaryTranslation.name}
                         </span>
                         <ChevronDown className={`w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 transition-transform duration-150 shrink-0 ${isSecondaryDropdownOpen ? 'rotate-180' : ''}`} />
                       </button>
@@ -1215,7 +1422,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
                       <button
                         type="button"
                         onClick={handleToggleBilingual}
-                        className="h-full px-1.5 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/5 border-l border-slate-300 dark:border-[#2E2E40] rounded-r-lg inline-flex items-center transition-colors cursor-pointer shrink-0"
+                        className="h-full px-1.5 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 border-l border-slate-300 dark:border-[#2E2E40] rounded-r-lg inline-flex items-center transition-colors cursor-pointer shrink-0"
                         title="Retirer la 2ème version (repasser en 1 langue)"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -1223,91 +1430,60 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
                     </div>
 
                     {isSecondaryDropdownOpen && (
-                      <div
-                        role="listbox"
-                        className="absolute right-0 top-full mt-1.5 w-72 sm:w-84 bg-slate-50 dark:bg-[#14141B] border border-cyan-500/40 rounded-2xl shadow-2xl p-2 z-50 max-h-80 overflow-y-auto custom-scrollbar animate-in fade-in zoom-in-95 duration-100"
-                      >
-                        <div className="px-2.5 py-1.5 border-b border-slate-200 dark:border-[#22222E] flex items-center justify-between mb-1">
-                          <span className="text-[10px] font-bold text-cyan-700 dark:text-cyan-300 uppercase tracking-wider">
-                            2ème Version (Traduction)
-                          </span>
-                          <span className="text-[9px] text-cyan-700 dark:text-cyan-400/90 font-mono">
-                            {filteredSecondaryTranslations.length} / {BIBLE_TRANSLATIONS.length}
-                          </span>
-                        </div>
-
-                        <div className="p-1 pb-2">
-                          <div className="relative">
-                            <Search className="w-3.5 h-3.5 text-slate-600 dark:text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              type="text"
-                              value={secondarySearchQuery}
-                              onChange={(e) => setSecondarySearchQuery(e.target.value)}
-                              placeholder="Filtrer (ex: KJV, RVR, Segond)..."
-                              className="w-full bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2D2D3D] focus:border-cyan-500 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-gray-500 focus:outline-none transition-all font-sans"
-                              autoFocus={canAutoFocusSearch()}
-                            />
-                            {secondarySearchQuery && (
-                              <button
-                                type="button"
-                                onClick={() => setSecondarySearchQuery('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white text-xs px-1 cursor-pointer"
-                              >
-                                ✕
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {(['English', 'Français', 'Español'] as const).map(lang => {
-                          const translationsInLang = filteredSecondaryTranslations.filter(t => t.language === lang);
-                          if (translationsInLang.length === 0) return null;
-                          const langTitle = lang === 'Français' ? 'Français' : lang === 'English' ? 'English (Anglais)' : 'Español (Espagnol)';
-
-                          return (
-                            <div key={lang} className="mb-2 last:mb-0">
-                              <div className="px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-gray-400 flex items-center gap-2">
-                                <LanguageFlagIcon language={lang} className="w-4 h-3" />
-                                <span>{langTitle}</span>
-                              </div>
-                              <div className="space-y-0.5">
-                                {translationsInLang.map(tr => {
-                                  const isSelected = secondaryTranslation === tr.id;
-                                  return (
-                                    <button
-                                      key={tr.id}
-                                      type="button"
-                                      onClick={() => {
-                                        handleSelectSecondaryTranslation(tr.id);
-                                        setIsSecondaryDropdownOpen(false);
-                                      }}
-                                      className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs transition-all flex items-center justify-between gap-2 cursor-pointer ${
-                                        isSelected
-                                          ? 'bg-cyan-600/20 border border-cyan-500/40 text-cyan-700 dark:text-cyan-200 font-semibold'
-                                          : 'hover:bg-slate-200/70 dark:hover:bg-[#1E1E2A] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white border border-transparent'
-                                      }`}
-                                    >
-                                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
-                                          isSelected
-                                            ? 'bg-cyan-500 text-black'
-                                            : 'bg-[#EDF1F5] dark:bg-[#232330] text-slate-700 dark:text-gray-300'
-                                        }`}>
-                                          {tr.shortName}
-                                        </span>
-                                        <span className="truncate text-xs text-slate-900 dark:text-gray-100">{tr.name}</span>
-                                        {tr.year && <span className="text-[10px] text-gray-500 font-mono shrink-0">({tr.year})</span>}
-                                      </div>
-                                      {isSelected && <Check className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 shrink-0" />}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                      <TranslationDropdownMenu
+                        accent="cyan"
+                        title="2ème version (Traduction)"
+                        placeholder="Filtrer (ex: KJV, RVR60, Segond)..."
+                        selectedId={secondaryTranslation}
+                        searchQuery={secondarySearchQuery}
+                        onSearchChange={setSecondarySearchQuery}
+                        langFilter={secondaryLangFilter}
+                        onLangFilterChange={setSecondaryLangFilter}
+                        translations={filteredSecondaryTranslations}
+                        langOrder={['English', 'Français', 'Español']}
+                        onSelect={handleSelectSecondaryTranslation}
+                        onClose={() => setIsSecondaryDropdownOpen(false)}
+                        alignClassName="right-0"
+                      />
                     )}
+                  </div>
+
+                  <div className="w-px h-4 bg-slate-300 dark:bg-[#2E2E40] shrink-0" aria-hidden="true" />
+
+                  {/* Sélecteur compact de mise en page bilingue (Empilé / 2 Colonnes) */}
+                  <div
+                    className="flex items-center gap-0.5 shrink-0"
+                    role="group"
+                    aria-label="Disposition bilingue"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSelectBilingualFormat('stacked')}
+                      aria-label="Affichage empilé"
+                      aria-pressed={bilingualFormat === 'stacked'}
+                      title="Empilé (Version 1 au-dessus, Version 2 en dessous)"
+                      className={`h-7 w-7 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                        bilingualFormat === 'stacked'
+                          ? 'bg-indigo-600 border-indigo-500 text-white'
+                          : 'bg-[#EDF1F5] dark:bg-[#1D1D2B] border-slate-300 dark:border-[#2E2E40] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:border-indigo-500/50'
+                      }`}
+                    >
+                      <Rows2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectBilingualFormat('columns')}
+                      aria-label="Affichage en 2 colonnes"
+                      aria-pressed={bilingualFormat === 'columns'}
+                      title="2 Colonnes (Versions côte-à-côte)"
+                      className={`h-7 w-7 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                        bilingualFormat === 'columns'
+                          ? 'bg-indigo-600 border-indigo-500 text-white'
+                          : 'bg-[#EDF1F5] dark:bg-[#1D1D2B] border-slate-300 dark:border-[#2E2E40] text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:border-indigo-500/50'
+                      }`}
+                    >
+                      <Columns className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </>
               )}
@@ -1357,7 +1533,7 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
                       if (autoProject) {
                         setAutoProject(false);
                         try {
-                          localStorage.setItem('bible_auto_project_mode', 'false');
+                          safeStorageSet('bible_auto_project_mode', 'false');
                         } catch {}
                       }
                       onStopLive();
@@ -1377,48 +1553,112 @@ export const BibleProjectionModule = React.forwardRef<BibleProjectionHandle, Bib
 
         {/* Indicateur de détection en temps réel */}
         {detectedRef && (
-          <div className="flex items-center justify-between text-xs px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-500/30 text-amber-700 dark:text-amber-200 animate-in fade-in duration-150">
-            <span className="flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>
-                Passage détecté : <strong>{detectedRef.book.name} {detectedRef.chapter}:{detectedRef.verseStart || 1}{detectedRef.verseEnd && detectedRef.verseEnd !== detectedRef.verseStart ? `-${detectedRef.verseEnd}` : ''}</strong>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-500/35 text-amber-800 dark:text-amber-200 animate-in fade-in duration-150">
+            <span className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="truncate">
+                Passage détecté :{' '}
+                <strong className="font-bold text-amber-950 dark:text-amber-100">
+                  {detectedRef.book.name} {detectedRef.chapter}:{detectedRef.verseStart || 1}{detectedRef.verseEnd && detectedRef.verseEnd !== detectedRef.verseStart ? `-${detectedRef.verseEnd}` : ''}
+                </strong>
+                <span className="ml-1.5 text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300">
+                  {currentTranslation.shortName}
+                </span>
               </span>
             </span>
-            <span className="text-[11px] text-amber-700 dark:text-amber-300/80">
-              Appuyez sur <kbd className="px-1 py-0.5 rounded bg-black/40 border border-amber-500/40 font-mono">Entrée</kbd> pour projeter
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-[11px] text-amber-700/85 dark:text-amber-300/80 hidden sm:inline mr-1">
+                <kbd className="px-1.5 py-0.5 rounded-md bg-white/70 dark:bg-black/35 border border-amber-500/40 font-mono text-[10px]">Entrée</kbd>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const { book, chapter, verseStart, verseEnd } = detectedRef;
+                  setSelectedBook(book);
+                  setSelectedChapter(chapter);
+                  setSelectedVerseStart(verseStart || 1);
+                  setSelectedVerseEnd(verseEnd || verseStart || 1);
+                  setQuickSearchInput('');
+                }}
+                className="h-7 px-2.5 rounded-lg bg-white/80 dark:bg-[#1D1A15] hover:bg-amber-100 dark:hover:bg-amber-900/40 border border-amber-500/40 text-amber-900 dark:text-amber-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-3 h-3" />
+                <span>Ouvrir</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExecuteQuickRef(true)}
+                className="h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors shadow-xs"
+              >
+                <Zap className="w-3 h-3 fill-current" />
+                <span>Projeter</span>
+              </button>
+            </div>
           </div>
         )}
 
         {/* Résultats de recherche par mots-clés */}
-        {keywordResults.length > 0 && !detectedRef && (
-          <div className="bg-[#EDF1F5] dark:bg-[#181822] border border-slate-300 dark:border-[#2B2B38] rounded-xl p-2 max-h-48 overflow-y-auto space-y-1 custom-scrollbar shadow-2xl">
-            <span className="text-[10px] uppercase font-bold text-slate-600 dark:text-gray-400 px-2 py-1 block">
-              Résultats de recherche ({keywordResults.length}) :
-            </span>
+        {!detectedRef && keywordResults.length > 0 && (
+          <div className="bg-slate-50 dark:bg-[#161620] border border-slate-300 dark:border-[#2B2B3B] rounded-xl p-2 max-h-60 overflow-y-auto space-y-1 custom-scrollbar shadow-xl">
+            <div className="px-2 py-1 flex items-center justify-between gap-2 border-b border-slate-200 dark:border-[#242432] mb-1">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-slate-600 dark:text-gray-400">
+                Résultats · {keywordResults.length}
+              </span>
+              <span className="text-[10px] font-mono font-semibold text-amber-700 dark:text-amber-400">
+                {currentTranslation.shortName}
+              </span>
+            </div>
             {keywordResults.map((kr, idx) => (
               <div
-                key={idx}
-                className="flex items-center justify-between gap-2 p-2 rounded-lg hover:bg-slate-200 dark:hover:bg-[#222230] text-xs cursor-pointer group transition-colors"
-                onClick={() => handleSelectKeywordResult(kr, false)}
+                key={`${kr.book.id}-${kr.chapter}-${kr.verse}-${idx}`}
+                className="flex items-center justify-between gap-2.5 p-2 rounded-lg border border-transparent hover:bg-white dark:hover:bg-[#1F1F2D] hover:border-slate-300/80 dark:hover:border-[#323246] text-xs group transition-colors"
               >
-                <div className="min-w-0 pr-2">
-                  <span className="font-bold text-amber-700 dark:text-amber-300 block">{kr.referenceText}</span>
-                  <p className="text-[11px] text-slate-600 dark:text-gray-400 line-clamp-1 group-hover:text-slate-900 dark:group-hover:text-gray-200">{kr.text}</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectKeywordResult(kr, false)}
+                  className="min-w-0 flex-1 text-left cursor-pointer space-y-0.5"
+                  title="Ouvrir ce verset dans le lecteur"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span className="font-bold text-amber-700 dark:text-amber-300">
+                      {kr.referenceText}
+                    </span>
+                    <ArrowRight className="w-3 h-3 text-slate-400 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+                  </span>
+                  <p className="text-[11px] leading-snug text-slate-600 dark:text-gray-400 line-clamp-2 group-hover:text-slate-900 dark:group-hover:text-gray-200">
+                    {highlightSearchTerm(kr.text, quickSearchInput)}
+                  </p>
+                </button>
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     handleSelectKeywordResult(kr, true);
                   }}
-                  className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white font-bold text-[10px] shrink-0 cursor-pointer flex items-center gap-1 shadow-xs"
+                  className="h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] shrink-0 cursor-pointer inline-flex items-center gap-1 shadow-xs transition-colors"
+                  title="Projeter immédiatement ce verset"
                 >
                   <Zap className="w-3 h-3 fill-current" />
                   <span>Projeter</span>
                 </button>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* État vide recherche mot-clé */}
+        {!detectedRef && !isSearchingKeywords && quickSearchInput.trim().length >= 3 && keywordResults.length === 0 && (
+          <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-[#161620] border border-slate-200 dark:border-[#262635] text-xs text-slate-600 dark:text-gray-400 flex items-center justify-between gap-2">
+            <span>
+              Aucun verset trouvé pour <strong className="text-slate-800 dark:text-gray-200">« {quickSearchInput.trim()} »</strong> en {currentTranslation.shortName}.
+            </span>
+            <button
+              type="button"
+              onClick={() => setQuickSearchInput('')}
+              className="h-6 px-2 rounded-md border border-slate-300 dark:border-[#323246] bg-white dark:bg-[#1E1E2B] text-[11px] text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0 transition-colors"
+            >
+              Effacer
+            </button>
           </div>
         )}
       </div>

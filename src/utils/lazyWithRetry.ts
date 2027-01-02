@@ -1,4 +1,5 @@
 import { ComponentType, lazy, LazyExoticComponent } from 'react';
+import { safeSessionGet, safeSessionSet } from './safeStorage';
 
 const RELOAD_GUARD_KEY = 'melobook_chunk_reload_ts';
 const RELOAD_COOLDOWN_MS = 30_000;
@@ -43,9 +44,9 @@ export async function loadWithRetry<T>(
     typeof window.sessionStorage !== 'undefined'
   ) {
     try {
-      const lastReloadTs = Number(window.sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
+      const lastReloadTs = Number(safeSessionGet(RELOAD_GUARD_KEY) || '0');
       if (!Number.isFinite(lastReloadTs) || Date.now() - lastReloadTs > RELOAD_COOLDOWN_MS) {
-        window.sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()));
+        safeSessionSet(RELOAD_GUARD_KEY, String(Date.now()));
         if (options.onReload) {
           options.onReload();
         } else {

@@ -2,6 +2,7 @@ import { Song } from '../types';
 import { parseChordPro, detectSectionTypeFromTitle } from './chordUtils';
 import { buildPresentationSlides } from './presentationUtils';
 import { getLanguageMeta } from './languageUtils';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export interface AiTranslationBlock {
   sectionTitle: string;
@@ -363,7 +364,7 @@ export function toVirtualTranslatedSong(
 export function getSavedAiTranslations(groupId?: string | null): Record<string, AiSongTranslation> {
   try {
     const key = getTranslationStorageKey(groupId);
-    const raw = localStorage.getItem(key);
+    const raw = safeStorageGet(key);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
@@ -372,7 +373,7 @@ export function getSavedAiTranslations(groupId?: string | null): Record<string, 
     }
     // Rétrocompatibilité lecture seule avec l'ancien cache localStorage global (v1)
     if (groupId && key !== LEGACY_STORAGE_KEY) {
-      const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      const legacyRaw = safeStorageGet(LEGACY_STORAGE_KEY);
       if (legacyRaw) {
         const legacyParsed = JSON.parse(legacyRaw);
         if (legacyParsed && typeof legacyParsed === 'object') {
@@ -402,7 +403,7 @@ export function replaceAiTranslationsInStorage(
   groupId?: string | null
 ): void {
   try {
-    localStorage.setItem(getTranslationStorageKey(groupId), JSON.stringify(translations));
+    safeStorageSet(getTranslationStorageKey(groupId), JSON.stringify(translations));
   } catch {}
 }
 
@@ -536,7 +537,7 @@ export function toVirtualAlignedLinkedSong(
 
 export function getSavedLinkedAlignments(): Record<string, LinkedSongAlignment> {
   try {
-    const raw = localStorage.getItem(LINKED_ALIGNMENT_STORAGE_KEY);
+    const raw = safeStorageGet(LINKED_ALIGNMENT_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -554,7 +555,7 @@ export function saveLinkedAlignmentToStorage(
     [alignment.pairKey]: alignment
   };
   try {
-    localStorage.setItem(LINKED_ALIGNMENT_STORAGE_KEY, JSON.stringify(next));
+    safeStorageSet(LINKED_ALIGNMENT_STORAGE_KEY, JSON.stringify(next));
   } catch {}
   return next;
 }
@@ -566,7 +567,7 @@ export function deleteLinkedAlignmentFromStorage(
   const next = { ...current };
   delete next[pairKey];
   try {
-    localStorage.setItem(LINKED_ALIGNMENT_STORAGE_KEY, JSON.stringify(next));
+    safeStorageSet(LINKED_ALIGNMENT_STORAGE_KEY, JSON.stringify(next));
   } catch {}
   return next;
 }

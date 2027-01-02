@@ -5,6 +5,7 @@ import {
   NavigationMenuConfig,
   NavigationMenuGroup
 } from '../types';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export const NAVIGATION_MENU_CACHE_KEY = 'melobook_navigation_menu_config';
 
@@ -398,7 +399,7 @@ export function areNavigationMenuConfigsEqual(a: NavigationMenuConfig, b: Naviga
 export function readCachedNavigationMenuConfig(): NavigationMenuConfig {
   if (typeof window === 'undefined') return DEFAULT_NAVIGATION_MENU_CONFIG;
   try {
-    const raw = window.localStorage.getItem(NAVIGATION_MENU_CACHE_KEY);
+    const raw = safeStorageGet(NAVIGATION_MENU_CACHE_KEY);
     if (!raw) return DEFAULT_NAVIGATION_MENU_CONFIG;
     return sanitizeNavigationMenuConfig(JSON.parse(raw));
   } catch {
@@ -409,7 +410,7 @@ export function readCachedNavigationMenuConfig(): NavigationMenuConfig {
 export function writeCachedNavigationMenuConfig(config: NavigationMenuConfig): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(NAVIGATION_MENU_CACHE_KEY, JSON.stringify(sanitizeNavigationMenuConfig(config)));
+    safeStorageSet(NAVIGATION_MENU_CACHE_KEY, JSON.stringify(sanitizeNavigationMenuConfig(config)));
   } catch {
     // Ignore storage quota issues
   }

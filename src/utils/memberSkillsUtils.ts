@@ -1,5 +1,6 @@
 import { Group, MemberSkillsConfig, MemberSkillsMutation, VocalProfile } from '../types';
 import { STANDARD_TESSITURAS, isStandardTessitura } from './vocalRangeUtils';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export const MEMBER_SKILLS_CACHE_KEY = 'melobook_member_skills_config';
 export const MAX_DEFAULT_INSTRUMENTS = 50;
@@ -119,7 +120,7 @@ export const resolveEffectiveRegieRoles = (
 export const readCachedMemberSkillsConfig = (): MemberSkillsConfig => {
   if (typeof window === 'undefined') return DEFAULT_MEMBER_SKILLS_CONFIG;
   try {
-    const raw = localStorage.getItem(MEMBER_SKILLS_CACHE_KEY);
+    const raw = safeStorageGet(MEMBER_SKILLS_CACHE_KEY);
     if (!raw) return DEFAULT_MEMBER_SKILLS_CONFIG;
     return sanitizeMemberSkillsConfig(JSON.parse(raw));
   } catch {
@@ -130,7 +131,7 @@ export const readCachedMemberSkillsConfig = (): MemberSkillsConfig => {
 export const writeCachedMemberSkillsConfig = (config: MemberSkillsConfig): void => {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(
+    safeStorageSet(
       MEMBER_SKILLS_CACHE_KEY,
       JSON.stringify({
         id: 'member_skills',

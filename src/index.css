@@ -1,10 +1,13 @@
 @import "tailwindcss";
+@source not "../server";
+@source not "../src/**/*.test.ts";
+@source not "../public";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
-    --font-title: 'Outfit', sans-serif;
-    --font-body: 'Inter', sans-serif;
+    --font-title: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --app-accent: #2563EB;
     --app-accent-hover: #3B82F6;
@@ -73,6 +76,16 @@
   html[data-custom-accent="true"] .bg-blue-600 {
     color: var(--app-accent-on);
   }
+}
+
+/* Shared primary button tied to global branding accent tokens */
+.app-accent-btn {
+  background-color: var(--app-accent);
+  color: var(--app-accent-on);
+}
+
+.app-accent-btn:hover:not(:disabled) {
+  background-color: var(--app-accent-hover);
 }
 
 /* Custom Stage & ChordSheet styles */

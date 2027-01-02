@@ -55,6 +55,7 @@ import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { getPersonalSongStorageKey } from '../utils/personalMusicSettings';
 import { AnchorRect } from './ChordModal';
 import { ChordDiagramStrip } from './reader/ChordDiagramStrip';
+import { safeSessionSet } from '../utils/safeStorage';
 
 const QuickSectionEditModal = React.lazy(() =>
   import('./QuickSectionEditModal').then(m => ({ default: m.QuickSectionEditModal }))
@@ -1615,7 +1616,7 @@ export const SongReader: React.FC<SongReaderProps> = ({
   const handleOpenSectionInEditor = useCallback((sectionIdx: number, updatedContentChordPro?: string) => {
     if (!song || !canManageSongs) return;
     try {
-      sessionStorage.setItem(
+      safeSessionSet(
         EDITOR_FOCUS_SECTION_KEY,
         JSON.stringify({ songId: song.id, sectionIndex: sectionIdx })
       );

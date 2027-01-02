@@ -76,6 +76,30 @@ async function runTests() {
   assert.equal(err403.status, 403);
   assert.ok(err403.message.includes('Settings > Secrets'));
 
+  const depletedMsg =
+    'ApiError: {"error":{"code":402,"message":"Your prepayment credits are depleted.","status":"RESOURCE_EXHAUSTED"}}';
+  const err402 = formatGeminiError({ message: depletedMsg });
+  assert.equal(err402.status, 402);
+  assert.ok(err402.message.toLowerCase().includes('crédits'));
+
+  const depletedModels: string[] = [];
+  const depletedClient = new GeminiFreeTierClient(
+    async ({ model }) => {
+      depletedModels.push(model);
+      throw new Error(depletedMsg);
+    },
+    { retryDelayMs: 0 }
+  );
+  await assert.rejects(
+    () =>
+      depletedClient.generateJsonText({
+        taskKey: 'align-linked-lyrics',
+        prompt: 'Align test'
+      }),
+    /prepayment credits are depleted/
+  );
+  assert.deepEqual(depletedModels, ['gemini-3.5-flash-lite']);
+
   // 4. Forced TRANSLATION_MODELS: retries flash-lite once, NEVER falls back to gemini-4-hydrogen
   const forcedModels: string[] = [];
   const noFallbackClient = new GeminiFreeTierClient(

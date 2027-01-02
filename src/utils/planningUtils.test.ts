@@ -5,6 +5,7 @@ import {
   PLANNING_HALF_HOUR_SLOTS,
   PLANNING_POLE_META,
   type DayTimelineTargetLike,
+  applySlotResponses,
   buildAssignedRolesByUid,
   buildDayTimelineLayout,
   buildGoogleMapsDirectionsUrl,
@@ -868,6 +869,22 @@ const customGroupPoleMeta = buildPlanningPoleMetaMap(
   { regieRoles: ['Régie Vidéo', 'Ingénieur du son'] }
 );
 assert.deepEqual(customGroupPoleMeta.regie.suggestedRoles, ['Régie Vidéo', 'Ingénieur du son']);
+
+const mergedAssignment = applySlotResponses({
+  id: 'pa_1',
+  groupId: 'g1',
+  date: '2026-12-20',
+  title: 'Culte',
+  slots: [
+    { id: 's1', pole: 'musique', roleLabel: 'Guitare', uid: 'u1', memberName: 'Alice', status: 'assigned' },
+    { id: 's2', pole: 'chant', roleLabel: 'Lead', uid: 'u2', memberName: 'Bob', status: 'assigned' }
+  ],
+  slotResponses: {
+    u1: { s1: 'confirmed', s2: 'declined' } // u1 cannot override u2's slot
+  }
+});
+assert.equal(mergedAssignment.slots[0].status, 'confirmed');
+assert.equal(mergedAssignment.slots[1].status, 'assigned');
 
 console.log('planningUtils self-check passed');
 

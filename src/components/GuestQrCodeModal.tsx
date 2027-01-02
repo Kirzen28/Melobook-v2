@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { QrCode, X, Download, Copy, Check, KeyRound } from 'lucide-react';
 import { useModalEscape } from '../hooks/useModalEscape';
+import { AppButton } from './AppButton';
 
 interface GuestQrCodeModalProps {
   isOpen: boolean;
@@ -82,14 +83,15 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
               <p className="text-[11px] text-slate-600 dark:text-gray-400 truncate">{libraryName}</p>
             </div>
           </div>
-          <button
-            type="button"
+          <AppButton
+            variant="ghost"
+            size="icon"
             onClick={onClose}
-            className="w-8 h-8 -mr-1 flex items-center justify-center rounded-lg text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-[#22222A] transition-colors cursor-pointer shrink-0"
+            className="-mr-1 shrink-0"
             aria-label="Fermer"
           >
             <X className="w-4 h-4" />
-          </button>
+          </AppButton>
         </div>
 
         <div className="p-5 flex flex-col items-center text-center space-y-4">
@@ -124,14 +126,14 @@ export const GuestQrCodeModal: React.FC<GuestQrCodeModalProps> = ({
           </p>
 
           <div className="w-full grid grid-cols-2 gap-2 pt-1">
-            <button
-              type="button"
+            <AppButton
+              variant="secondary"
+              size="md"
               onClick={handleCopyLink}
-              className="py-2 px-3 rounded-xl bg-[#EDF1F5] dark:bg-[#1C1C22] hover:bg-slate-200 dark:hover:bg-[#26262F] text-slate-800 dark:text-gray-200 border border-slate-300 dark:border-[#32323D] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              leftIcon={isLinkCopied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
             >
-              {isLinkCopied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{isLinkCopied ? 'Lien copié' : 'Copier le lien'}</span>
-            </button>
+              {isLinkCopied ? 'Lien copié' : 'Copier le lien'}
+            </AppButton>
 
             {qrDataUrl && (
               <a

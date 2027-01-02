@@ -338,3 +338,51 @@ export function sanitizeLyricBlocks(
 
   return { ok: true, blocks };
 }
+
+export const ALLOWED_BIBLE_TRANSLATIONS = new Set([
+  'FRLSG',
+  'FRDBY',
+  'OST',
+  'NBS',
+  'FRPDV17',
+  'KJV',
+  'RV1960',
+  'NVI',
+  'LBLA',
+  'NTV'
+]);
+
+const BIBLE_TRANSLATION_ALIASES: Record<string, string> = {
+  RVR1960: 'RV1960',
+  LSG: 'FRLSG',
+  Darby: 'FRDBY',
+  BLA: 'LBLA',
+  FROST: 'OST',
+  Ostervald: 'OST'
+};
+
+export function validateBibleChapterParams(
+  rawTranslation: unknown,
+  rawBookId: unknown,
+  rawChapter: unknown
+): { ok: true; translation: string; bookId: number; chapter: number } | { ok: false; error: string } {
+  const inputTranslation = typeof rawTranslation === 'string' && rawTranslation.trim()
+    ? rawTranslation.trim()
+    : 'FRLSG';
+  const translation = BIBLE_TRANSLATION_ALIASES[inputTranslation] || inputTranslation.toUpperCase();
+  if (!ALLOWED_BIBLE_TRANSLATIONS.has(translation)) {
+    return { ok: false, error: 'Traduction biblique non prise en charge.' };
+  }
+
+  const bookId = Number(rawBookId);
+  const chapter = Number(rawChapter);
+  if (!Number.isInteger(bookId) || bookId < 1 || bookId > 66) {
+    return { ok: false, error: 'bookId invalide (entier entre 1 et 66 requis).' };
+  }
+  if (!Number.isInteger(chapter) || chapter < 1 || chapter > 150) {
+    return { ok: false, error: 'chapter invalide (entier entre 1 et 150 requis).' };
+  }
+
+  return { ok: true, translation, bookId, chapter };
+}
+

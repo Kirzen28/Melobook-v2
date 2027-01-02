@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {
-  extractSpotifyCandidates,
   parseReccoBeatsSpotifyCandidates,
   parseYouTubeSearchHtml,
   sanitizeSpotifyUrl,
@@ -48,23 +47,6 @@ assert.equal(parsedYt[0].title, 'Mon Chant Live');
 assert.equal(parsedYt[0].channel, 'Groupe Louange');
 assert.equal(parsedYt[0].duration, '5:12');
 assert.equal(parsedYt[1].id, 'xyz98765432');
-
-// Spotify extraction prioritizes url_citation and tracks over albums, deduplicates & ignores unsafe URLs
-const spotifyCandidates = extractSpotifyCandidates(
-  [
-    { url: 'https://open.spotify.com/album/1DFixLWuPkv3KT3TnV35m3', title: 'Album Test | Spotify' },
-    { url: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=xyz', title: 'Chant Test | Spotify' },
-    { url: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC', title: 'Doublon | Spotify' },
-    { url: 'https://malicious.site/track/4uLU6hMCjMI75M1A2tKUQC', title: 'Bad' },
-  ],
-  'Autre lien : https://open.spotify.com/track/7ouMYWpwJ422jRcDASZB7P',
-  5
-);
-assert.equal(spotifyCandidates.length, 3);
-assert.equal(spotifyCandidates[0].kind, 'track');
-assert.equal(spotifyCandidates[0].hintTitle, 'Chant Test');
-assert.equal(spotifyCandidates[1].id, '7ouMYWpwJ422jRcDASZB7P');
-assert.equal(spotifyCandidates[2].kind, 'album');
 
 // ReccoBeats Spotify parser validates URLs, deduplicates, and ranks exact artist/title above karaoke
 const rbCandidates = parseReccoBeatsSpotifyCandidates(

@@ -3,11 +3,13 @@ import { authFetch } from '../utils/authFetch';
 import { BIBLE_BOOKS, BibleBookInfo, OFFLINE_KEY_VERSES } from '../data/bibleBooksData';
 import { cleanBibleVerseText } from '../utils/presentationUtils';
 import { includesIgnoreAccents } from '../utils/songSearchUtils';
+import { safeStorageGet, safeStorageSet } from '../utils/safeStorage';
 
 export interface BibleTranslationInfo {
   id: string;
   name: string;
   shortName: string;
+  aliases?: string[];
   language: 'Français' | 'English' | 'Español';
   category: 'Domaine Public' | 'Licence / API';
   isOfflineReady: boolean;
@@ -32,7 +34,8 @@ export const BIBLE_TRANSLATIONS: BibleTranslationInfo[] = [
   {
     id: 'FRDBY',
     name: 'Bible de Darby',
-    shortName: 'Darby',
+    shortName: 'DRB',
+    aliases: ['Darby'],
     language: 'Français',
     category: 'Domaine Public',
     isOfflineReady: true,
@@ -42,7 +45,8 @@ export const BIBLE_TRANSLATIONS: BibleTranslationInfo[] = [
   {
     id: 'FROST',
     name: 'Jean-Frédéric Ostervald',
-    shortName: 'Ostervald',
+    shortName: 'OST',
+    aliases: ['Ostervald'],
     language: 'Français',
     category: 'Domaine Public',
     isOfflineReady: true,
@@ -86,7 +90,8 @@ export const BIBLE_TRANSLATIONS: BibleTranslationInfo[] = [
   {
     id: 'RV1960',
     name: 'Reina-Valera 1960',
-    shortName: 'RVR1960',
+    shortName: 'RVR60',
+    aliases: ['RVR1960', 'RVR'],
     language: 'Español',
     category: 'Domaine Public',
     isOfflineReady: true,
@@ -125,6 +130,19 @@ export const BIBLE_TRANSLATIONS: BibleTranslationInfo[] = [
   }
 ];
 
+export function findBibleTranslation(codeOrName?: string): BibleTranslationInfo | undefined {
+  if (!codeOrName) return undefined;
+  const clean = codeOrName.trim().toLowerCase();
+  if (!clean) return undefined;
+  return BIBLE_TRANSLATIONS.find(t =>
+    t.shortName.toLowerCase() === clean ||
+    t.id.toLowerCase() === clean ||
+    t.apiCode.toLowerCase() === clean ||
+    t.name.toLowerCase() === clean ||
+    Boolean(t.aliases?.some(a => a.toLowerCase() === clean))
+  );
+}
+
 export const DEFAULT_TRANSLATION = 'FRLSG';
 
 // Cache mémoire haute vitesse pour réponse < 5ms
@@ -151,7 +169,7 @@ export async function getChapterVerses(
 
   // 2. Vérification du cache localStorage
   try {
-    const rawLocal = localStorage.getItem(`bible_ch_${cacheKey}`);
+    const rawLocal = safeStorageGet(`bible_ch_${cacheKey}`);
     if (rawLocal) {
       const parsed = JSON.parse(rawLocal) as BibleVerseItem[];
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -218,7 +236,7 @@ export async function getChapterVerses(
   if (fetchedVerses.length > 0) {
     memoryChapterCache.set(cacheKey, fetchedVerses);
     try {
-      localStorage.setItem(`bible_ch_${cacheKey}`, JSON.stringify(fetchedVerses));
+      safeStorageSet(`bible_ch_${cacheKey}`, JSON.stringify(fetchedVerses));
     } catch {}
   }
 

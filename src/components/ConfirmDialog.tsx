@@ -1,8 +1,9 @@
 import React, { useId } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, Loader2, X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import { MODAL_BACKDROP_MOTION, SHEET_PANEL_MOTION } from '../utils/motionPresets';
 import { useModalEscape } from '../hooks/useModalEscape';
+import { AppButton } from './AppButton';
 
 export interface ConfirmDialogProps {
   isOpen: boolean;
@@ -82,39 +83,37 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
+              <AppButton
+                variant="ghost"
+                size="icon"
                 disabled={isConfirming}
                 onClick={onCancel}
                 aria-label="Fermer la fenêtre de confirmation"
-                className="w-8 h-8 -mr-1 -mt-1 flex items-center justify-center rounded-lg text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1F1F23] disabled:opacity-40 transition-colors cursor-pointer shrink-0"
+                className="-mr-1 -mt-1 shrink-0"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </AppButton>
             </div>
 
             <div className="mt-6 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
-              <button
-                type="button"
+              <AppButton
+                variant="secondary"
+                size="sm"
                 disabled={isConfirming}
                 onClick={onCancel}
-                className="w-full sm:w-auto min-h-[36px] px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#1F1F26] dark:hover:bg-[#2A2A34] text-slate-800 dark:text-gray-200 border border-slate-200 dark:border-[#2F2F38] font-semibold text-xs transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto min-h-[36px]"
               >
                 {cancelLabel}
-              </button>
-              <button
-                type="button"
-                disabled={isConfirming}
+              </AppButton>
+              <AppButton
+                variant={isDanger ? 'danger' : 'warning'}
+                size="sm"
+                loading={isConfirming}
                 onClick={() => void onConfirm()}
-                className={`w-full sm:w-auto min-h-[36px] px-3.5 py-1.5 rounded-lg font-bold text-xs text-white flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer whitespace-nowrap shadow-sm ${
-                  isDanger
-                    ? 'bg-rose-600 hover:bg-rose-500'
-                    : 'bg-amber-600 hover:bg-amber-500'
-                }`}
+                className="w-full sm:w-auto min-h-[36px]"
               >
-                {isConfirming && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
                 <span>{confirmLabel}</span>
-              </button>
+              </AppButton>
             </div>
           </motion.div>
         </motion.div>

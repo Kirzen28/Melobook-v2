@@ -39,11 +39,14 @@ import {
   isValidMediaId,
   PresentationStateStore,
   sanitizeLyricBlocks,
-  SlidingWindowRateLimiter
+  SlidingWindowRateLimiter,
+  validateBibleChapterParams
 } from './server/securityHelpers';
 import {
   createRateLimitMiddleware,
-  requireFirebaseAuth
+  requireAdminAuth,
+  requireFirebaseAuth,
+  requireNonAnonymousAuth
 } from './server/firebaseAuthMiddleware';
 
 dotenv.config();
@@ -75,7 +78,11 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json({ limit: '10mb' }));
+  const smallJsonParser = express.json({ limit: '512kb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/presentation-media') return next();
+    return smallJsonParser(req, res, next);
+  });
 
   // Serve FFmpeg WASM core files locally
   app.use('/api/ffmpeg-core', express.static(path.resolve('./node_modules/@ffmpeg/core/dist/esm'), {
@@ -90,14 +97,6 @@ async function startServer() {
   const aiLyricsLimiter = createRateLimitMiddleware(
     new SlidingWindowRateLimiter({ maxRequests: 15, windowMs: ONE_MIN_MS }),
     'Limite de requêtes IA atteinte. Patientez une minute avant de réessayer.'
-  );
-  const aiChangelogLimiter = createRateLimitMiddleware(
-    new SlidingWindowRateLimiter({ maxRequests: 10, windowMs: ONE_MIN_MS }),
-    'Limite de génération de changelog atteinte. Patientez une minute.'
-  );
-  const aiPdfLimiter = createRateLimitMiddleware(
-    new SlidingWindowRateLimiter({ maxRequests: 8, windowMs: ONE_MIN_MS }),
-    'Limite de conversions PDF par IA atteinte. Patientez une minute avant de réessayer.'
   );
   const externalSearchLimiter = createRateLimitMiddleware(
     new SlidingWindowRateLimiter({ maxRequests: 30, windowMs: ONE_MIN_MS }),
@@ -130,7 +129,7 @@ async function startServer() {
   });
 
   // Dynamic Open Graph endpoints for social crawlers
-  app.post('/api/open-graph/refresh', requireFirebaseAuth, ogRefreshLimiter, (_req, res) => {
+  app.post('/api/open-graph/refresh', requireFirebaseAuth, requireAdminAuth, ogRefreshLimiter, (_req, res) => {
     invalidateOpenGraphCache();
     res.json({ ok: true });
   });
@@ -355,22 +354,15 @@ async function startServer() {
 
   app.get('/api/bible/chapter', requireFirebaseAuth, proxyLimiter, async (req, res) => {
     try {
-      const rawTranslation = (req.query.translation as string) || 'FRLSG';
-      const aliasMap: Record<string, string> = {
-        'RVR1960': 'RV1960',
-        'LSG': 'FRLSG',
-        'Darby': 'FRDBY',
-        'BLA': 'LBLA',
-        'FROST': 'OST',
-        'Ostervald': 'OST'
-      };
-      const translation = aliasMap[rawTranslation] || rawTranslation;
-      const bookId = Number(req.query.bookId);
-      const chapter = Number(req.query.chapter);
-
-      if (!bookId || !chapter) {
-        return res.status(400).json({ error: 'bookId et chapter requis' });
+      const validated = validateBibleChapterParams(
+        req.query.translation,
+        req.query.bookId,
+        req.query.chapter
+      );
+      if ('error' in validated) {
+        return res.status(400).json({ error: validated.error });
       }
+      const { translation, bookId, chapter } = validated;
 
       const cacheKey = `${translation}_${bookId}_${chapter}`;
       if (bibleChapterCache.has(cacheKey)) {
@@ -609,8 +601,8 @@ async function startServer() {
       }
 
       const result = source
-        ? await searchMediaLinksBySource(q, source, getRawAiClient(), 5)
-        : await searchMediaLinks(q, getRawAiClient(), 5);
+        ? await searchMediaLinksBySource(q, source, 5)
+        : await searchMediaLinks(q, 5);
 
       const hasError = source
         ? Boolean(result.errors[source])
@@ -678,7 +670,7 @@ async function startServer() {
   });
 
   // Search external songs directly in real site directories
-  app.post('/api/external-search', requireFirebaseAuth, externalSearchLimiter, async (req, res) => {
+  app.post('/api/external-search', requireFirebaseAuth, requireNonAnonymousAuth, externalSearchLimiter, async (req, res) => {
     try {
       const { query, source } = req.body || {};
       if (!query || typeof query !== 'string' || !query.trim()) {
@@ -738,66 +730,16 @@ async function startServer() {
         }
       }
 
-      // 3. Fallback to AI musicological search for other custom sources if configured
-      const gemini = getGeminiFreeClient();
-      if (!gemini) {
-        return res.json({ results: [] });
-      }
-
-      const prompt = `Tu es un expert en partitions chrétiennes au format ChordPro pour le répertoire évangélique et francophone.
-L'utilisateur recherche des chants pour : "${q}". Source : ${source || 'Toutes les sources'}.
-Renvoie UNIQUEMENT les vrais chants existants de cet artiste ou avec ce titre au format JSON strict :
-[
-  {
-    "id": "ext-ai-1",
-    "title": "Titre officiel",
-    "artist": "Artiste ou groupe",
-    "source": "${source || 'Shir.fr'}",
-    "key": "G",
-    "tempo": 72,
-    "timeSignature": "4/4",
-    "tags": ["Louange", "Adoration"],
-    "snippet": "Extrait des paroles réelles",
-    "contentChordPro": "{title: Titre}\\n{artist: Artiste}\\n{key: G}\\n{tempo: 72}\\n\\n[G]Paroles avec accords..."
-  }
-]
-Ne JAMAIS inventer de faux titres. Réponds uniquement avec un tableau JSON valide.`;
-
-      const rawText = await gemini.generateJsonText({
-        taskKey: 'external-search',
-        prompt
-      });
-
-      let results: any[] = [];
-      try {
-        results = JSON.parse(rawText);
-      } catch {
-        const match = rawText.match(/\[[\s\S]*\]/);
-        if (match) {
-          try { results = JSON.parse(match[0]); } catch {}
-        }
-      }
-
-      if (!Array.isArray(results) && typeof results === 'object' && results !== null) {
-        results = (results as any).results || (results as any).songs || [];
-      }
-
-      return res.json({ results: Array.isArray(results) ? results : [] });
+      return res.json({ results: [], total: 0, source: source || 'all' });
     } catch (error: any) {
       console.error('Erreur API external-search:', error);
-      const formatted = formatGeminiError(error);
-      return res.status(formatted.status).json({ error: formatted.message });
+      return res.status(500).json({ error: 'Erreur lors de la recherche externe.' });
     }
   });
 
   // Traduction automatique de paroles de chants pour le mode projection (tokens gratuits Gemini)
-  app.post('/api/translate-lyrics', requireFirebaseAuth, aiLyricsLimiter, async (req, res) => {
+  app.post('/api/translate-lyrics', requireFirebaseAuth, requireNonAnonymousAuth, aiLyricsLimiter, async (req, res) => {
     try {
-      if ((req as { authSignInProvider?: string }).authSignInProvider === 'anonymous') {
-        return res.status(403).json({
-          error: 'Seuls les membres connectés peuvent lancer une nouvelle traduction IA.'
-        });
-      }
       const { title, sourceLanguage, targetLanguage, blocks } = req.body || {};
 
       if (!targetLanguage || typeof targetLanguage !== 'string' || !targetLanguage.trim() || targetLanguage.trim().length > 60) {
@@ -893,14 +835,18 @@ ${JSON.stringify(promptBlocks)}`;
         blocks: translatedBlocks
       });
     } catch (err: any) {
-      console.error('Erreur /api/translate-lyrics:', err);
       const formatted = formatGeminiError(err);
+      if (formatted.status === 402 || formatted.status === 429) {
+        console.warn(`Limite API /api/translate-lyrics (${formatted.status}):`, formatted.message);
+      } else {
+        console.error('Erreur /api/translate-lyrics:', err);
+      }
       return res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
   // Alignement logique par IA entre un chant principal et un chant lié (structures différentes, mêmes paroles)
-  app.post('/api/align-linked-lyrics', requireFirebaseAuth, aiLyricsLimiter, async (req, res) => {
+  app.post('/api/align-linked-lyrics', requireFirebaseAuth, requireNonAnonymousAuth, aiLyricsLimiter, async (req, res) => {
     try {
       const {
         primaryTitle,
@@ -953,6 +899,7 @@ ${JSON.stringify(sanitizedSecondary)}`;
 
       const rawText = await gemini.generateJsonText({
         taskKey: 'align-linked-lyrics',
+        models: TRANSLATION_MODELS,
         prompt,
         systemInstruction:
           'Tu es un spécialiste de l’alignement bilingue de chants chrétiens. Tu réponds uniquement en JSON conforme au schéma demandé, en conservant exactement le nombre de blocs et le nombre exact de lignes par bloc du chant principal.',
@@ -1011,276 +958,12 @@ ${JSON.stringify(sanitizedSecondary)}`;
         blocks: alignedBlocks
       });
     } catch (err: any) {
-      console.error('Erreur /api/align-linked-lyrics:', err);
       const formatted = formatGeminiError(err);
-      return res.status(formatted.status).json({ error: formatted.message });
-    }
-  });
-
-  // Génération automatique de note de version (Nouveautés, Améliorations, Corrections) par IA
-  app.post('/api/generate-changelog', requireFirebaseAuth, aiChangelogLimiter, async (req, res) => {
-    try {
-      const { roadmapItems, notes, latestVersion } = req.body || {};
-
-      const cleanItems = (Array.isArray(roadmapItems) ? roadmapItems : [])
-        .slice(0, 30)
-        .map((item: any) => ({
-          category: item?.category === 'bug' ? 'bug' : 'idea',
-          featureName: typeof item?.featureName === 'string' ? item.featureName.trim().slice(0, 80) : '',
-          title: typeof item?.title === 'string' ? item.title.trim().slice(0, 160) : '',
-          description: typeof item?.description === 'string' ? item.description.trim().slice(0, 600) : ''
-        }))
-        .filter((item) => item.title.length > 0 || item.description.length > 0);
-
-      const cleanNotes = typeof notes === 'string' ? notes.trim().slice(0, 4000) : '';
-      const cleanLatestVersion = typeof latestVersion === 'string' ? latestVersion.trim().slice(0, 40) : '';
-
-      if (cleanItems.length === 0 && !cleanNotes) {
-        return res.status(400).json({
-          error: 'Sélectionnez au moins un ticket Roadmap ou saisissez quelques notes pour générer la publication.'
-        });
+      if (formatted.status === 402 || formatted.status === 429) {
+        console.warn(`Limite API /api/align-linked-lyrics (${formatted.status}):`, formatted.message);
+      } else {
+        console.error('Erreur /api/align-linked-lyrics:', err);
       }
-
-      const gemini = getGeminiFreeClient();
-      if (!gemini) {
-        return res.status(500).json({ error: 'Clé API Gemini non configurée dans Settings > Secrets.' });
-      }
-
-      const prompt = `Tu rédiges la prochaine note de version de l'application Melobook (gestion de répertoire musical, planning de répétitions et projection scénique).
-${cleanLatestVersion ? `Dernière version publiée : ${cleanLatestVersion}\n` : ''}
-Sources fournies par l'administrateur :
-1) Tickets Roadmap & Bugs terminés inclus :
-${cleanItems.length > 0 ? JSON.stringify(cleanItems, null, 2) : 'Aucun ticket sélectionné.'}
-
-2) Notes libres / précisions de l'administrateur :
-${cleanNotes || 'Aucune note complémentaire.'}
-
-Consignes strictes :
-- Rédige tout en français naturel, clair et positif pour les utilisateurs finaux (musiciens, chantres, responsables, techniciens régie) — sans jargon technique interne ni identifiants de tickets.
-- "title" : un titre court et percutant résumant les évolutions majeures (max 120 caractères).
-- "summary" : un court paragraphe introductif d'une ou deux phrases (max 300 caractères).
-- Classe chaque changement dans la bonne liste (1 phrase concise par puce, sans puce ni tiret en début de chaîne, max 220 caractères par ligne) :
-  * "features" (Nouveautés) : nouvelles fonctionnalités ou nouveaux écrans/outils ajoutés.
-  * "improvements" (Améliorations) : optimisations d'ergonomie, de rapidité, d'affichage ou de flux existants.
-  * "fixes" (Corrections) : bugs corrigés (y compris les tickets de catégorie "bug").
-- Ne duplique pas un même point entre deux catégories et n'invente rien qui ne soit présent dans les sources fournies.
-- Il doit y avoir au moins 1 élément non vide au total dans features, improvements ou fixes.`;
-
-      const rawText = await gemini.generateJsonText({
-        taskKey: 'generate-changelog',
-        prompt,
-        systemInstruction:
-          'Tu es un responsable produit rédigeant des notes de version claires et structurées en français. Tu réponds uniquement en JSON valide conforme au schéma fourni.',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            title: { type: Type.STRING },
-            summary: { type: Type.STRING },
-            features: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
-            improvements: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            },
-            fixes: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING }
-            }
-          },
-          required: ['title', 'summary', 'features', 'improvements', 'fixes']
-        }
-      });
-
-      let parsed: any;
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        const match = rawText.match(/\{[\s\S]*\}/);
-        if (!match) {
-          return res.status(502).json({ error: 'Réponse JSON invalide du modèle de génération.' });
-        }
-        parsed = JSON.parse(match[0]);
-      }
-
-      const cleanList = (arr: unknown): string[] =>
-        (Array.isArray(arr) ? arr : [])
-          .map((item) => String(item ?? '').replace(/^\s*[-•*]\s*/, '').trim().slice(0, 300))
-          .filter((item) => item.length > 0)
-          .slice(0, 30);
-
-      const features = cleanList(parsed?.features);
-      const improvements = cleanList(parsed?.improvements);
-      const fixes = cleanList(parsed?.fixes);
-
-      if (features.length + improvements.length + fixes.length === 0) {
-        return res.status(502).json({
-          error: "L'IA n'a extrait aucun changement exploitable. Ajoutez quelques précisions dans vos notes."
-        });
-      }
-
-      return res.json({
-        ok: true,
-        draft: {
-          title: String(parsed?.title || 'Mise à jour Melobook').trim().slice(0, 160),
-          summary: String(parsed?.summary || '').trim().slice(0, 1000),
-          features,
-          improvements,
-          fixes
-        }
-      });
-    } catch (err: any) {
-      console.error('Erreur /api/generate-changelog:', err);
-      const formatted = formatGeminiError(err);
-      return res.status(formatted.status).json({ error: formatted.message });
-    }
-  });
-
-  // Conversion multimodale d'un PDF (texte ou scan) vers un chant Melobook au format ChordPro via Gemini
-  app.post('/api/convert-pdf-to-song', requireFirebaseAuth, aiPdfLimiter, async (req, res) => {
-    const MAX_PDF_BYTES = 7 * 1024 * 1024;
-    try {
-      const { fileName, pdfBase64 } = req.body || {};
-      const cleanFileName = typeof fileName === 'string' ? fileName.trim().slice(0, 180) : 'document.pdf';
-      const rawBase64 = typeof pdfBase64 === 'string'
-        ? pdfBase64.trim().replace(/^data:application\/pdf;base64,/i, '')
-        : '';
-
-      if (!rawBase64 || !/^[A-Za-z0-9+/=\s]+$/.test(rawBase64)) {
-        return res.status(400).json({ error: 'Contenu PDF invalide ou manquant.' });
-      }
-
-      const compactBase64 = rawBase64.replace(/\s+/g, '');
-      const pdfBuffer = Buffer.from(compactBase64, 'base64');
-      if (pdfBuffer.length === 0) {
-        return res.status(400).json({ error: 'Le fichier PDF est vide.' });
-      }
-      if (pdfBuffer.length > MAX_PDF_BYTES) {
-        return res.status(413).json({
-          error: 'Le fichier PDF dépasse la limite de 7 Mo pour la conversion IA. Essayez le mode Local ou compressez le PDF.'
-        });
-      }
-      if (pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
-        return res.status(400).json({ error: 'Le fichier transmis n’est pas un document PDF valide.' });
-      }
-
-      const ai = getRawAiClient();
-      if (!ai) {
-        return res.status(500).json({ error: 'Clé API Gemini non configurée dans Settings > Secrets.' });
-      }
-
-      const prompt = `Convertis cette partition / feuille de chant PDF (nom du fichier : "${cleanFileName}") en chant Melobook au format ChordPro strict.
-
-Règles impératives :
-1. Extrais les métadonnées visibles : "title", "artist", "key" (notation anglaise ex: C, G, Eb, Am, F#m ; "C" si introuvable), "tempo" (nombre entier BPM ou null si absent), "timeSignature" (ex: "4/4", "3/4", "6/8" ; "4/4" si absent), "language" (code ISO majuscule parmi FR, EN, ES, PT, DE, IT, HE, HT, OTHER), "ccli" (chaîne vide si absent), "copyright" (chaîne vide si absent).
-2. Reconstruis l'intégralité du chant dans "contentChordPro" dans l'ordre exact de lecture (en gérant correctement les colonnes, répétitions lisibles et sauts de page).
-3. Place chaque accord entre crochets directement à sa position syllabique dans la ligne de paroles : ex. "[G]Voici la pre[C]mière ligne" (ne laisse pas de ligne d'accords flottante au-dessus des paroles). Pour les passages instrumentaux sans paroles, écris les accords entre crochets espacés : ex. "[G] [C] [Em] [D]".
-4. Convertis les accords en notation anglaise (Do=C, Ré=D, Mi=E, Fa=F, Sol=G, La=A, Si=B) tout en conservant les extensions/basses (m, 7, maj7, sus4, /F#, etc.).
-5. Structure chaque section avec les directives ChordPro Melobook :
-   - Intro / Outro / Instrumental / Interlude / Tag / Pré-refrain / Couplet : "{c: Nom de la section}" (ex: "{c: Couplet 1}", "{c: Intro}").
-   - Refrain / Chorus : "{soc}" (ou "{soc: Refrain}" s'il est numéroté) puis les lignes puis "{eoc}".
-   - Pont / Bridge : "{sob}" (ou "{sob: Pont}") puis les lignes puis "{eob}".
-6. N'inclus PAS les balises {title:...}, {artist:...}, {key:...}, {tempo:...}, {time:...}, {ccli:...}, {copyright:...} dans "contentChordPro" (elles sont renvoyées dans les champs JSON dédiés).
-7. N'invente jamais de paroles ou d'accords absents du document. Si le PDF contient un seul avertissement utile (ex: page partiellement illisible, partition sans accords, plusieurs chants détectés), ajoute-le dans "warnings".`;
-
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        store: false,
-        input: [
-          {
-            type: 'document',
-            mime_type: 'application/pdf',
-            data: compactBase64
-          },
-          {
-            type: 'text',
-            text: prompt
-          }
-        ],
-        system_instruction:
-          'Tu es un expert en transcription musicale et en syntaxe ChordPro pour Melobook. Tu réponds exclusivement en JSON valide conforme au schéma fourni.',
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              title: { type: 'string' },
-              artist: { type: 'string' },
-              key: { type: 'string' },
-              tempo: { type: ['integer', 'null'] },
-              timeSignature: { type: 'string' },
-              language: { type: 'string' },
-              ccli: { type: 'string' },
-              copyright: { type: 'string' },
-              contentChordPro: { type: 'string' },
-              warnings: {
-                type: 'array',
-                items: { type: 'string' }
-              }
-            },
-            required: ['title', 'artist', 'key', 'tempo', 'timeSignature', 'language', 'ccli', 'copyright', 'contentChordPro', 'warnings']
-          }
-        }
-      });
-
-      const rawText = (interaction.output_text || '').trim();
-      if (!rawText) {
-        return res.status(502).json({ error: 'Réponse vide du modèle Gemini.' });
-      }
-
-      let parsed: any;
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        const match = rawText.match(/\{[\s\S]*\}/);
-        if (!match) {
-          return res.status(502).json({ error: 'Réponse JSON invalide du modèle Gemini.' });
-        }
-        parsed = JSON.parse(match[0]);
-      }
-
-      const contentChordPro = String(parsed?.contentChordPro || '').trim();
-      if (!contentChordPro) {
-        return res.status(422).json({
-          error: 'Aucun contenu de chant exploitable n’a été extrait de ce PDF.'
-        });
-      }
-
-      const rawTempo = parsed?.tempo;
-      const tempo =
-        typeof rawTempo === 'number' && Number.isFinite(rawTempo) && rawTempo >= 30 && rawTempo <= 300
-          ? Math.round(rawTempo)
-          : null;
-
-      const allowedLangs = new Set(['FR', 'EN', 'ES', 'PT', 'DE', 'IT', 'HE', 'HT', 'OTHER']);
-      const rawLang = String(parsed?.language || 'FR').trim().toUpperCase();
-      const language = allowedLangs.has(rawLang) ? rawLang : 'FR';
-
-      const warnings = (Array.isArray(parsed?.warnings) ? parsed.warnings : [])
-        .map((w: any) => String(w || '').trim().slice(0, 240))
-        .filter(Boolean)
-        .slice(0, 5);
-
-      return res.json({
-        ok: true,
-        song: {
-          title: String(parsed?.title || cleanFileName.replace(/\.pdf$/i, '')).trim().slice(0, 180) || 'Nouveau Chant',
-          artist: String(parsed?.artist || '').trim().slice(0, 180),
-          key: String(parsed?.key || 'C').trim().slice(0, 16) || 'C',
-          tempo,
-          timeSignature: String(parsed?.timeSignature || '4/4').trim().slice(0, 12) || '4/4',
-          language,
-          ccli: String(parsed?.ccli || '').trim().slice(0, 40),
-          copyright: String(parsed?.copyright || '').trim().slice(0, 240),
-          contentChordPro: contentChordPro.slice(0, 60000),
-          warnings
-        }
-      });
-    } catch (err: any) {
-      console.error('Erreur /api/convert-pdf-to-song:', err);
-      const formatted = formatGeminiError(err);
       return res.status(formatted.status).json({ error: formatted.message });
     }
   });

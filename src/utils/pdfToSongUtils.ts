@@ -1,10 +1,7 @@
 import { cleanImportedChordPro } from './chordUtils';
 import { detectSongLanguage } from './languageUtils';
 
-export const MAX_GEMINI_PDF_BYTES = 7 * 1024 * 1024;
-
-export type PdfConversionMethod = 'local' | 'gemini';
-export type PdfConversionMode = 'local' | 'gemini' | 'compare';
+export type PdfConversionMethod = 'local';
 
 export interface PdfPositionedTextItem {
   str: string;
@@ -443,17 +440,4 @@ export async function convertPdfLocally(file: File): Promise<PdfSongResult> {
 
   const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
   return buildLocalSongFromExtractedText(allLines.join('\n'), file.name, durationMs);
-}
-
-export function readFileAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      const idx = result.indexOf(',');
-      resolve(idx >= 0 ? result.slice(idx + 1) : result);
-    };
-    reader.onerror = () => reject(new Error('Impossible de lire le fichier PDF.'));
-    reader.readAsDataURL(file);
-  });
 }

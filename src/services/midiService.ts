@@ -6,6 +6,7 @@ import {
   MidiEventData, 
   DEFAULT_MIDI_MAPPINGS 
 } from '../types/midi';
+import { safeStorageGet, safeStorageSet } from '../utils/safeStorage';
 
 const STORAGE_KEY = 'melobook_midi_settings_v1';
 
@@ -132,7 +133,7 @@ export class MidiService {
 
   private loadSettings(): void {
     try {
-      const stored = localStorage.getItem(STORAGE_KEY);
+      const stored = safeStorageGet(STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed && Array.isArray(parsed.mappings)) {
@@ -151,7 +152,7 @@ export class MidiService {
 
   private saveSettings(): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.settings));
+      safeStorageSet(STORAGE_KEY, JSON.stringify(this.settings));
     } catch (e) {
       console.warn('Failed to save MIDI settings to localStorage:', e);
     }

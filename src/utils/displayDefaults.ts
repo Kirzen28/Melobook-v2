@@ -1,5 +1,6 @@
 import React from 'react';
 import { DisplaySettings, SectionColors, SectionBorders, SongMetadataVisibility } from '../types';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export const DEFAULT_SECTION_BORDERS: SectionBorders = {
   left: true,
@@ -183,7 +184,7 @@ export function getSectionBorderStyles(secColor: string, borders?: SectionBorder
  */
 export function loadSavedDisplaySettings(): DisplaySettings {
   try {
-    const raw = localStorage.getItem('songbook_display_settings');
+    const raw = safeStorageGet('songbook_display_settings');
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
@@ -208,7 +209,7 @@ export function loadSavedDisplaySettings(): DisplaySettings {
  */
 export function saveDisplaySettings(settings: DisplaySettings): void {
   try {
-    localStorage.setItem('songbook_display_settings', JSON.stringify(settings));
+    safeStorageSet('songbook_display_settings', JSON.stringify(settings));
   } catch (e) {
     console.error('Failed to save display settings', e);
   }

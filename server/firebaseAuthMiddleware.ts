@@ -4,10 +4,13 @@ import path from 'path';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import type { SlidingWindowRateLimiter } from './securityHelpers';
+import { MAIN_ADMIN_EMAIL } from '../src/utils/roadmapUtils';
 
 export interface AuthenticatedRequest extends Request {
   authUid?: string;
   authSignInProvider?: string;
+  authEmail?: string;
+  authEmailVerified?: boolean;
 }
 
 let cachedAuth: Auth | null = null;
@@ -57,6 +60,8 @@ export async function requireFirebaseAuth(
     const decoded = await getFirebaseAdminAuth().verifyIdToken(token);
     req.authUid = decoded.uid;
     req.authSignInProvider = decoded.firebase?.sign_in_provider;
+    req.authEmail = typeof decoded.email === 'string' ? decoded.email.toLowerCase() : undefined;
+    req.authEmailVerified = decoded.email_verified === true;
     next();
   } catch {
     res.status(401).json({
@@ -64,6 +69,47 @@ export async function requireFirebaseAuth(
       code: 'FIREBASE_AUTH_REQUIRED',
     });
   }
+}
+
+export function requireNonAnonymousAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): void {
+  if (!req.authUid) {
+    res.status(401).json({
+      error: 'Authentification requise pour accéder à cette ressource.',
+      code: 'FIREBASE_AUTH_REQUIRED',
+    });
+    return;
+  }
+  if (req.authSignInProvider === 'anonymous') {
+    res.status(403).json({
+      error: 'Seuls les comptes membres connectés peuvent accéder à cette action.',
+      code: 'MEMBER_AUTH_REQUIRED',
+    });
+    return;
+  }
+  next();
+}
+
+export function requireAdminAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): void {
+  if (
+    !req.authUid ||
+    !req.authEmailVerified ||
+    req.authEmail !== MAIN_ADMIN_EMAIL.toLowerCase()
+  ) {
+    res.status(403).json({
+      error: 'Action réservée à l’administrateur principal.',
+      code: 'ADMIN_AUTH_REQUIRED',
+    });
+    return;
+  }
+  next();
 }
 
 export function createRateLimitMiddleware(

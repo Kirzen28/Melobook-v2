@@ -51,6 +51,7 @@ import {
   registerPresentationRelayHook
 } from '../utils/presentationUtils';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { safeStorageGet, safeStorageSet } from '../utils/safeStorage';
 
 type StageCueListener = (cue: StageCuePayload) => void;
 
@@ -126,14 +127,14 @@ export const LocalSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [initialPanelTab, setInitialPanelTab] = useState<'live' | 'qr' | 'file'>('live');
   const [deviceName, setDeviceNameState] = useState<string>(() => {
     try {
-      const saved = localStorage.getItem(DEVICE_NAME_KEY);
+      const saved = safeStorageGet(DEVICE_NAME_KEY);
       if (saved) return saved.slice(0, 24);
     } catch {}
     return getDefaultDeviceName(currentUser?.displayName);
   });
   const [role, setRoleState] = useState<SyncRole>(() => {
     try {
-      const saved = localStorage.getItem(ROLE_KEY);
+      const saved = safeStorageGet(ROLE_KEY);
       if (saved === 'leader' || saved === 'musician' || saved === 'regie') return saved;
     } catch {}
     return 'musician';
@@ -183,7 +184,7 @@ export const LocalSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const safe = (name || '').trim().slice(0, 24) || 'Appareil';
     setDeviceNameState(safe);
     try {
-      localStorage.setItem(DEVICE_NAME_KEY, safe);
+      safeStorageSet(DEVICE_NAME_KEY, safe);
     } catch {}
     hubRef.current?.setLocalProfile(safe, roleRef.current);
   }, []);
@@ -191,7 +192,7 @@ export const LocalSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const setRole = useCallback((nextRole: SyncRole) => {
     setRoleState(nextRole);
     try {
-      localStorage.setItem(ROLE_KEY, nextRole);
+      safeStorageSet(ROLE_KEY, nextRole);
     } catch {}
     hubRef.current?.setLocalProfile(deviceName, nextRole);
   }, [deviceName]);

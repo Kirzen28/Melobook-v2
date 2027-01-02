@@ -29,6 +29,7 @@ import { SetlistPdfModal } from './SetlistPdfModal';
 import { LiveSetlistPlayer } from './LiveSetlistPlayer';
 import { DarkDateInput } from './SetlistDatePickerModal';
 import { useModalEscape } from '../hooks/useModalEscape';
+import { AppButton } from './AppButton';
 import {
   PlanningEventTypeSelector,
   PlanningLeadMemberSelect,
@@ -822,16 +823,17 @@ export const SetlistsView: React.FC = () => {
           )}
 
           {canManageSetlists && (
-            <button
-              type="button"
+            <AppButton
+              variant="primary"
+              size="sm"
               onClick={handleOpenQuickCreate}
               aria-label="Nouvelle setlist"
               title="Nouvelle setlist"
-              className="w-9 h-9 sm:w-auto sm:h-[34px] flex items-center justify-center gap-1.5 sm:px-3 rounded-lg sm:rounded-md bg-blue-600 hover:bg-blue-500 border border-blue-500 text-white font-semibold text-xs shadow-xs transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 whitespace-nowrap shrink-0 cursor-pointer"
+              className="w-9 h-9 p-0 sm:w-auto sm:h-[34px] sm:px-3 shrink-0"
+              leftIcon={<Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />}
             >
-              <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
               <span className="hidden sm:inline">Nouvelle setlist</span>
-            </button>
+            </AppButton>
           )}
         </div>
       </div>

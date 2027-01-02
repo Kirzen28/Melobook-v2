@@ -1,4 +1,5 @@
 import React, { Component, ReactNode, ErrorInfo } from 'react';
+import { safeSessionClear, safeStorageClear } from '../utils/safeStorage';
 
 interface Props {
   children: ReactNode;
@@ -70,8 +71,8 @@ export class ErrorBoundary extends Component<Props, State> {
                 if ('serviceWorker' in navigator) {
                   navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister()));
                 }
-                localStorage.clear();
-                sessionStorage.clear();
+                safeStorageClear();
+                safeSessionClear();
                 window.location.reload();
               }}
               className="px-4 py-2.5 rounded-lg bg-slate-200 dark:bg-[#1C1C22] border border-slate-300 dark:border-[#333] text-slate-700 dark:text-gray-300 text-xs font-semibold hover:bg-slate-300 dark:hover:bg-[#27272E] transition-colors cursor-pointer"

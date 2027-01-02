@@ -52,7 +52,6 @@ const SOURCE_OPTIONS: Array<{
   { id: 'all', label: 'Tous les sites', badge: 'Multi-sources', color: 'bg-blue-600/20 text-blue-700 dark:text-blue-300 border-blue-500/30', icon: Globe },
   { id: 'Shir.fr', label: 'Shir.fr', badge: 'Louange FR', color: 'bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border-emerald-500/30', icon: BookOpen },
   { id: 'WorshipTogether', label: 'WorshipTogether', badge: 'Worship EN', color: 'bg-purple-600/20 text-purple-700 dark:text-purple-300 border-purple-500/30', icon: Music },
-  { id: 'JEM / Recueils', label: 'JEM / Recueils', badge: 'Cantiques', color: 'bg-amber-600/20 text-amber-700 dark:text-amber-300 border-amber-500/30', icon: BookOpen },
   { id: 'Ultimate Guitar', label: 'Ultimate Guitar', badge: 'Tablatures', color: 'bg-rose-600/20 text-rose-700 dark:text-rose-300 border-rose-500/30', icon: Music },
   { id: 'LaCuerda', label: 'LaCuerda', badge: 'Alabanza ES', color: 'bg-orange-600/20 text-orange-700 dark:text-orange-300 border-orange-500/30', icon: Globe },
   { id: 'Cifra Club', label: 'Cifra Club', badge: 'Cifras PT/ES/EN', color: 'bg-lime-600/20 text-lime-300 border-lime-500/30', icon: Music },

@@ -17,6 +17,7 @@ import {
 import { DEFAULT_REGIE_ROLES, resolveEffectiveRegieRoles } from './memberSkillsUtils';
 import { includesAllTokensIgnoreAccents } from './songSearchUtils';
 import { compareMembersByFirstName, formatMemberDisplayName } from './memberNameUtils';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export const PLANNING_POLE_ORDER: PlanningPole[] = ['musique', 'chant', 'regie'];
 
@@ -1509,7 +1510,7 @@ export function sanitizePlanningEventTypesConfig(raw: unknown): PlanningEventTyp
 export function readCachedPlanningEventTypesConfig(): PlanningEventTypesConfig {
   if (typeof window === 'undefined') return DEFAULT_PLANNING_EVENT_TYPES_CONFIG;
   try {
-    const raw = localStorage.getItem(PLANNING_EVENT_TYPES_CACHE_KEY);
+    const raw = safeStorageGet(PLANNING_EVENT_TYPES_CACHE_KEY);
     if (!raw) return DEFAULT_PLANNING_EVENT_TYPES_CONFIG;
     return sanitizePlanningEventTypesConfig(JSON.parse(raw));
   } catch {
@@ -1520,7 +1521,7 @@ export function readCachedPlanningEventTypesConfig(): PlanningEventTypesConfig {
 export function writeCachedPlanningEventTypesConfig(config: PlanningEventTypesConfig): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(
+    safeStorageSet(
       PLANNING_EVENT_TYPES_CACHE_KEY,
       JSON.stringify({
         id: 'event_types',
@@ -1559,3 +1560,20 @@ export function buildDefaultPlanningEventTitle(params: {
   const full = period ? `${baseLabel} · ${period}` : baseLabel;
   return full.slice(0, 200);
 }
+
+export function applySlotResponses(assignment: PlanningAssignment): PlanningAssignment {
+  const responses = assignment.slotResponses;
+  if (!responses || !assignment.slots?.length) return assignment;
+  let changed = false;
+  const slots = assignment.slots.map((slot) => {
+    const memberResponses = slot.uid ? responses[slot.uid] : undefined;
+    const status = memberResponses ? memberResponses[slot.id] : undefined;
+    if (status && (status === 'assigned' || status === 'confirmed' || status === 'declined') && status !== slot.status) {
+      changed = true;
+      return { ...slot, status };
+    }
+    return slot;
+  });
+  return changed ? { ...assignment, slots } : assignment;
+}
+

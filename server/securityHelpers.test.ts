@@ -7,6 +7,7 @@ import {
   PresentationStateStore,
   sanitizeLyricBlocks,
   SlidingWindowRateLimiter,
+  validateBibleChapterParams,
 } from './securityHelpers';
 
 // 1. SlidingWindowRateLimiter
@@ -170,6 +171,28 @@ import {
     Array.from({ length: 35 }, () => ({ sectionTitle: 'V', lines: ['a'.repeat(500)] }))
   );
   assert.equal(tooLong.ok, false);
+}
+
+// 5. validateBibleChapterParams allowlist and integer bounds
+{
+  assert.deepEqual(validateBibleChapterParams('LSG', '19', '23'), {
+    ok: true,
+    translation: 'FRLSG',
+    bookId: 19,
+    chapter: 23,
+  });
+  assert.deepEqual(validateBibleChapterParams(undefined, 1, 1), {
+    ok: true,
+    translation: 'FRLSG',
+    bookId: 1,
+    chapter: 1,
+  });
+  assert.equal(validateBibleChapterParams('../evil', 1, 1).ok, false);
+  assert.equal(validateBibleChapterParams('FRLSG', 0, 1).ok, false);
+  assert.equal(validateBibleChapterParams('FRLSG', 67, 1).ok, false);
+  assert.equal(validateBibleChapterParams('FRLSG', 1.5, 1).ok, false);
+  assert.equal(validateBibleChapterParams('FRLSG', 1, 0).ok, false);
+  assert.equal(validateBibleChapterParams('FRLSG', 1, 151).ok, false);
 }
 
 console.log('securityHelpers.test.ts: all assertions passed');

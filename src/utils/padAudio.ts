@@ -4,6 +4,7 @@
 
 import { CustomPad } from '../types';
 import { getAudioArrayBufferFromIndexedDB, saveAudioBlobToIndexedDB } from './indexedDB';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export type PadPresetId = 'foundations_rewakens' | 'classic_warm' | 'ambient_shimmer' | 'deep_organ' | 'celestial_strings' | 'soft_sine';
 
@@ -92,7 +93,7 @@ class PadAudioEngine {
   private isLooping: boolean = true;
   private crossfadeDuration: number = (() => {
     try {
-      const saved = typeof window !== 'undefined' ? localStorage.getItem('melobook_pad_crossfade_duration') : null;
+      const saved = typeof window !== 'undefined' ? safeStorageGet('melobook_pad_crossfade_duration') : null;
       if (saved) {
         const val = parseFloat(saved);
         if (!isNaN(val) && val >= 0.2 && val <= 8.0) return val;
@@ -179,7 +180,7 @@ class PadAudioEngine {
     this.crossfadeDuration = Math.max(0.2, Math.min(6.0, sec));
     try {
       if (typeof window !== 'undefined') {
-        localStorage.setItem('melobook_pad_crossfade_duration', String(this.crossfadeDuration));
+        safeStorageSet('melobook_pad_crossfade_duration', String(this.crossfadeDuration));
       }
     } catch {}
     this.notify();

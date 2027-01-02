@@ -103,6 +103,7 @@ import {
   formatMemberDisplayName,
   splitMemberNameParts
 } from '../utils/memberNameUtils';
+import { safeStorageGet, safeStorageSet } from '../utils/safeStorage';
 
 export const MembersDirectory: React.FC = () => {
   const {
@@ -140,7 +141,7 @@ export const MembersDirectory: React.FC = () => {
   const [membersSubTab, setMembersSubTab] = useState<'directory' | 'org'>('directory');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>(() => {
     try {
-      const saved = window.localStorage.getItem('melobook_members_view_mode');
+      const saved = safeStorageGet('melobook_members_view_mode');
       return saved === 'table' ? 'table' : 'cards';
     } catch {
       return 'cards';
@@ -447,7 +448,7 @@ export const MembersDirectory: React.FC = () => {
   const handleSetViewMode = (mode: 'cards' | 'table') => {
     setViewMode(mode);
     try {
-      window.localStorage.setItem('melobook_members_view_mode', mode);
+      safeStorageSet('melobook_members_view_mode', mode);
     } catch {
       // Ignore storage quota / privacy mode errors
     }

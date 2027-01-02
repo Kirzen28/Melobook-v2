@@ -171,6 +171,73 @@ export const selectDefaultRoadmapItemsForRelease = (
     .map((item) => item.id);
 };
 
+export interface ChangelogDraft {
+  title: string;
+  summary: string;
+  features: string[];
+  improvements: string[];
+  fixes: string[];
+}
+
+export const buildDeterministicChangelogDraft = (
+  roadmapItems: ReadonlyArray<Pick<RoadmapItem, 'category' | 'title' | 'description' | 'featureName'>>,
+  notes = ''
+): ChangelogDraft => {
+  const features: string[] = [];
+  const improvements: string[] = [];
+  const fixes: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (list: string[], raw: string) => {
+    const clean = raw.replace(/^\s*[-•*]\s*/, '').trim().slice(0, CHANGELOG_LINE_MAX);
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key) || list.length >= CHANGELOG_MAX_ITEMS_PER_CATEGORY) return;
+    seen.add(key);
+    list.push(clean);
+  };
+
+  for (const item of roadmapItems) {
+    const title = (item.title || '').trim();
+    const feature = (item.featureName || '').trim();
+    const fallback = (item.description || '').trim();
+    const label = title ? (feature ? `${feature} : ${title}` : title) : fallback;
+    if (item.category === 'bug') {
+      pushUnique(fixes, label);
+    } else {
+      pushUnique(features, label);
+    }
+  }
+
+  const noteLines = notes
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[-•*]\s*/, '').trim())
+    .filter(Boolean);
+
+  for (const line of noteLines) {
+    if (/^(fix|corrig|bug|répar|resol)/i.test(line)) {
+      pushUnique(fixes, line);
+    } else if (/^(ajout|nouve|new|feat)/i.test(line)) {
+      pushUnique(features, line);
+    } else {
+      pushUnique(improvements, line);
+    }
+  }
+
+  const parts: string[] = [];
+  if (features.length > 0) parts.push(`${features.length} nouveauté${features.length > 1 ? 's' : ''}`);
+  if (improvements.length > 0) parts.push(`${improvements.length} amélioration${improvements.length > 1 ? 's' : ''}`);
+  if (fixes.length > 0) parts.push(`${fixes.length} correction${fixes.length > 1 ? 's' : ''}`);
+
+  const summary = parts.length > 0
+    ? `Cette mise à jour regroupe ${parts.join(', ')}.`.slice(0, CHANGELOG_SUMMARY_MAX)
+    : '';
+
+  const title = (features[0] || improvements[0] || fixes[0] || 'Mise à jour Melobook').slice(0, CHANGELOG_TITLE_MAX);
+
+  return { title, summary, features, improvements, fixes };
+};
+
 export const buildChangelogEntryId = (version: string): string => {
   const slug = version
     .trim()

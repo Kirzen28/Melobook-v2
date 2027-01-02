@@ -25,6 +25,7 @@ import { DashboardAvailabilitiesBlock } from './dashboard/DashboardAvailabilitie
 import { DashboardNotificationsBlock } from './dashboard/DashboardNotificationsBlock';
 import { DashboardTeamBlock } from './dashboard/DashboardTeamBlock';
 import { DashboardProfileBlock } from './dashboard/DashboardProfileBlock';
+import { safeStorageSet } from '../utils/safeStorage';
 
 export const MemberDashboard: React.FC = () => {
   const {
@@ -101,7 +102,7 @@ export const MemberDashboard: React.FC = () => {
     setBlockLayout((prev) => {
       const next = sanitizeDashboardLayout(updater(prev));
       try {
-        localStorage.setItem(layoutStorageKey, JSON.stringify(next));
+        safeStorageSet(layoutStorageKey, JSON.stringify(next));
       } catch {
         // Ignore storage quota errors
       }

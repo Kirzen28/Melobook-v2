@@ -48,6 +48,7 @@ import { ChordPickerModal } from './editor/ChordPickerModal';
 import { KeySelectorKeypad } from './KeySelectorKeypad';
 import { LanguageVersionModal } from './LanguageVersionModal';
 import { AppSelect } from './AppSelect';
+import { AppButton } from './AppButton';
 import { 
   PRESET_LANGUAGES, 
   getLanguageMeta, 
@@ -102,6 +103,7 @@ import {
   Maximize2,
   Minimize2
 } from 'lucide-react';
+import { safeSessionGet, safeSessionRemove, safeStorageGet, safeStorageRemove, safeStorageSet } from '../utils/safeStorage';
 
 const SAMPLE_TEMPLATE = `{title: Mon Nouveau Chant}
 {artist: Auteur}
@@ -161,7 +163,7 @@ export const SongEditor: React.FC = () => {
   const [albumSearchQuery, setAlbumSearchQuery] = useState('');
   const [customAlbums, setCustomAlbums] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem('melobook_custom_albums');
+      const saved = safeStorageGet('melobook_custom_albums');
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
@@ -502,7 +504,7 @@ export const SongEditor: React.FC = () => {
 
   const clearEditorDraft = () => {
     try {
-      localStorage.removeItem(draftStorageKey);
+      safeStorageRemove(draftStorageKey);
     } catch {
       // Ignore storage errors
     }
@@ -511,7 +513,7 @@ export const SongEditor: React.FC = () => {
   const [pendingDraft, setPendingDraft] = useState<EditorDraftPayload | null>(() => {
     if (!canManageSongs) return null;
     try {
-      const raw = localStorage.getItem(draftStorageKey);
+      const raw = safeStorageGet(draftStorageKey);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as EditorDraftPayload;
       if (!parsed || typeof parsed.snapshot !== 'string' || !parsed.data || !Array.isArray(parsed.data.visualSections)) {
@@ -607,7 +609,7 @@ export const SongEditor: React.FC = () => {
             visualSections
           }
         };
-        localStorage.setItem(draftStorageKey, JSON.stringify(payload));
+        safeStorageSet(draftStorageKey, JSON.stringify(payload));
       } catch {
         // Ignore quota / privacy errors
       }
@@ -849,7 +851,7 @@ export const SongEditor: React.FC = () => {
       const updated = [...customAlbums, finalName];
       setCustomAlbums(updated);
       try {
-        localStorage.setItem('melobook_custom_albums', JSON.stringify(updated));
+        safeStorageSet('melobook_custom_albums', JSON.stringify(updated));
       } catch (e) {
         console.error(e);
       }
@@ -950,11 +952,11 @@ export const SongEditor: React.FC = () => {
       setVisualSections(loadedSections);
 
       try {
-        const rawFocus = sessionStorage.getItem(EDITOR_FOCUS_SECTION_KEY);
+        const rawFocus = safeSessionGet(EDITOR_FOCUS_SECTION_KEY);
         if (rawFocus) {
           const parsedFocus = JSON.parse(rawFocus) as { songId?: string; sectionIndex?: number };
           if (parsedFocus?.songId === selectedSong.id && typeof parsedFocus.sectionIndex === 'number') {
-            sessionStorage.removeItem(EDITOR_FOCUS_SECTION_KEY);
+            safeSessionRemove(EDITOR_FOCUS_SECTION_KEY);
             const target = loadedSections[parsedFocus.sectionIndex];
             if (target) {
               setEditorSubTab('chords');
@@ -1780,8 +1782,9 @@ export const SongEditor: React.FC = () => {
           La modification et la création de chants sont réservées aux responsables et administrateurs de l’espace.
           En tant que visiteur, vous pouvez consulter l’espace, transposer les accords, changer la tonalité et consulter les différentes versions d'un chant.
         </p>
-        <button
-          type="button"
+        <AppButton
+          variant="primary"
+          size="md"
           onClick={() => {
             if (editorReturnTarget === 'setlistLive' && selectedSetlist) {
               setEditorReturnTarget(null);
@@ -1792,10 +1795,9 @@ export const SongEditor: React.FC = () => {
               setActiveTab('repertoire');
             }
           }}
-          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs transition-colors cursor-pointer shadow-sm"
         >
           Retourner aux chants
-        </button>
+        </AppButton>
       </div>
     );
   }
@@ -2806,14 +2808,14 @@ export const SongEditor: React.FC = () => {
                         autoFocus={canAutoFocusSearch()}
                       />
                       {categorySearchQuery.trim() && (
-                        <button
-                          type="button"
+                        <AppButton
+                          variant="primary"
+                          size="xs"
                           onClick={handleCreateCategory}
-                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                          leftIcon={<Plus className="w-3 h-3" />}
                         >
-                          <Plus className="w-3 h-3" />
-                          <span>Créer</span>
-                        </button>
+                          Créer
+                        </AppButton>
                       )}
                     </div>
 
@@ -3060,15 +3062,15 @@ export const SongEditor: React.FC = () => {
                   Ce chant ne contient encore aucune section de paroles ou d'accords.
                 </p>
                 <div className="relative inline-block" ref={addSectionDropdownRef}>
-                  <button
-                    type="button"
+                  <AppButton
+                    variant="primary"
+                    size="md"
                     onClick={() => setIsAddSectionDropdownOpen(!isAddSectionDropdownOpen)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-md transition-all active:scale-95 cursor-pointer"
+                    leftIcon={<Plus className="w-4 h-4 stroke-[2.5]" />}
+                    rightIcon={<ChevronDown className={`w-3.5 h-3.5 transition-transform ${isAddSectionDropdownOpen ? 'rotate-180' : ''}`} />}
                   >
-                    <Plus className="w-4 h-4 stroke-[2.5]" />
-                    <span>Ajouter une première section</span>
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isAddSectionDropdownOpen ? 'rotate-180' : ''}`} />
-                  </button>
+                    Ajouter une première section
+                  </AppButton>
 
                   {isAddSectionDropdownOpen && (
                     <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-64 bg-slate-50 dark:bg-[#18181C] border border-slate-300 dark:border-[#2E2E36] rounded-xl shadow-2xl p-1.5 backdrop-blur-md max-h-80 overflow-y-auto custom-scrollbar text-left">

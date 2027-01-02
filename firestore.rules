@@ -120,9 +120,13 @@ service cloud.firestore {
       return exists(groupPath(groupId)) && groupData(groupId).guestEnabled == true;
     }
 
-    function isNonAnonymousMember(groupId) {
-      return isLibraryMember(groupId)
+    function isNonAnonymousUser() {
+      return isSignedIn()
         && (!('firebase' in request.auth.token) || request.auth.token.firebase.sign_in_provider != 'anonymous');
+    }
+
+    function isNonAnonymousMember(groupId) {
+      return isLibraryMember(groupId) && isNonAnonymousUser();
     }
 
     // Validation Blueprints
@@ -630,7 +634,7 @@ service cloud.firestore {
           'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
           'teamPresetId', 'teamPresetName', 'teamPresetIds', 'teamPresetNames',
           'recurrenceId', 'recurrenceFrequency', 'recurrenceUntil',
-          'slots', 'moments', 'notes', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+          'slots', 'slotResponses', 'moments', 'notes', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.groupId == groupId
@@ -661,6 +665,7 @@ service cloud.firestore {
         && (!('recurrenceUntil' in data) || data.recurrenceUntil == null || (data.recurrenceUntil is string && data.recurrenceUntil.size() == 10 && data.recurrenceUntil.matches('^\\d{4}-\\d{2}-\\d{2}$')))
         && data.slots is list && data.slots.size() <= 100
         && (data.slots.size() == 0 || data.slots[0] is map)
+        && (!('slotResponses' in data) || (data.slotResponses is map && data.slotResponses.size() <= 100))
         && (!('moments' in data) || data.moments == null || (data.moments is list && data.moments.size() <= 50 && (data.moments.size() == 0 || data.moments[0] is map)))
         && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 5000))
         && (!('updatedBy' in data) || data.updatedBy == null || (data.updatedBy is string && data.updatedBy.size() <= 128))
@@ -910,22 +915,24 @@ service cloud.firestore {
       // Exact-code lookup only (list disabled) so invite links display the library name before sign-in even when guest mode is off.
       allow get: if isValidId(inviteCode);
       allow list: if false;
-      allow create: if isSignedIn()
+      allow create: if isNonAnonymousUser()
         && isValidId(inviteCode)
         && isValidLibraryInvite(incoming())
-        && (incoming().ownerId == request.auth.uid || isBootstrappedAdmin());
-      allow update: if isSignedIn()
+        && (incoming().ownerId == request.auth.uid || isBootstrappedAdmin())
+        && exists(groupPath(incoming().groupId))
+        && groupData(incoming().groupId).ownerId == incoming().ownerId;
+      allow update: if isNonAnonymousUser()
         && isValidId(inviteCode)
         && (existing().ownerId == request.auth.uid || isBootstrappedAdmin())
         && isValidLibraryInvite(incoming())
         && incoming().ownerId == existing().ownerId
         && incoming().groupId == existing().groupId;
-      allow delete: if isSignedIn() && isValidId(inviteCode) && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow delete: if isNonAnonymousUser() && isValidId(inviteCode) && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
     }
 
     // Libraries (groups) & per-library isolated subcollection databases
     match /groups/{groupId} {
-      allow get: if isValidId(groupId) && (isSignedIn() || (resource != null && existing().guestEnabled == true));
+      allow get: if isValidId(groupId) && (isNonAnonymousUser() || (resource != null && existing().guestEnabled == true));
       allow list: if isSignedIn() && (
         isBootstrappedAdmin() ||
         resource.data.ownerId == request.auth.uid ||
@@ -1194,16 +1201,22 @@ service cloud.firestore {
                 'location', 'locationAddress', 'rehearsalDate', 'rehearsalTime', 'rehearsalLocation',
                 'teamPresetId', 'teamPresetName', 'teamPresetIds', 'teamPresetNames',
                 'recurrenceId', 'recurrenceFrequency', 'recurrenceUntil',
-                'slots', 'moments', 'notes',
+                'slots', 'slotResponses', 'moments', 'notes',
                 'updatedBy', 'updatedByName', 'updatedAt'
               ])
             ) || (
-              isLibraryMember(groupId)
-              && incoming().slots.size() == existing().slots.size()
-              && (!('updatedBy' in incoming()) || incoming().updatedBy == request.auth.uid)
+              // Non-anonymous members may update only their own slotResponses[uid] entry
+              isNonAnonymousMember(groupId)
+              && incoming().updatedBy == request.auth.uid
+              && incoming().updatedAt == request.time
               && incoming().diff(existing()).affectedKeys().hasOnly([
-                'slots', 'updatedBy', 'updatedByName', 'updatedAt'
+                'slotResponses', 'updatedBy', 'updatedByName', 'updatedAt'
               ])
+              && incoming().slotResponses is map
+              && incoming().slotResponses.size() <= 100
+              && incoming().slotResponses.diff(existing().get('slotResponses', {})).affectedKeys().hasOnly([request.auth.uid])
+              && incoming().slotResponses[request.auth.uid] is map
+              && incoming().slotResponses[request.auth.uid].size() <= 20
             )
           );
         allow delete: if canEditLibrarySetlists(groupId) && isValidId(assignmentId);

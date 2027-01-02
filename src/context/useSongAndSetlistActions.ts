@@ -16,6 +16,7 @@ import {
   getValidSongBpm,
   type PendingLinkedBpmConflict,
 } from '../utils/linkedBpmUtils';
+import { safeStorageGet, safeStorageSet } from '../utils/safeStorage';
 
 interface UseSongAndSetlistActionsDeps {
   blockIfGuest: () => boolean;
@@ -419,9 +420,9 @@ export function useSongAndSetlistActions({
     const groupId = songsRef.current.find(s => s.id === id)?.groupId || songs.find(s => s.id === id)?.groupId || currentGroup?.id;
 
     try {
-      const currentDeleted = new Set<string>(JSON.parse(localStorage.getItem('songbook_deleted_song_ids') || '[]'));
+      const currentDeleted = new Set<string>(JSON.parse(safeStorageGet('songbook_deleted_song_ids') || '[]'));
       currentDeleted.add(id);
-      localStorage.setItem('songbook_deleted_song_ids', JSON.stringify(Array.from(currentDeleted)));
+      safeStorageSet('songbook_deleted_song_ids', JSON.stringify(Array.from(currentDeleted)));
     } catch (e) {}
 
     songsRef.current = songsRef.current.filter(s => s.id !== id);
@@ -907,9 +908,9 @@ export function useSongAndSetlistActions({
     const groupId = setlists.find(st => st.id === id)?.groupId || currentGroup?.id;
 
     try {
-      const currentDeleted = new Set<string>(JSON.parse(localStorage.getItem('songbook_deleted_setlist_ids') || '[]'));
+      const currentDeleted = new Set<string>(JSON.parse(safeStorageGet('songbook_deleted_setlist_ids') || '[]'));
       currentDeleted.add(id);
-      localStorage.setItem('songbook_deleted_setlist_ids', JSON.stringify(Array.from(currentDeleted)));
+      safeStorageSet('songbook_deleted_setlist_ids', JSON.stringify(Array.from(currentDeleted)));
     } catch (e) {}
 
     setlistsRef.current = setlistsRef.current.filter(st => st.id !== id);
@@ -1198,9 +1199,9 @@ export function useSongAndSetlistActions({
     const groupId = setlistHistory.find(h => h.id === id)?.groupId || currentGroup?.id;
 
     try {
-      const currentDeleted = new Set<string>(JSON.parse(localStorage.getItem('songbook_deleted_history_ids') || '[]'));
+      const currentDeleted = new Set<string>(JSON.parse(safeStorageGet('songbook_deleted_history_ids') || '[]'));
       currentDeleted.add(id);
-      localStorage.setItem('songbook_deleted_history_ids', JSON.stringify(Array.from(currentDeleted)));
+      safeStorageSet('songbook_deleted_history_ids', JSON.stringify(Array.from(currentDeleted)));
     } catch (e) {}
 
     setSetlistHistory(prev => prev.filter(item => item.id !== id));

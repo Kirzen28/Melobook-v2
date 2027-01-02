@@ -1,4 +1,5 @@
 import { Song, SongCategoriesConfig } from '../types';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export const MAX_CUSTOM_CATEGORIES = 200;
 export const MAX_HIDDEN_CATEGORIES = 100;
@@ -100,7 +101,7 @@ export function sanitizeSongCategoriesConfig(raw: unknown): SongCategoriesConfig
 
 export function loadCachedSongCategoriesConfig(): SongCategoriesConfig {
   try {
-    const raw = localStorage.getItem(SONG_CATEGORIES_CONFIG_CACHE_KEY);
+    const raw = safeStorageGet(SONG_CATEGORIES_CONFIG_CACHE_KEY);
     if (!raw) return DEFAULT_SONG_CATEGORIES_CONFIG;
     return sanitizeSongCategoriesConfig(JSON.parse(raw));
   } catch {
@@ -110,7 +111,7 @@ export function loadCachedSongCategoriesConfig(): SongCategoriesConfig {
 
 export function saveCachedSongCategoriesConfig(config: SongCategoriesConfig): void {
   try {
-    localStorage.setItem(
+    safeStorageSet(
       SONG_CATEGORIES_CONFIG_CACHE_KEY,
       JSON.stringify({ id: 'song_categories', excludedTags: config.excludedTags })
     );

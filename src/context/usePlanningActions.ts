@@ -540,6 +540,26 @@ export function usePlanningActions({
     try {
       if (existing) {
         const { id: _id, groupId: _gid, createdAt: _ca, ...updateFields } = payload;
+        // Clear any member self-response entry that an admin explicitly overrode
+        if (existing.slotResponses) {
+          const nextResponses: Record<string, Record<string, PlanningSlotStatus>> = {};
+          for (const [respUid, respMap] of Object.entries(existing.slotResponses)) {
+            if (respMap && typeof respMap === 'object') {
+              nextResponses[respUid] = { ...respMap };
+            }
+          }
+          for (const slot of payload.slots || []) {
+            if (!slot.uid) continue;
+            const prevResp = nextResponses[slot.uid]?.[slot.id];
+            if (prevResp !== undefined && prevResp !== slot.status) {
+              delete nextResponses[slot.uid][slot.id];
+              if (Object.keys(nextResponses[slot.uid]).length === 0) {
+                delete nextResponses[slot.uid];
+              }
+            }
+          }
+          updateFields.slotResponses = nextResponses;
+        }
         await updateDoc(docRef, {
           ...updateFields,
           updatedAt: serverTimestamp()
@@ -793,12 +813,26 @@ export function usePlanningActions({
     const nextSlots = (target.slots || []).map(s =>
       s.id === slotId && s.uid === uid ? { ...s, status } : s
     );
+    const nextSlotResponses = {
+      ...(target.slotResponses || {}),
+      [uid]: {
+        ...(target.slotResponses?.[uid] || {}),
+        [slotId]: status
+      }
+    };
     const updatedByName = formatMemberDisplayName(currentUser, 'Membre').slice(0, 120);
 
     setPlanningAssignments(prev =>
       prev.map(a =>
         a.id === assignmentId
-          ? { ...a, slots: nextSlots, updatedBy: uid, updatedByName, updatedAt: new Date().toISOString() }
+          ? {
+              ...a,
+              slots: nextSlots,
+              slotResponses: nextSlotResponses,
+              updatedBy: uid,
+              updatedByName,
+              updatedAt: new Date().toISOString()
+            }
           : a
       )
     );
@@ -806,7 +840,7 @@ export function usePlanningActions({
 
     try {
       await updateDoc(doc(db, 'groups', groupId, 'planning_assignments', assignmentId), {
-        slots: nextSlots,
+        [`slotResponses.${uid}.${slotId}`]: status,
         updatedBy: uid,
         updatedByName,
         updatedAt: serverTimestamp()

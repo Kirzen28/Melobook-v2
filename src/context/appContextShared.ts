@@ -2,6 +2,7 @@ import { AccessPermission, AppBrandingConfig, AppNotification, AvailabilityReque
 import { AppBuildInfo } from '../utils/pwaCache';
 import { User as FirebaseUser } from 'firebase/auth';
 import type { PendingLinkedBpmConflict } from '../utils/linkedBpmUtils';
+import { safeStorageGet } from '../utils/safeStorage';
 
 export const EMPTY_NOTIFICATIONS: AppNotification[] = [];
 
@@ -477,7 +478,7 @@ export interface AppContextType {
 
 export function loadLibraryLocalCache<T extends { id?: string }>(key: string): T[] {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = safeStorageGet(key);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];

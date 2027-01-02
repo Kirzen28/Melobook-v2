@@ -418,6 +418,7 @@ export const PresentationManager: React.FC = () => {
   const [isAligningLinked, setIsAligningLinked] = useState<boolean>(false);
   const [alignLinkedError, setAlignLinkedError] = useState<string | null>(null);
   const autoAlignAttemptedRef = useRef<Set<string>>(new Set());
+  const autoAlignDisabledRef = useRef<boolean>(false);
   const [isAiTranslateModalOpen, setIsAiTranslateModalOpen] = useState<boolean>(false);
   const [aiTranslateInitialEdit, setAiTranslateInitialEdit] = useState<boolean>(false);
 
@@ -891,6 +892,10 @@ export const PresentationManager: React.FC = () => {
     const primaryHash = hashSongLyrics(primary);
     const secondaryHash = hashSongLyrics(linked);
 
+    if (options?.force) {
+      autoAlignDisabledRef.current = false;
+    }
+
     setIsAligningLinked(true);
     setAlignLinkedError(null);
     try {
@@ -915,8 +920,13 @@ export const PresentationManager: React.FC = () => {
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data?.ok || !Array.isArray(data?.blocks)) {
+        if (response.status === 402) {
+          autoAlignDisabledRef.current = true;
+        }
         throw new Error(data?.error || `Erreur serveur (${response.status})`);
       }
+
+      autoAlignDisabledRef.current = false;
 
       const alignment: LinkedSongAlignment = {
         pairKey,
@@ -970,7 +980,7 @@ export const PresentationManager: React.FC = () => {
       setAlignLinkedError(null);
       return;
     }
-    if (linkedAlignmentMeta.structuresMatch || linkedAlignmentMeta.alignment || isAligningLinked) {
+    if (autoAlignDisabledRef.current || linkedAlignmentMeta.structuresMatch || linkedAlignmentMeta.alignment || isAligningLinked) {
       return;
     }
     const attemptKey = `${linkedAlignmentMeta.pairKey}__${linkedAlignmentMeta.primaryHash}__${linkedAlignmentMeta.secondaryHash}`;

@@ -1,3 +1,4 @@
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 export const DEFAULT_ARTIST_SUGGESTIONS = [
   'Bethel Music',
   'CityAlight',
@@ -48,7 +49,7 @@ export const formatArtistsArray = (artists: string[]): string => {
  */
 export const getCustomArtists = (): string[] => {
   try {
-    const saved = localStorage.getItem('melobook_custom_artists');
+    const saved = safeStorageGet('melobook_custom_artists');
     return saved ? JSON.parse(saved) : [];
   } catch {
     return [];
@@ -60,7 +61,7 @@ export const getCustomArtists = (): string[] => {
  */
 export const saveCustomArtists = (artists: string[]): void => {
   try {
-    localStorage.setItem('melobook_custom_artists', JSON.stringify(artists));
+    safeStorageSet('melobook_custom_artists', JSON.stringify(artists));
   } catch (e) {
     console.error('Error saving custom artists:', e);
   }

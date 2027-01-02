@@ -1,4 +1,5 @@
 import { AppBrandingConfig, AppBrandingFontId } from '../types';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export const APP_BRANDING_CACHE_KEY = 'melobook_app_branding';
 export const APP_BRANDING_MAX_LOGO_CHARS = 260000;
@@ -312,7 +313,7 @@ export function sanitizeBrandingConfig(raw: unknown): AppBrandingConfig {
 export function readCachedBrandingConfig(): AppBrandingConfig {
   if (typeof window === 'undefined') return DEFAULT_APP_BRANDING;
   try {
-    const raw = localStorage.getItem(APP_BRANDING_CACHE_KEY);
+    const raw = safeStorageGet(APP_BRANDING_CACHE_KEY);
     if (!raw) return DEFAULT_APP_BRANDING;
     return sanitizeBrandingConfig(JSON.parse(raw));
   } catch {
@@ -414,7 +415,7 @@ export function applyAppBrandingToDocument(config: AppBrandingConfig): void {
   }
 
   try {
-    localStorage.setItem(APP_BRANDING_CACHE_KEY, JSON.stringify(normalized));
+    safeStorageSet(APP_BRANDING_CACHE_KEY, JSON.stringify(normalized));
   } catch {
     // Ignore storage quota errors
   }

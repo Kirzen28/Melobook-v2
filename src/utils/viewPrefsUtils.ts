@@ -1,3 +1,4 @@
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 export type PersistedSetlistFilter = 'assigned' | 'all_admin';
 export type PersistedSetlistSort = 'recent' | 'name' | 'songs';
 export type PersistedSongSort = 'title' | 'artist' | 'tempo' | 'duration' | 'recent';
@@ -51,7 +52,7 @@ export function resolvePlanningScopePref(saved: string | null): PersistedPlannin
 
 export function readStoragePref(key: string): string | null {
   try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    return typeof localStorage !== 'undefined' ? safeStorageGet(key) : null;
   } catch {
     return null;
   }
@@ -60,7 +61,7 @@ export function readStoragePref(key: string): string | null {
 export function writeStoragePref(key: string, value: string): void {
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(key, value);
+      safeStorageSet(key, value);
     }
   } catch {
     // ignore storage quota or privacy-mode errors

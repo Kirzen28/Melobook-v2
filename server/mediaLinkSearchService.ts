@@ -1,5 +1,3 @@
-import type { GoogleGenAI } from '@google/genai';
-
 export interface YouTubeSearchResult {
   id: string;
   title: string;
@@ -53,8 +51,6 @@ const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const SPOTIFY_PATH_RE = /^\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(track|album|playlist)\/([a-zA-Z0-9]{15,32})(?:\/|$)/i;
-const SPOTIFY_URL_IN_TEXT_RE =
-  /https:\/\/open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:track|album|playlist)\/[a-zA-Z0-9]{15,32}/gi;
 
 const SPOTIFY_KIND_LABELS: Record<SpotifySearchResult['kind'], string> = {
   track: 'Titre Spotify',
@@ -245,44 +241,6 @@ export async function searchYouTubeVideos(query: string, limit = DEFAULT_LIMIT):
   return parseYouTubeSearchHtml(html, limit);
 }
 
-export interface SpotifyCandidateInput {
-  url: string;
-  title?: string;
-}
-
-export function extractSpotifyCandidates(
-  annotations: SpotifyCandidateInput[],
-  rawText: string,
-  limit = DEFAULT_LIMIT
-): Array<{ id: string; kind: SpotifySearchResult['kind']; url: string; hintTitle: string }> {
-  const results: Array<{ id: string; kind: SpotifySearchResult['kind']; url: string; hintTitle: string }> = [];
-  const seen = new Set<string>();
-
-  const pushCandidate = (rawUrl: string, hintTitle = '') => {
-    if (results.length >= limit) return;
-    const valid = sanitizeSpotifyUrl(rawUrl);
-    if (!valid || seen.has(valid.url)) return;
-    seen.add(valid.url);
-    results.push({ ...valid, hintTitle: hintTitle.replace(/\s*\|\s*Spotify.*$/i, '').trim() });
-  };
-
-  // Prefer verified url_citation annotations from Google Search grounding first
-  for (const ann of annotations) {
-    pushCandidate(ann.url, ann.title || '');
-  }
-
-  if (results.length < limit && rawText) {
-    const matches = rawText.match(SPOTIFY_URL_IN_TEXT_RE) || [];
-    for (const url of matches) {
-      pushCandidate(url);
-    }
-  }
-
-  // Prioritize tracks over albums/playlists while preserving relevance order within each group
-  const kindOrder: Record<SpotifySearchResult['kind'], number> = { track: 0, album: 1, playlist: 2 };
-  return results.sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind]);
-}
-
 async function enrichSpotifyCandidate(candidate: {
   id: string;
   kind: SpotifySearchResult['kind'];
@@ -461,54 +419,9 @@ export async function searchSpotifyTracksFree(
   return Promise.all(candidates.map((c) => enrichSpotifyCandidate(c)));
 }
 
-export async function searchSpotifyWithGemini(
-  ai: GoogleGenAI | null,
-  query: string,
-  limit = DEFAULT_LIMIT
-): Promise<SpotifySearchResult[]> {
-  if (!ai) {
-    throw new Error('Recherche Spotify indisponible (service IA non configuré).');
-  }
-
-  const interaction = await withTimeout(
-    ai.interactions.create({
-      model: 'gemini-helium',
-      input: `Trouve jusqu'à ${limit} vrais liens Spotify (priorité aux pistes open.spotify.com/track/, sinon album) pour le chant : "${query}". Effectue une recherche Google sur site:open.spotify.com et liste uniquement les liens trouvés avec le titre et l'artiste.`,
-      system_instruction:
-        'Tu es un assistant de recherche musicale. Utilise uniquement Google Search pour trouver des URL réelles open.spotify.com/track/ ou open.spotify.com/album/. Ne fabrique jamais d’URL.',
-      tools: [{ type: 'google_search' }],
-      generation_config: { thinking_level: 'minimal' },
-      store: false,
-    }),
-    SPOTIFY_TIMEOUT_MS,
-    'Délai dépassé lors de la recherche Spotify (11 s). Veuillez réessayer.'
-  );
-
-  const annotations: SpotifyCandidateInput[] = [];
-  for (const step of interaction.steps ?? []) {
-    if (step.type === 'model_output') {
-      for (const block of step.content ?? []) {
-        if (block.type === 'text') {
-          for (const ann of block.annotations ?? []) {
-            if (ann.type === 'url_citation' && ann.url) {
-              annotations.push({ url: ann.url, title: ann.title });
-            }
-          }
-        }
-      }
-    }
-  }
-
-  const candidates = extractSpotifyCandidates(annotations, interaction.output_text || '', limit);
-  if (candidates.length === 0) return [];
-
-  return Promise.all(candidates.map((c) => enrichSpotifyCandidate(c)));
-}
-
 export async function searchMediaLinksBySource(
   query: string,
   source: MediaSearchSource,
-  ai: GoogleGenAI | null,
   limit = DEFAULT_LIMIT
 ): Promise<MediaLinkSearchResult> {
   const cleanQuery = query.trim();
@@ -562,13 +475,12 @@ export async function searchMediaLinksBySource(
 
 export async function searchMediaLinks(
   query: string,
-  ai: GoogleGenAI | null,
   limit = DEFAULT_LIMIT
 ): Promise<MediaLinkSearchResult> {
   const cleanQuery = query.trim();
   const [ytRes, spRes] = await Promise.all([
-    searchMediaLinksBySource(cleanQuery, 'youtube', ai, limit),
-    searchMediaLinksBySource(cleanQuery, 'spotify', ai, limit),
+    searchMediaLinksBySource(cleanQuery, 'youtube', limit),
+    searchMediaLinksBySource(cleanQuery, 'spotify', limit),
   ]);
 
   return {

@@ -1,5 +1,6 @@
 import { Setlist, Song } from '../types';
 import { PresentationState } from './presentationUtils';
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 
 export type SyncRole = 'leader' | 'musician' | 'regie';
 export type SyncEntityType = 'song' | 'setlist';
@@ -106,10 +107,10 @@ export function createShortId(prefix = 'id'): string {
 export function getOrCreateDeviceId(): string {
   if (typeof window === 'undefined') return 'server_node';
   try {
-    const existing = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+    const existing = safeStorageGet(DEVICE_ID_STORAGE_KEY);
     if (existing && existing.length >= 4 && existing.length <= 64) return existing;
     const created = createShortId('dev');
-    window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
+    safeStorageSet(DEVICE_ID_STORAGE_KEY, created);
     return created;
   } catch {
     return createShortId('dev');

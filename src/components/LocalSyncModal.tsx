@@ -23,6 +23,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { useLocalSync } from '../context/LocalSyncContext';
 import { AppSelect } from './AppSelect';
+import { AppButton } from './AppButton';
 import { useModalEscape } from '../hooks/useModalEscape';
 import { QrFrameCollector, SyncRole } from '../utils/localSyncProtocol';
 
@@ -591,14 +592,15 @@ export const LocalSyncModal: React.FC = () => {
                     size={210}
                     label="1. Faites scanner ce QR par le participant"
                   />
-                  <button
-                    type="button"
+                  <AppButton
+                    variant="primary"
+                    size="md"
                     onClick={() => setScanner('answer')}
-                    className="w-full min-h-[36px] px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    leftIcon={<Camera className="w-4 h-4" />}
+                    className="w-full"
                   >
-                    <Camera className="w-4 h-4" />
-                    <span>2. Scanner la réponse du participant</span>
-                  </button>
+                    2. Scanner la réponse du participant
+                  </AppButton>
                 </div>
               )}
 
@@ -615,8 +617,9 @@ export const LocalSyncModal: React.FC = () => {
               {/* Primary Pairing Actions */}
               {!scanner && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
+                  <AppButton
+                    variant="primary"
+                    size="md"
                     onClick={async () => {
                       setActionError('');
                       try {
@@ -625,11 +628,10 @@ export const LocalSyncModal: React.FC = () => {
                         setActionError(err instanceof Error ? err.message : 'Erreur création salon.');
                       }
                     }}
-                    className="min-h-[36px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                    leftIcon={<QrCode className="w-4 h-4" />}
                   >
-                    <QrCode className="w-4 h-4" />
-                    <span>{isConnected ? 'Ajouter un appareil' : 'Créer un salon (Leader)'}</span>
-                  </button>
+                    {isConnected ? 'Ajouter un appareil' : 'Créer un salon (Leader)'}
+                  </AppButton>
                   <button
                     type="button"
                     onClick={() => {
@@ -834,15 +836,16 @@ export const LocalSyncModal: React.FC = () => {
                 />
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={qrGenerating || bundlePreview.ops.length === 0}
+                  <AppButton
+                    variant="primary"
+                    size="md"
+                    loading={qrGenerating}
+                    disabled={bundlePreview.ops.length === 0}
                     onClick={handleGenerateQrLoop}
-                    className="min-h-[36px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    leftIcon={<QrCode className="w-4 h-4" />}
                   >
-                    <QrCode className="w-4 h-4" />
-                    <span>{qrGenerating ? 'Compression...' : `Émettre (${bundlePreview.ops.length} élém.)`}</span>
-                  </button>
+                    {qrGenerating ? 'Compression...' : `Émettre (${bundlePreview.ops.length} élém.)`}
+                  </AppButton>
                   <button
                     type="button"
                     onClick={() => {
@@ -917,15 +920,15 @@ export const LocalSyncModal: React.FC = () => {
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
+                <AppButton
+                  variant="primary"
+                  size="md"
                   disabled={bundlePreview.ops.length === 0}
                   onClick={handleShareBundle}
-                  className="min-h-[36px] px-4 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  leftIcon={<FileDown className="w-4 h-4" />}
                 >
-                  <FileDown className="w-4 h-4" />
-                  <span>Partager / Exporter ({bundlePreview.ops.length})</span>
-                </button>
+                  Partager / Exporter ({bundlePreview.ops.length})
+                </AppButton>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}

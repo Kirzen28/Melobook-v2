@@ -7,6 +7,7 @@ import { normalizeJoinableAccessList } from '../utils/accessUtils';
 import { AccessPermission } from '../types';
 import { useApp } from '../context/AppContext';
 import { useModalEscape } from '../hooks/useModalEscape';
+import { AppButton } from './AppButton';
 import {
   JoinAccessSelector,
   PasswordStrengthMeter,
@@ -374,23 +375,25 @@ export const AuthModal: React.FC = () => {
                   )}
 
                   <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
+                    <AppButton
+                      variant="secondary"
+                      size="md"
                       disabled={loading}
                       onClick={() => { setErrorMsg(''); setSignupStep(1); }}
-                      className="px-3.5 py-2.5 rounded-xl bg-[#EDF1F5] dark:bg-[#1A1A20] hover:bg-slate-200 dark:hover:bg-[#24242C] border border-slate-300 dark:border-[#30303A] text-slate-700 dark:text-gray-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Retour</span>
-                    </button>
-                    <button
+                      Retour
+                    </AppButton>
+                    <AppButton
                       type="submit"
-                      disabled={loading}
-                      className="flex-1 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500/40 text-white font-semibold text-xs shadow-sm transition-all active:scale-[0.99] disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                      variant="primary"
+                      size="md"
+                      loading={loading}
+                      className="flex-1"
+                      rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
                     >
-                      <span>{loading ? 'Chargement...' : libraryChoice === 'create' ? 'Créer & continuer' : 'Rejoindre & continuer'}</span>
-                      {!loading && <ArrowRight className="w-3.5 h-3.5" />}
-                    </button>
+                      {loading ? 'Chargement...' : libraryChoice === 'create' ? 'Créer & continuer' : 'Rejoindre & continuer'}
+                    </AppButton>
                   </div>
                 </>
               ) : (
@@ -515,39 +518,40 @@ export const AuthModal: React.FC = () => {
                     </div>
                   )}
 
-                  <button
+                  <AppButton
                     type="submit"
-                    disabled={loading}
-                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-500/40 text-white font-semibold text-xs shadow-sm transition-all active:scale-[0.99] disabled:opacity-50 mt-1 flex items-center justify-center gap-2 cursor-pointer"
+                    variant="primary"
+                    size="md"
+                    loading={loading}
+                    className="w-full mt-1"
+                    rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
                   >
-                    <span>
-                      {loading
-                        ? 'Chargement...'
-                        : mode === 'signin'
-                          ? 'Se connecter'
-                          : mode === 'signup'
-                            ? "Continuer vers l'espace"
-                            : 'Envoyer le lien'}
-                    </span>
-                    {!loading && <ArrowRight className="w-3.5 h-3.5" />}
-                  </button>
+                    {loading
+                      ? 'Chargement...'
+                      : mode === 'signin'
+                        ? 'Se connecter'
+                        : mode === 'signup'
+                          ? "Continuer vers l'espace"
+                          : 'Envoyer le lien'}
+                  </AppButton>
                 </>
               )}
             </form>
 
             {currentUser && (
               <div className="mt-4 pt-3 border-t border-slate-200 dark:border-[#222224]">
-                <button
-                  type="button"
+                <AppButton
+                  variant="danger"
+                  size="sm"
                   onClick={() => {
                     setIsAuthModalOpen(false);
                     handleSignOut();
                   }}
-                  className="w-full py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  leftIcon={<LogOut className="w-3.5 h-3.5" />}
+                  className="w-full"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Se déconnecter ({currentUser.email || formatMemberDisplayName(currentUser)})</span>
-                </button>
+                  Se déconnecter ({currentUser.email || formatMemberDisplayName(currentUser)})
+                </AppButton>
               </div>
             )}
           </motion.div>

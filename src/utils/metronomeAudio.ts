@@ -1,3 +1,4 @@
+import { safeStorageGet, safeStorageSet } from './safeStorage';
 // Precision Metronome Engine using Web Audio API Lookahead Scheduler
 // Outil externe autonome indépendant des morceaux et du mode scène
 
@@ -31,7 +32,7 @@ interface StoredMetronomeSettings {
 
 function loadStoredSettings(): StoredMetronomeSettings {
   try {
-    const raw = localStorage.getItem(STANDALONE_METRONOME_STORAGE_KEY);
+    const raw = safeStorageGet(STANDALONE_METRONOME_STORAGE_KEY);
     if (raw) return JSON.parse(raw);
   } catch {}
   return {};
@@ -40,7 +41,7 @@ function loadStoredSettings(): StoredMetronomeSettings {
 function saveStoredSettings(partial: StoredMetronomeSettings) {
   try {
     const current = loadStoredSettings();
-    localStorage.setItem(STANDALONE_METRONOME_STORAGE_KEY, JSON.stringify({ ...current, ...partial }));
+    safeStorageSet(STANDALONE_METRONOME_STORAGE_KEY, JSON.stringify({ ...current, ...partial }));
   } catch {}
 }
 

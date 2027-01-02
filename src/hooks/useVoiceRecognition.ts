@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { safeStorageGet } from '../utils/safeStorage';
+import { safeStorageGet, safeStorageSet } from '../utils/safeStorage';
 
 // Interfaces pour l'API Web Speech
 interface SpeechRecognitionEventLike extends Event {
@@ -87,7 +87,7 @@ export function useVoiceRecognition(options: UseVoiceRecognitionOptions = {}) {
   useEffect(() => {
     isHandsFreeRef.current = isHandsFree;
     try {
-      localStorage.setItem('voice_hands_free_mode', isHandsFree ? 'true' : 'false');
+      safeStorageSet('voice_hands_free_mode', isHandsFree ? 'true' : 'false');
     } catch {
       // Ignorer si localStorage est inaccessible
     }

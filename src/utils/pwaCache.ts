@@ -11,6 +11,7 @@ import {
   getOfflineStorageStats,
   clearIndexedDB
 } from './indexedDB';
+import { safeSessionGet, safeSessionSet, safeStorageGet, safeStorageSet } from './safeStorage';
 
 const DATA_CACHE_NAME = 'melobook-data-v5';
 export const APP_BUILD_ID: string =
@@ -79,7 +80,7 @@ export function formatBuildInfo(rawBuildId: string = APP_BUILD_ID): AppBuildInfo
 export function canAutoReloadForBuild(targetBuildId: string): boolean {
   if (typeof window === 'undefined' || !window.sessionStorage) return false;
   try {
-    const raw = window.sessionStorage.getItem(AUTO_RELOAD_GUARD_KEY);
+    const raw = safeSessionGet(AUTO_RELOAD_GUARD_KEY);
     if (!raw) return true;
     const parsed = JSON.parse(raw) as { buildId?: string; ts?: number };
     if (
@@ -98,7 +99,7 @@ export function canAutoReloadForBuild(targetBuildId: string): boolean {
 export function markAutoReloadForBuild(targetBuildId: string): void {
   if (typeof window === 'undefined' || !window.sessionStorage) return;
   try {
-    window.sessionStorage.setItem(
+    safeSessionSet(
       AUTO_RELOAD_GUARD_KEY,
       JSON.stringify({ buildId: targetBuildId, ts: Date.now() })
     );
@@ -152,7 +153,7 @@ export function runHardCacheCheck(): void {
   if (typeof window === 'undefined') return;
 
   try {
-    const storedVersion = localStorage.getItem(CACHE_VERSION_KEY);
+    const storedVersion = safeStorageGet(CACHE_VERSION_KEY);
     if (storedVersion !== APP_CACHE_VERSION) {
       if ('caches' in window) {
         caches.keys().then((names) => {
@@ -173,7 +174,7 @@ export function runHardCacheCheck(): void {
         });
       }
 
-      localStorage.setItem(CACHE_VERSION_KEY, APP_CACHE_VERSION);
+      safeStorageSet(CACHE_VERSION_KEY, APP_CACHE_VERSION);
     }
   } catch (err) {
     console.warn('Vérification version cache PWA note:', err);
@@ -218,7 +219,7 @@ export async function refreshAppCachePreservingOfflineData(): Promise<void> {
       }
     }
 
-    localStorage.setItem(CACHE_VERSION_KEY, APP_CACHE_VERSION);
+    safeStorageSet(CACHE_VERSION_KEY, APP_CACHE_VERSION);
   } catch (e) {
     console.warn('Erreur lors du rafraîchissement du cache applicatif:', e);
   }

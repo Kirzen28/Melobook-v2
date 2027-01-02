@@ -11,6 +11,7 @@ import { createRoadmapItem, updateRoadmapItemContent } from '../services/roadmap
 import { useApp } from '../context/AppContext';
 import { formatMemberDisplayName } from '../utils/memberNameUtils';
 import { AppSelect } from './AppSelect';
+import { AppButton } from './AppButton';
 import { useEscapeKey } from '../utils/useEscapeKey';
 
 interface RoadmapFormModalProps {
@@ -401,22 +402,23 @@ export const RoadmapFormModal: React.FC<RoadmapFormModalProps> = ({
           )}
 
           <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-200 dark:border-[#222224]">
-            <button
-              type="button"
+            <AppButton
+              variant="secondary"
+              size="md"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-gray-300 hover:text-slate-900 dark:hover:text-white bg-[#EDF1F5] dark:bg-[#1C1C1E] hover:bg-slate-200 dark:hover:bg-[#262629] border border-slate-300 dark:border-[#2C2C32] transition-colors cursor-pointer"
             >
               Annuler
-            </button>
-            <button
+            </AppButton>
+            <AppButton
               type="submit"
-              disabled={isSubmitting || isCompressing}
-              className="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 transition-colors flex items-center gap-2 cursor-pointer"
+              variant="primary"
+              size="md"
+              loading={isSubmitting}
+              disabled={isCompressing}
             >
-              {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{editingItem ? 'Enregistrer' : 'Publier'}</span>
-            </button>
+              {editingItem ? 'Enregistrer' : 'Publier'}
+            </AppButton>
           </div>
         </form>
       </div>

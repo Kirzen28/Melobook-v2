@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { authFetch } from '../utils/authFetch';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bug,
@@ -7,7 +6,7 @@ import {
   CheckCircle2,
   DownloadCloud,
   Lightbulb,
-  Loader2,
+  ListChecks,
   Pencil,
   Plus,
   RefreshCw,
@@ -23,6 +22,7 @@ import {
 import { ChangelogCategory, ChangelogEntry, RoadmapItem } from '../types';
 import { useApp } from '../context/AppContext';
 import {
+  buildDeterministicChangelogDraft,
   CHANGELOG_SUMMARY_MAX,
   CHANGELOG_TITLE_MAX,
   CHANGELOG_VERSION_MAX,
@@ -79,7 +79,7 @@ export const ChangelogView: React.FC = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalStep, setModalStep] = useState<'form' | 'generate'>('form');
-  const [generatedFromAi, setGeneratedFromAi] = useState(false);
+  const [generatedDraft, setGeneratedDraft] = useState(false);
   const [editingEntry, setEditingEntry] = useState<ChangelogEntry | null>(null);
   const [formVersion, setFormVersion] = useState('');
   const [formDate, setFormDate] = useState(getTodayIso());
@@ -91,14 +91,13 @@ export const ChangelogView: React.FC = () => {
   const [formError, setFormError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  // AI Generator state
+  // Pre-fill generator state
   const [liveRoadmapItems, setLiveRoadmapItems] = useState<RoadmapItem[]>([]);
   const [loadingRoadmap, setLoadingRoadmap] = useState(false);
   const [roadmapLoadError, setRoadmapLoadError] = useState('');
   const [selectedRoadmapIds, setSelectedRoadmapIds] = useState<Set<string>>(new Set());
   const [generatorNotes, setGeneratorNotes] = useState('');
   const [bumpMode, setBumpMode] = useState<'auto' | 'major'>('auto');
-  const [isGenerating, setIsGenerating] = useState(false);
   const [generatorError, setGeneratorError] = useState('');
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -124,7 +123,7 @@ export const ChangelogView: React.FC = () => {
     return () => unsubscribe();
   }, []);
 
-  useEscapeKey(isModalOpen && !isSaving && !isGenerating, () => setIsModalOpen(false));
+  useEscapeKey(isModalOpen && !isSaving, () => setIsModalOpen(false));
 
   const mergedEntries = useMemo(
     () => mergeChangelogEntries(remoteEntries, INITIAL_CHANGELOG_ENTRIES),
@@ -161,7 +160,7 @@ export const ChangelogView: React.FC = () => {
   const openCreateModal = () => {
     setEditingEntry(null);
     setModalStep('form');
-    setGeneratedFromAi(false);
+    setGeneratedDraft(false);
     setFormVersion('');
     setFormDate(getTodayIso());
     setFormTitle('');
@@ -176,7 +175,7 @@ export const ChangelogView: React.FC = () => {
   const openGenerateModal = async () => {
     setEditingEntry(null);
     setModalStep('generate');
-    setGeneratedFromAi(false);
+    setGeneratedDraft(false);
     setGeneratorError('');
     setRoadmapLoadError('');
     setGeneratorNotes('');
@@ -206,9 +205,9 @@ export const ChangelogView: React.FC = () => {
     });
   };
 
-  const handleGenerateDraft = async (e: React.FormEvent) => {
+  const handleGenerateDraft = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageChangelog || isGenerating) return;
+    if (!canManageChangelog) return;
 
     const selectedItems = liveRoadmapItems.filter((item) => selectedRoadmapIds.has(item.id));
     if (selectedItems.length === 0 && !generatorNotes.trim()) {
@@ -216,68 +215,35 @@ export const ChangelogView: React.FC = () => {
       return;
     }
 
-    setGeneratorError('');
-    setIsGenerating(true);
-    try {
-      const response = await authFetch('/api/generate-changelog', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          latestVersion: latestChangelogEntry?.version || '',
-          notes: generatorNotes.trim(),
-          roadmapItems: selectedItems.map((item) => ({
-            category: item.category,
-            featureName: item.featureName || '',
-            title: item.title,
-            description: item.description
-          }))
-        })
-      });
-
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload?.ok || !payload?.draft) {
-        throw new Error(payload?.error || 'Impossible de générer le brouillon de mise à jour.');
-      }
-
-      const draft = payload.draft as {
-        title: string;
-        summary?: string;
-        features: string[];
-        improvements: string[];
-        fixes: string[];
-      };
-
-      const nextVersion = computeNextSemverVersion(
-        latestChangelogEntry?.version,
-        {
-          features: draft.features || [],
-          improvements: draft.improvements || [],
-          fixes: draft.fixes || []
-        },
-        bumpMode
-      );
-
-      setFormVersion(nextVersion);
-      setFormDate(getTodayIso());
-      setFormTitle(draft.title || '');
-      setFormSummary(draft.summary || '');
-      setFormFeatures((draft.features || []).join('\n'));
-      setFormImprovements((draft.improvements || []).join('\n'));
-      setFormFixes((draft.fixes || []).join('\n'));
-      setFormError('');
-      setGeneratedFromAi(true);
-      setModalStep('form');
-    } catch (err: any) {
-      setGeneratorError(err?.message || 'Erreur lors de la génération automatique.');
-    } finally {
-      setIsGenerating(false);
+    const draft = buildDeterministicChangelogDraft(selectedItems, generatorNotes);
+    if (draft.features.length + draft.improvements.length + draft.fixes.length === 0) {
+      setGeneratorError('Aucun élément exploitable trouvé dans la sélection.');
+      return;
     }
+
+    const nextVersion = computeNextSemverVersion(
+      latestChangelogEntry?.version,
+      draft,
+      bumpMode
+    );
+
+    setGeneratorError('');
+    setFormVersion(nextVersion);
+    setFormDate(getTodayIso());
+    setFormTitle(draft.title);
+    setFormSummary(draft.summary);
+    setFormFeatures(draft.features.join('\n'));
+    setFormImprovements(draft.improvements.join('\n'));
+    setFormFixes(draft.fixes.join('\n'));
+    setFormError('');
+    setGeneratedDraft(true);
+    setModalStep('form');
   };
 
   const openEditModal = (entry: ChangelogEntry) => {
     setEditingEntry(entry);
     setModalStep('form');
-    setGeneratedFromAi(false);
+    setGeneratedDraft(false);
     setFormVersion(entry.version);
     setFormDate(entry.releaseDate || getTodayIso());
     setFormTitle(entry.title);
@@ -356,8 +322,8 @@ export const ChangelogView: React.FC = () => {
               onClick={openGenerateModal}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 shrink-0" />
-              <span>Générer une mise à jour</span>
+              <ListChecks className="w-4 h-4 shrink-0" />
+              <span>Pré-remplir depuis la Roadmap</span>
             </button>
             <button
               type="button"
@@ -633,7 +599,7 @@ export const ChangelogView: React.FC = () => {
             aria-modal="true"
             aria-label="Note de version"
             className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => !isSaving && !isGenerating && setIsModalOpen(false)}
+            onClick={() => !isSaving && setIsModalOpen(false)}
           >
             <motion.div
               {...MODAL_PANEL_MOTION}
@@ -644,11 +610,11 @@ export const ChangelogView: React.FC = () => {
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
                     {modalStep === 'generate'
-                      ? 'Générer une note de version'
+                      ? 'Pré-remplir une note de version'
                       : editingEntry
                         ? `Modifier ${editingEntry.version}`
-                        : generatedFromAi
-                          ? 'Relire la publication générée'
+                        : generatedDraft
+                          ? 'Relire la publication pré-remplie'
                           : 'Publier une note de version'}
                   </h3>
                   {modalStep === 'generate' && latestChangelogEntry && (
@@ -667,7 +633,7 @@ export const ChangelogView: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  disabled={isSaving || isGenerating}
+                  disabled={isSaving}
                   onClick={() => setIsModalOpen(false)}
                   aria-label="Fermer"
                   className="p-1 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer disabled:opacity-40"
@@ -827,37 +793,26 @@ export const ChangelogView: React.FC = () => {
                   <div className="pt-2 border-t border-slate-200 dark:border-[#222224] flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      disabled={isGenerating}
                       onClick={() => setModalStep('form')}
-                      className="text-xs text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white cursor-pointer disabled:opacity-40"
+                      className="text-xs text-slate-500 hover:text-slate-900 dark:text-gray-400 dark:hover:text-white cursor-pointer"
                     >
                       Saisie manuelle
                     </button>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        disabled={isGenerating}
                         onClick={() => setIsModalOpen(false)}
-                        className="px-3 py-1.5 rounded-lg text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer disabled:opacity-40"
+                        className="px-3 py-1.5 rounded-lg text-xs text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                       >
                         Annuler
                       </button>
                       <button
                         type="submit"
-                        disabled={isGenerating || (selectedRoadmapIds.size === 0 && !generatorNotes.trim())}
+                        disabled={selectedRoadmapIds.size === 0 && !generatorNotes.trim()}
                         className="inline-flex items-center gap-2 px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
                       >
-                        {isGenerating ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                            <span>Génération...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                            <span>Générer le brouillon</span>
-                          </>
-                        )}
+                        <ListChecks className="w-3.5 h-3.5 shrink-0" />
+                        <span>Pré-remplir le brouillon</span>
                       </button>
                     </div>
                   </div>
@@ -969,7 +924,7 @@ export const ChangelogView: React.FC = () => {
 
                   <div className="pt-2 flex items-center justify-between gap-2">
                     <div>
-                      {generatedFromAi && !editingEntry && (
+                      {generatedDraft && !editingEntry && (
                         <button
                           type="button"
                           disabled={isSaving}
@@ -977,7 +932,7 @@ export const ChangelogView: React.FC = () => {
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 cursor-pointer disabled:opacity-40 whitespace-nowrap"
                         >
                           <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                          <span>Régénérer</span>
+                          <span>Modifier la sélection</span>
                         </button>
                       )}
                     </div>

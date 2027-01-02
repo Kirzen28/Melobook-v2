@@ -41,8 +41,9 @@ const extractStatusCode = (err: any): number => {
     if (typeof val === 'number' && val >= 400 && val < 600) return val;
   }
   const msg = String(err?.message || '').toUpperCase();
+  // Check 402 before RESOURCE_EXHAUSTED since depleted-credit errors carry status RESOURCE_EXHAUSTED.
+  if (msg.includes('PREPAYMENT') || msg.includes('CREDITS ARE DEPLETED') || msg.includes('"CODE":402') || msg.includes('402')) return 402;
   if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429') || msg.includes('QUOTA')) return 429;
-  if (msg.includes('PREPAYMENT') || msg.includes('CREDITS ARE DEPLETED') || msg.includes('402')) return 402;
   if (msg.includes('PERMISSION_DENIED') || msg.includes('403')) return 403;
   if (msg.includes('API_KEY_INVALID') || msg.includes('INVALID_ARGUMENT') || msg.includes('400')) return 400;
   if (msg.includes('NOT_FOUND') || msg.includes('404')) return 404;

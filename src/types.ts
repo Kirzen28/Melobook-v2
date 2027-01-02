@@ -445,6 +445,7 @@ export interface PlanningAssignment {
   recurrenceFrequency?: PlanningRecurrenceFrequency | null;
   recurrenceUntil?: string | null;
   slots: PlanningSlot[];
+  slotResponses?: Record<string, Record<string, PlanningSlotStatus>>;
   notes?: string;
   updatedBy?: string;
   updatedByName?: string;

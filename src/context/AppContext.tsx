@@ -3,7 +3,7 @@ import { UserProfile, Group, Song, Setlist, SetlistHistoryRecord, StageSettings,
 import { subscribeChangelogEntries } from '../services/changelogService';
 import { fetchRecentRoadmapItems } from '../services/roadmapService';
 import { buildMemberNotifications } from '../utils/dashboardUtils';
-import { getTodayIsoDate } from '../utils/planningUtils';
+import { applySlotResponses, getTodayIsoDate } from '../utils/planningUtils';
 import { requestLeaveEditor } from '../utils/editorLeaveGuard';
 import { pushTabHistory, resolvePreviousTab } from '../utils/edgeSwipeUtils';
 import {
@@ -2914,7 +2914,7 @@ const AppProviderInner: React.FC<{ children: React.ReactNode }> = ({ children })
         (snapshot) => {
           const list: PlanningAssignment[] = [];
           snapshot.forEach((d) => {
-            list.push({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningAssignment);
+            list.push(applySlotResponses({ ...d.data(), id: d.id, groupId: targetGroupId } as PlanningAssignment));
           });
           setPlanningAssignments(list.sort((a, b) => (a.date || '').localeCompare(b.date || '')));
         },

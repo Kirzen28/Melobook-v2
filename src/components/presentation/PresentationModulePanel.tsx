@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BiblePassageData, Setlist, Song } from '../../types';
 import { getLanguageMeta } from '../../utils/languageUtils';
 import { CountdownThemeId, MediaPresentationState, PresentationQueueItem, PresentationSlide, PupitreViewMode } from '../../utils/presentationUtils';
@@ -6,6 +6,7 @@ import { AppSelect } from '../AppSelect';
 import { BibleProjectionHandle, BibleProjectionModule } from '../BibleProjectionModule';
 import { MediaProjectionHandle, MediaProjectionModule } from '../MediaProjectionModule';
 import { BookOpen, Check, ChevronDown, Columns, Edit3, Film, Globe, Languages, LayoutGrid, List, ListMusic, ListPlus, ListTree, Loader2, Music, Play, Plus, Repeat, RotateCcw, Sparkles } from 'lucide-react';
+import { safeStorageRemove } from '../../utils/safeStorage';
 
 export interface PresentationModulePanelProps {
   activeAiTranslation: any;
@@ -207,6 +208,49 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
     };
   }, [isPupitreSetlistMenuOpen]);
 
+  const availableTranslations = useMemo(() => {
+    const items: Array<{
+      key: string;
+      selectId: string;
+      source: 'linked' | 'ai';
+      label: string;
+      code: string;
+    }> = [];
+
+    const linkedList = Array.isArray(availableLinkedVersions) ? availableLinkedVersions : [];
+    for (const lv of linkedList) {
+      if (!lv?.id) continue;
+      const meta = getLanguageMeta(lv.language);
+      items.push({
+        key: `linked_${lv.id}`,
+        selectId: lv.id,
+        source: 'linked',
+        label: lv.title || meta.name,
+        code: meta.code
+      });
+    }
+
+    const aiList = Array.isArray(currentSongAiTranslations) ? currentSongAiTranslations : [];
+    for (const tr of aiList) {
+      if (!tr) continue;
+      const meta = getLanguageMeta(tr.targetLanguage);
+      const trId = tr.id || `${tr.sourceSongId}__${meta.code}`;
+      items.push({
+        key: `ai_${trId}`,
+        selectId: `ai_${trId}`,
+        source: 'ai',
+        label: tr.targetLanguage || meta.name,
+        code: meta.code
+      });
+    }
+
+    return items;
+  }, [availableLinkedVersions, currentSongAiTranslations]);
+
+  const hasAvailableTranslations = availableTranslations.length > 0;
+  const visibleButtonTranslations = availableTranslations.slice(0, 2);
+  const hiddenButtonTranslationsCount = Math.max(0, availableTranslations.length - visibleButtonTranslations.length);
+
   const openFreeSongModal = () => {
     setIsPupitreSetlistMenuOpen(false);
     setSongModalSearch('');
@@ -281,61 +325,63 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
   };
 
   const setlistMenuButton = (
-    <div className="relative shrink-0" ref={pupitreSetlistMenuRef}>
+    <div className="flex items-center gap-1.5 shrink-0">
       <button
         type="button"
-        onClick={() => setIsPupitreSetlistMenuOpen((prev) => !prev)}
-        aria-expanded={isPupitreSetlistMenuOpen}
-        aria-haspopup="menu"
-        className={`h-8 px-2.5 rounded-xl border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-          isPupitreSetlistMenuOpen
-            ? 'bg-blue-600 border-blue-500 text-white shadow-xs'
-            : 'bg-slate-50 dark:bg-[#17171F] hover:bg-slate-200/70 dark:hover:bg-[#22222C] border-slate-300 dark:border-[#2B2B38] text-slate-700 dark:text-gray-200 hover:text-slate-900 dark:hover:text-white'
-        }`}
-        title="Ajouter une setlist à la suite ou un chant libre"
+        onClick={openFreeSongModal}
+        className="h-8 px-2.5 rounded-xl border border-emerald-500/35 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+        title="Ajouter un chant libre (hors setlist)"
       >
         <Plus className="w-3.5 h-3.5 shrink-0" />
-        <span>Setlist</span>
-        <ChevronDown
-          className={`w-3 h-3 shrink-0 transition-transform ${
-            isPupitreSetlistMenuOpen ? 'rotate-180' : ''
-          }`}
-        />
+        <span className="sm:hidden">Chant</span>
+        <span className="hidden sm:inline">Chant libre</span>
       </button>
 
-      {isPupitreSetlistMenuOpen && (
-        <div
-          role="menu"
-          className="absolute left-0 top-full mt-1.5 bg-white dark:bg-[#14141B] border border-slate-300 dark:border-[#2B2B38] rounded-xl shadow-2xl p-1.5 z-50 w-72 max-w-[calc(100vw-2rem)] animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-1"
+      <div className="relative shrink-0" ref={pupitreSetlistMenuRef}>
+        <button
+          type="button"
+          onClick={() => setIsPupitreSetlistMenuOpen((prev) => !prev)}
+          aria-expanded={isPupitreSetlistMenuOpen}
+          aria-haspopup="menu"
+          className={`h-8 px-2.5 rounded-xl border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            isPupitreSetlistMenuOpen
+              ? 'bg-blue-700 border-blue-400 text-white'
+              : 'bg-blue-600 hover:bg-blue-500 border-blue-500 text-white'
+          }`}
+          title="Ajouter une setlist à la suite"
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={openFreeSongModal}
-            className="w-full text-left px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/25 hover:bg-emerald-100 dark:hover:bg-emerald-950/45 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+          <ListPlus className="w-3.5 h-3.5 shrink-0" />
+          <span className="sm:hidden">Setlist</span>
+          <span className="hidden sm:inline">Ajouter une setlist</span>
+          <ChevronDown
+            className={`w-3 h-3 shrink-0 transition-transform ${
+              isPupitreSetlistMenuOpen ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
+
+        {isPupitreSetlistMenuOpen && (
+          <div
+            role="menu"
+            className="absolute left-0 top-full mt-1.5 bg-white dark:bg-[#14141B] border border-slate-300 dark:border-[#2B2B38] rounded-xl shadow-2xl p-1.5 z-50 w-72 max-w-[calc(100vw-2rem)] animate-in fade-in zoom-in-95 duration-100 flex flex-col gap-1"
           >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Chant libre (hors setlist)</span>
-          </button>
+            <div className="flex items-center justify-between px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:text-gray-400 uppercase tracking-wider">
+              <span>Setlists</span>
+              <span className="font-normal normal-case tabular-nums">{setlists.length}</span>
+            </div>
 
-          <div className="my-1 border-t border-slate-200 dark:border-[#242430]" />
-
-          <div className="flex items-center justify-between px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:text-gray-400 uppercase tracking-wider">
-            <span>Setlists</span>
-            <span className="font-normal normal-case tabular-nums">{setlists.length}</span>
+            <div className="space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar pr-0.5">
+              {setlists.length === 0 ? (
+                <div className="px-3 py-4 text-center text-xs text-slate-500 dark:text-gray-500">
+                  Aucune setlist disponible
+                </div>
+              ) : (
+                setlists.map((st) => renderSetlistRow(st, 'dropdown'))
+              )}
+            </div>
           </div>
-
-          <div className="space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar pr-0.5">
-            {setlists.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs text-slate-500 dark:text-gray-500">
-                Aucune setlist disponible
-              </div>
-            ) : (
-              setlists.map((st) => renderSetlistRow(st, 'dropdown'))
-            )}
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 
@@ -469,25 +515,48 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                           type="button"
                           onClick={() => setIsTranslationMenuOpen(prev => !prev)}
                           className={`h-8 px-2.5 rounded-xl text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                            isBilingualMode || activeAiTranslation
+                            isBilingualMode
                               ? 'bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-200 border-indigo-500/50'
+                              : hasAvailableTranslations
+                              ? 'bg-cyan-50 dark:bg-cyan-950/20 hover:bg-cyan-100 dark:hover:bg-cyan-950/35 text-cyan-800 dark:text-cyan-200 border-cyan-500/40'
                               : 'bg-slate-50 dark:bg-[#17171F] hover:bg-slate-200/70 dark:hover:bg-[#22222C] text-slate-700 dark:text-gray-200 border-slate-300 dark:border-[#2B2B38]'
                           }`}
-                          title="Options de traduction et de projection bilingue"
+                          title={
+                            hasAvailableTranslations
+                              ? `Traductions disponibles : ${availableTranslations
+                                  .map(t => `${t.code} · ${t.source === 'linked' ? 'Lié' : 'IA'}`)
+                                  .join(', ')}`
+                              : 'Options de traduction et de projection bilingue'
+                          }
                         >
-                          <Languages className={`w-3.5 h-3.5 shrink-0 ${isBilingualMode || activeAiTranslation ? 'text-indigo-600 dark:text-indigo-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
+                          <Languages className={`w-3.5 h-3.5 shrink-0 ${isBilingualMode ? 'text-indigo-600 dark:text-indigo-400' : 'text-cyan-700 dark:text-cyan-400'}`} />
                           <span>Traductions</span>
-                          {isBilingualMode && (
+                          {isBilingualMode ? (
                             <span className="inline-flex items-center gap-1 text-[10px] text-indigo-700 dark:text-indigo-200 font-mono">
                               {isAligningLinked && <Loader2 className="w-2.5 h-2.5 animate-spin text-cyan-700 dark:text-cyan-300" />}
                               <span>ON</span>
                             </span>
-                          )}
-                          {activeAiTranslation && !isBilingualMode && (
-                            <span className="text-[10px] text-cyan-700 dark:text-cyan-300 font-mono">
-                              {getLanguageMeta(activeAiTranslation.targetLanguage).code}
+                          ) : hasAvailableTranslations ? (
+                            <span className="inline-flex items-center gap-1">
+                              {visibleButtonTranslations.map((tr) => (
+                                <span
+                                  key={tr.key}
+                                  className={`px-1.5 py-0.5 rounded-md border text-[10px] font-semibold leading-none ${
+                                    tr.source === 'linked'
+                                      ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-200 border-indigo-500/35'
+                                      : 'bg-cyan-500/15 text-cyan-800 dark:text-cyan-200 border-cyan-500/35'
+                                  }`}
+                                >
+                                  {tr.code} · {tr.source === 'linked' ? 'Lié' : 'IA'}
+                                </span>
+                              ))}
+                              {hiddenButtonTranslationsCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-md border border-slate-300 dark:border-[#343446] bg-slate-200/70 dark:bg-[#232330] text-[10px] font-semibold leading-none text-slate-700 dark:text-gray-300">
+                                  +{hiddenButtonTranslationsCount}
+                                </span>
+                              )}
                             </span>
-                          )}
+                          ) : null}
                           <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-gray-400 shrink-0" />
                         </button>
 
@@ -522,38 +591,67 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                                 </div>
                               )}
 
-                              {/* Traductions enregistrées pour la projection (lisibles par membres et invités) */}
-                              {currentSongAiTranslations.length > 0 && (
+                              {/* Traductions disponibles (chants liés + traductions IA enregistrées) */}
+                              {hasAvailableTranslations && (
                                 <div className="space-y-1 pt-1">
-                                  <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-gray-500 px-1 block">
-                                    Traductions enregistrées
-                                  </span>
-                                  {currentSongAiTranslations.map((tr) => {
-                                    const tMeta = getLanguageMeta(tr.targetLanguage);
-                                    const trId = tr.id || `${tr.sourceSongId}__${tMeta.code}`;
-                                    const isSelected = secondarySong?.id === `ai_${trId}`;
-                                    return (
-                                      <button
-                                        key={trId}
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedSecondarySongId(`ai_${trId}`);
-                                          if (!isBilingualMode) handleToggleBilingualMode();
-                                          setIsTranslationMenuOpen(false);
-                                        }}
-                                        className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                                          isSelected
-                                            ? 'bg-cyan-600/15 border-cyan-500/50 text-cyan-700 dark:text-cyan-200'
-                                            : 'bg-[#EDF1F5] dark:bg-[#1E1E28] border-slate-300 dark:border-[#2E2E3E] text-slate-700 dark:text-gray-200 hover:border-cyan-500/40'
-                                        }`}
-                                      >
-                                        <span className="truncate">{tr.targetLanguage}</span>
-                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${tMeta.badgeClass}`}>
-                                          {tMeta.code}
-                                        </span>
-                                      </button>
-                                    );
-                                  })}
+                                  <div className="flex items-center justify-between px-1">
+                                    <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-gray-400">
+                                      Traductions disponibles
+                                    </span>
+                                    <span className="text-[10px] font-semibold text-slate-500 dark:text-gray-500 font-mono">
+                                      {availableTranslations.length}
+                                    </span>
+                                  </div>
+                                  <div className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
+                                    {availableTranslations.map((tr) => {
+                                      const isSelected = isBilingualMode && secondarySong?.id === tr.selectId;
+                                      const isLinked = tr.source === 'linked';
+                                      return (
+                                        <button
+                                          key={tr.key}
+                                          type="button"
+                                          onClick={() => {
+                                            setSelectedSecondarySongId(tr.selectId);
+                                            if (!isBilingualMode) handleToggleBilingualMode();
+                                            setIsTranslationMenuOpen(false);
+                                          }}
+                                          className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                            isSelected
+                                              ? isLinked
+                                                ? 'bg-indigo-600/15 border-indigo-500/50 text-indigo-800 dark:text-indigo-100'
+                                                : 'bg-cyan-600/15 border-cyan-500/50 text-cyan-800 dark:text-cyan-100'
+                                              : isLinked
+                                              ? 'bg-[#EDF1F5] dark:bg-[#1E1E28] border-slate-300 dark:border-[#2E2E3E] text-slate-800 dark:text-gray-200 hover:border-indigo-500/45 hover:bg-indigo-50 dark:hover:bg-indigo-950/25'
+                                              : 'bg-[#EDF1F5] dark:bg-[#1E1E28] border-slate-300 dark:border-[#2E2E3E] text-slate-800 dark:text-gray-200 hover:border-cyan-500/45 hover:bg-cyan-50 dark:hover:bg-cyan-950/25'
+                                          }`}
+                                          title={`Activer la projection bilingue (${tr.code} · ${isLinked ? 'Lié' : 'IA'})`}
+                                        >
+                                          <div className="flex items-center gap-1.5 min-w-0">
+                                            {isLinked ? (
+                                              <Globe className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                                            ) : (
+                                              <Sparkles className="w-3.5 h-3.5 shrink-0 text-cyan-700 dark:text-cyan-400" />
+                                            )}
+                                            <span className="truncate">{tr.label}</span>
+                                          </div>
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            {isSelected && (
+                                              <Check className={`w-3.5 h-3.5 ${isLinked ? 'text-indigo-600 dark:text-indigo-300' : 'text-cyan-700 dark:text-cyan-300'}`} />
+                                            )}
+                                            <span
+                                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap ${
+                                                isLinked
+                                                  ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-200 border-indigo-500/35'
+                                                  : 'bg-cyan-500/15 text-cyan-800 dark:text-cyan-200 border-cyan-500/35'
+                                              }`}
+                                            >
+                                              {tr.code} · {isLinked ? 'Lié' : 'IA'}
+                                            </span>
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
                               )}
 
@@ -762,35 +860,6 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                   </div>
                 )}
 
-                {activePupitreTab === 'bible' && bibleBilingualState.enabled && (
-                  <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-[#101018] p-0.5 rounded-lg border border-slate-300 dark:border-[#2B2B3B] shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => bibleModuleRef.current?.setBilingualFormat('stacked')}
-                      className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                        bibleBilingualState.format === 'stacked'
-                          ? 'bg-indigo-600 text-white'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-                      }`}
-                      title="Affichage empilé (Version 1 au-dessus, Version 2 en dessous)"
-                    >
-                      Empilé
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => bibleModuleRef.current?.setBilingualFormat('columns')}
-                      className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                        bibleBilingualState.format === 'columns'
-                          ? 'bg-indigo-600 text-white'
-                          : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200'
-                      }`}
-                      title="Affichage en 2 colonnes côte-à-côte"
-                    >
-                      2 Colonnes
-                    </button>
-                  </div>
-                )}
-
                 {(activePupitreTab === 'bible' || activePupitreTab === 'media') && (
                   <button
                     type="button"
@@ -833,7 +902,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
                       setLiveDirectMedia(null);
                       setIsBlackout(false);
                       setIsTextHidden(false);
-                      try { localStorage.removeItem('presentation_media_active'); } catch {}
+                      try { safeStorageRemove('presentation_media_active'); } catch {}
                       broadcastCurrentState(
                         currentQueueItem,
                         currentSong,
@@ -914,44 +983,7 @@ export const PresentationModulePanel: React.FC<PresentationModulePanelProps> = (
               />
             ) : (
               currentSlides.length === 0 ? (
-                <div className="lg:flex-1 lg:min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-4 py-4 px-1">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 dark:bg-[#17171F] border border-slate-200 dark:border-[#262632] rounded-2xl p-4">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-blue-600/10 border border-blue-500/30 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                        <ListMusic className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                          {visibleQueueCount === 0
-                            ? 'Aucune setlist sélectionnée'
-                            : 'Sélectionnez un chant à afficher'}
-                        </h3>
-                        <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5 leading-relaxed">
-                          Choisissez une setlist ci-dessous pour charger ses chants dans la file ou ajoutez un chant libre.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={openFreeSongModal}
-                        className="h-9 px-3 rounded-xl border border-emerald-500/35 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" />
-                        <span>Chant libre</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsPupitreSetlistMenuOpen(true)}
-                        className="h-9 px-3 rounded-xl border border-blue-500 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      >
-                        <ListPlus className="w-3.5 h-3.5 shrink-0" />
-                        <span>Ajouter une setlist</span>
-                      </button>
-                    </div>
-                  </div>
-
+                <div className="lg:flex-1 lg:min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-4 py-1 px-1">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between px-1">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
